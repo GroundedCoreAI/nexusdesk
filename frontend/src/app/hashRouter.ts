@@ -4,6 +4,8 @@ export const modelSections = ['connections', 'models', 'profiles', 'playground',
 export type ModelSection = typeof modelSections[number];
 export const knowledgeSections = ['manage', 'applications', 'review', 'analytics'] as const;
 export type KnowledgeSection = typeof knowledgeSections[number];
+export const knowledgeLibraryPrefix = '/knowledge/manage/library/';
+export const knowledgeCreatePath = '/knowledge/manage/create';
 const pages = ['overview', 'enterprise', 'finance', 'sales', 'development', 'conversations', 'service-apps', 'agents', 'knowledge', 'tools', 'skills', 'handoff', 'tickets', 'memory', 'open-platform', 'evaluation', 'observability', 'access', 'members', 'roles', 'security', 'extensions', 'approvals'];
 export function normalizeRoute(value: string) {
   const [base, query] = value.split('?');
@@ -20,6 +22,8 @@ function normalizePath(value: string) {
   if (path === '/login') return path;
   if (path === '/channels') return '/open-platform/channels';
   if (path === '/open-platform/channels') return path;
+  if (/^\/knowledge\/manage\/library\/(sample|demo)-[0-9]+(?:\/import)?$/.test(path)) return path;
+  if (path === knowledgeCreatePath) return path;
   if (path === '/knowledge') return '/knowledge/manage';
   if (pages.some(page => path === `/${page}`)) return path;
   if (knowledgeSections.some(s => path === '/knowledge/' + s)) return path;

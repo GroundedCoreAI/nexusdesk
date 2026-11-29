@@ -1,0 +1,54 @@
+.kl-page { gap: 10px; }
+.kl-toolbar > div { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.kl-toolbar h2 { margin: 0 0 0 9px; font-size: 23px; }
+.kl-page h3 { margin: 0 0 10px; font-size: 16px; }
+.kl-page .kl-summary { padding: 13px 20px; }
+.kl-identity { display: flex; align-items: center; gap: 16px; }
+.kl-identity h2, .kl-identity p { margin: 0 0 4px; }
+.kl-title { display: flex; align-items: center; gap: 13px; }
+.kl-book { display: grid; place-items: center; flex: 0 0 61px; height: 61px; color: #0c6bfa; background: linear-gradient(140deg,#e5f2ff,#ccddff); border-radius: 18px; font-size: 33px; box-shadow: 0 4px 6px #b9cef3; }
+.kl-summary-metrics, .kl-overview-metrics { display: grid; grid-template-columns: repeat(6,minmax(0,1fr)); gap: 8px; }
+.kl-summary-metrics { border-top: 1px solid #e3eafa; margin-top: 9px; padding-top: 8px; }
+.kl-metric { min-width: 0; display: flex; align-items: center; gap: 9px; }
+.kl-metric > span { display:grid; place-items:center; flex: 0 0 38px; height: 38px; background: #e8f1ff; border-radius: 50%; color: #4d8ffa; font-size: 21px; }
+.kl-metric small, .kl-metric strong { display: block; }
+.kl-metric small { color: #506184; }
+.kl-metric strong { font-size: 16px; }
+.kl-page > .ant-tabs > .ant-tabs-nav { margin: 0; }
+.kl-overview { display: grid; grid-template-columns: minmax(0,1.7fr) minmax(0,1fr); gap: 10px; align-items: stretch; }
+.kl-overview > .kd-stack { gap: 8px; grid-template-rows: auto 1fr; }
+.kl-overview-metrics { grid-template-columns: repeat(5,minmax(0,1fr)); }
+.kl-overview-metrics .kl-metric { padding: 9px; border-radius: 9px; border: 1px solid #e5edfd; background: #f8faff; }
+.kl-overview-metrics .kl-metric div { display:flex; flex-direction:column-reverse; }
+.kl-overview-metrics strong { font-size: 20px; }
+.kl-trend .kp-toolbar h3, .kl-facts h3 { margin: 0; }
+.kl-legend { display: flex; justify-content: flex-end; gap: 15px; margin: 8px 0; color: #536585; font-size: 12px; }
+.kl-legend span::before { content: ''; display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-inline-end: 5px; background: #0868fc; }
+.kl-legend span + span::before { background: #81b3ff; }
+.kl-chart { display: grid; grid-template-columns: 48px minmax(0,1fr); gap: 7px; }
+.kl-axis { display:flex; flex-direction:column; justify-content:space-between; height: 146px; font-size: 11px; color:#506184; }
+.kl-plot svg { display:block; width:100%; height:144px; overflow:visible; background:repeating-linear-gradient(to top,#e7eefb 0 1px,transparent 1px 20%); }
+.kl-dates { display:flex; justify-content:space-between; margin-top: 7px; font-size:11px; }
+.kl-health { display:flex; gap: 20px; align-items:center; }
+.kl-health ul { list-style:none; padding:0; margin:0; line-height:1.65; font-size:12px; }
+.kl-health li .anticon, .kl-health-ring span { color:#168a36; }
+.kl-health-ring { display:grid; place-items:center; width:90px; aspect-ratio:1; flex:none; border-radius:50%; }
+.kl-health-ring > div { display:grid; place-content:center; text-align:center; width:79%; aspect-ratio:1; background:#fbfcff; border-radius:50%; }
+.kl-health-ring strong { font-size: 17px; }
+.kl-health-ring span { font-size: 12px; }
+.kl-facts dl { margin: 5px 0 0; }
+.kl-facts dl > div { display:grid; grid-template-columns: 120px minmax(0,1fr); gap:7px; padding:4px 0; border-bottom:1px solid #e7eefb; }
+.kl-facts dd { margin:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+@media(max-width:1120px) { .kl-summary-metrics, .kl-overview-metrics { grid-template-columns:repeat(3,minmax(0,1fr)); } }
+@media(max-width:900px) { .kl-overview { grid-template-columns:minmax(0,1fr); } }
+@media(max-width:520px) { .kl-summary-metrics, .kl-overview-metrics { grid-template-columns:repeat(2,minmax(0,1fr)); } }
+.kl-page .kl-trend > .kp-toolbar, .kl-page .kl-facts > .kp-toolbar {
+  position: static;
+  min-height: 0;
+  padding: 0;
+  margin: 0;
+  border: 0;
+  background: transparent;
+}
+.kl-page .kl-toolbar h2 { font-size: 22px; }
+.kl-page > .ant-tabs .ant-tabs-tab + .ant-tabs-tab { margin-inline-start: clamp(16px, 2.5vw, 36px); }

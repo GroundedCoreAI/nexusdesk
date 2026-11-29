@@ -164,7 +164,7 @@ export function QualityPage({ onNavigate }: { onNavigate: (path: string) => void
 
     return <div className="quality-board">
         <Alert error={overview.error || reviews.error || regressions.error}/>
-        <div className="metrics quality-metrics">
+        <div className="metrics quality-metrics workspace-metrics">
             {cards.map(([label, value, sub]) => <div className="metric" key={label}>
                 <span>{label}</span>
                 <strong>{value}</strong>
@@ -179,10 +179,11 @@ export function QualityPage({ onNavigate }: { onNavigate: (path: string) => void
                 </>
                 : <Empty>{t("还没有 Agent 配置评测用例，可在 Agent 的评测页添加。")}</Empty>}
         </Panel>
-        <Panel title={t("待复核队列")} action={<div className="quality-filters">
+        <Panel title={t("待复核队列")} action={<div className="quality-filters workspace-controls ui-filter-options">
             {FILTERS.map(([key, label]) => <button
                 key={key}
-                className={status === key ? 'selected' : ''}
+                type="button"
+                className={status === key ? 'workspace-choice selected' : 'workspace-choice'}
                 aria-pressed={status === key}
                 onClick={() => { setStatus(key); setReviewPage(1); }}>{t(label)}<small>{counts[key] ?? 0}</small></button>)}
         </div>}>

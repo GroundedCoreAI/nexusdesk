@@ -1,3 +1,4 @@
+import { SearchField } from '../../../shared/components/SearchField';
 import { useEffect, useState } from 'react';
 import {
     AppstoreOutlined,
@@ -5,7 +6,6 @@ import {
     ArrowRightOutlined,
     CopyOutlined,
     ReloadOutlined,
-    SearchOutlined,
 } from '@ant-design/icons';
 import {
     Button,
@@ -189,10 +189,10 @@ export function StandardApplicationCatalog({ onNavigate }: Props) {
                 <p>{say('共 {{v0}} 个标准案例', { v0: data.total })}</p>
             </div>
             <div className="sa-catalog-toolbar">
-                <Input
+                <SearchField
                     allowClear
                     aria-label={say('搜索应用名称、标识或描述')}
-                    prefix={<SearchOutlined/>}
+
                     placeholder={say('搜索应用名称、标识或描述')}
                     value={query}
                     onChange={event => {

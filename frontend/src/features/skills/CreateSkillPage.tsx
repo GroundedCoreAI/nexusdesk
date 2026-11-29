@@ -1,3 +1,4 @@
+import { ResourceHero } from '../../shared/components/ResourceHero';
 import { useRef, useState, type ReactNode } from 'react';
 import { Alert, App as AntApp, Button, Input, Skeleton, Tag } from 'antd';
 import {
@@ -352,18 +353,9 @@ export function CreateSkillPage({ onNavigate }: CreateSkillPageProps) {
     <div className="skill-flow-page create-skill-page">
       <SkillBreadcrumb current={t('skill.create.title')} onOpenCatalog={() => onNavigate('/skills')} />
 
-      <section className="skill-create-hero" aria-labelledby="create-skill-title">
-        <div className="skill-create-hero-copy">
-          <span className="skills-hero-eyebrow">{t('skill.catalog.eyebrow')}</span>
-          <h1 id="create-skill-title">{t('skill.create.title')}</h1>
-          <p>{t('skill.create.subtitle')}</p>
-        </div>
-        <div className="skill-create-hero-art" aria-hidden="true">
-          <img src="/assets/skills/skill-hero-art.png" alt="" />
-        </div>
-      </section>
+      <ResourceHero title={t('skill.create.title')} description={t('skill.create.subtitle')} icon={<CodeOutlined />} art="/assets/skills/skill-hero-art.png" />
 
-      <div className="skill-wizard" aria-label={t('skill.create.processLabel')}>
+      <div className="skill-wizard rc-surface" aria-label={t('skill.create.processLabel')}>
         {processSteps.map((item, index) => (
           <div className={`skill-wizard-step ${index === 0 ? 'is-active' : ''}`} key={item}>
             <span className="skill-wizard-number">{index + 1}</span>

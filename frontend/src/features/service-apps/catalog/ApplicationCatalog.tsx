@@ -1,3 +1,5 @@
+import { SearchField } from '../../../shared/components/SearchField';
+import { StatusLabel } from '../../../shared/components/StatusLabel';
 import { useEffect, useMemo, useState } from 'react';
 import {
     AppstoreOutlined,
@@ -10,7 +12,6 @@ import {
     PlusOutlined,
     ReloadOutlined,
     RobotOutlined,
-    SearchOutlined,
     UndoOutlined,
 } from '@ant-design/icons';
 import {
@@ -106,12 +107,10 @@ function ApplicationCard({
     ];
 
     return <div className={`sa-app-cell ${application.status}`}>
-        <button type="button" className="sa-app-card" onClick={onOpen}>
+        <button type="button" className="sa-app-card workspace-choice ui-card-interactive" onClick={onOpen}>
             <div className="sa-app-card-top">
                 <span className="sa-app-icon"><RobotOutlined/></span>
-                <span className={`sa-app-state ${application.status}`}>
-                    <i/>{statusLabel(application.status)}
-                </span>
+                <StatusLabel status={application.status}>{statusLabel(application.status)}</StatusLabel>
             </div>
             <div className="sa-app-title-line">
                 <h3>{application.name}</h3>
@@ -369,8 +368,6 @@ export function ApplicationCatalog({ onNavigate }: Props) {
 
         <section className="sa-catalog-section-head">
             <div>
-                <span className="sa-eyebrow">APPLICATIONS</span>
-                <h3>{say('我的应用')}</h3>
                 <p>
                     {say('共 {{v0}} 个应用', { v0: total })}
                     <span>·</span>
@@ -380,11 +377,11 @@ export function ApplicationCatalog({ onNavigate }: Props) {
                     })}
                 </p>
             </div>
-            <div className="sa-catalog-toolbar">
-                <Input
+            <div className="sa-catalog-toolbar workspace-controls ui-filterbar">
+                <SearchField
                     allowClear
                     aria-label={say('搜索应用名称、标识或描述')}
-                    prefix={<SearchOutlined/>}
+
                     placeholder={say('搜索应用名称、标识或描述')}
                     value={query}
                     onChange={event => {

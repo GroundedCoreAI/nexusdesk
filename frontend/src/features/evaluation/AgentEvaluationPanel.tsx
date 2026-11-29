@@ -1,3 +1,4 @@
+import { StatusLabel, type StatusTone } from '../../shared/components/StatusLabel';
 import { Button, Descriptions, Modal, Pagination, Progress, Select, Space, Statistic, Table, Tag, Tooltip } from 'antd';
 import type { TableColumnsType } from 'antd';
 import { useRef, useState } from 'react';
@@ -92,10 +93,10 @@ function statusLabel(result: EvaluationResult) {
 }
 
 /** `error` outranks a rule failure, matching the backend summary buckets. */
-function statusColor(result: EvaluationResult) {
-    if (result.status === 'error' || result.error) return 'red';
-    if (result.status === 'needs_review') return 'gold';
-    return result.passed ? 'green' : 'red';
+function evaluationTone(result: EvaluationResult): StatusTone {
+    if (result.status === 'error' || result.error) return 'danger';
+    if (result.status === 'needs_review') return 'warning';
+    return result.passed ? 'success' : 'danger';
 }
 
 /** Import errors arrive as stable codes from the API; only the limit one has a friendlier label. */
@@ -306,7 +307,7 @@ export function AgentEvaluationPanel({ agentId, publishedVersion, disabled = fal
             width: 200,
             render: (_: unknown, row: CompareRow) => {
                 const result = report.results.find(item => item.name === row.name);
-                return result ? <Tag color={statusColor(result)}>{statusLabel(result)}</Tag> : <span className="hint">{t("无")}</span>;
+                return result ? <StatusLabel status={result.status} tone={evaluationTone(result)}>{statusLabel(result)}</StatusLabel> : <span className="hint">{t("无")}</span>;
             },
         })),
     ];
@@ -482,13 +483,13 @@ function AssertionTags({ spec }: { spec: EvaluationCaseSpec }) {
 
 function LatestResult({ result }: { result?: EvaluationResult }) {
     if (!result) return <span className="hint">—</span>;
-    return <Tag color={statusColor(result)}>{statusLabel(result)}</Tag>;
+    return <StatusLabel status={result.status} tone={evaluationTone(result)}>{statusLabel(result)}</StatusLabel>;
 }
 
 function CaseRunResult({ result }: { result?: EvaluationResult }) {
     if (!result) return <p className="hint">{t("暂无记录")}</p>;
     return <div className="agent-evaluation-result">
-        <Tag color={statusColor(result)}>{statusLabel(result)}</Tag>
+        <StatusLabel status={result.status} tone={evaluationTone(result)}>{statusLabel(result)}</StatusLabel>
         <span className="hint">{t("单条运行结果")}</span>
         <pre>{result.error || result.output || t("无")}</pre>
         <p className="hint">{t("工具：")}{result.tools.join(' → ') || t("无")}</p>
@@ -499,7 +500,7 @@ function ReportCasesTable({ report }: { report: EvaluationReport }) {
     const rows = report.results.map((result, index) => ({ ...result, key: result.case_id || `${report.id}-${index}` }));
     const columns: TableColumnsType<EvaluationResult & { key: string }> = [
         { title: t("用例"), dataIndex: 'name', width: 200, ellipsis: true },
-        { title: t("最近结果"), key: 'status', width: 120, render: (_, row) => <Tag color={statusColor(row)}>{statusLabel(row)}</Tag> },
+        { title: t("最近结果"), key: 'status', width: 120, render: (_, row) => <StatusLabel status={row.status} tone={evaluationTone(row)}>{statusLabel(row)}</StatusLabel> },
         { title: t("工具"), key: 'tools', width: 180, render: (_, row) => <span className="hint">{row.tools.join(' → ') || t("无")}</span> },
         { title: t("输出"), key: 'output', ellipsis: true, render: (_, row) => row.error || row.output || t("无") },
     ];

@@ -196,19 +196,8 @@ function BusinessSwitcher({ collapsed, space, onSelect }: {
   );
 }
 
-export function ConsoleSidebar({
-  page,
-  role,
-  collapsed,
-  mobile,
-  space,
-  extensionGroups,
-  labelFor,
-  onNavigate,
-  onSpaceSelect,
-  onCollapsedChange,
-}: ConsoleSidebarProps) {
-  const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
+export function getConsoleSections({ role, space, extensionGroups, labelFor }:
+  Pick<ConsoleSidebarProps, 'role' | 'space' | 'extensionGroups' | 'labelFor'>): NavSection[] {
   const extensionIds = extensionGroups.flatMap(group => group.ids);
   const leaf = (id: string, icon: ReactNode, label?: string): NavLeaf => ({
     id,
@@ -298,7 +287,7 @@ export function ConsoleSidebar({
   ];
   const enterpriseHome = leaf('enterprise', <HomeOutlined />, t('企业总工作台'));
   const enterpriseSpace = space !== 'customer-service';
-  const sections: NavSection[] = enterpriseSpace ? [
+  return enterpriseSpace ? [
     {
       items: [
         enterpriseHome,
@@ -335,6 +324,22 @@ export function ConsoleSidebar({
     },
     ...platformSections,
   ];
+}
+
+export function ConsoleSidebar({
+  page,
+  role,
+  collapsed,
+  mobile,
+  space,
+  extensionGroups,
+  labelFor,
+  onNavigate,
+  onSpaceSelect,
+  onCollapsedChange,
+}: ConsoleSidebarProps) {
+  const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
+  const sections = getConsoleSections({ role, space, extensionGroups, labelFor });
   const branches = sections.flatMap(section => section.items).filter(
     (item): item is NavBranch => Boolean(item.children),
   );

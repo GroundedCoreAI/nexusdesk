@@ -1142,7 +1142,7 @@ export function SkillEditor({
           description={t('skill.permission.readOnlyBody')}
         />
       )}
-      <section className="skill-editor-hero" aria-labelledby="skill-editor-title">
+      <section className="skill-editor-hero rc-surface" aria-labelledby="skill-editor-title">
         <div className="skill-editor-hero-icon" aria-hidden="true"><CodeOutlined /></div>
         <div className="skill-editor-hero-copy">
           <div>

@@ -1,8 +1,9 @@
+import { StatusLabel } from '../../shared/components/StatusLabel';
 import { Button, Popconfirm, Space, Table, Tag, Tooltip, Typography } from 'antd';
 import { t } from '../../i18n';
 import type { MemoryItem } from '../../shared/api/client';
 import { time } from '../../shared/components/ui';
-import { sourceTypeLabels, statusColors, statusLabels } from './labels';
+import { sourceTypeLabels, statusLabels } from './labels';
 
 interface Props {
   items: MemoryItem[];
@@ -76,7 +77,7 @@ export function MemoryItemTable({ items, operator, busy, emptyText, onEdit, onDe
         },
         {
           title: t('状态'), dataIndex: 'status', width: 100,
-          render: (value: string) => <Tag color={statusColors[value]}>{statusLabels()[value] || value}</Tag>,
+          render: (value: string) => <StatusLabel status={value} tone={value === 'active' ? 'success' : undefined}>{statusLabels()[value] || value}</StatusLabel>,
         },
         { title: t('来源'), key: 'source', width: 150, render: (_, row) => <SourceRef item={row} /> },
         {

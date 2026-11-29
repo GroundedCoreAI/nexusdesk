@@ -161,3 +161,33 @@
    hide them here so the center shell does not render the header twice. */
 .knowledge-shell .kc-workbench .knowledge-hero,
 .knowledge-shell .kc-workbench .knowledge-stats { display: none; }
+/* Console navigation stays in the shared shell. */
+.knowledge-shell .kc-shell { gap: 14px; }
+.knowledge-shell .kc-hero {
+  min-height: 132px;
+  padding: 23px clamp(20px, 4vw, 48px);
+  border: 1px solid #d7e6fc;
+  border-radius: 10px;
+  background: linear-gradient(105deg, #e2edff 0%, #c1dbff 55%, #aacbfb 100%);
+}
+.knowledge-shell .kc-hero-copy { display: grid; grid-template-columns: auto 1fr; align-items: center; column-gap: 22px; }
+.knowledge-shell .kc-hero-icon { grid-row: span 2; display: grid; place-items: center; width: 62px; height: 62px; border-radius: 16px; color: white; background: linear-gradient(145deg, #49b0ff, #0759e5); box-shadow: 0 7px 16px #145ee04d, inset 0 1px 2px #ffffffb3; font-size: 34px; }
+.knowledge-shell .kc-hero h1 { margin: 0; color: #132652; }
+.knowledge-shell .kc-hero-sub { margin-top: 3px; }
+.knowledge-shell .kc-hero-art { inset-inline-end: 3%; max-width: 530px; width: 46%; }
+.knowledge-shell .kc-hero-art img { width: 100%; max-height: none; }
+.knowledge-shell .kc-tabs { gap: clamp(20px, 4vw, 49px); padding-inline: 12px; }
+.knowledge-shell .kc-tabs button.kc-tab { padding: 6px 0 13px; font-weight: 600; }
+.knowledge-shell .kc-stats { gap: 14px; }
+.knowledge-shell .kc-stat { flex-direction: row; align-items: center; gap: 14px; min-height: 91px; padding: 14px; background: linear-gradient(120deg, var(--sk-card), var(--sk-card-soft)); }
+.knowledge-shell .kc-stat::before { display: none; }
+.knowledge-shell .kc-stat-icon { flex: 0 0 48px; height: 48px; display: grid; place-items: center; border-radius: 14px; background: #e3edff; color: #135ee8; font-size: 23px; }
+.knowledge-shell .tone-teal .kc-stat-icon { background: #dff5f4; color: #008f90; }
+.knowledge-shell .tone-orange .kc-stat-icon { background: #fff1df; color: #ae590a; }
+.knowledge-shell .tone-purple .kc-stat-icon { background: #efe7ff; color: #7346d9; }
+.knowledge-shell .kc-stat-copy { display: grid; gap: 4px; }
+.knowledge-shell .kc-workbench-bar { background: var(--sk-card); }
+@media (max-width: 760px) {
+  .knowledge-shell .kc-hero-copy { column-gap: 14px; }
+  .knowledge-shell .kc-hero-icon { width: 48px; height: 48px; font-size: 26px; }
+}

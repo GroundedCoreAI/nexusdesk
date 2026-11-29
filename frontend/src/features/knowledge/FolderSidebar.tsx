@@ -1,6 +1,7 @@
+import { SearchField } from '../../shared/components/SearchField';
 import { useState } from 'react';
-import { Alert, Button, Empty, Input, Skeleton, Tree } from 'antd';
-import { AppstoreOutlined, FolderAddOutlined, FolderOutlined, FolderOpenOutlined, SearchOutlined } from '@ant-design/icons';
+import { Alert, Button, Empty, Skeleton, Tree } from 'antd';
+import { AppstoreOutlined, FolderAddOutlined, FolderOutlined, FolderOpenOutlined } from '@ant-design/icons';
 import type { DataNode } from 'antd/es/tree';
 
 export type KnowledgeFolder = { id: string; name: string; parent_id: string | null };
@@ -34,7 +35,7 @@ export function FolderSidebar({ folders, selected, admin, loading, error, onSele
     }
     return <aside className="knowledge-folders" aria-label="文档目录导航">
         <div className="knowledge-folders-heading"><div><h3>文档目录</h3><span>{folders.length} 个目录</span></div>{admin && <Button type="text" aria-label="新建根目录" title="新建根目录" icon={<FolderAddOutlined />} onClick={() => onCreate()} />}</div>
-        <Input aria-label="搜索目录" placeholder="搜索目录名称" prefix={<SearchOutlined />} allowClear value={query} onChange={e => setQuery(e.target.value)} />
+        <SearchField aria-label="搜索目录" placeholder="搜索目录名称"  allowClear value={query} onChange={e => setQuery(e.target.value)} />
         <button type="button" className={`knowledge-all-documents ${!selected ? 'is-selected' : ''}`} aria-current={!selected ? 'page' : undefined} onClick={() => onSelect()}><AppstoreOutlined /><span>全部文档</span></button>
         <div className="knowledge-folder-tree-heading"><span>{term ? `找到 ${matches.length} 个目录` : '目录结构'}</span><Button size="small" type="text" disabled={!!term || !folders.length} onClick={() => setExpanded((expanded ?? folders.filter(f => !f.parent_id).map(f => f.id)).length ? [] : folders.map(f => f.id))}>{(expanded ?? folders.filter(f => !f.parent_id).map(f => f.id)).length ? '全部收起' : '全部展开'}</Button></div>
         {error ? <Alert type="error" title="目录加载失败" action={<Button size="small" onClick={onRefresh}>重试</Button>} /> : loading && !folders.length ? <Skeleton active paragraph={{ rows: 4 }} title={false} /> : <div className="knowledge-folder-tree">

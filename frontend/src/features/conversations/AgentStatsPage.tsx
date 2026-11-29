@@ -48,11 +48,10 @@ export function AgentStatsPage({ onOpen, onAll }: Props) {
   return (
     <div className="agent-stats-page">
       <Alert error={agents.error || counts.error} />
-      <div className="agent-stats-toolbar">
-        <h2>{t('会话工作台')}</h2>
+      <div className="agent-stats-toolbar workspace-controls">
         <p>{t('选择一个 Agent 进入其会话工作台，下方展示各状态的会话数量。')}</p>
       </div>
-      <button className="agent-stats-all" onClick={onAll}>
+      <button type="button" className="agent-stats-all workspace-choice ui-card-interactive" onClick={onAll}>
         <span>
           <strong>{t('全部会话')}</strong>
           <small>{t('查看所有 Agent 的会话')}</small>
@@ -67,7 +66,7 @@ export function AgentStatsPage({ onOpen, onAll }: Props) {
         {paged.map(({ agent, counts: value }) => (
           <button
             key={value.agent_id || ''}
-            className="agent-stats-card"
+            type="button" className="agent-stats-card workspace-choice ui-card-interactive"
             onClick={() => onOpen(value.agent_id || '')}
             aria-label={t('进入 {{v0}} 会话工作台', { v0: agent?.name || value.name || value.agent_id || '' })}
           >

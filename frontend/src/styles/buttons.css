@@ -1,0 +1,38 @@
+/* A native action defaults to secondary. Navigation and interactive surfaces keep their own paint. */
+button { font: inherit; }
+button:where(:not([class*="ant-"], [role="tab"], [aria-pressed], .workspace-choice)) {
+  min-height: var(--sk-control-height);
+  padding: 6px 12px;
+  border: 1px solid var(--sk-line-strong);
+  border-radius: var(--sk-r-sm);
+  background: var(--sk-card);
+  color: var(--sk-ink-2);
+  font-weight: 500;
+  transition: background-color var(--sk-duration) var(--sk-ease), border-color var(--sk-duration) var(--sk-ease), color var(--sk-duration) var(--sk-ease);
+}
+button:where(:not([class*="ant-"], [role="tab"], [aria-pressed], .workspace-choice):hover:not(:disabled)) {
+  background: var(--sk-card-soft);
+  color: var(--sk-blue-hover);
+  border-color: var(--sk-line-strong);
+}
+button:where(:not([class*="ant-"]):disabled) { cursor: not-allowed; opacity: .55; }
+button:where(.button-primary):not(:disabled) { color: var(--sk-on-accent); background: var(--sk-button-primary); border-color: var(--sk-button-primary); }
+button:where(.button-primary):not(:disabled):where(:hover) { background: var(--sk-button-primary-hover); border-color: var(--sk-button-primary-hover); }
+button:where(.button-primary):not(:disabled):where(:active) { background: var(--sk-button-primary-active); border-color: var(--sk-button-primary-active); }
+button:where(.text-button, .link-button) { color: var(--sk-button-primary); background: transparent; border-color: transparent; min-height: 28px; padding: 4px 8px; }
+button:where(.text-button, .link-button):where(:hover:not(:disabled)) { background: var(--sk-blue-soft); border-color: transparent; }
+button:focus-visible, .ant-btn:focus-visible { outline: 2px solid var(--sk-blue); outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) {
+  button:where(:not([class*="ant-"])), .ant-btn { transition-duration: 0s; }
+}
+button.button-choice {
+  min-height: 32px;
+  padding: 5px 10px;
+  border: 1px solid var(--sk-line);
+  border-radius: var(--sk-r-sm);
+  background: var(--sk-card);
+  color: var(--sk-ink-2);
+}
+button.button-choice:is(:hover,[aria-pressed=true]) { background: var(--sk-blue-soft); border-color: var(--sk-line-strong); color: var(--sk-blue-ink); }
+button.button-danger { color: var(--sk-button-danger); }
+button.button-danger:hover:not(:disabled) { color: var(--sk-button-danger-hover); background: var(--sk-button-danger-fill); }

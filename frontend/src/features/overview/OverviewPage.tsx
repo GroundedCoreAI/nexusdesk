@@ -75,7 +75,7 @@ function smoothPath(values: number[], width: number, height: number, max: number
   return path;
 }
 
-export function OverviewPage() {
+export function OverviewPage({ onAskAssistant }: { onAskAssistant: (text?: string) => void }) {
   const { t } = useTranslation();
   const summary = useResource<Summary>('/observability/summary', 15000);
   const agents = useResource<Agent[]>('/agents', 30000);
@@ -143,7 +143,7 @@ export function OverviewPage() {
 
     <div className="ov-dashboard">
       <div className="ov-main">
-        <section className="ov-panel ov-summary" aria-label={t('overview.summary.title')}>
+        <section className="ui-card-surface ov-panel ov-summary" aria-label={t('overview.summary.title')}>
           <header className="ov-panel-head">
             <h2>{t('overview.summary.title')}</h2>
             <Select
@@ -210,7 +210,7 @@ export function OverviewPage() {
         </section>
 
         <div className="ov-pair">
-          <section className="ov-panel ov-agents" aria-label={t('overview.agents.title')}>
+          <section className="ui-card-surface ov-panel ov-agents" aria-label={t('overview.agents.title')}>
             <header className="ov-panel-head"><h2>{t('overview.agents.title')}</h2></header>
             <div className="ov-agent-row">
               {agentRows.map((agent, index) => <article key={agent.id} className="ov-agent-card">
@@ -229,7 +229,7 @@ export function OverviewPage() {
             </div>
           </section>
 
-          <section className="ov-panel ov-health" aria-label={t('overview.health.title')}>
+          <section className="ui-card-surface ov-panel ov-health" aria-label={t('overview.health.title')}>
             <header className="ov-panel-head">
               <h2>{t('overview.health.title')}</h2>
               <span className="ov-health-badge">{t('overview.health.normal')}</span>
@@ -245,7 +245,7 @@ export function OverviewPage() {
           </section>
         </div>
 
-        <section className="ov-panel ov-shortcuts" aria-label={t('overview.shortcuts.title')}>
+        <section className="ui-card-surface ov-panel ov-shortcuts" aria-label={t('overview.shortcuts.title')}>
           <header className="ov-panel-head"><h2>{t('overview.shortcuts.title')}</h2></header>
           <div className="ov-shortcut-row">
             {DEMO.shortcuts.map(item => <button key={item.key} type="button" className="ov-shortcut">
@@ -261,7 +261,7 @@ export function OverviewPage() {
       </div>
 
       <aside className="ov-side">
-        <section className="ov-panel ov-todo" aria-label={t('overview.todo.title')}>
+        <section className="ui-card-surface ov-panel ov-todo" aria-label={t('overview.todo.title')}>
           <header className="ov-panel-head">
             <h2>{t('overview.todo.title')}<sup>{DEMO.todos.length}</sup></h2>
             <Button type="link" size="small">{t('overview.todo.all')}</Button>
@@ -280,7 +280,7 @@ export function OverviewPage() {
 
         <section className="ov-assistant" aria-label={t('overview.assistant.title')}>
           <header className="ov-assistant-head">
-            <span className="ov-assistant-mark"><ThunderboltOutlined /></span>
+            <img className="ov-assistant-mark" src="/assets/assistant/nexus-mark.png" alt="" />
             <b>{t('overview.assistant.title')}</b>
             <button type="button" className="ov-assistant-min" aria-label={t('overview.assistant.collapse')}><MinusOutlined /></button>
           </header>
@@ -292,9 +292,9 @@ export function OverviewPage() {
               <li>{t('overview.assistant.item3')}</li>
               <li>{t('overview.assistant.item4')}</li>
             </ul>
-            <button type="button" className="ov-assistant-cta">{t('overview.assistant.cta')}</button>
+            <button type="button" className="ov-assistant-cta" onClick={() => onAskAssistant()}>{t('overview.assistant.cta')}</button>
           </div>
-          <form className="ov-assistant-form" onSubmit={event => { event.preventDefault(); setDraft(''); }}>
+          <form className="ov-assistant-form" onSubmit={event => { event.preventDefault(); if (draft.trim()) { onAskAssistant(draft); setDraft(''); } }}>
             <Input variant="borderless" value={draft} onChange={event => setDraft(event.target.value)} placeholder={t('overview.assistant.placeholder')} />
             <Button type="primary" shape="circle" htmlType="submit" icon={<SendOutlined />} aria-label={t('overview.assistant.send')} />
           </form>

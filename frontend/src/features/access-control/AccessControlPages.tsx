@@ -1,3 +1,4 @@
+import { SearchField } from '../../shared/components/SearchField';
 import { useState } from 'react';
 import {
   Alert,
@@ -341,8 +342,8 @@ export function MembersPage() {
           }
         />
       )}
-      <div className="access-toolbar">
-        <Input.Search
+      <div className="access-toolbar workspace-controls ui-filterbar">
+        <SearchField
           className="access-search"
           allowClear
           placeholder={t('搜索姓名、用户名、身份或 ID')}

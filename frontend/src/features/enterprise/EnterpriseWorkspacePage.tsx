@@ -172,7 +172,7 @@ export function EnterpriseWorkspacePage({ onNavigate }: { onNavigate?: (path: st
     </div>
 
     <div className="ep-row-main">
-      <section className="ep-panel ep-overview" aria-label={t('enterprise.overview.title')}>
+      <section className="ui-card-surface ep-panel ep-overview" aria-label={t('enterprise.overview.title')}>
         <header className="ep-panel-head">
           <h2 className="ep-panel-title">{t('enterprise.overview.title')}</h2>
           <Button type="link" size="small" className="ep-link">{t('enterprise.overview.all')}<ArrowRightOutlined /></Button>
@@ -246,7 +246,7 @@ export function EnterpriseWorkspacePage({ onNavigate }: { onNavigate?: (path: st
         </ul>
       </section>
 
-      <section className="ep-panel ep-agents" aria-label={t('enterprise.agents.title')}>
+      <section className="ui-card-surface ep-panel ep-agents" aria-label={t('enterprise.agents.title')}>
           <header className="ep-panel-head">
             <h2 className="ep-panel-title">{t('enterprise.agents.title')}</h2>
             <Button type="link" size="small" className="ep-link">{t('enterprise.agents.viewAll')}<ArrowRightOutlined /></Button>
@@ -272,7 +272,7 @@ export function EnterpriseWorkspacePage({ onNavigate }: { onNavigate?: (path: st
           </div>
         </section>
 
-        <section className="ep-panel ep-shortcuts" aria-label={t('enterprise.shortcuts.title')}>
+        <section className="ui-card-surface ep-panel ep-shortcuts" aria-label={t('enterprise.shortcuts.title')}>
           <header className="ep-panel-head"><h2 className="ep-panel-title">{t('enterprise.shortcuts.title')}</h2></header>
           <div className="ep-shortcut-grid">
             {SHORTCUTS.map(item => (
@@ -292,7 +292,7 @@ export function EnterpriseWorkspacePage({ onNavigate }: { onNavigate?: (path: st
     </div>
 
     <div className="ep-row-bottom">
-      <section className="ep-panel ep-todo" aria-label={t('enterprise.todo.title')}>
+      <section className="ui-card-surface ep-panel ep-todo" aria-label={t('enterprise.todo.title')}>
         <header className="ep-panel-head">
           <h2 className="ep-panel-title">{t('enterprise.todo.title')}</h2>
           <Button type="link" size="small" className="ep-link">{t('enterprise.todo.viewAll')}<ArrowRightOutlined /></Button>
@@ -309,7 +309,7 @@ export function EnterpriseWorkspacePage({ onNavigate }: { onNavigate?: (path: st
         </ul>
       </section>
 
-      <section className="ep-panel ep-health" aria-label={t('enterprise.health.title')}>
+      <section className="ui-card-surface ep-panel ep-health" aria-label={t('enterprise.health.title')}>
         <header className="ep-panel-head">
           <h2 className="ep-panel-title">{t('enterprise.health.title')}</h2>
           <Button type="link" size="small" className="ep-link">{t('enterprise.health.detail')}<ArrowRightOutlined /></Button>
@@ -326,7 +326,7 @@ export function EnterpriseWorkspacePage({ onNavigate }: { onNavigate?: (path: st
         </div>
       </section>
 
-      <section className="ep-panel ep-assistant" aria-label={t('enterprise.assistant.title')}>
+      <section className="ui-card-surface ep-panel ep-assistant" aria-label={t('enterprise.assistant.title')}>
         <header className="ep-panel-head">
           <h2 className="ep-panel-title">{t('enterprise.assistant.title')}</h2>
           <Button type="link" size="small" className="ep-link">{t('enterprise.assistant.more')}<ArrowRightOutlined /></Button>
@@ -370,7 +370,7 @@ export function SpacePlaceholderPage({ kind }: { kind: 'finance' | 'sales' | 'de
   const { t } = useTranslation();
   const meta = PLACEHOLDER_META[kind];
   return <div className="enterprise-page">
-    <section className="ep-panel ep-coming">
+    <section className="ui-card-surface ep-panel ep-coming">
       <span className={`ep-coming-icon tint-${meta.tint}`}>{meta.icon}</span>
       <h1 className="ep-coming-title">{t('enterprise.coming.title {{v0}}', { v0: t(`enterprise.filter.${kind === 'development' ? 'research' : kind}`) })}</h1>
       <p className="ep-coming-desc">{t('enterprise.coming.desc')}</p>

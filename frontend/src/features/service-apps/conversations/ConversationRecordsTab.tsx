@@ -1,3 +1,5 @@
+import { SearchField } from '../../../shared/components/SearchField';
+import { StatusLabel } from '../../../shared/components/StatusLabel';
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import {
     BugOutlined,
@@ -12,7 +14,6 @@ import {
     Button,
     Drawer,
     Empty,
-    Input,
     Select,
     Spin,
     Table,
@@ -44,19 +45,6 @@ import { say } from '../labels';
 import './conversation-records.css';
 
 type StatusFilter = ConversationAnswerStatus | 'all';
-
-const statusColors: Record<string, string> = {
-    completed: 'green',
-    failed: 'red',
-    running: 'processing',
-    queued: 'gold',
-    cancelled: 'default',
-    bot: 'blue',
-    waiting: 'orange',
-    human: 'cyan',
-    closed: 'default',
-    unknown: 'default',
-};
 
 function answerStatusLabel(status: string) {
     if (status === 'completed') return say('已完成');
@@ -355,9 +343,9 @@ export function ConversationRecordsTab({
             width: 105,
             render: (value, conversation) => {
                 const displayStatus = conversation.last_turn_status || value;
-                return <Tag color={statusColors[displayStatus] || 'default'}>
+                return <StatusLabel status={displayStatus}>
                     {answerStatusLabel(displayStatus)}
-                </Tag>;
+                </StatusLabel>;
             },
         },
         {
@@ -531,10 +519,10 @@ export function ConversationRecordsTab({
 
         <section className="sa-conversation-records-panel">
             <div className="sa-conversation-records-toolbar">
-                <Input
+                <SearchField
                     allowClear
                     value={queryInput}
-                    prefix={<SearchOutlined/>}
+
                     placeholder={say('搜索问题、回答、渠道或账号')}
                     onChange={event => setQueryInput(event.target.value)}
                     onPressEnter={search}
@@ -604,9 +592,9 @@ export function ConversationRecordsTab({
             rootClassName="module-service-apps"
             destroyOnHidden
             extra={detail
-                ? <Tag color={statusColors[detail.last_turn_status || detail.status] || 'default'}>
+                ? <StatusLabel status={detail.last_turn_status || detail.status}>
                     {answerStatusLabel(detail.last_turn_status || detail.status)}
-                </Tag>
+                </StatusLabel>
                 : null}
         >
             {detailError && <Alert type="error" showIcon message={detailError}/>}
@@ -761,9 +749,9 @@ export function ConversationRecordsTab({
             rootClassName="module-service-apps"
             destroyOnHidden
             extra={diagnosticTurn
-                ? <Tag color={statusColors[diagnosticTurn.status] || 'default'}>
+                ? <StatusLabel status={diagnosticTurn.status}>
                     {answerStatusLabel(diagnosticTurn.status)}
-                </Tag>
+                </StatusLabel>
                 : null}
         >
             {diagnosticError && <Alert type="error" showIcon message={diagnosticError}/>}
