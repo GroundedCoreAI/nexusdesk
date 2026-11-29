@@ -13,10 +13,12 @@ on:
       - 'docs/**'
       - '**/*.md'
       - 'LICENSE'
-  # PRs always run CI: branch protection requires the backend/frontend checks,
-  # and a workflow skipped by paths-ignore leaves them "waiting for status"
-  # forever (docs-only PRs could never merge). CI runs on the PR merge result
-  # with read-only permissions and no repository secrets, so fork PRs are safe.
+  # PRs always trigger CI: branch protection requires the backend/frontend
+  # checks, and a workflow skipped by paths-ignore leaves them "waiting for
+  # status" forever (docs-only PRs could never merge). Each job instead skips
+  # its expensive steps when a PR does not touch its area (see `changes`).
+  # CI runs on the PR merge result with read-only permissions and no
+  # repository secrets, so fork PRs are safe.
   pull_request:
     branches: [main, integration]
   workflow_dispatch:
@@ -27,6 +29,8 @@ concurrency:
 
 permissions:
   contents: read
+  # Read-only access to list a pull request's changed files for job gating.
+  pull-requests: read
 
 # NOTE: the backend is split into parallel jobs (lint / unit / postgres×2
 # shards) so wall-clock time is the slowest single job instead of the serial
@@ -36,10 +40,61 @@ permissions:
 #   Backend tests (postgres 1/2)
 #   Backend tests (postgres 2/2)
 #   Frontend (i18n + typecheck + build)
+#
+# Pull requests only exercise the suites whose inputs changed. Every job below
+# keeps its name and reports success while skipping its expensive steps for
+# unrelated areas: skipping a matrix job instead would leave its required check
+# "waiting" forever and block the merge. Long-lived branch pushes and manual
+# runs always verify everything.
 jobs:
+  changes:
+    name: Detect changed areas
+    runs-on: ubuntu-latest
+    outputs:
+      backend: ${{ steps.detect.outputs.backend }}
+      frontend: ${{ steps.detect.outputs.frontend }}
+    steps:
+      - name: Detect changed areas
+        id: detect
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT_NAME: ${{ github.event_name }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          # Only pull requests gate work by area; long-lived branch pushes and
+          # manual runs must always verify both sides before the test-server
+          # deploy in deploy.yml.
+          if [[ "$EVENT_NAME" != "pull_request" ]]; then
+            backend=true
+            frontend=true
+          else
+            if files=$(gh api "repos/$REPO/pulls/$PR_NUMBER/files" \
+                          --paginate --jq '.[].filename' 2>/dev/null); then
+              backend=false
+              frontend=false
+              if printf '%s\n' "$files" | grep -Eq '^(backend/|scripts/|\.github/workflows/ci\.yml)'; then
+                backend=true
+              fi
+              if printf '%s\n' "$files" | grep -Eq '^(frontend/|sdk/javascript/|\.github/workflows/ci\.yml)'; then
+                frontend=true
+              fi
+            else
+              # Fail safe: if the changed-file lookup breaks, run everything.
+              echo "::warning::Could not list changed files; running all jobs."
+              backend=true
+              frontend=true
+            fi
+          fi
+          echo "backend=$backend" >> "$GITHUB_OUTPUT"
+          echo "frontend=$frontend" >> "$GITHUB_OUTPUT"
+          echo "changed areas: backend=$backend frontend=$frontend"
+
   backend-lint:
     name: Backend lint (ruff + architecture)
     runs-on: ubuntu-latest
+    needs: changes
 
     steps:
       - uses: actions/checkout@v4
@@ -109,6 +164,7 @@ jobs:
           echo "No forbidden co-author attribution found."
 
       - name: Install uv
+        if: needs.changes.outputs.backend == 'true' || github.event_name != 'pull_request'
         uses: astral-sh/setup-uv@v5
         with:
           # Pinned to match the version used by the Dockerfile.
@@ -117,20 +173,24 @@ jobs:
           cache-dependency-glob: backend/uv.lock
 
       - name: Install Python dependencies
+        if: needs.changes.outputs.backend == 'true' || github.event_name != 'pull_request'
         working-directory: backend
         # Includes the dev group (pytest, pytest-asyncio, ruff, httpx).
         run: uv sync --frozen
 
       - name: Lint
+        if: needs.changes.outputs.backend == 'true' || github.event_name != 'pull_request'
         working-directory: backend
         run: uv run ruff check .
 
       - name: Architecture gates
+        if: needs.changes.outputs.backend == 'true' || github.event_name != 'pull_request'
         run: uv run --directory backend python "$GITHUB_WORKSPACE/scripts/check_architecture.py"
 
   backend-test-unit:
     name: Backend tests (unit)
     runs-on: ubuntu-latest
+    needs: changes
 
     env:
       AGENT_ENVIRONMENT: development
@@ -141,6 +201,7 @@ jobs:
       - uses: actions/checkout@v4
 
       - name: Install uv
+        if: needs.changes.outputs.backend == 'true' || github.event_name != 'pull_request'
         uses: astral-sh/setup-uv@v5
         with:
           version: "0.7.21"
@@ -148,10 +209,12 @@ jobs:
           cache-dependency-glob: backend/uv.lock
 
       - name: Install Python dependencies
+        if: needs.changes.outputs.backend == 'true' || github.event_name != 'pull_request'
         working-directory: backend
         run: uv sync --frozen
 
       - name: Test
+        if: needs.changes.outputs.backend == 'true' || github.event_name != 'pull_request'
         working-directory: backend
         run: uv run pytest -q -m "not postgres"
 
@@ -161,6 +224,7 @@ jobs:
     # use randomly named disposable databases and are shard-safe as well.
     name: Backend tests (postgres ${{ matrix.group }}/${{ strategy.job-total }})
     runs-on: ubuntu-latest
+    needs: changes
     strategy:
       fail-fast: false
       matrix:
@@ -195,6 +259,7 @@ jobs:
       - uses: actions/checkout@v4
 
       - name: Install uv
+        if: needs.changes.outputs.backend == 'true' || github.event_name != 'pull_request'
         uses: astral-sh/setup-uv@v5
         with:
           # Pinned to match the version used by the Dockerfile.
@@ -203,27 +268,32 @@ jobs:
           cache-dependency-glob: backend/uv.lock
 
       - name: Install Python dependencies
+        if: needs.changes.outputs.backend == 'true' || github.event_name != 'pull_request'
         working-directory: backend
         # Includes the dev group (pytest, pytest-asyncio, ruff, httpx).
         run: uv sync --frozen
 
       - name: Migrate the test database
+        if: needs.changes.outputs.backend == 'true' || github.event_name != 'pull_request'
         working-directory: backend
         # Required before pytest: the database fixtures expect a migrated schema.
         run: uv run alembic upgrade head
 
       - name: Test
+        if: needs.changes.outputs.backend == 'true' || github.event_name != 'pull_request'
         working-directory: backend
         run: uv run pytest -q -m postgres --splits 2 --group ${{ matrix.group }}
 
   frontend:
     name: Frontend (i18n + typecheck + build)
     runs-on: ubuntu-latest
+    needs: changes
 
     steps:
       - uses: actions/checkout@v4
 
       - name: Install Node
+        if: needs.changes.outputs.frontend == 'true' || github.event_name != 'pull_request'
         uses: actions/setup-node@v4
         with:
           node-version: "22"
@@ -231,13 +301,16 @@ jobs:
           cache-dependency-path: frontend/package-lock.json
 
       - name: Install dependencies
+        if: needs.changes.outputs.frontend == 'true' || github.event_name != 'pull_request'
         working-directory: frontend
         run: npm ci
 
       - name: Check locale files
+        if: needs.changes.outputs.frontend == 'true' || github.event_name != 'pull_request'
         working-directory: frontend
         run: npm run check:i18n
 
       - name: Typecheck and build
+        if: needs.changes.outputs.frontend == 'true' || github.event_name != 'pull_request'
         working-directory: frontend
         run: npm run build
