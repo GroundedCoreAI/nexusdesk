@@ -321,7 +321,7 @@ async def preview_task_result(
 
 
 # --- Knowledge Center (migration 0081); appended only, existing lines untouched ---
-from .center import (  # noqa: E402
+from .center import (
     ApplicationInput,
     ApplicationTestInput,
     ApplicationUpdateInput,
