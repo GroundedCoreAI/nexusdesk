@@ -38,7 +38,7 @@ langgraph-prebuilt==1.1.0
 langgraph-sdk==0.4.6
 langsmith==0.13.0
 lxml==6.1.3
-mako==1.4.1
+mako==1.4.2
 markupsafe==3.0.3
 openai==3.16.2
 openpyxl==3.1.5
