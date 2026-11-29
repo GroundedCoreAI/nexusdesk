@@ -117,7 +117,7 @@ export function ExtensionsPage() {
                     spellCheck={false}
                 />
                 <div className="row-actions">
-                    <button onClick={() => void saveConfig()} disabled={action.busy}>{t('保存配置')}</button>
+                    <button type="button" className="button-primary" onClick={() => void saveConfig()} disabled={action.busy}>{t('保存配置')}</button>
                     <button onClick={() => setDraft(configText(config.data))} disabled={action.busy}>{t('重置')}</button>
                 </div>
             </Panel>

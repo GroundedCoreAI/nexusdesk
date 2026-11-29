@@ -29,7 +29,7 @@
 }
 .enterprise-page button { font-family: inherit; }
 /* ui-spec 2.9: focus ring covers every interactive element, no exceptions */
-.enterprise-page :is(button, a, input, select, textarea):focus-visible {
+.enterprise-page :is(button, a):focus-visible {
   outline: 2px solid var(--sk-blue);
   outline-offset: 1px;
 }

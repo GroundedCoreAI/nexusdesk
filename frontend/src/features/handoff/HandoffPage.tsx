@@ -1,3 +1,5 @@
+import { SearchField } from '../../shared/components/SearchField';
+import { StatusLabel } from '../../shared/components/StatusLabel';
 import { useEffect, useMemo, useState } from 'react';
 import { Button, Input, Spin } from 'antd';
 import {
@@ -5,7 +7,6 @@ import {
   CustomerServiceOutlined,
   MessageOutlined,
   ReloadOutlined,
-  SearchOutlined,
   UserOutlined,
   WarningOutlined,
 } from '@ant-design/icons';
@@ -253,7 +254,7 @@ export function HandoffPage() {
 
     <div className="handoff-shell">
       <aside className="handoff-queue" aria-label={t('人工服务队列')}>
-        <div className="handoff-queue-tools">
+        <div className="handoff-queue-tools workspace-controls">
           <div className="handoff-queue-topline">
             <strong>{t('处理队列')}</strong>
             <span className="handoff-live"><i aria-hidden />{t('状态自动刷新')}</span>
@@ -266,7 +267,7 @@ export function HandoffPage() {
               onClick={refreshAll}
             />
           </div>
-          <div className="handoff-filters" role="group" aria-label={t('状态')}>
+          <div className="handoff-filters ui-filter-options" role="group" aria-label={t('状态')}>
             {filters.map(item => {
               const count = item.key === 'all'
                 ? allRows.length
@@ -276,7 +277,7 @@ export function HandoffPage() {
               return <button
                 type="button"
                 key={item.key}
-                className={`handoff-filter ${filter === item.key ? 'is-active' : ''}`}
+                className={`handoff-filter workspace-choice ${filter === item.key ? 'is-active' : ''}`}
                 aria-pressed={filter === item.key}
                 onClick={() => setFilter(item.key)}
               >
@@ -285,10 +286,10 @@ export function HandoffPage() {
               </button>;
             })}
           </div>
-          <Input
+          <SearchField
             allowClear
             className="handoff-search"
-            prefix={<SearchOutlined aria-hidden />}
+
             value={query}
             maxLength={120}
             placeholder={t('搜索交接编号或原因')}
@@ -311,13 +312,13 @@ export function HandoffPage() {
           {filteredRows.map(row => <button
             type="button"
             key={row.id}
-            className={`handoff-card ${selectedId === row.id ? 'is-selected' : ''}`}
+            className={`handoff-card workspace-choice ui-card-interactive ${selectedId === row.id ? 'is-selected' : ''}`}
             aria-pressed={selectedId === row.id}
             onClick={() => setSelectedId(row.id)}
           >
             <span className="handoff-card-top">
               <strong className="mono">{row.external_id || row.conversation_id.slice(0, 12)}</strong>
-              <Badge value={handoffStatusLabel(row.status)} />
+              <StatusLabel status={row.status} tone={row.status === 'closed' ? 'success' : undefined}>{handoffStatusLabel(row.status)}</StatusLabel>
             </span>
             <span className="handoff-card-reason">{row.reason || t('暂无描述')}</span>
             <span className="handoff-card-meta">
@@ -344,7 +345,7 @@ export function HandoffPage() {
               <p>{selected.reason || t('暂无描述')}</p>
             </div>
             <div className="handoff-detail-status">
-              <Badge value={handoffStatusLabel(selected.status)} />
+              <StatusLabel status={selected.status} tone={selected.status === 'closed' ? 'success' : undefined}>{handoffStatusLabel(selected.status)}</StatusLabel>
               <span>{queueDuration(selected, now)}</span>
             </div>
           </div>
@@ -422,7 +423,7 @@ export function HandoffPage() {
                 </dl>
 
                 <div className="handoff-context-grid">
-                  <div className="handoff-context-card">
+                  <div className="handoff-context-card workspace-detail-block">
                     <div className="handoff-context-title">
                       <h5>{t('业务事实')}</h5>
                     </div>
@@ -437,7 +438,7 @@ export function HandoffPage() {
                       </div>)}
                     </dl>}
                   </div>
-                  <div className="handoff-context-card">
+                  <div className="handoff-context-card workspace-detail-block">
                     <div className="handoff-context-title">
                       <h5>{t('用户决策')}</h5>
                     </div>
@@ -517,7 +518,7 @@ export function HandoffPage() {
 
               {conversation && <>
                 <div className="handoff-context-grid">
-                  <div className="handoff-context-card">
+                  <div className="handoff-context-card workspace-detail-block">
                     <div className="handoff-context-title">
                       <UserOutlined aria-hidden />
                       <h5>{t('客户信息')}</h5>
@@ -529,7 +530,7 @@ export function HandoffPage() {
                       <div><dt>{t('会话模式')}</dt><dd>{modeLabel(conversation.mode)}</dd></div>
                     </dl>
                   </div>
-                  <div className="handoff-context-card">
+                  <div className="handoff-context-card workspace-detail-block">
                     <div className="handoff-context-title">
                       <CustomerServiceOutlined aria-hidden />
                       <h5>{t('业务上下文')}</h5>

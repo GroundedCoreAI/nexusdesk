@@ -1,6 +1,7 @@
+import { SearchField } from '../../shared/components/SearchField';
 import { useState } from 'react';
-import { Alert, Button, Empty, Input, Select, Table, Tag, Typography } from 'antd';
-import { ReloadOutlined, SearchOutlined } from '@ant-design/icons';
+import { Alert, Button, Empty, Select, Table, Tag, Typography } from 'antd';
+import { ReloadOutlined } from '@ant-design/icons';
 import type { SorterResult } from 'antd/es/table/interface';
 import { t, errorText } from '../../i18n';
 import type { MemoryCustomer, MemoryCustomerPage } from '../../shared/api/client';
@@ -38,10 +39,10 @@ export function CustomerList({ onOpen }: Props) {
   return (
     <>
       {rows.error && <Alert type="error" showIcon title={t('客户列表加载失败')} description={errorText(rows.error)} action={<Button onClick={rows.refresh}>{t('重试')}</Button>} />}
-      <div className="memory-toolbar">
-        <Input.Search
+      <div className="memory-toolbar workspace-controls ui-filterbar">
+        <SearchField
           className="memory-search"
-          prefix={<SearchOutlined />}
+
           aria-label={t('搜索客户标识')}
           placeholder={t('按 external_key 搜索客户')}
           allowClear

@@ -1,3 +1,4 @@
+import { SearchField } from '../../../shared/components/SearchField';
 import { useEffect, useState } from 'react';
 import {
     DeleteOutlined,
@@ -10,7 +11,6 @@ import {
 import {
     Alert,
     Button,
-    Input,
     Popconfirm,
     Space,
     Switch,
@@ -345,7 +345,7 @@ export function SkillsTab({
                     </p>}
                 </div>
                 <Space>
-                    <Input
+                    <SearchField
                         allowClear
                         aria-label={say('搜索名称')}
                         value={query}

@@ -286,3 +286,16 @@
         grid-column: auto;
     }
 }
+.knowledge-shell .kcb-review > .kcb-toolbar,
+.knowledge-shell .kcb-analytics > .kcb-toolbar {
+  padding: 14px 16px;
+  border: 1px solid var(--sk-line);
+  border-radius: 10px;
+  background: var(--sk-card);
+}
+.knowledge-shell .kcb-metric, .knowledge-shell .kcb-pending-card {
+  background: linear-gradient(125deg, var(--sk-card), var(--sk-card-soft));
+}
+.knowledge-shell .kcb-metric-value { color: var(--sk-blue); }
+.knowledge-shell .kcb-usage-track { background: var(--sk-blue-soft); }
+.knowledge-shell .kcb-usage-bar { background: linear-gradient(90deg, #3477f0, #65c7f7); }

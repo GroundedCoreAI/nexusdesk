@@ -1,3 +1,6 @@
+import { SystemAssistant, type AssistantRequest } from './SystemAssistant';
+import '../styles/console-frame.css';
+import '../styles/workspace-surfaces.css';
 import {AuthBoundary} from '../features/auth/AuthBoundary';
 import {AccountMenu} from '../features/auth/AccountMenu';
 import { NotificationButton } from '../features/notifications/NotificationButton';
@@ -5,8 +8,8 @@ import { useTranslation } from 'react-i18next';
 import { LanguageSelector } from '../i18n/LanguageSelector';
 import { t } from '../i18n/index';
 import { lazy, Suspense, useState, useRef, useEffect, type ReactNode } from 'react';
-import { Layout, Button, Avatar, Tag, Spin, Grid } from 'antd';
-import { DownOutlined, MenuFoldOutlined, MenuUnfoldOutlined, SearchOutlined } from '@ant-design/icons';
+import { Alert as AntAlert, Layout, Button, Avatar, Tag, Spin, Grid } from 'antd';
+import { DownOutlined, MenuFoldOutlined, MenuUnfoldOutlined } from '@ant-design/icons';
 import { type CapabilityObservability, setToken, token } from '../shared/api/client';
 import { Alert, Empty, Field, Panel, Role, useResource } from '../shared/components/ui';
 import type { UiExtensionManifest, UiNavigationItem } from '../contracts';
@@ -25,10 +28,11 @@ import { WorkbenchSso } from '../features/open-platform/SsoLogin';
 import { StaffPanel } from '../features/handoff/StaffPanel';
 import { ExtensionsPage } from '../features/extensions/ExtensionsPage';
 import { SampleOperationsPage } from '../features/extensions/SampleOperationsPage';
-import { useHashRouter, type KnowledgeSection, type ModelSection } from './hashRouter';
+import { knowledgeCreatePath, knowledgeLibraryPrefix, useHashRouter, type KnowledgeSection, type ModelSection } from './hashRouter';
 import { ModelsPage } from '../features/models/ModelsPage';
 import { MembersPage, RolesPage, SecurityPage } from '../features/access-control/AccessControlPages';
-import { ConsoleSidebar, type SpaceId } from './ConsoleSidebar';
+import { ConsoleSidebar, getConsoleSections, type SpaceId } from './ConsoleSidebar';
+import { ConsoleSearch, type ConsoleSearchItem } from './ConsoleSearch';
 const OpenPlatformPage = lazy(() => import('../features/open-platform/OpenPlatformPage').then(module => ({ default: module.OpenPlatformPage })));
 const sections = () => ([['overview', t("平台总览")], ['enterprise', t("企业总工作台")], ['finance', t("AI 财务运营")], ['sales', t("AI 销售")], ['development', t("AI 研发")], ['conversations', t("会话工作台")], ['service-apps', t("服务应用")], ['agents', t("Agent 管理")], ['models', t("模型网关")], ['knowledge', t("知识库")], ['tools', t("工具目录")], ['skills', t("Skill 能力库")], ['handoff', t("人工协同")], ['tickets', t("服务工单")], ['memory', t("客户管理")], ['open-platform', t("开放平台")], ['evaluation', t("质量大盘")], ['observability', t("运行与审计")], ['access', t("访问与策略")], ['members', t("成员管理")], ['roles', t("角色与权限")], ['security', t("会话与安全")], ['extensions', t("插件平台")]] as const);
 type Page = ReturnType<typeof sections>[number][0] | 'approvals';
@@ -83,6 +87,7 @@ function Shell({ reset }: {
     const screens = Grid.useBreakpoint();
     const mobile = !screens.lg;
     const [collapsed, setCollapsed] = useState(() => window.innerWidth < 992);
+    const [assistantRequest, setAssistantRequest] = useState<AssistantRequest>();
     const [agentWorkspace, setAgentWorkspace] = useState(false);
     const previousCollapsed = useRef(false);
     function navigate(next: Page, entry: 'models' | 'profiles' = 'models') {
@@ -131,7 +136,7 @@ function Shell({ reset }: {
         return [{ ...item, extensionId: manifest.extensionId, feature: route.feature }];
     }));
     const extensionLabels = new Map(extensionNavigation.map(item => [item.id, t(item.labelKey)]));
-    const labelFor = (id: Page) => sections().find(item => item[0] === id)?.[1] || extensionLabels.get(id) || id;
+    const labelFor = (id: string) => sections().find(item => item[0] === id)?.[1] || extensionLabels.get(id) || id;
     const extensionGroups = Array.from(extensionNavigation.reduce((groups, item) => {
         const ids = groups.get(item.group) || [];
         ids.push(item.id as Page);
@@ -141,15 +146,41 @@ function Shell({ reset }: {
         title: group === 'approval' ? t('审批工作') : group,
         ids,
     }));
-  const pages: Partial<Record<Page, ReactNode>> = { enterprise: <EnterpriseWorkspacePage />, finance: <SpacePlaceholderPage kind="finance" />, sales: <SpacePlaceholderPage kind="sales" />, development: <SpacePlaceholderPage kind="development" />, 'service-apps': <ServiceAppsPage route={router.path} onNavigate={router.navigate}/>, 'open-platform': <OpenPlatformPage route={router.path} onNavigate={router.navigate}/>, models: <ModelsPage routeSection={router.path.split('/')[2] as ModelSection} onNavigate={section => router.navigate(`/models/${section}`)}/>, overview: <OverviewPage />, conversations: <ConversationsPage route={router.path} onNavigate={router.navigate} />, agents: <AgentsPage route={router.path} onNavigate={router.navigate} onConfigureModels={() => navigate('models', 'profiles')} onWorkspaceChange={workspaceChanged} onGuardChange={guard => { leaveGuard.current = guard; }}/>, knowledge: <KnowledgePage routeSection={router.path.split('/')[2] as KnowledgeSection} onNavigate={section => router.navigate(`/knowledge/${section}`)} />, skills: <SkillsPage route={router.path} onNavigate={router.navigate} onGuardChange={guard => { leaveGuard.current = guard; }} />, tools: <ToolsPage route={router.path} onNavigate={router.navigate}/>, handoff: <HandoffPage />, tickets: <TicketsPage />, memory: <MemoryPage route={router.path} onNavigate={router.navigate} />, evaluation: <QualityPage onNavigate={router.navigate} />, observability: <ObservabilityPage />, access: <><Access onChange={reset}/><StaffPanel /></>, members: <MembersPage />, roles: <RolesPage />, security: <SecurityPage />, extensions: <ExtensionsPage /> };
+  const pages: Partial<Record<Page, ReactNode>> = { enterprise: <EnterpriseWorkspacePage />, finance: <SpacePlaceholderPage kind="finance" />, sales: <SpacePlaceholderPage kind="sales" />, development: <SpacePlaceholderPage kind="development" />, 'service-apps': <ServiceAppsPage route={router.path} onNavigate={router.navigate}/>, 'open-platform': <OpenPlatformPage route={router.path} onNavigate={router.navigate}/>, models: <ModelsPage routeSection={router.path.split('/')[2] as ModelSection} onNavigate={section => router.navigate(`/models/${section}`)}/>, overview: <OverviewPage onAskAssistant={text => setAssistantRequest({ text })} />, conversations: <ConversationsPage route={router.path} onNavigate={router.navigate} />, agents: <AgentsPage route={router.path} onNavigate={router.navigate} onConfigureModels={() => navigate('models', 'profiles')} onWorkspaceChange={workspaceChanged} onGuardChange={guard => { leaveGuard.current = guard; }}/>, knowledge: <KnowledgePage routeSection={router.path.split('/')[2] as KnowledgeSection} libraryId={router.path.startsWith(knowledgeLibraryPrefix) ? router.path.slice(knowledgeLibraryPrefix.length).split('/')[0] : undefined} importing={router.path.endsWith('/import')} onLibrary={(id, importing) => router.navigate(knowledgeLibraryPrefix + id + (importing ? '/import' : ''))} creating={router.path === knowledgeCreatePath} onCreate={() => router.navigate(knowledgeCreatePath)} onNavigate={section => router.navigate(`/knowledge/${section}`)} />, skills: <SkillsPage route={router.path} onNavigate={router.navigate} onGuardChange={guard => { leaveGuard.current = guard; }} />, tools: <ToolsPage route={router.path} onNavigate={router.navigate}/>, handoff: <HandoffPage />, tickets: <TicketsPage />, memory: <MemoryPage route={router.path} onNavigate={router.navigate} />, evaluation: <QualityPage onNavigate={router.navigate} />, observability: <ObservabilityPage />, access: <><Access onChange={reset}/><StaffPanel /></>, members: <MembersPage />, roles: <RolesPage />, security: <SecurityPage />, extensions: <ExtensionsPage /> };
     const extensionPage = extensionNavigation.find(item => item.id === page);
     const pageContent = extensionPage ? uiFeatureRenderers[extensionPage.feature]?.() : pages[page];
     const serviceAppsShell = page === 'service-apps';
     // The immersive shells (skills / workspace pages) share one chrome theme.
     const workspaceShell = ['overview', 'enterprise', 'finance', 'sales', 'development'].includes(page);
     const serviceApplicationWorkspace = page === 'service-apps' && /^\/service-apps\/(?!standards(?:\/|$))[a-z0-9-]+(?:\/(?:overview|agent|experience|skills|rules|conversations|release))?$/.test(router.path);
+    const searchItems = new Map<string, ConsoleSearchItem>();
+    for (const targetSpace of [space, 'customer-service'] as const) {
+      for (const section of getConsoleSections({ role, space: targetSpace, extensionGroups, labelFor })) {
+        for (const entry of section.items) {
+          const leaves = entry.children ?? [entry];
+          for (const leaf of leaves) {
+            if (!leaf.planned && !searchItems.has(leaf.id)) {
+              searchItems.set(leaf.id, { id: leaf.id, label: leaf.label, icon: leaf.icon,
+                group: entry.children ? entry.label : section.title, alias: labelFor(leaf.id) });
+            }
+          }
+        }
+      }
+    }
+    const searchHeader = workspaceShell || ['skills', 'models', 'tools', 'agents', 'knowledge'].includes(page);
+    const headerDescription = {
+      memory: t("查看客户档案与记忆，处理待确认的写入。"),
+      tickets: t("跟进每一个问题，记录每一次处理。"),
+      evaluation: t("跨 Agent 查看评测通过率、待复核队列与回归。"),
+      members: t("管理组织成员、角色和访问状态。"),
+      roles: t("查看固定角色的权限范围。"),
+      security: t("管理当前账号的登录会话和访问安全。"),
+      extensions: t("管理插件生命周期、配置版本和运行状态。"),
+      approvals: t("处理待审批请求，查看决策记录。"),
+    } as Partial<Record<Page, string>>;
+    const illustratedAvatar = page === 'skills' || workspaceShell;
     return <Role.Provider value={role}><Layout className={`console-layout ${page === 'agents' ? 'agents-shell' : page === 'tools' ? 'tools-shell' : page === 'open-platform' ? 'open-platform-shell' : ''} ${page === 'skills' ? 'skills-shell' : ''} ${page === 'models' ? 'models-shell' : ''} ${page === 'knowledge' ? 'knowledge-shell' : ''} ${workspaceShell ? 'overview-shell' : ''} ${page === 'enterprise' ? 'enterprise-shell' : ''} ${serviceAppsShell ? 'service-apps-shell' : ''} ${serviceApplicationWorkspace ? 'service-app-workspace' : ''} ${agentWorkspace ? 'agent-focus' : ''}`}>
-    {mobile && !collapsed && !agentWorkspace && <button type="button" className="console-sidebar-mask" aria-label={t("收起导航")} onClick={() => setCollapsed(true)}/>}
+    {mobile && !collapsed && <button type="button" className="console-sidebar-mask" aria-label={t("收起导航")} onClick={() => setCollapsed(true)}/>}
     <Layout.Sider className="console-sider" theme="dark" width={184} collapsedWidth={mobile ? 0 : 72} collapsed={collapsed} breakpoint="lg" onBreakpoint={setCollapsed} trigger={null}>
       <ConsoleSidebar
         page={page}
@@ -158,32 +189,49 @@ function Shell({ reset }: {
         mobile={mobile}
         space={space}
         extensionGroups={extensionGroups}
-        labelFor={id => labelFor(id as Page)}
+        labelFor={labelFor}
         onNavigate={id => navigate(id as Page)}
         onSpaceSelect={selectSpace}
         onCollapsedChange={setCollapsed}
       />
-    </Layout.Sider><Layout className="console-body"><Layout.Header className="console-header">
-    {page === 'service-apps'
-      ? <Button className="service-apps-nav-toggle" type="text" aria-label={collapsed ? t("展开导航") : t("收起导航")} icon={collapsed ? <MenuUnfoldOutlined /> : <MenuFoldOutlined />} onClick={() => setCollapsed(!collapsed)}/>
-      : workspaceShell
-        ? <div className="ov-header-leading"><Button type="text" aria-label={collapsed ? t("展开导航") : t("收起导航")} icon={collapsed ? <MenuUnfoldOutlined /> : <MenuFoldOutlined />} onClick={() => setCollapsed(!collapsed)}/><div className="ov-global-search"><SearchOutlined /><span>{t("搜索功能、智能体、任务…")}</span><kbd>Ctrl + K</kbd></div></div>
-      : page === 'skills'
-        ? <div className="skills-header-leading"><Button type="text" aria-label={collapsed ? t("展开导航") : t("收起导航")} icon={collapsed ? <MenuUnfoldOutlined /> : <MenuFoldOutlined />} onClick={() => setCollapsed(!collapsed)}/><div className="skills-global-search"><SearchOutlined /><span>{t("搜索功能、智能体、任务…")}</span><kbd>Ctrl + K</kbd></div></div>
-        : page === 'models'
-          ? <div className="models-header-leading"><Button type="text" aria-label={collapsed ? t("展开导航") : t("收起导航")} icon={collapsed ? <MenuUnfoldOutlined /> : <MenuFoldOutlined />} onClick={() => setCollapsed(!collapsed)}/><div className="console-global-search"><SearchOutlined /><span>{t("搜索功能、智能体、任务…")}</span><kbd>Ctrl + K</kbd></div></div>
-        : page === 'agents'
-          ? <div className="agents-header-leading"><Button type="text" aria-label={collapsed ? t("展开导航") : t("收起导航")} icon={collapsed ? <MenuUnfoldOutlined /> : <MenuFoldOutlined />} onClick={() => setCollapsed(!collapsed)}/><div className="console-global-search"><SearchOutlined /><span>{t("搜索功能、智能体、任务…")}</span><kbd>Ctrl + K</kbd></div></div>
-        : page === 'knowledge'
-          ? <div className="knowledge-header-leading"><Button type="text" aria-label={collapsed ? t("展开导航") : t("收起导航")} icon={collapsed ? <MenuUnfoldOutlined /> : <MenuFoldOutlined />} onClick={() => setCollapsed(!collapsed)}/><div className="console-global-search"><SearchOutlined /><span>{t("搜索功能、智能体、任务…")}</span><kbd>Ctrl + K</kbd></div></div>
-        : <div className="console-heading"><Button type="text" aria-label={collapsed ? t("展开导航") : t("收起导航")} icon={collapsed ? <MenuUnfoldOutlined /> : <MenuFoldOutlined />} onClick={() => setCollapsed(!collapsed)}/><div><h1>{labelFor(page)}</h1><p className="page-description">{page === 'memory' ? t("查看客户档案与记忆，处理待确认的写入。") : page === 'tickets' ? t("跟进每一个问题，记录每一次处理。") : page === 'evaluation' ? t("跨 Agent 查看评测通过率、待复核队列与回归。") : page === 'members' ? t("管理组织成员、角色和访问状态。") : page === 'roles' ? t("查看固定角色的权限范围。") : page === 'security' ? t("管理当前账号的登录会话和访问安全。") : page === 'extensions' ? t("管理插件生命周期、配置版本和运行状态。") : page === 'approvals' ? t("处理待审批请求，查看决策记录。") : t("管理服务配置与协作，让客户问题得到持续跟进。")}</p></div></div>}
-    <div className="console-header-actions">{!workspaceShell && <LanguageSelector />}<NotificationButton onNavigate={path => router.navigate(path)} /><AccountMenu access={() => navigate('access')}>{page === 'skills'
-      ? <Button type="text" className="skills-account" aria-label={t("账户菜单")}><Avatar size={44} src="/assets/skills/header-avatar.png" /><span>{accountLabel}</span><DownOutlined /></Button>
-      : workspaceShell
-        ? <Button type="text" className="ov-account" aria-label={t("账户菜单")}><Avatar size={44} src="/assets/skills/header-avatar.png" /><span>{accountLabel}</span><DownOutlined /></Button>
-        : <Button type="text" aria-label={t("账户菜单")}><Avatar size="small">{role[0].toUpperCase()}</Avatar>{accountLabel}<Tag>{role}</Tag></Button>}</AccountMenu></div>
-  </Layout.Header>
-    <Layout.Content className="console-content">{me.error && page !== 'access' && <div role="alert" className="alert error">{t("无法连接后端或读取权限：")}{me.error} <Button onClick={() => me.refresh()}>{t("重试")}</Button> <Button onClick={() => navigate('access')}>{t("设置凭据")}</Button></div>}{uiExtensions.error && <div role="alert" className="alert error">{t("无法加载 UI 扩展：")}{uiExtensions.error}</div>}{capabilities.error && <div role="alert" className="alert error">{t("无法加载扩展能力状态：")}{capabilities.error}</div>}<div className={`page module-page module-${page}`} key={page}><Suspense fallback={<Spin tip={t("正在加载页面")}><div style={{ minHeight: 160 }}/></Spin>}>{pageContent || <Empty>{t("扩展页面不可用")}</Empty>}</Suspense></div></Layout.Content>
-  </Layout></Layout></Role.Provider>;
+    </Layout.Sider><Layout className="console-body"><Layout.Header className="console-header console-frame-header">
+      <div className="console-frame-leading">
+        <Button type="text" className="console-frame-toggle" aria-label={collapsed ? t("展开导航") : t("收起导航")}
+          aria-expanded={!collapsed} icon={collapsed ? <MenuUnfoldOutlined /> : <MenuFoldOutlined />}
+          onClick={() => setCollapsed(!collapsed)} />
+        {!searchHeader && !serviceAppsShell && <div className="console-frame-title"><h1>{labelFor(page)}</h1>
+          {headerDescription[page] && <p>{headerDescription[page]}</p>}
+        </div>}
+        <ConsoleSearch items={[...searchItems.values()]} onNavigate={id => navigate(id as Page)} />
+      </div>
+      <div className="console-header-actions console-frame-actions">
+        {!workspaceShell && <LanguageSelector />}
+        <NotificationButton onNavigate={path => router.navigate(path)} />
+        <AccountMenu access={() => navigate('access')}>
+          <Button type="text" className="console-frame-account" aria-label={t("账户菜单")}>
+            <Avatar size={30} src={illustratedAvatar ? "/assets/skills/header-avatar.png" : undefined}>{role[0].toUpperCase()}</Avatar>
+            <span>{accountLabel}</span>
+            {illustratedAvatar ? <DownOutlined /> : <Tag>{role}</Tag>}
+          </Button>
+        </AccountMenu>
+      </div>
+    </Layout.Header>
+    <Layout.Content className={`console-content${agentWorkspace || serviceApplicationWorkspace ? '' : ' console-frame-content'}`}>
+      {(me.error && page !== 'access' || uiExtensions.error || capabilities.error) && <div className="console-frame-feedback">
+        {me.error && page !== 'access' && <AntAlert type="error" showIcon title={t("无法连接后端或读取权限：")} description={me.error}
+          action={<div className="console-frame-feedback-actions"><Button size="small" onClick={() => me.refresh()}>{t("重试")}</Button>
+            <Button size="small" onClick={() => navigate('access')}>{t("设置凭据")}</Button></div>} />}
+        {uiExtensions.error && <AntAlert type="error" showIcon title={t("无法加载 UI 扩展：")} description={uiExtensions.error}
+          action={<Button size="small" onClick={uiExtensions.refresh}>{t("重试")}</Button>} />}
+        {capabilities.error && <AntAlert type="error" showIcon title={t("无法加载扩展能力状态：")} description={capabilities.error}
+          action={<Button size="small" onClick={capabilities.refresh}>{t("重试")}</Button>} />}
+      </div>}
+      <div className={`page module-page module-${page}`} key={page}>
+        <Suspense fallback={<div className="console-frame-state" role="status"><Spin /><span>{t("正在加载页面")}</span></div>}>
+          {pageContent || <div className="console-frame-state"><Empty>{t("扩展页面不可用")}</Empty></div>}
+        </Suspense>
+      </div>
+    </Layout.Content>
+  </Layout></Layout><SystemAssistant page={page} request={assistantRequest} onNavigate={router.navigate} /></Role.Provider>;
 }
 export function App() { useTranslation(); const [revision, setRevision] = useState(0); return <AuthBoundary key={revision}><Shell reset={() => setRevision(v => v + 1)}/></AuthBoundary>; }

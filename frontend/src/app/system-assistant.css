@@ -1,0 +1,39 @@
+.system-assistant { --assistant-inset: 18px; --assistant-trigger: 50px; position: fixed; z-index: 80; right: var(--assistant-inset); bottom: max(var(--assistant-inset), env(safe-area-inset-bottom)); color: var(--sk-ink); width: var(--assistant-trigger); height: var(--assistant-trigger); pointer-events: none; }
+.system-assistant .system-assistant-launcher { display:grid; place-items:center; width:var(--assistant-trigger); height:var(--assistant-trigger); min-height:0; padding:0; background:transparent; border:0; border-radius:50%; cursor:grab; touch-action:none; user-select:none; pointer-events:auto; }
+.system-assistant .system-assistant-launcher:active { cursor:grabbing; }
+.system-assistant .system-assistant-launcher:hover { background:transparent; filter:brightness(1.12); }
+.system-assistant .system-assistant-launcher:focus-visible { outline:2px solid var(--sk-blue); outline-offset:3px; }
+.system-assistant-launcher > img { display:block; width:100%; height:100%; transform:scale(1.25); pointer-events:none; }
+.system-assistant-panel {
+  position:absolute; z-index:1; pointer-events:auto; display:flex; flex-direction:column; right:0; bottom:calc(var(--assistant-trigger) + 9px);
+  width:min(510px, calc(100vw - 2 * var(--assistant-inset))); height:min(690px, calc(100dvh - 104px)); min-height:240px;
+  border:1px solid var(--sk-line-strong); border-radius:var(--sk-r-2xl); background:var(--sk-card);
+  box-shadow:0 15px 45px #1b3f7838; overflow:hidden;
+}
+.system-assistant-panel.is-expanded { width:min(760px, calc(100vw - 2 * var(--assistant-inset))); height:calc(100dvh - 104px); }
+.system-assistant-panel .system-assistant-header { display:grid; grid-template-columns:42px minmax(0,1fr) auto auto; align-items:center; gap:8px; padding:11px 12px; margin:0; border:0; border-bottom:1px solid var(--sk-line); background:var(--sk-card-soft-gradient); }
+.system-assistant-mark, .system-assistant-avatar { display:block; flex:none; transform:scale(1.2); }
+.system-assistant-mark { width:42px; height:42px; }
+.system-assistant-avatar { width:29px; height:29px; }
+.system-assistant-header h2 { display:flex; align-items:center; flex-wrap:wrap; gap:5px; margin:0; color:var(--sk-ink); font-size:15px; }
+.system-assistant-header p { margin:4px 0 0; color:var(--sk-muted); font-size:11px; }
+.system-assistant-thread { padding:12px; flex:1; min-height:0; overflow:auto; overscroll-behavior:contain; }
+.system-assistant-greeting { color:var(--sk-ink-2); background:var(--sk-card-soft); border:1px solid var(--sk-line); padding:11px 12px; border-radius:var(--sk-r-lg); }
+.system-assistant-turn { display:grid; gap:10px; margin-bottom:13px; }
+.system-assistant-message { display:flex; align-items:flex-start; gap:8px; min-width:0; overflow-wrap:anywhere; }
+.system-assistant-message > .anticon { display:grid; place-items:center; width:29px; height:29px; flex:none; border-radius:var(--sk-r-sm); background:var(--sk-blue-soft); color:var(--sk-blue); }
+.system-assistant-message.is-user { justify-content:flex-end; }
+.system-assistant-message.is-user > span:first-child { max-width:85%; padding:7px 11px; background:var(--sk-blue-soft); border-radius:var(--sk-r-md); white-space:pre-wrap; }
+.system-assistant-message.is-assistant > div { min-width:0; padding:9px 11px; border:1px solid var(--sk-line); border-radius:var(--sk-r-md); background:var(--sk-card-soft); }
+.system-assistant-message p { margin:0; }
+.system-assistant-message ol { margin:6px 0 0; padding-inline-start:22px; line-height:1.7; }
+.system-assistant-message .ant-btn-link { padding-inline:0; }
+.system-assistant-suggestions { display:grid; gap:6px; margin:12px 0 6px; }
+.system-assistant-suggestions .ant-btn { width:100%; justify-content:space-between; text-align:start; height:auto; min-height:34px; }
+.system-assistant-composer { flex:none; display:grid; gap:4px; border:1px solid var(--sk-line-strong); border-radius:var(--sk-r-lg); margin:0 11px 11px; padding:6px; background:var(--sk-card); }
+.system-assistant-composer > div { display:flex; justify-content:space-between; align-items:center; }
+@media (max-width: 600px) {
+  .system-assistant { --assistant-inset:10px; --assistant-trigger:44px; }
+  .system-assistant-panel,.system-assistant-panel.is-expanded { height:calc(100dvh - 76px); }
+  .system-assistant-header p { display:none; }
+}

@@ -635,7 +635,7 @@ export function ChannelsPage({ applicationFilter = '' }: { applicationFilter?: s
                                             old => ({ ...old, [key]: value }),
                                         )}
                                     />
-                                    <button>{t('保存配置')}</button>
+                                    <button className="button-primary">{t('保存配置')}</button>
                                     <button
                                         type="button"
                                         className="secondary"

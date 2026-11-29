@@ -746,7 +746,7 @@ export function CustomerInteractionWorkspace({
                                             </Button>}
                                         </div>
                                         <div className="sa-cp-suggestion-list">
-                                            {suggestions.map(suggestion => <button
+                                            {suggestions.map(suggestion => <button className="workspace-choice"
                                                 type="button"
                                                 key={suggestion}
                                                 onClick={() => void send(suggestion)}
@@ -761,7 +761,7 @@ export function CustomerInteractionWorkspace({
                                         {experience.categories.map(category => <button
                                             type="button"
                                             key={category.key}
-                                            className={`sa-cp-category-chip ${category.tone}`}
+                                            className={`sa-cp-category-chip workspace-choice ${category.tone}`}
                                             onClick={() => openCategory(category)}
                                             disabled={!canSend}
                                         >
@@ -785,7 +785,7 @@ export function CustomerInteractionWorkspace({
                                         <strong>{message.category.label}</strong>
                                     </div>
                                     <div className="sa-cp-category-entries">
-                                        {message.category.entries.map(entry => <button
+                                        {message.category.entries.map(entry => <button className="workspace-choice"
                                             type="button"
                                             key={entry.key}
                                             disabled={!canSend}

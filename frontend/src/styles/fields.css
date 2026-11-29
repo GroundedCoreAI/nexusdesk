@@ -1,0 +1,87 @@
+/* Field surfaces follow the Skill catalog. Keep Ant Design variants and size modifiers functional. */
+body :is(
+  .ant-input.ant-input-outlined,
+  .ant-input-affix-wrapper.ant-input-outlined,
+  .ant-select.ant-select-outlined,
+  .ant-input-number.ant-input-number-outlined,
+  .ant-picker.ant-picker-outlined,
+  input:not([type]):not([class*="ant-"]),
+  input:is([type="text"], [type="search"], [type="password"], [type="email"], [type="url"], [type="tel"], [type="number"], [type="date"], [type="datetime-local"], [type="time"]):not([class*="ant-"]),
+  select,
+  textarea:not([class*="ant-"])
+):where(:not(.ant-input-affix-wrapper *, .ant-input-number *, .ant-select *, .ant-picker *, .ui-search-field, .ui-search-field *, .embed-composer *, .agent-composer *)) {
+  border-radius: var(--sk-field-radius);
+
+  &:where(:not([class*="-disabled"], :disabled)) {
+    background: var(--sk-field-fill);
+  }
+}
+
+body :is(
+  .ant-input.ant-input-outlined,
+  .ant-input-affix-wrapper.ant-input-outlined,
+  .ant-select.ant-select-outlined,
+  .ant-input-number.ant-input-number-outlined,
+  .ant-picker.ant-picker-outlined
+):where(:not([class*="-status-"], [class*="-disabled"], :disabled, .ui-search-field, .ui-search-field *, .embed-composer *, .agent-composer *)) {
+  border-color: var(--sk-field-border);
+  box-shadow: none;
+}
+
+body :is(
+  .ant-input.ant-input-outlined,
+  .ant-input-affix-wrapper.ant-input-outlined,
+  .ant-select.ant-select-outlined,
+  .ant-input-number.ant-input-number-outlined,
+  .ant-picker.ant-picker-outlined
+):where(:not([class*="-status-"], [class*="-disabled"], :disabled, .ui-search-field, .ui-search-field *, .embed-composer *, .agent-composer *)):hover {
+  border-color: var(--sk-line-strong);
+}
+
+body :is(
+  .ant-input.ant-input-outlined,
+  .ant-input-affix-wrapper.ant-input-outlined,
+  .ant-select.ant-select-outlined,
+  .ant-input-number.ant-input-number-outlined,
+  .ant-picker.ant-picker-outlined
+):where(:not([class*="-status-"], [class*="-disabled"], :disabled, .ui-search-field, .ui-search-field *, .embed-composer *, .agent-composer *)):is(:focus-within, .ant-select-open, .ant-picker-focused) {
+  border-color: var(--sk-field-border);
+  box-shadow: none;
+}
+
+body :is(
+  input:not([type]):not([class*="ant-"]),
+  input:is([type="text"], [type="search"], [type="password"], [type="email"], [type="url"], [type="tel"], [type="number"], [type="date"], [type="datetime-local"], [type="time"]):not([class*="ant-"]),
+  select,
+  textarea:not([class*="ant-"])
+):where(:not(.ant-input-affix-wrapper *, .ant-input-number *, .ant-select *, .ant-picker *, .ui-search-field, .ui-search-field *, .embed-composer *, .agent-composer *)) {
+  box-sizing: border-box;
+  max-width: 100%;
+  min-height: var(--sk-control-height);
+  padding: 6px 11px;
+  color: var(--sk-ink);
+  border: 1px solid var(--sk-field-border);
+  font: inherit;
+}
+
+body :is(input, textarea):where(:not(:disabled))::placeholder,
+body .ant-select .ant-select-placeholder {
+  color: var(--sk-field-placeholder);
+}
+
+body :is(.embed-composer, .agent-composer, .system-assistant-composer, .ov-assistant-form) {
+  background: var(--sk-field-fill);
+  border-color: var(--sk-field-border);
+  border-radius: var(--sk-field-radius);
+}
+
+/* Remove focus decoration from editable fields and their compound frames. */
+body :is(input, select, textarea, .ant-input.ant-input):where(:not(
+  [type="checkbox"], [type="radio"], [type="range"], [type="file"], [type="color"], [type="button"], [type="submit"], [type="reset"]
+)):focus,
+body :is(.ant-input-affix-wrapper, .ant-select.ant-select, .ant-input-number, .ant-picker):is(
+  :focus-within, .ant-select-open, .ant-picker-focused
+) {
+  outline: none;
+  box-shadow: none;
+}

@@ -439,7 +439,7 @@ export function CustomerDetail({ customerId, operator, initialTab, onBack }: Pro
   return (
     <Space orientation="vertical" size="large" style={{ width: '100%' }}>
       {detail.error && <Alert type="error" showIcon title={t('客户详情加载失败')} description={errorText(detail.error)} action={<Button onClick={detail.refresh}>{t('重试')}</Button>} />}
-      <div className="memory-detail-header">
+      <div className="memory-detail-header workspace-controls">
         <Button icon={<ArrowLeftOutlined />} onClick={onBack}>{t('返回客户列表')}</Button>
         <Typography.Title level={4} style={{ margin: 0 }}>{t('客户详情')}</Typography.Title>
         {detail.data && <Typography.Text type="secondary" code>{detail.data.id}</Typography.Text>}
@@ -459,7 +459,7 @@ export function CustomerDetail({ customerId, operator, initialTab, onBack }: Pro
           </>
         )}
       </div>
-      <Card className="memory-workspace">
+      <Card className="memory-workspace workspace-surface">
         <Tabs
           activeKey={tab}
           onChange={changeTab}

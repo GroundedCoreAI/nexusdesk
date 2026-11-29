@@ -1,6 +1,8 @@
+import { StatusLabel } from '../../shared/components/StatusLabel';
 import { t } from '../../i18n/index';
 import { useState, type ReactNode } from 'react';
-import { Button, Popconfirm, Select, Space, Table, Tabs, Tag } from 'antd';
+import { Button, Popconfirm, Select, Space, Table, Tabs } from 'antd';
+import { ReloadOutlined } from '@ant-design/icons';
 import type { TableColumnsType } from 'antd';
 import {
     retryExtensionEvent,
@@ -85,7 +87,7 @@ function serverPagination(page: number, pageSize: number, total: number, onChang
 
 export function Metrics({ value }: { value: Summary | null }) {
     const cards = [[t("近 24h 运行"), value?.total], [t("执行中 / 排队"), value ? `${value.running} / ${value.queued}` : '—'], [t("成功完成"), value?.completed], [t("失败运行"), value?.failed], [t("P95 执行时间"), value?.p95_seconds == null ? '—' : `${Number(value.p95_seconds).toFixed(2)}s`], [t("P50 首字延迟"), value?.ttfc?.p50_ms == null ? '—' : `${Math.round(Number(value.ttfc.p50_ms))}ms`], [t("模型 Tokens"), value?.tokens]];
-    return <div className="metrics">{cards.map(([label, count]) => <div className="metric" key={label}><span>{label}</span><strong>{count ?? '—'}</strong></div>)}</div>;
+    return <div className="metrics workspace-metrics">{cards.map(([label, count]) => <div className="metric" key={label}><span>{label}</span><strong>{count ?? '—'}</strong></div>)}</div>;
 }
 
 /** Rate as a whole percent, or an em dash when the window had no calls. */
@@ -108,7 +110,7 @@ function decimal(value: number | null | undefined): string {
 
 /** One group of metric cards, same .metrics/.metric idiom as the flat grids above. */
 function MetricGrid({ cards }: { cards: [string, ReactNode][] }) {
-    return <div className="metrics">{cards.map(([label, count]) => <div className="metric" key={label}><span>{label}</span><strong>{count ?? '—'}</strong></div>)}</div>;
+    return <div className="metrics workspace-metrics">{cards.map(([label, count]) => <div className="metric" key={label}><span>{label}</span><strong>{count ?? '—'}</strong></div>)}</div>;
 }
 
 /** Human label for a memory.alert.* rule name; unknown rules fall back to the raw name. */
@@ -236,14 +238,7 @@ function capabilityStatus(status: CapabilityStatusItem['status']) {
         degraded: t("降级"),
         stopped: t("已停止"),
     };
-    const colors: Record<CapabilityStatusItem['status'], string> = {
-        registered: 'default',
-        starting: 'processing',
-        ready: 'success',
-        degraded: 'warning',
-        stopped: 'default',
-    };
-    return <Tag color={colors[status]}>{labels[status]}</Tag>;
+    return <StatusLabel status={status}>{labels[status]}</StatusLabel>;
 }
 
 function eventStatus(status: ExtensionEventStatus) {
@@ -253,13 +248,7 @@ function eventStatus(status: ExtensionEventStatus) {
         done: t("已完成"),
         failed: t("失败"),
     };
-    const colors: Record<ExtensionEventStatus, string> = {
-        pending: 'processing',
-        running: 'processing',
-        done: 'success',
-        failed: 'error',
-    };
-    return <Tag color={colors[status]}>{labels[status]}</Tag>;
+    return <StatusLabel status={status}>{labels[status]}</StatusLabel>;
 }
 
 export function ObservabilityPage() {
@@ -402,9 +391,15 @@ export function ObservabilityPage() {
 
     return (
         <Tabs
+            className="observability-workspace"
             activeKey={activeTab}
             onChange={setActiveTab}
             destroyOnHidden
+            tabBarExtraContent={activeTab === 'overview' && <Button icon={<ReloadOutlined />} onClick={() => {
+                summary.refresh(); extensions.refresh(); extensionEvents.refresh();
+                runs.refresh(); audit.refresh(); memory.refresh(); memoryAlerts.refresh(); gateways.refresh();
+                if (selected) correlation.refresh();
+            }}>{t("刷新")}</Button>}
             items={[
                 {
                     key: 'overview',
@@ -438,7 +433,7 @@ export function ObservabilityPage() {
                 dataSource={memoryAlerts.data || []} pagination={clientPagination} locale={{ emptyText: t("暂无告警事件") }}/>
         </Panel>
         <Panel title={t("扩展运行状态")}>
-            <div className="metrics">
+            <div className="metrics workspace-metrics">
                 {[
                     [t("扩展总数"), extensions.data?.capabilities.summary.total],
                     [t("就绪能力"), extensions.data?.capabilities.summary.by_status.ready],

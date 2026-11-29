@@ -1,3 +1,4 @@
+import { StatusLabel } from '../../../shared/components/StatusLabel';
 import type { ReactNode } from 'react';
 import { Alert, Empty, Tag, Timeline } from 'antd';
 import { dateTime } from '../../../i18n/index';
@@ -64,12 +65,6 @@ function statusLabel(status: string): string {
     return status || say('未知');
 }
 
-function statusColor(status: string): string {
-    if (status === 'completed') return 'green';
-    if (status === 'failed') return 'red';
-    if (status === 'running' || status === 'queued') return 'processing';
-    return 'default';
-}
 
 interface TimelineStep {
     /** Milliseconds from run start; steps are drawn in this order. */
@@ -279,7 +274,7 @@ export function RunDiagnostics({
                 <span>{say('运行诊断')}</span>
                 <strong className="mono">{runId ? `#${runId}` : say('本轮没有运行记录')}</strong>
             </div>
-            <Tag color={statusColor(status)}>{statusLabel(status)}</Tag>
+            <StatusLabel status={status}>{statusLabel(status)}</StatusLabel>
         </div>
 
         {error && <Alert type="error" showIcon message={error}/>}

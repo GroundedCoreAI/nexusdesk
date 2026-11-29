@@ -1,0 +1,35 @@
+/* Keep the existing component layouts while sharing the card surface and states. */
+.console-layout .module-page :is(.ui-card-surface,.ui-card-interactive,.ui-card-metric,.rc-surface,.workspace-surface,.kd-panel,.ant-card) {
+  border: 1px solid var(--sk-card-border);
+  border-radius: var(--sk-card-radius);
+  background: var(--sk-card);
+  box-shadow: var(--sk-shadow-sm);
+}
+.console-layout .module-page :is(.ui-card-metric,.workspace-metrics > .metric) {
+  border: 1px solid var(--sk-card-border);
+  border-radius: var(--sk-card-radius);
+  background: var(--sk-card-soft-gradient);
+  box-shadow: var(--sk-shadow-sm);
+}
+.ui-card-metric strong { font-variant-numeric: tabular-nums; }
+.console-layout .module-page .ui-card-interactive {
+  transition: background-color var(--sk-duration) var(--sk-ease), border-color var(--sk-duration) var(--sk-ease), box-shadow var(--sk-duration) var(--sk-ease);
+}
+.console-layout .module-page .ui-card-interactive:where(:not(:disabled,[aria-disabled=true])):is(:hover,:focus-within) {
+  border-color: var(--sk-card-border-active);
+  background: var(--sk-card-fill-hover);
+  box-shadow: var(--sk-shadow-card);
+}
+.console-layout .module-page .ui-card-interactive:is([aria-pressed=true],[aria-selected=true],.is-selected) {
+  border-color: var(--sk-card-border-active);
+  background: var(--sk-card-fill-selected);
+}
+.console-layout .module-page .ui-card-interactive:focus-visible {
+  outline: 2px solid var(--sk-blue);
+  outline-offset: 2px;
+}
+.console-layout .module-page .ui-card-interactive:is(:disabled,[aria-disabled=true]) { opacity: .6; cursor: not-allowed; }
+.console-layout .module-page .agent-card.is-archived { background: var(--sk-card-soft); }
+@media (prefers-reduced-motion: reduce) {
+  .console-layout .module-page .ui-card-interactive { transition: none; }
+}

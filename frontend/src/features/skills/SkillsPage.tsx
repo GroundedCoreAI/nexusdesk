@@ -1,5 +1,7 @@
+import { SearchField } from '../../shared/components/SearchField';
+import { StatusLabel } from '../../shared/components/StatusLabel';
 import { useEffect, useState } from 'react';
-import { Alert, Button, Dropdown, Empty, Input, Pagination, Select, Skeleton } from 'antd';
+import { Alert, Button, Dropdown, Empty, Pagination, Select, Skeleton } from 'antd';
 import {
   AppstoreFilled,
   ArrowRightOutlined,
@@ -8,7 +10,6 @@ import {
   MoreOutlined,
   PlusOutlined,
   RightOutlined,
-  SearchOutlined,
   StarFilled,
   UnorderedListOutlined,
 } from '@ant-design/icons';
@@ -262,7 +263,7 @@ function SkillCatalogPage({
       </section>
 
       <div className="skills-category-bar">
-        <div className="skills-category-tabs" role="group" aria-label={t('skill.catalog.categoriesLabel')}>
+        <div className="skills-category-tabs ui-filter-options" role="group" aria-label={t('skill.catalog.categoriesLabel')}>
           {categoryOptions.map(item => (
             <button
               type="button"
@@ -302,7 +303,7 @@ function SkillCatalogPage({
         <main className="skills-main-column">
           <section className="skills-metrics" aria-label={t('skill.catalog.metricsLabel')}>
             {metricCards.map(card => (
-              <article className="skill-metric" key={card.key}>
+              <article className="skill-metric ui-card-metric" key={card.key}>
                 <span className={`metric-icon metric-icon-${card.tone}`}>
                   <img src={`/assets/skills/${card.icon}.png`} alt="" />
                 </span>
@@ -326,10 +327,10 @@ function SkillCatalogPage({
                 the metric strip already say what this is. Keep the count in the
                 accessibility tree so filtering changes are still announced. */}
             <p className="sr-only" aria-live="polite">{listLabel}</p>
-            <div className="skills-toolbar">
-              <Input
+            <div className="skills-toolbar ui-filterbar">
+              <SearchField
                 className="skills-search"
-                prefix={<SearchOutlined />}
+
                 value={query}
                 onChange={event => setQuery(event.target.value)}
                 placeholder={t('skill.catalog.searchPlaceholder')}
@@ -389,7 +390,7 @@ function SkillCatalogPage({
             {catalog.loading && items.length === 0 && (
               <div className="skills-card-grid" data-testid="skill-catalog-loading" aria-busy="true">
                 {[0, 1, 2, 3].map(index => (
-                  <article className="skill-card skill-card-loading" key={index}>
+                  <article className="skill-card skill-card-loading ui-card-surface" key={index}>
                     <Skeleton active title paragraph={{ rows: 3 }} />
                   </article>
                 ))}
@@ -426,7 +427,7 @@ function SkillCatalogPage({
               <div className={`skills-card-grid ${view === 'list' ? 'is-list' : ''}`}>
                 {items.map(skill => (
                   <article
-                    className="skill-card"
+                    className="skill-card ui-card-interactive"
                     key={skill.key}
                     data-testid="skill-card"
                     data-skill-key={skill.key}
@@ -434,7 +435,7 @@ function SkillCatalogPage({
                     tabIndex={0}
                     onClick={() => onNavigate(`/skills/${encodeURIComponent(skill.key)}`)}
                     onKeyDown={event => {
-                      if (event.key === 'Enter' || event.key === ' ') {
+                      if (event.target === event.currentTarget && (event.key === 'Enter' || event.key === ' ')) {
                         event.preventDefault();
                         onNavigate(`/skills/${encodeURIComponent(skill.key)}`);
                       }
@@ -442,9 +443,7 @@ function SkillCatalogPage({
                   >
                     <div className="skill-card-top">
                       <SkillSymbol category={skill.category} />
-                      <span className={`skill-status skill-status-${skill.status}`}>
-                        {t(`skill.status.${skill.status}`)}
-                      </span>
+                      <StatusLabel status={skill.status}>{t(`skill.status.${skill.status}`)}</StatusLabel>
                     </div>
                     <h2>{skill.name || skill.key}</h2>
                     <p>{skill.description || t('skill.catalog.noDescription')}</p>

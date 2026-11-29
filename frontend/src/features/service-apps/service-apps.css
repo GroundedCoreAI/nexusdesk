@@ -259,51 +259,6 @@
   font-size: 18px;
 }
 
-.module-service-apps .sa-app-state {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  color: #706bcf;
-  font-size: 11px;
-  font-weight: 600;
-}
-
-.module-service-apps .sa-app-state i {
-  display: block;
-  width: 7px;
-  height: 7px;
-  background: #817de0;
-  border-radius: 50%;
-  box-shadow: 0 0 0 3px #eeedff;
-}
-
-.module-service-apps .sa-app-state.published {
-  color: #15734f;
-}
-
-.module-service-apps .sa-app-state.published i {
-  background: #25a16f;
-  box-shadow: 0 0 0 3px #e9f8f1;
-}
-
-.module-service-apps .sa-app-state.review {
-  color: #a5620b;
-}
-
-.module-service-apps .sa-app-state.review i {
-  background: #db922e;
-  box-shadow: 0 0 0 3px #fff4df;
-}
-
-.module-service-apps .sa-app-state.offline {
-  color: #747b88;
-}
-
-.module-service-apps .sa-app-state.offline i {
-  background: #9ba1ac;
-  box-shadow: 0 0 0 3px #f0f1f4;
-}
-
 .module-service-apps .sa-app-title-line {
   display: flex;
   min-width: 0;

@@ -550,7 +550,7 @@ export function SkillDetailPage({
     <div className="skill-flow-page skill-detail-page">
       <SkillBreadcrumb current={skill.name || skill.key} onOpenCatalog={() => onNavigate('/skills')} />
 
-      <section className="skill-detail-hero" aria-labelledby="skill-detail-title">
+      <section className="skill-detail-hero rc-surface" aria-labelledby="skill-detail-title">
         <span className="skill-detail-icon">
           <img src={`/assets/skills/icon-${detailIcon(skill.category)}.png`} alt="" />
         </span>

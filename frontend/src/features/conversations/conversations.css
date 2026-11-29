@@ -686,11 +686,6 @@
   padding: 11px 13px;
 }
 
-.c-composer-row textarea:focus {
-  border-color: #79a489;
-  box-shadow: 0 0 0 3px #e8f2e9;
-}
-
 .c-composer-tools {
   display: flex;
   align-items: center;

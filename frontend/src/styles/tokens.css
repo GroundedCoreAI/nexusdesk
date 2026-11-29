@@ -94,4 +94,44 @@
   /* 11 Breakpoints — documented, not enforceable from CSS */
   --sk-side-w: 378px;
   --sk-workspace-side-w: 288px;
+
+  /* Shared controls and card surfaces */
+  --sk-control-height: 36px;
+  --sk-button-primary: #085fd9;
+  --sk-button-primary-hover: #0752bf;
+  --sk-button-primary-active: #06459e;
+  --sk-button-danger: #b42318;
+  --sk-button-danger-hover: #8a1a12;
+  --sk-button-danger-fill: #ffebe8;
+  --sk-field-fill: #fff;
+  --sk-field-border: #e4e9f3;
+  --sk-field-radius: var(--sk-r-sm);
+  --sk-field-placeholder: #7a879d;
+  --sk-search-height: 40px;
+  --sk-search-fill: var(--sk-card-soft);
+  --sk-search-radius: var(--sk-field-radius);
+  --sk-card-border: var(--sk-line);
+  --sk-card-border-active: var(--sk-line-strong);
+  --sk-card-radius: var(--sk-r-lg);
+  --sk-card-fill-hover: var(--sk-card-soft);
+  --sk-card-fill-selected: var(--sk-blue-soft);
+  --sk-filter-gap: 8px;
+  --sk-filter-gap-compact: 6px;
+
+  /* Status labels use these palettes independently of categorical tags. */
+  --sk-status-neutral-bg: #edf2f8;
+  --sk-status-neutral-ink: #44536c;
+  --sk-status-neutral-dot: #667891;
+  --sk-status-info-bg: #e6efff;
+  --sk-status-info-ink: #184b9e;
+  --sk-status-info-dot: #1a65d1;
+  --sk-status-success-bg: #e1f4ea;
+  --sk-status-success-ink: #146040;
+  --sk-status-success-dot: #218457;
+  --sk-status-warning-bg: #fff0d6;
+  --sk-status-warning-ink: #784700;
+  --sk-status-warning-dot: #a86207;
+  --sk-status-danger-bg: #fde9e8;
+  --sk-status-danger-ink: #932821;
+  --sk-status-danger-dot: #bb382f;
 }

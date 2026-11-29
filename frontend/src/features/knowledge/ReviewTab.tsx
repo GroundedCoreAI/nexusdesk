@@ -1,3 +1,7 @@
+import { SearchField } from '../../shared/components/SearchField';
+import { StatusLabel } from '../../shared/components/StatusLabel';
+import { t } from '../../i18n';
+import { KnowledgeMetrics } from './KnowledgeDashboard';
 import { useState } from 'react';
 import type { JSX } from 'react';
 import { Alert, Button, Empty, Input, Select, Space, Spin, Table, Tag, message } from 'antd';
@@ -77,13 +81,6 @@ function publishControlLabel(status: string): string {
     if (status === 'published') return '已发布（published）';
     return '未进入发布流程';
 }
-function statusColor(status: string): string {
-    if (status === 'approved' || status === 'published') return 'green';
-    if (status === 'rejected' || status === 'expired') return 'red';
-    if (status === 'staged') return 'gold';
-    if (status === 'reviewing') return 'blue';
-    return 'default';
-}
 function formatTime(value?: string): string {
     if (!value) return '—';
     const date = new Date(value);
@@ -140,7 +137,7 @@ function ReviewDetail({ review, onBack, onDecided }: {
             <div className="kcb-meta"><span className="kcb-meta-label">所属知识库</span><strong className="kcb-meta-value">{kbLabel(review)}</strong></div>
             <div className="kcb-meta"><span className="kcb-meta-label">提交人</span><strong className="kcb-meta-value">{review.submitter || '—'}</strong></div>
             <div className="kcb-meta"><span className="kcb-meta-label">提交时间</span><strong className="kcb-meta-value">{formatTime(review.created_at)}</strong></div>
-            <div className="kcb-meta"><span className="kcb-meta-label">审核状态</span><strong className="kcb-meta-value"><Tag color={statusColor(review.status)}>{statusLabel(review.status)}</Tag></strong></div>
+            <div className="kcb-meta"><span className="kcb-meta-label">审核状态</span><strong className="kcb-meta-value"><StatusLabel status={review.status}>{statusLabel(review.status)}</StatusLabel></strong></div>
             <div className="kcb-meta"><span className="kcb-meta-label">发布控制状态</span><strong className="kcb-meta-value"><Tag color={review.status === 'published' ? 'green' : 'default'}>{publishControlLabel(review.status)}</Tag></strong></div>
         </div>
         <p className="kcb-hint">审核状态取自 status 枚举；发布控制状态单独呈现 staged / published，两者不合并为一个字段。</p>
@@ -206,6 +203,7 @@ function ReviewDetail({ review, onBack, onDecided }: {
 }
 
 export function ReviewTab(): JSX.Element {
+    const [reviewQuery, setReviewQuery] = useState('');
     const [status, setStatus] = useState('pending');
     const [selected, setSelected] = useState<KnowledgeReview | null>(null);
     // 契约 3.3：默认拉待审核队列；切换状态下拉时 path 变化即改 query 重新拉取。
@@ -217,30 +215,31 @@ export function ReviewTab(): JSX.Element {
         { title: '来源', key: 'source', render: (_: unknown, record: KnowledgeReview) => record.source || '—' },
         { title: '所属知识库', key: 'kb', render: (_: unknown, record: KnowledgeReview) => kbLabel(record) },
         { title: '提交人', key: 'submitter', render: (_: unknown, record: KnowledgeReview) => record.submitter || '—' },
-        { title: '审核状态', key: 'status', render: (_: unknown, record: KnowledgeReview) => <Tag color={statusColor(record.status)}>{statusLabel(record.status)}</Tag> },
+        { title: '审核状态', key: 'status', render: (_: unknown, record: KnowledgeReview) => <StatusLabel status={record.status}>{statusLabel(record.status)}</StatusLabel> },
         { title: '提交时间', key: 'created_at', render: (_: unknown, record: KnowledgeReview) => formatTime(record.created_at) },
         { title: '操作', key: 'action', render: (_: unknown, record: KnowledgeReview) => <Button type="link" onClick={() => setSelected(record)}>审核</Button> },
     ];
 
-    return <div className="kcb-review">
-        {selected
-            ? <ReviewDetail review={selected} onBack={() => setSelected(null)} onDecided={() => { setSelected(null); rows.refresh(); }} />
-            : <>
-                <div className="kcb-toolbar">
-                    <div className="kcb-toolbar-title">
-                        <h2>知识审核</h2>
-                        <p>待审核队列与发布控制</p>
-                    </div>
-                    <Space wrap>
-                        <Select
-                            aria-label="审核状态筛选"
-                            className="kcb-status-select"
-                            value={status}
-                            onChange={(value: string) => { setStatus(value); setSelected(null); }}
-                            options={STATUS_OPTIONS}
-                        />
-                        <Button onClick={rows.refresh} disabled={rows.loading}>刷新</Button>
-                    </Space>
+    const visible = items.filter(item => [reviewName(item), item.submitter, item.source, kbLabel(item)]
+        .some(value => value?.toLowerCase().includes(reviewQuery.trim().toLowerCase())));
+    return <div className="kcb-review kd-stack">
+        <KnowledgeMetrics items={[
+            { label: '待审核数', value: status === 'pending' && rows.data ? items.length : '—' },
+            { label: '本周已通过', value: 128, demo: true },
+            { label: '本周已驳回', value: 8, demo: true },
+            { label: '平均审核时长', value: '3.6 h', demo: true },
+            { label: '待发布', value: 14, demo: true },
+        ]} />
+        <div className={selected ? 'kd-review-grid has-detail' : 'kd-review-grid'}>
+            <aside className="kd-panel kd-review-filters">
+                <h2>{t('审核筛选')}</h2>
+                {STATUS_OPTIONS.map(option => <button type="button" key={option.value} aria-pressed={status === option.value}
+                    onClick={() => { setStatus(option.value); setSelected(null); }}>{t(option.label)}</button>)}
+            </aside>
+            <section className="kd-panel">
+                <div className="kd-heading">
+                    <SearchField allowClear placeholder={t('搜索知识名称、提交人')} value={reviewQuery} onChange={event => setReviewQuery(event.target.value)} />
+                    <Button onClick={rows.refresh} disabled={rows.loading}>{t('刷新')}</Button>
                 </div>
                 {rows.error && <Alert type="error" showIcon title="待审核队列加载失败" description={rows.error} action={<Button size="small" onClick={rows.refresh}>重试</Button>} />}
                 <Spin spinning={rows.loading}>
@@ -248,12 +247,17 @@ export function ReviewTab(): JSX.Element {
                         ? <Empty description="暂无待审核内容" />
                         : <Table<KnowledgeReview>
                             rowKey="id"
-                            dataSource={items}
+                            dataSource={visible}
                             columns={columns}
-                            pagination={false}
+                            pagination={{ pageSize: 6, showSizeChanger: false }}
+                            rowClassName={record => record.id === selected?.id ? 'kd-review-selected' : ''}
                             scroll={{ x: 'max-content' }}
                         />}
                 </Spin>
-            </>}
+            </section>
+            {selected && <aside className="kd-panel kd-review-detail">
+                <ReviewDetail review={selected} onBack={() => setSelected(null)} onDecided={() => { setSelected(null); rows.refresh(); }} />
+            </aside>}
+        </div>
     </div>;
 }

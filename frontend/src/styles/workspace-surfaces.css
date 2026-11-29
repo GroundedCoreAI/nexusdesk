@@ -1,0 +1,156 @@
+/* Shared surfaces for operational pages. Each module keeps its own grid and workflow. */
+.console-layout .module-page .workspace-surface {
+  min-width: 0;
+  border: 1px solid var(--sk-line);
+  border-radius: var(--sk-r-lg);
+  background: var(--sk-card);
+  box-shadow: var(--sk-shadow-sm);
+}
+.console-layout .module-page .workspace-controls {
+  min-width: 0;
+  gap: 9px;
+  padding: 10px 12px;
+  border: 1px solid var(--sk-line);
+  border-radius: var(--sk-r-md);
+  background: var(--sk-card-soft);
+}
+.workspace-controls > :is(.ant-input-affix-wrapper, .ant-input-search, .ant-select) { max-width: 100%; }
+.workspace-summary { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin: 0 0 12px; }
+.workspace-summary .workspace-summary-item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  padding: 13px 15px;
+  text-align: start;
+  border: 1px solid var(--sk-line);
+  border-radius: var(--sk-r-lg);
+  background: var(--sk-card);
+  box-shadow: var(--sk-shadow-sm);
+  color: var(--sk-ink);
+}
+.workspace-summary .workspace-summary-item:hover,
+.workspace-summary .workspace-summary-item[aria-pressed=true] { border-color: var(--sk-line-strong); background: var(--sk-card-soft); }
+.workspace-summary-item:focus-visible { outline: 2px solid var(--sk-blue); outline-offset: 2px; }
+.workspace-summary-icon { display: grid; flex: 0 0 39px; height: 39px; place-items: center; border-radius: var(--sk-r-md); background: var(--sk-blue-soft); color: var(--sk-blue); font-size: 20px; }
+.workspace-summary-item:last-child .workspace-summary-icon { background: #e0f7ef; color: #087f62; }
+.workspace-summary-item strong, .workspace-summary-item small { display: block; }
+.workspace-summary-item strong { font-size: 23px; line-height: 1.15; }
+.workspace-summary-item small { color: var(--sk-muted); margin-top: 3px; }
+.workspace-record-heading { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 12px; border: 1px solid var(--sk-line); border-radius: var(--sk-r-md); background: var(--sk-card-soft); }
+.workspace-record-heading .ant-typography { margin: 0; }
+.ticket-drawer .workspace-detail-block { padding: 12px; border: 1px solid var(--sk-line); border-radius: var(--sk-r-md); }
+.console-layout .module-page :is(.ticket-workspace,.memory-workspace,.access-control-page,.op-workspace) .ant-table-thead > tr > th,
+.console-layout .module-page :is(.quality-board,.approval-table-wrap) thead th { background: var(--sk-card-soft); color: var(--sk-ink-2); }
+.console-layout .module-page .ticket-workspace .ant-tabs-ink-bar { background: var(--sk-blue); }
+.ticket-workspace .ant-tabs-tab-active .ant-tabs-tab-btn { color: var(--sk-blue); }
+.console-layout .module-page .handoff-workspace :is(.handoff-queue,.handoff-detail,.handoff-section) { border-color: var(--sk-line); border-radius: var(--sk-r-lg); }
+.handoff-workspace .handoff-context-card { background: var(--sk-card-soft); }
+.console-layout .module-page :is(.sa-catalog,.op-workspace) :is(.sa-app-card,.op-app-card,.catalog-filter) { border-color: var(--sk-line); border-radius: var(--sk-r-lg); box-shadow: var(--sk-shadow-sm); }
+.console-layout .module-page .op-workspace .op-heading { border-bottom: 1px solid var(--sk-line); padding-bottom: 12px; }
+.console-layout .module-page .conversation-workspace :is(.c-panel,.agent-stats-card) { border-color: var(--sk-line); border-radius: var(--sk-r-lg); }
+.conversation-workspace .agent-stats-card:focus-visible { outline: 2px solid var(--sk-blue); outline-offset: 2px; }
+@media(max-width:720px) {
+  .workspace-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .workspace-summary .workspace-summary-item { padding: 9px; gap: 8px; }
+  .workspace-summary-icon { flex-basis: 32px; height: 32px; }
+  .console-layout .module-page .workspace-controls { padding: 8px; }
+}
+/* Reports and administrative surfaces */
+.console-layout .module-page :is(.observability-workspace,.quality-board,.approval-workspace,.extensions-page) .panel,
+.console-layout .module-page :is(.access-control-page .ant-card,.access-security-card) {
+  border: 1px solid var(--sk-line);
+  border-radius: var(--sk-r-lg);
+  background: var(--sk-card);
+  box-shadow: var(--sk-shadow-sm);
+}
+.console-layout .module-page :is(.observability-workspace,.quality-board) .workspace-metrics > .metric {
+  background: var(--sk-card-soft-gradient);
+  border: 1px solid var(--sk-line);
+  border-radius: var(--sk-r-lg);
+  box-shadow: var(--sk-shadow-sm);
+  min-width: 0;
+}
+.console-layout .module-page :is(.observability-workspace,.quality-board) .workspace-metrics > .metric strong { color: var(--sk-ink); font-variant-numeric: tabular-nums; }
+.console-layout .module-page :is(.observability-workspace,.approval-workspace,.extensions-page) .panel-heading {
+  border-bottom: 1px solid var(--sk-line);
+  padding-bottom: 9px;
+}
+.console-layout .module-page .observability-workspace .split { gap: 12px; }
+.console-layout .module-page .observability-workspace .ant-table-thead > tr > th { background: var(--sk-card-soft); color: var(--sk-ink-2); }
+.console-layout .module-page .access-control-summary :is(.ok,.warn,.danger) { font-variant-numeric: tabular-nums; }
+.console-layout .module-page .approval-workspace .approval-title:focus-visible { outline: 2px solid var(--sk-blue); outline-offset: 2px; }
+.approval-drawer .approval-audit-list { border-inline-start: 2px solid var(--sk-line); padding-inline-start: 12px; }
+.approval-drawer .approval-facts { border-radius: var(--sk-r-md); background: var(--sk-card-soft); }
+
+/* Already redesigned modules retain their layout and align component details. */
+.console-layout .module-page :is(.enterprise-page .ep-panel,.overview-page .ov-panel,.agent-list-page .agent-card) {
+  border-color: var(--sk-line);
+  border-radius: var(--sk-r-lg);
+  box-shadow: var(--sk-shadow-sm);
+}
+.console-layout .module-page :is(.enterprise-page .ep-panel-head,.overview-page .ov-panel-head) { min-height: 38px; }
+.console-layout .module-page :is(.agent-workspace .agent-config-panel,.agent-workspace .agent-chat-panel) { border-color: var(--sk-line); border-radius: var(--sk-r-lg); }
+.console-layout .module-page :is(.model-gateway .gateway-editor,.tools-workspace .tw-toolbar.rc-toolbar,.skill-flow-page .skill-test-workbench,.skill-flow-page .skill-release-panel) { min-width: 0; }
+.console-layout .module-page :is(.model-gateway .gateway-editor,.skill-flow-page .skill-test-workbench,.skill-flow-page .skill-release-panel) :is(.ant-input,.ant-input-number,.ant-select-selector) { border-radius: var(--sk-r-sm); }
+.console-layout .module-page :is(.gateway-workspace,.tools-workspace,.skill-flow-page) :is(.ant-tabs-tab-btn,.ant-btn-link):focus-visible {
+  outline: 2px solid var(--sk-blue);
+  outline-offset: 2px;
+}
+
+/* Public entry points use the same component details without the console shell. */
+.login-page .login-card { border-radius: var(--sk-r-2xl); }
+.login-page .login-notice { border-radius: var(--sk-r-md); text-align: start; }
+.login-page :is(.login-submit,.login-github):focus-visible { outline: 2px solid var(--sk-blue); outline-offset: 3px; }
+.embed-chat header { border-bottom-color: var(--sk-line); background: var(--sk-card-soft-gradient); }
+.embed-chat .embed-composer { border-color: var(--sk-line-strong); border-radius: var(--sk-r-lg); }
+.embed-chat .embed-login { border-radius: var(--sk-r-lg); }
+/* Cards, list rows, and filter choices own their surfaces and interaction states. */
+.console-layout .module-page .workspace-choice:focus-visible { outline: 2px solid var(--sk-blue); outline-offset: 2px; }
+.console-layout .module-page .workspace-choice:disabled { cursor: not-allowed; opacity: .65; }
+
+.console-layout .module-conversations .agent-stats-page { gap: 12px; }
+.console-layout .module-conversations .agent-stats-toolbar p {
+  color: var(--sk-ink-2);
+  line-height: 1.6;
+}
+.console-layout .module-conversations .agent-stats-page :is(.agent-stats-card, .agent-stats-all) {
+  color: var(--sk-ink);
+  border-radius: var(--sk-r-lg);
+  box-shadow: var(--sk-shadow-sm);
+}
+.console-layout .module-conversations .agent-stats-name,
+.console-layout .module-conversations .agent-stats-main strong,
+.console-layout .module-conversations .agent-stats-total b { color: var(--sk-ink); }
+.console-layout .module-conversations .agent-stats-main small,
+.console-layout .module-conversations .agent-stats-all small,
+.console-layout .module-conversations .agent-stats-count i { color: var(--sk-muted); }
+.console-layout .module-conversations .agent-stats-count :is(b, .anticon) { color: var(--sk-blue); }
+.console-layout .module-conversations .agent-stats-page .agent-stats-grid {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 285px), 1fr));
+}
+.console-layout .module-page .workspace-summary-item[aria-pressed=true] {
+  border-color: var(--sk-line-strong);
+  background: var(--sk-blue-soft);
+}
+.console-layout .module-handoff .handoff-card {
+  background: var(--sk-card);
+  border-color: var(--sk-line);
+  color: var(--sk-ink);
+}
+.console-layout .module-handoff .handoff-card:is(:hover, .is-selected),
+.console-layout .module-evaluation .quality-filters button.workspace-choice[aria-pressed=true] {
+  background: var(--sk-blue-soft);
+  border-color: var(--sk-line-strong);
+  color: var(--sk-blue-ink);
+}
+.console-layout .module-service-apps .sa-app-card { background: var(--sk-card); }
+.console-layout .module-service-apps .sa-app-card:hover { background: var(--sk-card-soft); }
+.console-layout .module-evaluation .quality-filters button.workspace-choice[aria-pressed=true]:hover {
+  background: var(--sk-blue-soft);
+  border-color: var(--sk-blue);
+}
+.console-layout .module-service-apps .sa-app-card.workspace-choice:hover {
+  background: var(--sk-card-soft);
+  border-color: var(--sk-line-strong);
+}

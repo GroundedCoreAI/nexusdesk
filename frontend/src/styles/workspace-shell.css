@@ -18,31 +18,6 @@
 }
 .ov-header-leading { display: flex; flex: 1; min-width: 0; align-items: center; gap: 12px; }
 .ov-header-leading > .ant-btn { display: none; color: var(--sk-muted); }
-.ov-global-search {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  width: min(300px, 40vw);
-  min-height: 34px;
-  padding: 0 12px;
-  border: 1px solid var(--sk-line);
-  border-radius: var(--sk-r-lg);
-  background: var(--sk-input);
-  color: var(--sk-faint);
-  font-size: var(--sk-fs-label);
-}
-.ov-global-search > span:not(.anticon) { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ov-global-search .anticon { color: var(--sk-muted); font-size: var(--sk-fs-title); }
-.ov-global-search kbd {
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: var(--sk-faint);
-  font-family: inherit;
-  font-size: var(--sk-fs-xs);
-  line-height: 16px;
-  white-space: nowrap;
-}
 .console-layout.overview-shell .console-header-actions { flex: 0 0 auto; flex-wrap: nowrap; gap: 24px; }
 .console-layout.overview-shell .ov-account.ant-btn {
   display: flex;
@@ -75,15 +50,6 @@
   padding: var(--ep-shell-header-padding-y) var(--ep-shell-header-padding-x);
 }
 .console-layout.enterprise-shell .ov-header-leading > .ant-btn { display: none; }
-.console-layout.enterprise-shell .ov-global-search {
-  width: 344px;
-  min-height: 44px;
-  padding-inline: 18px;
-  border-radius: var(--sk-r-xl);
-  background: rgba(230, 237, 253, .84);
-  color: var(--sk-blue-ink);
-}
-.console-layout.enterprise-shell .ov-global-search .anticon { color: var(--sk-blue-ink); font-size: var(--sk-fs-h2); }
 .console-layout.enterprise-shell .console-content {
   padding: 0 var(--ep-shell-content-padding-x) var(--ep-shell-content-padding-bottom);
 }
@@ -99,11 +65,6 @@
     --ep-shell-content-padding-x: 16px;
     --ep-shell-content-padding-bottom: 16px;
   }
-  .console-layout.enterprise-shell .ov-global-search {
-    width: 300px;
-    min-height: 36px;
-    padding-inline: 14px;
-  }
   .console-layout.enterprise-shell .console-header-actions { gap: 18px; }
 }
 
@@ -113,11 +74,6 @@
     --ep-shell-header-padding-y: 6px;
     --ep-shell-content-padding-x: 12px;
     --ep-shell-content-padding-bottom: 12px;
-  }
-  .console-layout.enterprise-shell .ov-global-search {
-    width: 260px;
-    min-height: 32px;
-    padding-inline: 12px;
   }
   .console-layout.enterprise-shell .console-header-actions { gap: 12px; }
 }
@@ -132,12 +88,9 @@
 }
 @media (max-width: 1100px) {
   .console-layout.overview-shell:not(.enterprise-shell) .ov-header-leading > .ant-btn { display: inline-flex; }
-  .console-layout.overview-shell:not(.enterprise-shell) .ov-global-search { width: min(300px, 46vw); }
-  .console-layout.overview-shell:not(.enterprise-shell) .ov-global-search kbd { display: none; }
 }
 @media (max-width: 760px) {
   .console-layout.overview-shell:not(.enterprise-shell) .console-header { height: auto; min-height: 66px; padding: 12px 14px; }
   .console-layout.overview-shell:not(.enterprise-shell) .console-content { padding: 12px 14px 28px; }
   .console-layout.overview-shell:not(.enterprise-shell) .ov-account > span:not(.ant-avatar) { display: none; }
-  .console-layout.overview-shell:not(.enterprise-shell) .ov-global-search { width: 46vw; }
 }

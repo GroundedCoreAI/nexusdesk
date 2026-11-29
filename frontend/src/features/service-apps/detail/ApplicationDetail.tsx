@@ -341,7 +341,7 @@ export function ApplicationDetail({
                     >
                         <button
                             type="button"
-                            className={`sa-detail-meta-current${historyOpen ? ' open' : ''}`}
+                            className={`workspace-choice sa-detail-meta-current${historyOpen ? ' open' : ''}`}
                             aria-expanded={historyOpen}
                             aria-haspopup="dialog"
                         >

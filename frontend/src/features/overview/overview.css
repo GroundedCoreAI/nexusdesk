@@ -452,14 +452,11 @@
   background: var(--sk-side-gradient);
 }
 .ov-assistant-mark {
-  display: grid;
+  display: block;
   width: 22px;
   height: 22px;
-  place-items: center;
-  border-radius: var(--sk-r-xs);
-  background: var(--sk-blue-soft);
-  color: var(--sk-blue);
-  font-size: var(--sk-fs-xs);
+  flex: none;
+  transform: scale(1.2);
 }
 .ov-assistant-head b { flex: 1; color: var(--sk-ink); font-size: var(--sk-fs-label); font-weight: 600; }
 .ov-assistant-min {

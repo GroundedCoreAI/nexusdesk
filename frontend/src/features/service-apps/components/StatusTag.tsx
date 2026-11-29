@@ -1,26 +1,18 @@
-import { Tag } from 'antd';
+import { StatusLabel } from '../../../shared/components/StatusLabel';
 import type { ReadinessStatus } from '../contracts';
 import { say, statusLabel } from '../labels';
 
-const statusColor: Record<string, string> = {
-    draft: 'gold',
-    review: 'orange',
-    published: 'green',
-    offline: 'default',
-};
-
 export function StatusTag({ status }: { status: string }) {
-    return <Tag color={statusColor[status]}>{statusLabel(status)}</Tag>;
+    return <StatusLabel status={status}>{statusLabel(status)}</StatusLabel>;
 }
 
 export function ReadinessTag({ status }: { status: ReadinessStatus }) {
-    const color = status === 'pass' ? 'green' : status === 'warning' ? 'gold' : 'red';
     const label = status === 'pass'
         ? say('通过')
         : status === 'warning'
             ? say('待处理')
             : say('阻止发布');
-    return <Tag color={color}>{label}</Tag>;
+    return <StatusLabel status={status} tone={status === 'pass' ? 'success' : status === 'warning' ? 'warning' : 'danger'}>{label}</StatusLabel>;
 }
 
 export function CountTag({ label, value, color }: {

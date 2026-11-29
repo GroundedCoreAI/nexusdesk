@@ -14,29 +14,6 @@
   padding: 0 20px 0 28px;
   background: linear-gradient(180deg, #f0f4fd 0%, #f7f9fe 38%, #fafbfe 100%);
 }
-.skills-global-search {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  width: min(338px, 42vw);
-  min-height: 40px;
-  padding: 0 14px;
-  border: 1px solid rgba(228, 235, 244, .72);
-  border-radius: 11px;
-  background: #f2f5fb;
-  color: #9aa5b7;
-  font-size: 14px;
-}
-.skills-global-search > span:not(.anticon) { flex: 1; }
-.skills-global-search .anticon { color: #7e8ba1; font-size: 16px; }
-.skills-global-search kbd {
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: #9ba7b9;
-  font: 11px/16px inherit;
-  white-space: nowrap;
-}
 
 .skills-page { --skill-blue: #1677ff; --skill-ink: #17233c; --skill-muted: #7b879b; min-width: 0; color: var(--skill-ink); }
 .skills-page button { font-family: inherit; }
@@ -205,14 +182,7 @@
   box-shadow: 0 7px 20px rgba(35, 65, 109, .045);
 }
 .skills-search { flex: 1; min-width: 180px; }
-.skills-toolbar .ant-input-affix-wrapper,
-.skills-toolbar .ant-select .ant-select-selector { border-color: #e4e9f3 !important; border-radius: 8px !important; box-shadow: none !important; font-size: 14px; }
-.skills-toolbar .ant-input-affix-wrapper { height: 40px; border-color: #e4e9f3 !important; background: #f4f7fc; }
-.skills-toolbar .ant-input { font-size: 14px; }
-.skills-toolbar .ant-input::placeholder { color: #a3adbd; }
 .skills-toolbar > .ant-select { width: 108px; flex: 0 0 108px; }
-.skills-toolbar .ant-select-selector { height: 40px !important; padding-inline: 11px !important; background: #fbfcff !important; }
-.skills-toolbar .ant-select-selection-item { color: #354157; font-weight: 500; line-height: 38px !important; }
 .skills-view-switch { display: flex; flex: 0 0 auto; gap: 3px; padding-left: 3px; }
 .skills-view-switch button {
   display: grid;
@@ -253,10 +223,6 @@
 .skill-symbol-code { background: #edeeff; color: #686be6; }
 .skill-symbol-flow { background: #eaf5ff; color: #398fe8; }
 /* Status pill: the whole state vocabulary lives here, one row per status. */
-.skill-status { display: inline-flex; height: 22px; flex: none; align-items: center; padding: 0 10px; border-radius: 999px; font-size: 12px; font-weight: 500; line-height: 22px; white-space: nowrap; }
-.skill-status-published { background: #e6f7ec; color: #12a150; }
-.skill-status-draft { background: #fff4e3; color: #b97612; }
-.skill-status-archived { background: #eef1f5; color: #788598; }
 .skill-card h2 { overflow: hidden; margin: 0 0 4px; color: #192742; font-size: 16.5px; font-weight: 650; line-height: 23px; text-overflow: ellipsis; white-space: nowrap; }
 .skill-card > p { overflow: hidden; margin: 0 0 6px; color: #7a879d; font-size: 12px; line-height: 18px; text-overflow: ellipsis; white-space: nowrap; }
 .skill-tags { display: flex; gap: 6px; overflow: hidden; min-height: 22px; margin-top: 6px; }
@@ -392,8 +358,6 @@
 @media (max-width: 760px) {
   .console-layout.skills-shell .console-header { height: auto; min-height: 66px; padding: 12px 16px; }
   .console-layout.skills-shell .console-content { padding: 12px 14px 28px; }
-  .skills-global-search { width: min(330px, 58vw); }
-  .skills-global-search kbd { display: none; }
   .skills-hero { height: auto; min-height: 156px; padding: 22px; }
   .skills-hero h1 { font-size: 25px; }
   .skills-hero p { max-width: 360px; font-size: 12px; }
@@ -413,8 +377,6 @@
   .skills-card-grid.is-list .skill-card-foot { margin-top: 10px; padding-top: 0; }
 }
 @media (max-width: 520px) {
-  .skills-global-search { width: 46vw; padding-inline: 10px; }
-  .skills-global-search > span:not(.anticon) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .skills-hero { min-height: 164px; padding: 20px; }
   .skills-hero-art { display: none; }
   .skills-hero p { max-width: 280px; }

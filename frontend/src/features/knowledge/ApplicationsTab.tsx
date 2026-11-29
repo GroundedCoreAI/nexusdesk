@@ -1,3 +1,6 @@
+import { SearchField } from '../../shared/components/SearchField';
+import { KnowledgeMetrics, KnowledgeTrend } from './KnowledgeDashboard';
+import { t } from '../../i18n';
 import { useMemo, useState, type JSX } from 'react';
 import { Alert as AntAlert, Button, Empty, Input, InputNumber, message, Popconfirm, Select, Switch, Table, Tag, type TableProps } from 'antd';
 import { DeleteOutlined, PlusOutlined, ReloadOutlined, SettingOutlined } from '@ant-design/icons';
@@ -196,6 +199,7 @@ export function ApplicationsTab(): JSX.Element {
     const agents = useResource<AgentCatalog>('/agents/catalog?q=&page=1&page_size=100');
     const [messageApi, contextHolder] = message.useMessage();
 
+    const [appQuery, setAppQuery] = useState('');
     const [selectedId, setSelectedId] = useState<string | null>(null);
     const [editorOpen, setEditorOpen] = useState(false);
     const [editing, setEditing] = useState<KnowledgeApplication | null>(null);
@@ -368,18 +372,33 @@ export function ApplicationsTab(): JSX.Element {
             <Button icon={<ReloadOutlined />} disabled={apps.loading} onClick={refreshAll}>刷新</Button>
             <Button type="primary" icon={<PlusOutlined />} onClick={openCreate}>新建应用</Button>
         </div>
-        <div className="kca-apps-body">
+        <KnowledgeMetrics items={[
+            { label: '知识应用总数', value: apps.data?.items?.length ?? '—' },
+            { label: '关联 AI 员工', value: 8, demo: true },
+            { label: '知识调用量', value: '156.8K', demo: true },
+            { label: '检索成功率', value: '96.2%', demo: true },
+            { label: '知识命中率', value: '92.7%', demo: true },
+            { label: '平均检索耗时', value: '2.8s', demo: true },
+        ]} />
+        <div className="kca-apps-body kd-app-grid">
             <div className="kca-apps-list kca-panel kca-table-wrap">
-                <Table<KnowledgeApplication> className="kca-table" rowKey="id" columns={columns} dataSource={rows}
+                <div className="kd-heading"><h2>{t('全部应用')}</h2>
+                    <SearchField allowClear placeholder={t('搜索知识应用名称')} value={appQuery} onChange={event => setAppQuery(event.target.value)} />
+                </div>
+                <Table<KnowledgeApplication> className="kca-table" rowKey="id" columns={columns} dataSource={rows.filter(row => row.name.toLowerCase().includes(appQuery.trim().toLowerCase()))}
                     loading={apps.loading} size="middle"
                     locale={{ emptyText: <Empty description="暂无数据" /> }}
                     pagination={{ pageSize: 10, showSizeChanger: false, showTotal: total => `共 ${total} 个应用` }} />
             </div>
             <aside className="kca-apps-panel kca-panel">
-                {!editorOpen ? <div className="kca-placeholder">
-                    <h2 className="kca-section-title">应用配置</h2>
-                    <p className="kca-muted">点击左侧列表「配置」编辑应用，或点击右上角「新建应用」创建。</p>
-                    <p className="kca-muted">点击应用名称可将其选为下方检索测试的目标。</p>
+                {!editorOpen ? <div className="kd-stack">
+                    <KnowledgeTrend title="知识应用运行趋势" />
+                    <section className="kd-panel"><header className="kd-heading"><h2>{t('快捷操作')}</h2></header>
+                        <div className="kd-quick">
+                            <Button href="#knowledge-retrieval-panel" onClick={event => { event.preventDefault(); document.getElementById('knowledge-retrieval-panel')?.scrollIntoView({ block: 'start' }); }}>{t('检索测试')}</Button>
+                            <Button onClick={openCreate}>{t('新建应用')}</Button>
+                        </div>
+                    </section>
                 </div> : <form className="kca-form" onSubmit={event => { event.preventDefault(); void save(); }}>
                     <div className="kca-panel-head">
                         <h2 className="kca-section-title">{editing ? `配置 · ${editing.name}` : '新建应用'}</h2>
@@ -487,29 +506,33 @@ export function ApplicationsTab(): JSX.Element {
                 </form>}
             </aside>
         </div>
-        <section className="kca-test kca-panel">
+        <section id="knowledge-retrieval-panel" className="kca-test kca-panel">
             <div className="kca-section-head">
-                <h2 className="kca-section-title">独立检索测试区</h2>
+                <h2 className="kca-section-title">{t("知识检索测试工作台")}</h2>
                 <span className="kca-muted">{selected ? `当前应用：${selected.name}` : '请先在上方列表点击应用名称，选中一个应用'}</span>
             </div>
-            <div className="kca-test-controls">
-                <Input.TextArea className="kca-test-query" rows={2} value={query} disabled={!selected}
-                    placeholder="输入自然语言问题，例如：如何办理退货？"
-                    onChange={event => setQuery(event.target.value)} />
+            <div className="kca-test-grid">
                 <div className="kca-test-options">
-                    <Select className="kca-test-mode" aria-label="测试检索策略" value={testMode}
+                    <h3 className="kca-subtitle">{t("检索配置")}</h3>
+                    <Select className="kca-test-mode" aria-label={t("测试检索策略")} value={testMode}
                         onChange={value => setTestMode(value as RetrievalMode)} options={MODE_OPTIONS} />
-                    <InputNumber className="kca-test-topk" aria-label="测试 Top-K" min={1} max={100} precision={0}
-                        value={testTopK} onChange={value => setTestTopK(value ?? 5)} />
-                    <Button type="primary" loading={testBusy} disabled={!selected || !query.trim() || compareBusy}
-                        onClick={() => void runSingle()}>开始测试</Button>
+                    <InputNumber className="kca-test-topk" aria-label="Top-K" min={1} max={100} precision={0}
+                        addonBefore="Top-K" value={testTopK} onChange={value => setTestTopK(value ?? 5)} />
                     <Button loading={compareBusy} disabled={!selected || !query.trim() || testBusy}
-                        onClick={() => void runCompare()}>对比策略（三种 mode 各请求一次）</Button>
+                        onClick={() => void runCompare()}>{t("对比策略")}</Button>
                 </div>
-            </div>
-            <div className="kca-result-block">
-                <h3 className="kca-subtitle">单次测试结果</h3>
-                <TestResultView result={single} error={singleError} />
+                <div className="kca-query-panel">
+                    <h3 className="kca-subtitle">{t("测试查询")}</h3>
+                    <Input.TextArea className="kca-test-query" rows={4} value={query} disabled={!selected}
+                        placeholder={t("输入自然语言问题，例如：如何办理退货？")}
+                        onChange={event => setQuery(event.target.value)} />
+                    <Button type="primary" loading={testBusy} disabled={!selected || !query.trim() || compareBusy}
+                        onClick={() => void runSingle()}>{t("开始测试")}</Button>
+                </div>
+                <div className="kca-result-block">
+                    <h3 className="kca-subtitle">{t("检索结果")}</h3>
+                    <TestResultView result={single} error={singleError} />
+                </div>
             </div>
             <div className="kca-result-block">
                 <h3 className="kca-subtitle">对比策略（keyword / vector / hybrid，三次真实请求）</h3>
