@@ -27,8 +27,27 @@ from agent_platform.core_platform.platform_services.platform_settings.settings i
 pytestmark = [pytest.mark.asyncio, pytest.mark.postgres]
 
 BACKEND = Path(__file__).resolve().parents[1]
-HEAD = "0081_knowledge_center"
 CANARY = "CANARY-SECRET-DO-NOT-LEAK-9f8a7b"
+
+
+def _revision_lineage(scripts, revision):
+    """Walk down_revision links from a revision back to the chain root(s)."""
+    lineage = set()
+    pending = [revision]
+    while pending:
+        current = pending.pop()
+        if current in lineage:
+            continue
+        lineage.add(current)
+        found = scripts.get_revision(current)
+        if found is None:
+            continue
+        down = found.down_revision
+        if isinstance(down, str):
+            pending.append(down)
+        elif down:
+            pending.extend(down)
+    return lineage
 
 GOV_PATHS = [
     "/api/v1/observability/execution/fencing-denials",
@@ -46,17 +65,20 @@ GOV_PATHS = [
 
 async def test_it1_migration_head_chain_is_single_and_additive():
     scripts = ScriptDirectory.from_config(Config(str(BACKEND / "alembic.ini")))
-    assert scripts.get_heads() == [HEAD]
+    heads = scripts.get_heads()
+    assert len(heads) == 1
+    head = heads[0]
     rev72 = scripts.get_revision("0072_execution_replay_gap")
     rev73 = scripts.get_revision("0073_execution_parser_diag")
     rev74 = scripts.get_revision("0074_codex_wire_api_backfill")
-    rev_head = scripts.get_revision(HEAD)
+    rev_head = scripts.get_revision(head)
     assert rev72.down_revision == "0071_execution_credential"
     assert rev73.down_revision == "0072_execution_replay_gap"
-    # 0074 appends the Codex wire-api backfill; 0075 appends the UI-managed
-    # egress-host table on top of it.
+    # 0074 appends the Codex wire-api backfill; later feature migrations keep
+    # extending the same chain, so assert the head still descends from the 0074
+    # baseline instead of pinning its current immediate predecessor.
     assert rev74.down_revision == "0073_execution_parser_diag"
-    assert rev_head.down_revision == "0074_codex_wire_api_backfill"
+    assert rev74.revision in _revision_lineage(scripts, head)
     assert all(len(r.revision) <= 32 for r in (rev72, rev73, rev74, rev_head))
 
 
@@ -115,7 +137,8 @@ def test_it1b_fresh_database_upgrades_through_new_head(fresh_database, monkeypat
     tables = {row[0] for row in query("SELECT table_name FROM information_schema.tables")}
     assert {"execution_replay_gap_events", "execution_parser_diagnostics"} <= tables
     version = query("SELECT version_num FROM alembic_version")
-    assert version[0][0] == HEAD
+    heads = ScriptDirectory.from_config(Config(str(BACKEND / "alembic.ini"))).get_heads()
+    assert version[0][0] in heads
 
 
 # --- shared PostgreSQL app fixture -----------------------------------------
