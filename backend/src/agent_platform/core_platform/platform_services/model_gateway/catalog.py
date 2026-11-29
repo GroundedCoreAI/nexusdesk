@@ -1,7 +1,8 @@
 import json
 import os
+from pathlib import Path
 from urllib.parse import urlsplit
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 from agent_platform.core_platform.platform_services.persistence.store import (
     DomainError,
@@ -13,17 +14,26 @@ from agent_platform.core_platform.platform_services.persistence.store import (
     transaction,
 )
 
+from .codex_credential_sync import ensure_codex_credential
 from .contracts import Connection, Model, Profile
 from .credentials import CredentialVault
+from .host_allowlist import HostAllowlistStore
 from .thinking import provider_parameters
 
 SCHEMAS = {"connections": Connection, "models": Model, "profiles": Profile}
 
 
 class Catalog:
-    def __init__(self, engine, settings):
+    def __init__(self, engine, settings, hosts=None, auto_codex_credentials=None):
         self.engine, self.settings = engine, settings
+        self.hosts = hosts or HostAllowlistStore(engine, settings)
         self.vault = CredentialVault(settings.model_credential_key_file)
+        # Opt-in bridge: when the deployment has an execution credential key
+        # file, saving a channel with a direct API Key also registers a
+        # codex-scoped execution credential and fills execution_credential_ref.
+        # ``None`` keeps the legacy behaviour (no auto-provision) so callers
+        # that do not own the execution vault stay unchanged.
+        self.auto_codex_credentials = auto_codex_credentials
 
     async def annotate_credentials(self, tenant, rows, connection=None):
         async with transaction(self.engine, connection) as c:
@@ -59,22 +69,18 @@ class Catalog:
             return self.vault.decrypt(secret["encrypted_secret"], tenant, identifier, spec)
         return self.credential(row["spec"])
 
-    def validate_address(self, spec):
+    def _parse_address(self, spec):
+        """Shape checks shared by the deployment and managed allowlists."""
         if spec["protocol"] == "demo":
-            return
+            return None
         try:
             url = urlsplit(spec["base_url"])
             _ = url.port
         except ValueError:
             raise DomainError("invalid_model_address") from None
-        # A single "*" entry disables the hostname allowlist (deployment opt-in for
-        # arbitrary providers). Scheme, embedded credentials, query and fragment
-        # checks still apply, and plain http stays loopback-only.
-        allowed = self.settings.model_gateway_allowed_hosts
         if (
             url.scheme not in ("http", "https")
             or not url.hostname
-            or ("*" not in allowed and url.hostname.lower() not in allowed)
             or url.username
             or url.password
             or url.query
@@ -83,6 +89,38 @@ class Catalog:
             raise DomainError("model_address_not_allowed")
         if url.scheme == "http" and url.hostname not in ("localhost", "127.0.0.1", "::1"):
             raise DomainError("model_connection_requires_https")
+        return url
+
+    def validate_address(self, spec):
+        url = self._parse_address(spec)
+        if url is None:
+            return
+        # A single "*" entry disables the hostname allowlist (deployment opt-in
+        # for arbitrary providers). Shape checks above still apply.
+        allowed = self.settings.model_gateway_allowed_hosts
+        if "*" not in allowed and url.hostname.lower() not in allowed:
+            raise DomainError("model_address_not_allowed")
+
+    async def validate_effective_address(self, tenant, spec):
+        """Apply the deployment list, then the switch-gated managed list.
+
+        The deployment list wins and keeps its exact semantics. A host that is
+        not deployment-listed may pass only when UI-managed hosts are enabled
+        for this tenant and the host names a public DNS address right now.
+        """
+
+        try:
+            self.validate_address(spec)
+            return
+        except DomainError as exc:
+            if exc.code != "model_address_not_allowed":
+                raise
+        if not self.hosts.enabled():
+            raise DomainError("model_address_not_allowed")
+        host = urlsplit(spec["base_url"]).hostname.lower()
+        if host not in await self.hosts.effective(tenant):
+            raise DomainError("model_address_not_allowed")
+        await self.hosts.ensure_resolution(host)
 
     def credential(self, spec):
         ref = spec.get("credential_ref")
@@ -120,7 +158,7 @@ class Catalog:
 
     async def validate(self, c, tenant, kind, spec):
         if kind == "connections":
-            self.validate_address(spec)
+            await self.validate_effective_address(tenant, spec)
         if kind == "models":
             connection = await self.get(c, tenant, "connections", spec["connection_id"], True)
             if connection["spec"]["protocol"] == "openai_compatible" and set(spec["operations"]) - {
@@ -148,6 +186,18 @@ class Catalog:
                     raise DomainError("profile_operation_is_immutable")
             await self.validate(c, tenant, kind, spec)
             if kind == "connections":
+                previous = (
+                    await self.get(c, tenant, "connections", identifier)
+                    if identifier is not None
+                    else None
+                )
+                # The auto-provisioned reference is server-owned metadata. An
+                # update whose body omits it must not silently drop the binding;
+                # inherit the stored value unless the body explicitly sets one.
+                if previous is not None and spec.get("execution_credential_ref") is None:
+                    inherited = previous["spec"].get("execution_credential_ref")
+                    if inherited is not None:
+                        spec["execution_credential_ref"] = inherited
                 if body.api_key is not None and (body.clear_api_key or body.credential_ref):
                     raise DomainError("model_credential_conflict", 422)
                 if body.api_key is not None:
@@ -155,12 +205,11 @@ class Catalog:
                     if not value.strip() or any(ch in value for ch in "\r\n"):
                         raise DomainError("invalid_model_credential", 422)
                 if (
-                    identifier is not None
+                    previous is not None
                     and body.api_key is None
                     and not body.clear_api_key
                     and not body.credential_ref
                 ):
-                    previous = await self.get(c, tenant, kind, identifier)
                     stored = await one(
                         c,
                         "SELECT connection_id FROM gateway_credentials WHERE tenant_id=:t AND connection_id=:id",
@@ -171,6 +220,42 @@ class Catalog:
                         previous["spec"][key] != spec[key] for key in ("base_url", "protocol")
                     ):
                         raise DomainError("model_credential_reentry_required", 409)
+                # Auto-provision the Codex execution credential so a channel the
+                # admin created with a direct API Key becomes usable as a Codex
+                # model profile without exposing vault internals. Skipped for
+                # demo channels, environment-credential channels, and deployments
+                # where the execution key file has not been provisioned (the
+                # setting has a default path even when the CLI lane is unused),
+                # so an ordinary channel save never fails on a missing key.
+                # An explicitly bound reference is rotated (not replaced) when
+                # the key changes, keeping it stable for already-published
+                # snapshots. Runs on the caller's connection so the channel and
+                # credential commit together.
+                key_file = self.auto_codex_credentials
+                if (
+                    body.api_key is not None
+                    and key_file is not None
+                    and Path(key_file).is_file()
+                    and spec.get("protocol") != "demo"
+                ):
+                    existing_ref = None
+                    if previous is not None:
+                        raw_ref = previous["spec"].get("execution_credential_ref")
+                        if raw_ref:
+                            try:
+                                existing_ref = UUID(str(raw_ref))
+                            except (ValueError, TypeError, AttributeError):
+                                existing_ref = None
+                    new_ref = await ensure_codex_credential(
+                        c,
+                        tenant=tenant,
+                        actor=actor,
+                        key_file=key_file,
+                        name=f"codex-{body.name}",
+                        secret=body.api_key.get_secret_value(),
+                        existing_ref=existing_ref,
+                    )
+                    spec["execution_credential_ref"] = str(new_ref)
             if identifier is None:
                 row = await one(
                     c,
@@ -249,7 +334,7 @@ class Catalog:
                 spec["require_tools"] and not ms["tool_calling"]
             ):
                 raise DomainError("model_capability_mismatch")
-            self.validate_address(connection["spec"])
+            await self.validate_effective_address(tenant, connection["spec"])
             provider_parameters({"connection": connection["spec"], "model": ms}, spec["parameters"])
             # Credentials are resolved at call time, so rotation does not alter profile versions.
             routes.append(

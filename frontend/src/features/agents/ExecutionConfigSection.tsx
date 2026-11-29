@@ -1,5 +1,5 @@
 import { errorText, t } from '../../i18n/index';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { InputNumber, Select } from 'antd';
 import {
@@ -118,8 +118,11 @@ interface Props {
     flags: ExecutionConfigFlags | null;
     /** Published ModelGateway chat profiles, already loaded by AgentsPage (issue #167). */
     profiles: ModelResource[] | null;
+    /** The React Chat profile picker, hosted by AgentsPage but rendered here so
+     * engine selection and its dependent model choice live in one section. */
+    modelPicker?: ReactNode;
 }
-export function ExecutionConfigSection({ config, onChange, agentId, canEdit, busy, saveError, flags, profiles }: Props) {
+export function ExecutionConfigSection({ config, onChange, agentId, canEdit, busy, saveError, flags, profiles, modelPicker }: Props) {
     useTranslation();
     const view = readExecution(config);
     const issues = executionIssues(config);
@@ -135,36 +138,37 @@ export function ExecutionConfigSection({ config, onChange, agentId, canEdit, bus
     // field. The credential library is read only so a valid reference can be
     // bound automatically; its plaintext secret never reaches the browser.
     const [credentialItems, setCredentialItems] = useState<ExecutionCredentialSummary[] | null>(null);
-    const [credentialsFailed, setCredentialsFailed] = useState(false);
     const codexActive = !!view.codex;
     useEffect(() => {
         let active = true;
         if (!codexActive || !canEdit) {
             setCredentialItems(null);
-            setCredentialsFailed(false);
             return () => { active = false; };
         }
         void listExecutionCredentials()
-            .then(response => { if (active) { setCredentialItems(response.items ?? []); setCredentialsFailed(false); } })
-            .catch(() => { if (active) { setCredentialItems(null); setCredentialsFailed(true); } });
+            .then(response => { if (active) { setCredentialItems(response.items ?? []); } })
+            .catch(() => { if (active) { setCredentialItems(null); } });
         return () => { active = false; };
     }, [codexActive, canEdit]);
 
     const credentialChoices = useMemo(() => distinctCredentials(credentialItems), [credentialItems]);
     const currentRef = view.codex?.credential_ref ?? null;
-    const boundCredential = credentialChoices.find(item => item.credential_ref === currentRef);
     // Bind the first platform-managed credential on entering the Codex lane so
     // publish validation (issue #165 L1) succeeds without asking the customer
     // to understand credential UUIDs. A chosen, still-valid reference is kept.
+    // This is a hidden legacy-lane fallback for the published config, never a
+    // customer-facing identity display: the gateway lane resolves the actual
+    // runtime credential from the selected profile's connection at run time.
     useEffect(() => {
         if (!view.codex || !canEdit || busy || !credentialChoices.length)
             return;
-        if (currentRef && boundCredential)
+        const currentValid = credentialChoices.some(item => item.credential_ref === currentRef);
+        if (currentRef && currentValid)
             return;
         const first = credentialChoices[0];
         if (first && first.credential_ref !== currentRef)
             onChange(patchCodexConfig(config, { credential_ref: first.credential_ref }));
-    }, [view.codex, canEdit, busy, credentialChoices, currentRef, boundCredential, config, onChange]);
+    }, [view.codex, canEdit, busy, credentialChoices, currentRef, config, onChange]);
 
     // A published chat profile is not automatically a runnable Codex profile:
     // the Gateway lane requires the primary connection to carry both a valid
@@ -203,9 +207,7 @@ export function ExecutionConfigSection({ config, onChange, agentId, canEdit, bus
     // A draft switch must not keep an error from a different agent.
     useEffect(() => { setCredentialItems(null); }, [agentId]);
 
-    return <section id="agent-execution">
-    <div className="agent-section-heading"><h2>{t('执行与能力')}</h2></div>
-    <p className="agent-section-description">{t('选择 Agent 的运行方式；密钥、路径等细节由平台统一处理。')}</p>
+    return <div id="agent-execution" className="agent-execution-merged">
     {phase3Off && <p role="status" className="agent-muted">{t('当前部署未启用代码执行能力，运行方式不可切换；平台对话模型不受影响。')}</p>}
     {misconfigured && <p role="status" className="agent-muted">{t('执行服务暂不可用，请联系运维核对部署配置。')}</p>}
     <Alert error={shown}/>
@@ -223,11 +225,11 @@ export function ExecutionConfigSection({ config, onChange, agentId, canEdit, bus
         />
       </Field>}
       {view.react && <>
+        {modelPicker}
         <Field label={t('最大模型轮次')}>
           <InputNumber aria-label={t('最大模型轮次')} min={1} max={30} precision={0} value={view.react.max_model_rounds} disabled={!canEdit || busy} onChange={value => onChange(patchReactConfig(config, { max_model_rounds: value || 1 }))}/>
         </Field>
         <p className="agent-execution-hint">{t('一次回答中最多调用模型的次数，范围 1–30。')}</p>
-        <p className="agent-execution-hint">{t('模型方案在「模型配置」中选择。')}</p>
       </>}
       {view.codex && <>
         <Field label={t('Codex 模型方案（模型网关）')}>
@@ -254,15 +256,9 @@ export function ExecutionConfigSection({ config, onChange, agentId, canEdit, bus
             }}
           />
         </Field>
-        <div className="agent-execution-identity">
-          <span>{t('运行身份')}</span>
-          <strong>{boundCredential?.name ?? (credentialsFailed ? t('读取失败，请稍后重试') : t('平台统一配置'))}</strong>
-        </div>
-        <p className="agent-execution-hint">{t('代码任务的模型与运行身份由平台统一配置，无需手动填写密钥或路径。')}</p>
+        <p className="agent-execution-hint">{t('代码任务在此处选择 Codex 模型方案，其余运行细节由平台统一处理；此处无需绑定 Chat 方案。')}</p>
         {profiles && gatewayModels.data && gatewayConnections.data && !profileChoices.length && <p role="status" className="agent-execution-hint">{t('暂无可用于代码任务的模型方案：模型网关连接尚未配置运行凭据或工具调用能力，请联系管理员。')}</p>}
-        {credentialsFailed && <p role="status" className="agent-execution-hint">{t('运行身份信息读取失败，请联系管理员或稍后重试。')}</p>}
-        {!credentialsFailed && credentialItems && !credentialChoices.length && <p role="status" className="agent-execution-hint">{t('平台尚未登记可用的代码任务身份，请联系管理员。')}</p>}
       </>}
     </div>
-  </section>;
+  </div>;
 }

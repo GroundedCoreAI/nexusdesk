@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
-export const modelSections = ['connections', 'models', 'profiles', 'playground', 'logs', 'monitor', 'access_keys', 'sensitive_words', 'alert_rules', 'quota'] as const;
+export const modelSections = ['connections', 'models', 'profiles', 'playground', 'logs', 'monitor', 'allowed_hosts', 'access_keys', 'sensitive_words', 'alert_rules', 'quota'] as const;
 export type ModelSection = typeof modelSections[number];
 export const knowledgeSections = ['manage', 'applications', 'review', 'analytics'] as const;
 export type KnowledgeSection = typeof knowledgeSections[number];
