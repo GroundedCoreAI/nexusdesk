@@ -1,0 +1,677 @@
+/*
+ * Legacy management console migration layer.
+ *
+ * The overview, enterprise workspace and Skills pages intentionally keep their
+ * existing blue workbench styles for comparison. Every other console module
+ * consumes the same blue token language through this scoped layer.
+ */
+.console-layout:not(.overview-shell):not(.enterprise-shell):not(.skills-shell):not(.models-shell):not(.agents-shell):not(.knowledge-shell) {
+  --ui-accent: var(--sk-blue);
+  --ui-accent-soft: var(--sk-blue-soft);
+  --ui-ink: var(--sk-ink);
+  --ui-muted: var(--sk-muted);
+  --ui-line: var(--sk-line);
+  --ui-surface: var(--sk-surface);
+  --ui-radius: var(--sk-r-md);
+  --ui-control-radius: var(--sk-r-sm);
+  color: var(--sk-ink);
+}
+
+.console-layout:not(.overview-shell):not(.enterprise-shell):not(.skills-shell):not(.models-shell):not(.agents-shell):not(.knowledge-shell) .console-body,
+.console-layout:not(.overview-shell):not(.enterprise-shell):not(.skills-shell):not(.models-shell):not(.agents-shell):not(.knowledge-shell) .console-header,
+.console-layout:not(.overview-shell):not(.enterprise-shell):not(.skills-shell):not(.models-shell):not(.agents-shell):not(.knowledge-shell) .console-content {
+  --ui-accent: var(--sk-blue);
+  --ui-accent-soft: var(--sk-blue-soft);
+  --ui-ink: var(--sk-ink);
+  --ui-muted: var(--sk-muted);
+  --ui-line: var(--sk-line);
+  --ui-surface: var(--sk-surface);
+}
+
+.console-layout:not(.overview-shell):not(.enterprise-shell):not(.skills-shell):not(.models-shell):not(.agents-shell):not(.knowledge-shell) .console-body {
+  background: var(--sk-page-gradient);
+}
+
+.console-layout:not(.overview-shell):not(.enterprise-shell):not(.skills-shell):not(.models-shell):not(.agents-shell):not(.knowledge-shell) .console-header {
+  background: rgba(255, 255, 255, .88);
+  border-bottom: 1px solid rgba(201, 219, 248, .68);
+  box-shadow: 0 1px 0 rgba(255, 255, 255, .8);
+  backdrop-filter: blur(16px);
+}
+
+.console-layout:not(.overview-shell):not(.enterprise-shell):not(.skills-shell):not(.models-shell):not(.agents-shell):not(.knowledge-shell) .console-content {
+  padding-bottom: 48px;
+}
+
+.console-layout:not(.overview-shell):not(.enterprise-shell):not(.skills-shell):not(.models-shell):not(.agents-shell):not(.knowledge-shell) .module-page {
+  color: var(--sk-ink);
+}
+
+/* Shared page surfaces */
+.console-layout:not(.overview-shell):not(.enterprise-shell):not(.skills-shell):not(.models-shell):not(.agents-shell):not(.knowledge-shell) .panel,
+.console-layout:not(.overview-shell):not(.enterprise-shell):not(.skills-shell):not(.models-shell):not(.agents-shell):not(.knowledge-shell) .module-card,
+.console-layout:not(.overview-shell):not(.enterprise-shell):not(.skills-shell):not(.models-shell):not(.agents-shell):not(.knowledge-shell) .metric,
+.console-layout:not(.overview-shell):not(.enterprise-shell):not(.skills-shell):not(.models-shell):not(.agents-shell):not(.knowledge-shell) .report,
+.console-layout:not(.overview-shell):not(.enterprise-shell):not(.skills-shell):not(.models-shell):not(.agents-shell):not(.knowledge-shell) .service-card,
+.console-layout:not(.overview-shell):not(.enterprise-shell):not(.skills-shell):not(.models-shell):not(.agents-shell):not(.knowledge-shell) .agent-setting-card,
+.console-layout:not(.overview-shell):not(.enterprise-shell):not(.skills-shell):not(.models-shell):not(.agents-shell):not(.knowledge-shell) .agent-filter-panel,
+.console-layout:not(.overview-shell):not(.enterprise-shell):not(.skills-shell):not(.models-shell):not(.agents-shell):not(.knowledge-shell) .access-security-card,
+.console-layout:not(.overview-shell):not(.enterprise-shell):not(.skills-shell):not(.models-shell):not(.agents-shell):not(.knowledge-shell) .quality-summary-card {
+  border: 1px solid var(--sk-line);
+  border-radius: var(--sk-r-lg);
+  background: var(--sk-card);
+  box-shadow: var(--sk-shadow-card);
+}
+
+.console-layout:not(.overview-shell):not(.enterprise-shell):not(.skills-shell):not(.models-shell):not(.agents-shell):not(.knowledge-shell) .panel {
+  padding: 22px;
+}
+
+.console-layout:not(.overview-shell):not(.enterprise-shell):not(.skills-shell):not(.models-shell):not(.agents-shell):not(.knowledge-shell) .panel-heading,
+.console-layout:not(.overview-shell):not(.enterprise-shell):not(.skills-shell):not(.models-shell):not(.agents-shell):not(.knowledge-shell) .agent-section-heading {
+  border-bottom: 1px solid var(--sk-line-soft);
+  padding-bottom: 14px;
+}
+
+.console-layout:not(.overview-shell):not(.enterprise-shell):not(.skills-shell):not(.models-shell):not(.agents-shell):not(.knowledge-shell) .panel-heading h2,
+.console-layout:not(.overview-shell):not(.enterprise-shell):not(.skills-shell):not(.models-shell):not(.agents-shell):not(.knowledge-shell) .module-card h3,
+.console-layout:not(.overview-shell):not(.enterprise-shell):not(.skills-shell):not(.models-shell):not(.agents-shell):not(.knowledge-shell) .report h3,
+.console-layout:not(.overview-shell):not(.enterprise-shell):not(.skills-shell):not(.models-shell):not(.agents-shell):not(.knowledge-shell) .service-card h3 {
+  color: var(--sk-ink);
+}
+
+.console-layout:not(.overview-shell):not(.enterprise-shell):not(.skills-shell):not(.models-shell):not(.agents-shell):not(.knowledge-shell) .hint,
+.console-layout:not(.overview-shell):not(.enterprise-shell):not(.skills-shell):not(.models-shell):not(.agents-shell):not(.knowledge-shell) .muted,
+.console-layout:not(.overview-shell):not(.enterprise-shell):not(.skills-shell):not(.models-shell):not(.agents-shell):not(.knowledge-shell) .agent-muted,
+.console-layout:not(.overview-shell):not(.enterprise-shell):not(.skills-shell):not(.models-shell):not(.agents-shell):not(.knowledge-shell) .module-card p,
+.console-layout:not(.overview-shell):not(.enterprise-shell):not(.skills-shell):not(.models-shell):not(.agents-shell):not(.knowledge-shell) .page-description {
+  color: var(--sk-muted);
+}
+
+.console-layout:not(.overview-shell):not(.enterprise-shell):not(.skills-shell):not(.models-shell):not(.agents-shell):not(.knowledge-shell) .welcome {
+  border: 1px solid var(--sk-line-strong);
+  border-radius: var(--sk-r-xl);
+  background: var(--sk-hero-gradient);
+  box-shadow: var(--sk-shadow-card);
+}
+
+.console-layout:not(.overview-shell):not(.enterprise-shell):not(.skills-shell):not(.models-shell):not(.agents-shell):not(.knowledge-shell) .welcome h2 {
+  color: var(--sk-ink);
+}
+
+.console-layout:not(.overview-shell):not(.enterprise-shell):not(.skills-shell):not(.models-shell):not(.agents-shell):not(.knowledge-shell) .welcome p,
+.console-layout:not(.overview-shell):not(.enterprise-shell):not(.skills-shell):not(.models-shell):not(.agents-shell):not(.knowledge-shell) .welcome ol {
+  color: var(--sk-ink-2);
+}
+
+.console-layout:not(.overview-shell):not(.enterprise-shell):not(.skills-shell):not(.models-shell):not(.agents-shell):not(.knowledge-shell) .metrics,
+.console-layout:not(.overview-shell):not(.enterprise-shell):not(.skills-shell):not(.models-shell):not(.agents-shell):not(.knowledge-shell) .module-grid,
+.console-layout:not(.overview-shell):not(.enterprise-shell):not(.skills-shell):not(.models-shell):not(.agents-shell):not(.knowledge-shell) .cards {
+  gap: 16px;
+}
+
+.console-layout:not(.overview-shell):not(.enterprise-shell):not(.skills-shell):not(.models-shell):not(.agents-shell):not(.knowledge-shell) .metric {
+  padding: 18px 20px;
+}
+
+.console-layout:not(.overview-shell):not(.enterprise-shell):not(.skills-shell):not(.models-shell):not(.agents-shell):not(.knowledge-shell) .metric > span,
+.console-layout:not(.overview-shell):not(.enterprise-shell):not(.skills-shell):not(.models-shell):not(.agents-shell):not(.knowledge-shell) .field > span,
+.console-layout:not(.overview-shell):not(.enterprise-shell):not(.skills-shell):not(.models-shell):not(.agents-shell):not(.knowledge-shell) .label,
+.console-layout:not(.overview-shell):not(.enterprise-shell):not(.skills-shell):not(.models-shell):not(.agents-shell):not(.knowledge-shell) dt {
+  color: var(--sk-muted);
+}
+
+.console-layout:not(.overview-shell):not(.enterprise-shell):not(.skills-shell):not(.models-shell):not(.agents-shell):not(.knowledge-shell) .metric strong {
+  color: var(--sk-ink);
+}
+
+/* Controls: blue primary, quiet neutral secondary, consistent focus ring. */
+.console-layout:not(.overview-shell):not(.enterprise-shell):not(.skills-shell):not(.models-shell):not(.agents-shell):not(.knowledge-shell) .module-page button:not(.ant-btn):not(.ant-pagination-item-link) {
+  min-height: 36px;
+  padding: 8px 14px;
+  border: 1px solid transparent;
+  border-radius: var(--sk-r-sm);
+  background: var(--sk-blue);
+  color: var(--sk-on-accent);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  transition: background var(--sk-duration) var(--sk-ease), box-shadow var(--sk-duration) var(--sk-ease), border-color var(--sk-duration) var(--sk-ease);
+}
+
+.console-layout:not(.overview-shell):not(.enterprise-shell):not(.skills-shell):not(.models-shell):not(.agents-shell):not(.knowledge-shell) .module-page button:not(.ant-btn):not(.ant-pagination-item-link):hover {
+  background: var(--sk-blue-hover);
+  box-shadow: 0 4px 12px rgba(22, 119, 255, .18);
+}
+
+.console-layout:not(.overview-shell):not(.enterprise-shell):not(.skills-shell):not(.models-shell):not(.agents-shell):not(.knowledge-shell) .module-page button.secondary,
+.console-layout:not(.overview-shell):not(.enterprise-shell):not(.skills-shell):not(.models-shell):not(.agents-shell):not(.knowledge-shell) .module-page button:where(.secondary, .quiet) {
+  border-color: var(--sk-line);
+  background: var(--sk-card);
+  color: var(--sk-ink-2);
+  box-shadow: var(--sk-shadow-sm);
+}
+
+.console-layout:not(.overview-shell):not(.enterprise-shell):not(.skills-shell):not(.models-shell):not(.agents-shell):not(.knowledge-shell) .module-page button.secondary:hover,
+.console-layout:not(.overview-shell):not(.enterprise-shell):not(.skills-shell):not(.models-shell):not(.agents-shell):not(.knowledge-shell) .module-page button:where(.secondary, .quiet):hover {
+  border-color: var(--sk-line-strong);
+  background: var(--sk-blue-soft);
+  color: var(--sk-blue);
+  box-shadow: none;
+}
+
+.console-layout:not(.overview-shell):not(.enterprise-shell):not(.skills-shell):not(.models-shell):not(.agents-shell):not(.knowledge-shell) .module-page button.text-button,
+.console-layout:not(.overview-shell):not(.enterprise-shell):not(.skills-shell):not(.models-shell):not(.agents-shell):not(.knowledge-shell) .module-page button.link-button {
+  min-height: 28px;
+  padding: 4px 8px;
+  background: transparent;
+  color: var(--sk-blue);
+  box-shadow: none;
+}
+
+.console-layout:not(.overview-shell):not(.enterprise-shell):not(.skills-shell):not(.models-shell):not(.agents-shell):not(.knowledge-shell) .module-page button.text-button:hover,
+.console-layout:not(.overview-shell):not(.enterprise-shell):not(.skills-shell):not(.models-shell):not(.agents-shell):not(.knowledge-shell) .module-page button.link-button:hover {
+  background: var(--sk-blue-soft);
+  box-shadow: none;
+}
+
+.console-layout:not(.overview-shell):not(.enterprise-shell):not(.skills-shell):not(.models-shell):not(.agents-shell):not(.knowledge-shell) .module-page :is(input, select, textarea):where(:not([class*="ant-"]):not([type="checkbox"]):not([type="radio"]):not([type="range"])) {
+  min-height: 36px;
+  border: 1px solid var(--sk-line);
+  border-radius: var(--sk-r-sm);
+  background: var(--sk-card);
+  color: var(--sk-ink);
+  padding: 8px 12px;
+  box-shadow: inset 0 1px 2px rgba(37, 68, 112, .02);
+}
+
+.console-layout:not(.overview-shell):not(.enterprise-shell):not(.skills-shell):not(.models-shell):not(.agents-shell):not(.knowledge-shell) .module-page :is(input, select, textarea):focus-visible {
+  border-color: var(--sk-blue);
+  outline: 3px solid rgba(22, 119, 255, .14);
+  outline-offset: 0;
+}
+
+.console-layout:not(.overview-shell):not(.enterprise-shell):not(.skills-shell):not(.models-shell):not(.agents-shell):not(.knowledge-shell) .ant-btn-primary,
+.console-layout:not(.overview-shell):not(.enterprise-shell):not(.skills-shell):not(.models-shell):not(.agents-shell):not(.knowledge-shell) .ant-btn-primary:hover,
+.console-layout:not(.overview-shell):not(.enterprise-shell):not(.skills-shell):not(.models-shell):not(.agents-shell):not(.knowledge-shell) .ant-btn-primary:focus-visible {
+  border-color: var(--sk-blue);
+  background: var(--sk-blue) !important;
+  color: var(--sk-on-accent) !important;
+  box-shadow: 0 4px 12px rgba(22, 119, 255, .16);
+}
+
+.console-layout:not(.overview-shell):not(.enterprise-shell):not(.skills-shell):not(.models-shell):not(.agents-shell):not(.knowledge-shell) .ant-btn-default {
+  border-color: var(--sk-line);
+  background: var(--sk-card);
+  color: var(--sk-ink-2);
+}
+
+.console-layout:not(.overview-shell):not(.enterprise-shell):not(.skills-shell):not(.models-shell):not(.agents-shell):not(.knowledge-shell) .ant-btn-default:hover,
+.console-layout:not(.overview-shell):not(.enterprise-shell):not(.skills-shell):not(.models-shell):not(.agents-shell):not(.knowledge-shell) .ant-btn-default:focus-visible {
+  border-color: var(--sk-line-strong);
+  color: var(--sk-blue);
+}
+
+.console-layout:not(.overview-shell):not(.enterprise-shell):not(.skills-shell):not(.models-shell):not(.agents-shell):not(.knowledge-shell) .ant-btn-link:not(.console-sider *),
+.console-layout:not(.overview-shell):not(.enterprise-shell):not(.skills-shell):not(.models-shell):not(.agents-shell):not(.knowledge-shell) .ant-btn-text:not(.console-sider *) {
+  color: var(--sk-blue) !important;
+}
+
+/* Tables and list surfaces. */
+.console-layout:not(.overview-shell):not(.enterprise-shell):not(.skills-shell):not(.models-shell):not(.agents-shell):not(.knowledge-shell) .table-scroll,
+.console-layout:not(.overview-shell):not(.enterprise-shell):not(.skills-shell):not(.models-shell):not(.agents-shell):not(.knowledge-shell) .ant-table-wrapper {
+  border-color: var(--sk-line);
+  border-radius: var(--sk-r-md);
+}
+
+.console-layout:not(.overview-shell):not(.enterprise-shell):not(.skills-shell):not(.models-shell):not(.agents-shell):not(.knowledge-shell) .table-scroll th,
+.console-layout:not(.overview-shell):not(.enterprise-shell):not(.skills-shell):not(.models-shell):not(.agents-shell):not(.knowledge-shell) .ant-table-thead > tr > th {
+  background: var(--sk-card-soft);
+  color: var(--sk-ink-2);
+  border-bottom-color: var(--sk-line);
+  font-weight: 650;
+}
+
+.console-layout:not(.overview-shell):not(.enterprise-shell):not(.skills-shell):not(.models-shell):not(.agents-shell):not(.knowledge-shell) .table-scroll td,
+.console-layout:not(.overview-shell):not(.enterprise-shell):not(.skills-shell):not(.models-shell):not(.agents-shell):not(.knowledge-shell) .table-scroll th,
+.console-layout:not(.overview-shell):not(.enterprise-shell):not(.skills-shell):not(.models-shell):not(.agents-shell):not(.knowledge-shell) .ant-table-tbody > tr > td {
+  border-bottom-color: var(--sk-line-soft);
+}
+
+.console-layout:not(.overview-shell):not(.enterprise-shell):not(.skills-shell):not(.models-shell):not(.agents-shell):not(.knowledge-shell) .table-scroll tbody tr:hover,
+.console-layout:not(.overview-shell):not(.enterprise-shell):not(.skills-shell):not(.models-shell):not(.agents-shell):not(.knowledge-shell) .ant-table-tbody > tr:hover > td {
+  background: #f7faff;
+}
+
+.console-layout:not(.overview-shell):not(.enterprise-shell):not(.skills-shell):not(.models-shell):not(.agents-shell):not(.knowledge-shell) .list-item:hover,
+.console-layout:not(.overview-shell):not(.enterprise-shell):not(.skills-shell):not(.models-shell):not(.agents-shell):not(.knowledge-shell) .list-item.selected {
+  background: var(--sk-blue-soft);
+  border-color: var(--sk-line-strong);
+  color: var(--sk-ink);
+}
+
+.console-layout:not(.overview-shell):not(.enterprise-shell):not(.skills-shell):not(.models-shell):not(.agents-shell):not(.knowledge-shell) .list-item > span {
+  color: var(--sk-muted);
+}
+
+.console-layout:not(.overview-shell):not(.enterprise-shell):not(.skills-shell):not(.models-shell):not(.agents-shell):not(.knowledge-shell) .badge {
+  border: 1px solid transparent;
+  background: var(--sk-neutral-bg);
+  color: var(--sk-neutral);
+}
+
+.console-layout:not(.overview-shell):not(.enterprise-shell):not(.skills-shell):not(.models-shell):not(.agents-shell):not(.knowledge-shell) .badge:is(.running, .human, .active, .in_progress) {
+  background: var(--sk-blue-soft);
+  color: var(--sk-blue);
+}
+
+.console-layout:not(.overview-shell):not(.enterprise-shell):not(.skills-shell):not(.models-shell):not(.agents-shell):not(.knowledge-shell) .badge:is(.completed, .bot, .confirmed, .mvp, .resolved, .passed) {
+  background: var(--sk-success-bg);
+  color: var(--sk-success);
+}
+
+.console-layout:not(.overview-shell):not(.enterprise-shell):not(.skills-shell):not(.models-shell):not(.agents-shell):not(.knowledge-shell) .badge:is(.failed, .rejected, .error) {
+  background: var(--sk-danger-bg);
+  color: var(--sk-danger);
+}
+
+.console-layout:not(.overview-shell):not(.enterprise-shell):not(.skills-shell):not(.models-shell):not(.agents-shell):not(.knowledge-shell) .badge:is(.waiting, .pending, .queued, .needs_review) {
+  background: var(--sk-warning-bg);
+  color: var(--sk-warning);
+}
+
+/* Ant Design controls used by the older modules. */
+.console-layout:not(.overview-shell):not(.enterprise-shell):not(.skills-shell):not(.models-shell):not(.agents-shell):not(.knowledge-shell) .ant-input,
+.console-layout:not(.overview-shell):not(.enterprise-shell):not(.skills-shell):not(.models-shell):not(.agents-shell):not(.knowledge-shell) .ant-input-affix-wrapper,
+.console-layout:not(.overview-shell):not(.enterprise-shell):not(.skills-shell):not(.models-shell):not(.agents-shell):not(.knowledge-shell) .ant-select-selector,
+.console-layout:not(.overview-shell):not(.enterprise-shell):not(.skills-shell):not(.models-shell):not(.agents-shell):not(.knowledge-shell) .ant-input-number,
+.console-layout:not(.overview-shell):not(.enterprise-shell):not(.skills-shell):not(.models-shell):not(.agents-shell):not(.knowledge-shell) .ant-picker {
+  border-color: var(--sk-line);
+  border-radius: var(--sk-r-sm) !important;
+  background: var(--sk-card);
+}
+
+.console-layout:not(.overview-shell):not(.enterprise-shell):not(.skills-shell):not(.models-shell):not(.agents-shell):not(.knowledge-shell) :is(.ant-input, .ant-input-affix-wrapper, .ant-select-selector, .ant-input-number, .ant-picker):hover,
+.console-layout:not(.overview-shell):not(.enterprise-shell):not(.skills-shell):not(.models-shell):not(.agents-shell):not(.knowledge-shell) .ant-select-focused .ant-select-selector,
+.console-layout:not(.overview-shell):not(.enterprise-shell):not(.skills-shell):not(.models-shell):not(.agents-shell):not(.knowledge-shell) .ant-input-affix-wrapper-focused {
+  border-color: var(--sk-line-strong) !important;
+  box-shadow: 0 0 0 3px rgba(22, 119, 255, .1) !important;
+}
+
+.console-layout:not(.overview-shell):not(.enterprise-shell):not(.skills-shell):not(.models-shell):not(.agents-shell):not(.knowledge-shell) .ant-tabs-tab-active .ant-tabs-tab-btn {
+  color: var(--sk-blue);
+}
+
+.console-layout:not(.overview-shell):not(.enterprise-shell):not(.skills-shell):not(.models-shell):not(.agents-shell):not(.knowledge-shell) .ant-tabs-ink-bar {
+  background: var(--sk-blue);
+}
+
+.console-layout:not(.overview-shell):not(.enterprise-shell):not(.skills-shell):not(.models-shell):not(.agents-shell):not(.knowledge-shell) .ant-alert {
+  border-color: var(--sk-line-strong);
+  border-radius: var(--sk-r-md);
+}
+
+.console-layout:not(.overview-shell):not(.enterprise-shell):not(.skills-shell):not(.models-shell):not(.agents-shell):not(.knowledge-shell) .ant-card,
+.console-layout:not(.overview-shell):not(.enterprise-shell):not(.skills-shell):not(.models-shell):not(.agents-shell):not(.knowledge-shell) .ant-drawer-content {
+  border-color: var(--sk-line);
+  border-radius: var(--sk-r-lg);
+}
+
+.console-layout:not(.overview-shell):not(.enterprise-shell):not(.skills-shell):not(.models-shell):not(.agents-shell):not(.knowledge-shell) pre,
+.console-layout:not(.overview-shell):not(.enterprise-shell):not(.skills-shell):not(.models-shell):not(.agents-shell):not(.knowledge-shell) .secret {
+  border-color: var(--sk-line);
+  background: var(--sk-card-soft);
+  border-radius: var(--sk-r-sm);
+}
+
+/* Module-specific blue accents without changing their information architecture. */
+.console-layout:not(.overview-shell):not(.enterprise-shell):not(.skills-shell):not(.models-shell):not(.agents-shell):not(.knowledge-shell) .agent-card.ant-card,
+.console-layout:not(.overview-shell):not(.enterprise-shell):not(.skills-shell):not(.models-shell):not(.agents-shell):not(.knowledge-shell) .op-app-card.ant-card,
+.console-layout:not(.overview-shell):not(.enterprise-shell):not(.skills-shell):not(.models-shell):not(.agents-shell):not(.knowledge-shell) .tw-card.ant-card {
+  border-color: var(--sk-line);
+  border-radius: var(--sk-r-lg);
+  box-shadow: var(--sk-shadow-card);
+}
+
+.console-layout:not(.overview-shell):not(.enterprise-shell):not(.skills-shell):not(.models-shell):not(.agents-shell):not(.knowledge-shell) .agent-card.ant-card:hover,
+.console-layout:not(.overview-shell):not(.enterprise-shell):not(.skills-shell):not(.models-shell):not(.agents-shell):not(.knowledge-shell) .op-app-card.ant-card:hover {
+  border-color: var(--sk-line-strong);
+  box-shadow: var(--sk-shadow-hover);
+}
+
+.console-layout:not(.overview-shell):not(.enterprise-shell):not(.skills-shell):not(.models-shell):not(.agents-shell):not(.knowledge-shell) .agent-card .ant-avatar,
+.console-layout:not(.overview-shell):not(.enterprise-shell):not(.skills-shell):not(.models-shell):not(.agents-shell):not(.knowledge-shell) .agent-local-nav .ant-avatar,
+.console-layout:not(.overview-shell):not(.enterprise-shell):not(.skills-shell):not(.models-shell):not(.agents-shell):not(.knowledge-shell) .agent-chat-welcome .ant-avatar,
+.console-layout:not(.overview-shell):not(.enterprise-shell):not(.skills-shell):not(.models-shell):not(.agents-shell):not(.knowledge-shell) .op-icon,
+.console-layout:not(.overview-shell):not(.enterprise-shell):not(.skills-shell):not(.models-shell):not(.agents-shell):not(.knowledge-shell) .tw-symbol {
+  background: var(--sk-blue-soft);
+  color: var(--sk-blue);
+}
+
+.console-layout:not(.overview-shell):not(.enterprise-shell):not(.skills-shell):not(.models-shell):not(.agents-shell):not(.knowledge-shell) .agent-workspace,
+.console-layout:not(.overview-shell):not(.enterprise-shell):not(.skills-shell):not(.models-shell):not(.agents-shell):not(.knowledge-shell) .agent-chat-panel {
+  background: var(--sk-card);
+}
+
+.console-layout:not(.overview-shell):not(.enterprise-shell):not(.skills-shell):not(.models-shell):not(.agents-shell):not(.knowledge-shell) .agent-local-nav {
+  background: var(--sk-card-soft);
+  border-right-color: var(--sk-line);
+}
+
+.console-layout:not(.overview-shell):not(.enterprise-shell):not(.skills-shell):not(.models-shell):not(.agents-shell):not(.knowledge-shell) .agent-local-nav > .ant-btn-primary {
+  color: var(--sk-blue);
+  border-color: var(--sk-line-strong);
+  background: var(--sk-blue-soft);
+  box-shadow: none;
+}
+
+.console-layout:not(.overview-shell):not(.enterprise-shell):not(.skills-shell):not(.models-shell):not(.agents-shell):not(.knowledge-shell) .agent-message.user .agent-message-bubble,
+.console-layout:not(.overview-shell):not(.enterprise-shell):not(.skills-shell):not(.models-shell):not(.agents-shell):not(.knowledge-shell) .user .message-content {
+  background: var(--sk-blue-soft);
+  border-color: var(--sk-line-strong);
+}
+
+.console-layout:not(.overview-shell):not(.enterprise-shell):not(.skills-shell):not(.models-shell):not(.agents-shell):not(.knowledge-shell) .gateway-resource-icon,
+.console-layout:not(.overview-shell):not(.enterprise-shell):not(.skills-shell):not(.models-shell):not(.agents-shell):not(.knowledge-shell) .tw-symbol {
+  background: var(--sk-blue-soft);
+  color: var(--sk-blue);
+}
+
+.console-layout:not(.overview-shell):not(.enterprise-shell):not(.skills-shell):not(.models-shell):not(.agents-shell):not(.knowledge-shell) .gateway-card:hover,
+.console-layout:not(.overview-shell):not(.enterprise-shell):not(.skills-shell):not(.models-shell):not(.agents-shell):not(.knowledge-shell) .gateway-card.selected {
+  border-color: var(--sk-line-strong);
+  background: var(--sk-card-soft-gradient);
+  box-shadow: var(--sk-shadow-hover);
+}
+
+.console-layout:not(.overview-shell):not(.enterprise-shell):not(.skills-shell):not(.models-shell):not(.agents-shell):not(.knowledge-shell) .gateway-filter-chips button.active,
+.console-layout:not(.overview-shell):not(.enterprise-shell):not(.skills-shell):not(.models-shell):not(.agents-shell):not(.knowledge-shell) .provider-choices button[aria-pressed="true"] {
+  background: var(--sk-blue-soft);
+  border-color: var(--sk-line-strong);
+  color: var(--sk-blue);
+}
+
+.console-layout:not(.overview-shell):not(.enterprise-shell):not(.skills-shell):not(.models-shell):not(.agents-shell):not(.knowledge-shell) .gateway-distribution progress {
+  accent-color: var(--sk-blue);
+}
+
+.console-layout:not(.overview-shell):not(.enterprise-shell):not(.skills-shell):not(.models-shell):not(.agents-shell):not(.knowledge-shell) .agent-card-main:hover {
+  color: var(--sk-blue);
+}
+
+.console-layout:not(.overview-shell):not(.enterprise-shell):not(.skills-shell):not(.models-shell):not(.agents-shell):not(.knowledge-shell) .agent-card .ant-avatar,
+.console-layout:not(.overview-shell):not(.enterprise-shell):not(.skills-shell):not(.models-shell):not(.agents-shell):not(.knowledge-shell) .agent-local-nav .ant-avatar,
+.console-layout:not(.overview-shell):not(.enterprise-shell):not(.skills-shell):not(.models-shell):not(.agents-shell):not(.knowledge-shell) .agent-chat-welcome .ant-avatar {
+  background: var(--sk-blue-soft);
+  color: var(--sk-blue);
+}
+
+.console-layout:not(.overview-shell):not(.enterprise-shell):not(.skills-shell):not(.models-shell):not(.agents-shell):not(.knowledge-shell) .access-credential,
+.console-layout:not(.overview-shell):not(.enterprise-shell):not(.skills-shell):not(.models-shell):not(.agents-shell):not(.knowledge-shell) .access-security-card {
+  background: var(--sk-card-soft);
+  border-color: var(--sk-line);
+}
+
+/* Desktop density system. The rules are based on the CSS viewport, not DPI. */
+@media (min-width: 1180px) and (max-height: 560px) {
+  .console-layout:not(.overview-shell):not(.enterprise-shell):not(.skills-shell):not(.models-shell):not(.agents-shell):not(.knowledge-shell) .console-header {
+    min-height: 56px;
+    padding: 10px 24px 10px;
+  }
+
+  .console-layout:not(.overview-shell):not(.enterprise-shell):not(.skills-shell):not(.models-shell):not(.agents-shell):not(.knowledge-shell) .console-content {
+    padding: 0 24px 24px;
+  }
+
+  .console-layout:not(.overview-shell):not(.enterprise-shell):not(.skills-shell):not(.models-shell):not(.agents-shell):not(.knowledge-shell) .console-heading h1 {
+    font-size: 20px;
+  }
+
+  .console-layout:not(.overview-shell):not(.enterprise-shell):not(.skills-shell):not(.models-shell):not(.agents-shell):not(.knowledge-shell) .page-description {
+    display: none;
+  }
+
+  .console-layout:not(.overview-shell):not(.enterprise-shell):not(.skills-shell):not(.models-shell):not(.agents-shell):not(.knowledge-shell) .panel,
+  .console-layout:not(.overview-shell):not(.enterprise-shell):not(.skills-shell):not(.models-shell):not(.agents-shell):not(.knowledge-shell) .agent-setting-card {
+    padding: 12px 14px;
+  }
+
+  .console-layout:not(.overview-shell):not(.enterprise-shell):not(.skills-shell):not(.models-shell):not(.agents-shell):not(.knowledge-shell) .panel-heading {
+    margin-bottom: 12px;
+    padding-bottom: 10px;
+  }
+
+  .console-layout:not(.overview-shell):not(.enterprise-shell):not(.skills-shell):not(.models-shell):not(.agents-shell):not(.knowledge-shell) .welcome {
+    padding: 14px 18px;
+    margin-bottom: 14px;
+  }
+
+  .console-layout:not(.overview-shell):not(.enterprise-shell):not(.skills-shell):not(.models-shell):not(.agents-shell):not(.knowledge-shell) .welcome h2 {
+    font-size: 20px;
+    margin-bottom: 4px;
+  }
+
+  .console-layout:not(.overview-shell):not(.enterprise-shell):not(.skills-shell):not(.models-shell):not(.agents-shell):not(.knowledge-shell) .welcome ol {
+    display: none;
+  }
+
+  .console-layout:not(.overview-shell):not(.enterprise-shell):not(.skills-shell):not(.models-shell):not(.agents-shell):not(.knowledge-shell) .metrics,
+  .console-layout:not(.overview-shell):not(.enterprise-shell):not(.skills-shell):not(.models-shell):not(.agents-shell):not(.knowledge-shell) .module-grid,
+  .console-layout:not(.overview-shell):not(.enterprise-shell):not(.skills-shell):not(.models-shell):not(.agents-shell):not(.knowledge-shell) .cards {
+    gap: 10px;
+  }
+
+  .console-layout:not(.overview-shell):not(.enterprise-shell):not(.skills-shell):not(.models-shell):not(.agents-shell):not(.knowledge-shell) .metric {
+    padding: 10px 12px;
+  }
+
+  .console-layout:not(.overview-shell):not(.enterprise-shell):not(.skills-shell):not(.models-shell):not(.agents-shell):not(.knowledge-shell) .metric strong {
+    font-size: 22px;
+  }
+
+  .console-layout:not(.overview-shell):not(.enterprise-shell):not(.skills-shell):not(.models-shell):not(.agents-shell):not(.knowledge-shell) .table-scroll td,
+  .console-layout:not(.overview-shell):not(.enterprise-shell):not(.skills-shell):not(.models-shell):not(.agents-shell):not(.knowledge-shell) .table-scroll th,
+  .console-layout:not(.overview-shell):not(.enterprise-shell):not(.skills-shell):not(.models-shell):not(.agents-shell):not(.knowledge-shell) .ant-table-tbody > tr > td,
+  .console-layout:not(.overview-shell):not(.enterprise-shell):not(.skills-shell):not(.models-shell):not(.agents-shell):not(.knowledge-shell) .ant-table-thead > tr > th {
+    padding-top: 9px;
+    padding-bottom: 9px;
+  }
+}
+
+@media (min-width: 1180px) and (max-width: 1365px),
+       (min-width: 1180px) and (max-height: 760px) {
+  .console-layout:not(.overview-shell):not(.enterprise-shell):not(.skills-shell):not(.models-shell):not(.agents-shell):not(.knowledge-shell) .console-header {
+    min-height: 72px;
+    padding: 18px 28px 16px;
+  }
+
+  .console-layout:not(.overview-shell):not(.enterprise-shell):not(.skills-shell):not(.models-shell):not(.agents-shell):not(.knowledge-shell) .console-content {
+    padding: 0 28px 32px;
+  }
+
+  .console-layout:not(.overview-shell):not(.enterprise-shell):not(.skills-shell):not(.models-shell):not(.agents-shell):not(.knowledge-shell) .console-heading h1 {
+    font-size: 22px;
+  }
+
+  .console-layout:not(.overview-shell):not(.enterprise-shell):not(.skills-shell):not(.models-shell):not(.agents-shell):not(.knowledge-shell) .welcome {
+    padding: 20px 24px;
+  }
+
+  .console-layout:not(.overview-shell):not(.enterprise-shell):not(.skills-shell):not(.models-shell):not(.agents-shell):not(.knowledge-shell) .panel {
+    padding: 16px 18px;
+  }
+}
+
+@media (min-width: 1600px) and (min-height: 800px) {
+  .console-layout:not(.overview-shell):not(.enterprise-shell):not(.skills-shell):not(.models-shell):not(.agents-shell):not(.knowledge-shell) .console-content {
+    max-width: 1680px;
+  }
+}
+
+@media (min-width: 992px) {
+  /* Desktop management console: keep navigation present even in Agent workspace. */
+  .console-layout:not(.overview-shell):not(.enterprise-shell):not(.skills-shell):not(.models-shell):not(.agents-shell):not(.knowledge-shell) .console-sider {
+    min-width: 72px;
+  }
+}
+
+@media (max-width: 991.98px) {
+  .console-layout:not(.overview-shell):not(.enterprise-shell):not(.skills-shell):not(.models-shell):not(.agents-shell):not(.knowledge-shell) .console-content {
+    padding-inline: 20px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .console-layout:not(.overview-shell):not(.enterprise-shell):not(.skills-shell):not(.models-shell):not(.agents-shell):not(.knowledge-shell) * {
+    scroll-behavior: auto !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+/* Component-level tokens used by older feature styles. */
+.console-layout:not(.overview-shell):not(.enterprise-shell):not(.skills-shell):not(.models-shell):not(.agents-shell):not(.knowledge-shell) .module-service-apps {
+  --sa-accent: var(--sk-blue);
+  --sa-accent-deep: #0f5ed7;
+  --sa-accent-soft: var(--sk-blue-soft);
+  --sa-ink: var(--sk-ink);
+  --sa-muted: var(--sk-muted);
+  --sa-subtle: var(--sk-faint);
+  --sa-line: var(--sk-line);
+  --sa-surface: var(--sk-card-soft);
+}
+
+.console-layout:not(.overview-shell):not(.enterprise-shell):not(.skills-shell):not(.models-shell):not(.agents-shell):not(.knowledge-shell) .module-service-apps .sa-catalog-hero {
+  background: var(--sk-hero-gradient);
+  border-color: var(--sk-line-strong);
+  border-radius: var(--sk-r-xl);
+  box-shadow: var(--sk-shadow-card);
+}
+
+.console-layout:not(.overview-shell):not(.enterprise-shell):not(.skills-shell):not(.models-shell):not(.agents-shell):not(.knowledge-shell) .module-service-apps .sa-catalog-hero h2,
+.console-layout:not(.overview-shell):not(.enterprise-shell):not(.skills-shell):not(.models-shell):not(.agents-shell):not(.knowledge-shell) .module-service-apps .sa-catalog-section-head h3 {
+  color: var(--sk-ink);
+}
+
+.console-layout:not(.overview-shell):not(.enterprise-shell):not(.skills-shell):not(.models-shell):not(.agents-shell):not(.knowledge-shell) .module-service-apps .sa-catalog-hero p,
+.console-layout:not(.overview-shell):not(.enterprise-shell):not(.skills-shell):not(.models-shell):not(.agents-shell):not(.knowledge-shell) .module-service-apps .sa-catalog-section-head p {
+  color: var(--sk-ink-2);
+}
+
+.console-layout:not(.overview-shell):not(.enterprise-shell):not(.skills-shell):not(.models-shell):not(.agents-shell):not(.knowledge-shell) .module-service-apps .sa-overview-card,
+.console-layout:not(.overview-shell):not(.enterprise-shell):not(.skills-shell):not(.models-shell):not(.agents-shell):not(.knowledge-shell) .module-service-apps .sa-app-card,
+.console-layout:not(.overview-shell):not(.enterprise-shell):not(.skills-shell):not(.models-shell):not(.agents-shell):not(.knowledge-shell) .module-service-apps .sa-detail-card {
+  border-color: var(--sk-line);
+  border-radius: var(--sk-r-lg);
+  background: var(--sk-card);
+  box-shadow: var(--sk-shadow-card);
+}
+
+.console-layout:not(.overview-shell):not(.enterprise-shell):not(.skills-shell):not(.models-shell):not(.agents-shell):not(.knowledge-shell) .module-service-apps .sa-overview-card:hover,
+.console-layout:not(.overview-shell):not(.enterprise-shell):not(.skills-shell):not(.models-shell):not(.agents-shell):not(.knowledge-shell) .module-service-apps .sa-app-card:hover {
+  border-color: var(--sk-line-strong);
+  box-shadow: var(--sk-shadow-hover);
+}
+
+.console-layout:not(.overview-shell):not(.enterprise-shell):not(.skills-shell):not(.models-shell):not(.agents-shell):not(.knowledge-shell) .knowledge-workspace,
+.console-layout:not(.overview-shell):not(.enterprise-shell):not(.skills-shell):not(.models-shell):not(.agents-shell):not(.knowledge-shell) .knowledge-dialog,
+.console-layout:not(.overview-shell):not(.enterprise-shell):not(.skills-shell):not(.models-shell):not(.agents-shell):not(.knowledge-shell) .knowledge-drawer {
+  --knowledge-surface: var(--sk-card-soft);
+  --knowledge-border: var(--sk-line);
+  --knowledge-muted: var(--sk-muted);
+  --knowledge-accent: var(--sk-blue);
+  --knowledge-selected: var(--sk-blue-soft);
+  --knowledge-radius: var(--sk-r-lg);
+}
+
+.console-layout:not(.overview-shell):not(.enterprise-shell):not(.skills-shell):not(.models-shell):not(.agents-shell):not(.knowledge-shell) .knowledge-layout aside.knowledge-folders,
+.console-layout:not(.overview-shell):not(.enterprise-shell):not(.skills-shell):not(.models-shell):not(.agents-shell):not(.knowledge-shell) .knowledge-rule-panel {
+  background: var(--sk-card-soft);
+  border-color: var(--sk-line);
+  border-radius: var(--sk-r-lg);
+}
+
+.console-layout:not(.overview-shell):not(.enterprise-shell):not(.skills-shell):not(.models-shell):not(.agents-shell):not(.knowledge-shell) .knowledge-all-documents.is-selected,
+.console-layout:not(.overview-shell):not(.enterprise-shell):not(.skills-shell):not(.models-shell):not(.agents-shell):not(.knowledge-shell) .knowledge-folder-tree .ant-tree-node-selected,
+.console-layout:not(.overview-shell):not(.enterprise-shell):not(.skills-shell):not(.models-shell):not(.agents-shell):not(.knowledge-shell) .knowledge-stage-strip .active {
+  background: var(--sk-blue-soft) !important;
+  border-color: var(--sk-line-strong) !important;
+  color: var(--sk-blue) !important;
+}
+
+.console-layout:not(.overview-shell):not(.enterprise-shell):not(.skills-shell):not(.models-shell):not(.agents-shell):not(.knowledge-shell) .module-conversations .c-panel,
+.console-layout:not(.overview-shell):not(.enterprise-shell):not(.skills-shell):not(.models-shell):not(.agents-shell):not(.knowledge-shell) .module-conversations .c-panel-head,
+.console-layout:not(.overview-shell):not(.enterprise-shell):not(.skills-shell):not(.models-shell):not(.agents-shell):not(.knowledge-shell) .module-conversations .c-chat-header,
+.console-layout:not(.overview-shell):not(.enterprise-shell):not(.skills-shell):not(.models-shell):not(.agents-shell):not(.knowledge-shell) .module-conversations .c-composer {
+  border-color: var(--sk-line);
+}
+
+.console-layout:not(.overview-shell):not(.enterprise-shell):not(.skills-shell):not(.models-shell):not(.agents-shell):not(.knowledge-shell) .module-conversations .c-panel,
+.console-layout:not(.overview-shell):not(.enterprise-shell):not(.skills-shell):not(.models-shell):not(.agents-shell):not(.knowledge-shell) .module-conversations .c-composer {
+  background: var(--sk-card);
+  box-shadow: var(--sk-shadow-card);
+}
+
+.console-layout:not(.overview-shell):not(.enterprise-shell):not(.skills-shell):not(.models-shell):not(.agents-shell):not(.knowledge-shell) .module-conversations .c-conversation-item:hover,
+.console-layout:not(.overview-shell):not(.enterprise-shell):not(.skills-shell):not(.models-shell):not(.agents-shell):not(.knowledge-shell) .module-conversations .c-conversation-item.is-selected,
+.console-layout:not(.overview-shell):not(.enterprise-shell):not(.skills-shell):not(.models-shell):not(.agents-shell):not(.knowledge-shell) .module-conversations .c-filter-tab.is-active {
+  background: var(--sk-blue-soft);
+  border-color: var(--sk-line-strong);
+  color: var(--sk-blue);
+}
+
+.console-layout:not(.overview-shell):not(.enterprise-shell):not(.skills-shell):not(.models-shell):not(.agents-shell):not(.knowledge-shell) .module-conversations .c-message-content {
+  background: var(--sk-card-soft);
+  color: var(--sk-ink-2);
+}
+
+.console-layout:not(.overview-shell):not(.enterprise-shell):not(.skills-shell):not(.models-shell):not(.agents-shell):not(.knowledge-shell) .module-conversations .c-message.is-user .c-message-content {
+  background: var(--sk-blue-soft);
+  border-color: var(--sk-line-strong);
+}
+
+.console-layout:not(.overview-shell):not(.enterprise-shell):not(.skills-shell):not(.models-shell):not(.agents-shell):not(.knowledge-shell) .module-handoff .handoff-queue,
+.console-layout:not(.overview-shell):not(.enterprise-shell):not(.skills-shell):not(.models-shell):not(.agents-shell):not(.knowledge-shell) .module-handoff .handoff-detail {
+  border-color: var(--sk-line);
+  border-radius: var(--sk-r-lg);
+  background: var(--sk-card);
+  box-shadow: var(--sk-shadow-card);
+}
+
+.console-layout:not(.overview-shell):not(.enterprise-shell):not(.skills-shell):not(.models-shell):not(.agents-shell):not(.knowledge-shell) .module-handoff .handoff-filter.is-active,
+.console-layout:not(.overview-shell):not(.enterprise-shell):not(.skills-shell):not(.models-shell):not(.agents-shell):not(.knowledge-shell) .module-handoff .handoff-card.is-selected {
+  background: var(--sk-blue-soft);
+  border-color: var(--sk-line-strong);
+  color: var(--sk-blue);
+}
+
+.console-layout:not(.overview-shell):not(.enterprise-shell):not(.skills-shell):not(.models-shell):not(.agents-shell):not(.knowledge-shell) .module-evaluation .agent-evaluation-stat,
+.console-layout:not(.overview-shell):not(.enterprise-shell):not(.skills-shell):not(.models-shell):not(.agents-shell):not(.knowledge-shell) .module-evaluation .agent-evaluation-overview,
+.console-layout:not(.overview-shell):not(.enterprise-shell):not(.skills-shell):not(.models-shell):not(.agents-shell):not(.knowledge-shell) .module-evaluation .agent-evaluation-sections > section {
+  border-color: var(--sk-line);
+  border-radius: var(--sk-r-lg);
+  background: var(--sk-card);
+}
+
+.console-layout:not(.overview-shell):not(.enterprise-shell):not(.skills-shell):not(.models-shell):not(.agents-shell):not(.knowledge-shell) .module-evaluation .agent-evaluation-stat strong,
+.console-layout:not(.overview-shell):not(.enterprise-shell):not(.skills-shell):not(.models-shell):not(.agents-shell):not(.knowledge-shell) .module-evaluation .agent-evaluation-rate strong {
+  color: var(--sk-blue);
+}
+
+@media (min-width: 1180px) and (max-height: 560px) {
+  .console-layout:not(.overview-shell):not(.enterprise-shell):not(.skills-shell):not(.models-shell):not(.agents-shell):not(.knowledge-shell) .module-service-apps .sa-catalog-hero {
+    min-height: 96px;
+    padding: 16px 20px;
+    margin-bottom: 12px;
+  }
+
+  .console-layout:not(.overview-shell):not(.enterprise-shell):not(.skills-shell):not(.models-shell):not(.agents-shell):not(.knowledge-shell) .module-service-apps .sa-catalog-hero h2 {
+    font-size: 20px;
+  }
+
+  .console-layout:not(.overview-shell):not(.enterprise-shell):not(.skills-shell):not(.models-shell):not(.agents-shell):not(.knowledge-shell) .module-conversations .c-sidebar,
+  .console-layout:not(.overview-shell):not(.enterprise-shell):not(.skills-shell):not(.models-shell):not(.agents-shell):not(.knowledge-shell) .module-conversations .c-chat-card,
+  .console-layout:not(.overview-shell):not(.enterprise-shell):not(.skills-shell):not(.models-shell):not(.agents-shell):not(.knowledge-shell) .module-handoff .handoff-queue {
+    height: calc(100vh - 116px);
+    min-height: 0;
+  }
+}

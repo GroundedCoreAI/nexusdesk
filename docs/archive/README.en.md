@@ -10,5 +10,5 @@ This directory contains documents that have been superseded or describe only a s
 | [Implementation progress](implementation-progress.en.md) | Per-iteration progress snapshots rather than a continuously updated status page | [Documentation index](../README.en.md) and section 1 of each module README |
 | [Platform stage validation](platform-validation.en.md) | Multi-stage validation record from September 2026; not current full-suite coverage | Actual CI results and the current test suites |
 | [Early Runtime validation](runtime-validation.md) (Chinese) | Covers only the initial Runtime stage, not subsequent platform capabilities | Actual CI results and the current test suites |
-| [Initial Ant Design migration](frontend-antd.md) (Chinese) | Implementation record of the initial component migration and its UI validation | [UI design system](../development/ui-design-system.md) (Chinese) |
+| [Initial Ant Design migration](frontend-antd.md) (Chinese) | Implementation record of the initial component migration and its UI validation | [UI design spec](../design/ui-spec.md) (Chinese) |
 | [Server environment record](middleware-server.md) (Chinese) | Environment-specific settings with fixed addresses and host networking; not a general deployment template | [Middleware guide](../operations/middleware.en.md) |

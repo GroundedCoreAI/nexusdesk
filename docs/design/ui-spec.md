@@ -1,9 +1,9 @@
 # NexusDesk UI 设计规范
 
-> **v2.0 · 通用版** · 生效范围：`frontend/src` 下全部页面与组件
+> **v2.2 · 通用版** · 生效范围：`frontend/src` 下全部页面与组件
 > 单一令牌来源：`frontend/src/styles/tokens.css`
-> 基准实现：`/skills`（默认皮肤）、`/overview`、`/enterprise`
-> v2.0 只改规范，代码迁移见 9.2，逐页迁移在后续轮次执行。
+> 基准实现：登录页、`/enterprise`、`/overview`、`/skills`
+> **全站只保留一套蓝色 `--sk-*` 视觉体系**；代码迁移逐页进行，须以真实 Chrome 检查为证。
 
 ---
 
@@ -11,9 +11,7 @@
 
 ### 0.1 这份规范是什么
 
-v1.x 是「从 `/skills` 反向提炼的单页像素契约」：把某一页当时的高度、列宽、列数写成全站唯一值，并要求「按规范改造应做到像素零变化」。结果是任何不同气质的页面从第一笔起就必然违规，只能靠「每来一页追加一章」打补丁（v1.1 追加第 15 章工作台组件，企业工作台来了仍不够用）。
-
-v2.0 改为**通用设计系统**：不再规定「某页该多高」，只规定三件事——
+本规范是**通用设计系统**：不规定「某页该多高」，只规定三件事——
 
 1. **视觉语言**：全站同一套令牌（L1）
 2. **组件契约**：结构、五态、可变量 / 不变量、尺寸推导，与页面无关（L2）
@@ -38,15 +36,6 @@ v2.0 改为**通用设计系统**：不再规定「某页该多高」，只规�
 查 L1 令牌 → 查 L2 组件契约 → 查 2.2 皮肤选项 → 查附录 A 页面登记
 → 产出 6.2 逐组件还原表 → 按表写代码 → 跑第 8 章验收
 ```
-
-### 0.4 v2.0 修复的 v1.x 缺陷
-
-| v1.x 缺陷 | 表现 | v2.0 出口 |
-|---|---|---|
-| 适用范围声明错 | 把 skills 皮肤标成「全站 UI 规范」，贴别的稿子必然违规 | 2.2 皮肤选项表，差异可声明 |
-| 值不可推导 | 只有固定 px（Hero 174 / 指标卡 128 / 侧列 378） | 2.1 尺寸 = 内容 + 留白；第 3 章密度档 |
-| 无组件级密度 | 第 11 章标题有「密度」，内容只有断点降列数 | 第 3 章密度档，吸收 1400 类诉求 |
-| 按页追加章节 | v1.0 skills → v1.1 overview → 第三页失控 | 附录 A 登记表，每页一行 |
 
 ---
 
@@ -173,8 +162,6 @@ v2.0 改为**通用设计系统**：不再规定「某页该多高」，只规�
 | `density` | `compact` / `comfortable` / `spacious` | `comfortable` | 第 3 章 |
 | `chartLegend` | `inline`（图表区右上） / `below`（图表下方） | `below` | 由容器宽度推导 |
 
-> v1.x 把 `shadow` / `solid` / `light` 判为违规，是因为没有声明机制；v2.0 起它们在登记后完全合法。
-
 ### 2.3 容器卡
 
 - 结构：面板头（标题 + 可选文字链接） → 内容区；内容区可为网格 / 列表 / 图表。
@@ -204,7 +191,7 @@ v2.0 改为**通用设计系统**：不再规定「某页该多高」，只规�
 
 ### 2.7 图表（内联 SVG）
 
-- 不引入图表库；网格线 `--sk-line`，双系列 `--sk-blue` / `--sk-accent-purple`，线宽 2、圆角端点。
+- 不引入图表库；网格线 `--sk-line`，双系列 `--sk-blue` / `--sk-accent-teal`，线宽 2、圆角端点。
 - 轴标签与图例 `--sk-fs-xs` + `--sk-faint`；图例色点 6px 圆，位置按 `chartLegend`。
 - **`viewBox` 宽由容器实测推导，高度必须给固定像素值或由父容器明确 resolve；禁止在 grid / flex 链里用 `svg { height: 100% }`** —— 该写法解析失败时会回退到 viewBox 固有比例，静默撑高整行（企业工作台实测把中部行从 224 撑到 266）。
 - 悬浮游标 / tooltip 用绝对定位，不参与布局高度。
@@ -261,8 +248,8 @@ v2.0 改为**通用设计系统**：不再规定「某页该多高」，只规�
 ### 4.1 规则
 
 - 每页在**附录 A** 占一行，声明：区块顺序、栅格、皮肤选项取值、密度档、各视口档列数。
-- 新增页面 = 登记表增一行，**不改 L1 / L2、不追加章节**（取代 v1.1 的第 15 章做法）。
-- 侧列宽度、卡片最小高、区块高度均为**页面级声明值**，不是全站常量；v1.x 的 378px / 288px / 208px 降级为附录 A 中的 `/skills` 条目。
+- 新增页面 = 登记表增一行，**不改 L1 / L2、不追加章节**。
+- 侧列宽度、卡片最小高、区块高度均为**页面级声明值**，不是全站常量。
 - 骨架登记后，区块顺序不可随意调换；侧列卡高度自适应，禁止写死。
 
 ### 4.2 栅格声明格式
@@ -303,6 +290,50 @@ v2.0 改为**通用设计系统**：不再规定「某页该多高」，只规�
 - 基准视口：Windows 物理 1920×1200 @ 150% → **CSS 1280×800，DPR 1.5**（M 档）。
 - 验证必须用**真实 Google Chrome**（Playwright `channel: 'chrome'`，`viewport: null` 或显式 1280×800，`--start-maximized`），不得只用无头默认视口推断。
 - 四档 `1551 / 1280 / 1100 / 760` 逐档检查无横向溢出、无重叠、无文字截断。
+
+### 5.4 Desktop management-console contract
+
+The management-console routes use the **same** blue workbench language as the
+approved reference pages (login, `/overview`, `/enterprise`, `/skills`), but keep
+their existing information architecture. The reference pages are the visual
+**baseline**, not an exception to the migration — they consume the same `--sk-*`
+tokens as every other console page. This is a desktop-first contract; mobile is a
+graceful fallback, not a competing layout target.
+
+| Area | Contract |
+|---|---|
+| Console shell | `min-height: 100vh`; page background `--sk-page-gradient`; content width is `min(100%, 1440px)` with `16/24/32px` horizontal padding by density. |
+| Header | 64px compact / 72px comfortable; title, description, actions align on one baseline; low-height view hides only secondary description text. |
+| Sidebar | Never hidden on desktop. Expanded width 184px; collapsed icon rail 72px; sticky full-height rail with visible selected state. |
+| Page surface | Default `cardSurface: border`, `density: comfortable`; use `compact` for workspaces with dense tables or split panes. |
+| Panel/card | 1px `--sk-line`, `--sk-card`, `--sk-r-lg`, `--sk-shadow-card`; hover raises border/shadow only and never changes layout. |
+| Table/list | Header uses `--sk-card-soft`; rows have `--sk-line-soft`; row action controls remain visible at 1280 CSS px; horizontal overflow belongs to a local scroll wrapper. |
+| Form/control | Control heights 36px comfortable / 32px compact; focus ring follows 2.9; primary actions use `--sk-blue`, secondary actions use `--sk-card` + `--sk-line`. |
+| Drawer/modal | Drawer body scrolls independently; modal/drawer width is capped at 720px unless the page declaration says otherwise; actions remain reachable at 344px CSS height. |
+| Empty/error/loading | Preserve the same shell and page heading; use a bounded panel, not a full-screen takeover. Error text is readable and retry action remains above the fold. |
+| Status | Use `--sk-success-*`, `--sk-warning-*`, `--sk-danger-*`, or `--sk-neutral-*`; blue is reserved for active/in-progress states. |
+| Low-height strategy | At `max-height: 560px`, switch to compact density, reduce shell chrome, and let the content area scroll. Do not scale the whole page with transforms. |
+| Wide-screen strategy | At `min-width: 1551px`, cap readable content at 1440px; do not enlarge cards or typography just because more pixels are available. |
+
+The management-console CSS must use the documented viewport breakpoints
+`1551 / 1280 / 1100 / 760 / 520`. Device pixel ratio is not an input to layout
+decisions. The browser's CSS viewport (`innerWidth`, `innerHeight`) is the only
+runtime sizing signal.
+
+### 5.5 单一视觉体系（强制项 / v2.2 新增）
+
+管理端全站**只保留一套**视觉体系：`tokens.css` 的 `--sk-*` 蓝色工作台令牌。
+
+| 条款 | 规则 |
+|---|---|
+| 5.5.1 唯一主色 | 主色、导航选中态、页签、按钮、链接、状态色一律取 `--sk-*`；禁止在组件或全局另设主色 / 状态色别名 |
+| 5.5.2 单一体系 | 基准页面与所有管理端页面消费同一套令牌；禁止用排除选择器或作用域覆盖维持第二套体系；基准页面是基准，不是例外 |
+| 5.5.3 直接消费 | 各页样式直接消费 `--sk-*`；禁止以更高优先级覆盖代替删除历史色值；`styles/legacy-blue-console.css` 及其 `main.tsx` 入口随逐页清理完成删除（T-8） |
+| 5.5.4 状态齐全 | 每页 five states + loading / empty / error 均须实现：default / hover / focus / selected / disabled / loading / empty / error；焦点环覆盖 button / a / input / select / textarea |
+| 5.5.5 验收 | 8.1 机检 + 七组桌面 CSS 视口真实 Chrome 逐页检查；未执行的检查不得写成通过 |
+
+> 5.5 优先于 5.4 与附录 A 的任何页面声明。
+> 路线口径与实施顺序见 `docs/requirement/console-blue-style-migration/README.md`。
 
 ---
 
@@ -355,8 +386,6 @@ v2.0 改为**通用设计系统**：不再规定「某页该多高」，只规�
 | `is-` | 状态修饰（`is-active` / `is-list`） | 紧随组件类 |
 | 页面前缀 | 页面级区块（`skills-` / `ov-` / `ep-`） | 在附录 A 随页面登记 |
 
-v1.x 把 `ep-*` 判为违规是因无登记机制；v2.0 起登记即合法。
-
 ### 7.2 禁止项
 
 - 三层以上选择器嵌套。
@@ -387,6 +416,8 @@ tokens.css → shell / 全局（workspace-shell、console-sidebar、design-syste
 | 断点合规 | `grep -n '@media' <组件.css>` | 仅 5 档 + `prefers-reduced-motion` |
 | 令牌已登记 | `tokens.css` 每个 `--sk-*` 在 1.1 有条目 | 全命中 |
 | 焦点环覆盖 | 交互元素选择器含 `button / a / input / select / textarea` | 全覆盖 |
+| **单一视觉体系（5.5）** | 源码扫描：全站样式仅引用 `--sk-*`；组件 CSS 无自有主色 / 状态色别名、无 `:not(...)` 排除选择器、`legacy-blue-console.css` 入口不存在 | **0** |
+| **状态齐全（5.5.4）** | 每页核对 default / hover / focus / selected / disabled / loading / empty / error | 8/8 |
 
 ### 8.2 人工项
 
@@ -414,7 +445,7 @@ tokens.css → shell / 全局（workspace-shell、console-sidebar、design-syste
 
 登记后由规范维护者裁定：并入令牌 / 批准一次性例外 / 驳回。**未登记的偏离视为缺陷，Review 可直接打回。**
 
-### 9.2 存量偏离与迁移清单（v2.0 只改规范，代码未动）
+### 9.2 存量偏离与迁移清单
 
 | 文件 | 当前偏离 | 目标态 | 轮次 |
 |---|---|---|---|
@@ -424,7 +455,7 @@ tokens.css → shell / 全局（workspace-shell、console-sidebar、design-syste
 | `styles/console-sidebar.css` | 深色主题字面色值、`!important` ×11、10px 字号 | 深色主题按 9.1 登记为独立皮肤；`!important` → 权重 / `ConfigProvider`；字号 → 8 档 | 后续 |
 | `tokens.css` | `--sk-fs-display-sm` 已存在但未登记；缺 `--sk-space-unit` / `--sk-on-accent` | 补登记 + 新增 2 个令牌 | 下一轮 |
 
-> **当前状态说明**：v2.0 让这些偏离中的大部分通过「声明选项 / 登记」变成合法，但代码尚未按表迁移；在迁移完成前，8.1 机检对历史文件按附录 B 存量条目豁免，新增改动一律严格机检。
+> **当前状态说明**：表中偏离通过「声明选项 / 登记」成为合法项，但代码尚未按表迁移；在迁移完成前，8.1 机检对历史文件按附录 B 存量条目豁免，新增改动一律严格机检。
 
 ### 9.3 版本规则
 
@@ -436,9 +467,9 @@ tokens.css → shell / 全局（workspace-shell、console-sidebar、design-syste
 
 | 版本 | 日期 | 变更 |
 |---|---|---|
-| v1.0 | 2026-11-28 | 首版，`/skills` 单页像素契约 |
-| v1.1 | 2026-11-28 | 追加第 15 章工作台组件 + `--sk-workspace-side-w` |
 | **v2.0** | 2026-11-28 | **通用化重构**：适用范围改为全站；引入 L0–L3 分层、皮肤选项表、密度档、页面登记制、逐组件还原流程、可机检验收；既有令牌值未改；适用范围变更影响全部消费方，故主版本 +1 |
+| **v2.1** | 2026-11-28 | Added the desktop management-console shell, density, low-height, drawer, table, and wide-screen contracts; aligned responsive verification to CSS viewport breakpoints and real Chrome evidence. |
+| **v2.2** | 2026-11-28 | **新增 §5.5 单一视觉体系硬约束**：全站唯一 `--sk-*` 蓝色体系；禁止第二套基线与排除选择器；禁止以覆盖代替清理；补齐八种状态要求。适用范围未变、既有令牌值未改，属新增强制条款，次版本 +0.1 |
 
 ---
 
@@ -449,6 +480,18 @@ tokens.css → shell / 全局（workspace-shell、console-sidebar、design-syste
 | `/skills` | 页头 80 → Hero 174 → 分类栏 38 → 主体（主列 + 侧列 378）→ 分页 | 主区 `1fr + 378px`；指标 4 等分；卡片网格 4 列 | 全默认（border / outline / gradient / legend below） | `comfortable` | 4 / 3 / 2 / 3(侧列下移) / 2→1 |
 | `/overview` | 页头 → Hero → 场景入口行 → dashboard（主列 + 侧列 288） | 主区 `1fr + 288px` | 默认；助手浮窗走 `--sk-side-gradient` | `compact` | 侧列并入主区 / 1280 两列 / 1100 单列 |
 | `/enterprise` | 页头 56 → Hero 118 → 指标 5 卡 → 中部三栏（1.9 / .92 / 1）→ 底部三栏（1.2 / 1 / 1.15）→ 快捷入口 3×2 | 中部三栏、底部三栏；侧栏 184 | **`cardSurface: shadow`、`iconStyle: solid`、`heroStyle: light`、`chartLegend: inline`** | `compact` | 三栏 / 三栏 / 三栏(紧凑) / 单列 / 单列 |
+| `/models/*` | 页头 → 筛选 / 标签 → 主内容（卡片、表格或表单）→ 抽屉/弹窗 | `minmax(0,1fr)` with local scroll wrappers | `border / outline / light / comfortable` | `comfortable` | 1 / 1 / 1 / 1 / 1 |
+| `/agents` | 页头 → 工具栏 → Agent card grid → 分页 | `repeat(3,minmax(0,1fr))` → 2 → 1; workspace keeps 184px local nav | `border / outline / light / compact` | `comfortable` | 4 / 3 / 2 / 1 / 1 |
+| `/knowledge` | 页头 → folder sidebar + document workspace → ingestion drawer | `220px minmax(0,1fr)`; local overflow | `border / outline / light / comfortable` | `comfortable` | 1 / 1 / 1 / stacked / stacked |
+| `/tools` | 页头 → collection sidebar → API list/detail workspace | `240px minmax(0,1fr)`; detail pane local scroll | `border / outline / light / comfortable` | `comfortable` | 1 / 1 / 1 / stacked / stacked |
+| `/service-apps` | 页头 → catalog hero → filter → application cards/table → detail tabs | `repeat(3,minmax(0,1fr))` → 2 → 1 | `border / outline / light / comfortable` | `comfortable` | 3 / 3 / 2 / 1 / 1 |
+| `/conversations` | 页头 → conversation list + chat + inspector | `260px minmax(0,1fr) 280px`; inspector below at S/XS | `border / outline / light / compact` | `compact` | 3 panes / 3 panes / 2 panes / stacked / stacked |
+| `/handoff` | 页头 → queue + detail | `320px minmax(0,1fr)` | `border / outline / light / comfortable` | `comfortable` | 2 panes / 2 panes / 2 panes / stacked / stacked |
+| `/memory` | 页头 → tabs → toolbar → table/drawer | `minmax(0,1fr)` | `border / outline / light / comfortable` | `comfortable` | 1 / 1 / 1 / 1 / 1 |
+| `/evaluation` | 页头 → filters → summary → report sections | `repeat(4,minmax(0,1fr))` → 2 → 1 | `border / outline / light / comfortable` | `comfortable` | 4 / 4 / 2 / 1 / 1 |
+| `/observability` | 页头 → filters → execution governance panels | `repeat(2,minmax(0,1fr))` | `border / outline / light / compact` | `compact` | 2 / 2 / 2 / 1 / 1 |
+| `/access`, `/members`, `/roles`, `/security` | 页头 → form/table panels → drawer where applicable | `repeat(2,minmax(0,1fr))` → 1 | `border / outline / light / comfortable` | `comfortable` | 2 / 2 / 2 / 1 / 1 |
+| `/approvals`, `/extensions`, `/open-platform`, `/channels` | 页头 → toolbar → table/cards → detail surface | page-local declarations; no global fixed width | `border / outline / light / comfortable` | `comfortable` | page-local / page-local / 1 / 1 / 1 |
 
 > 表中高度（80 / 174 / 118 / 56）为**该页登记值**，不是全站常量；按 2.1 由内容 + 留白推导得出后登记。
 
@@ -464,11 +507,11 @@ tokens.css → shell / 全局（workspace-shell、console-sidebar、design-syste
 | `enterprise.css:184/236/245/246/298/299/314/315/377/451` 等 | 1.5 | 5 / 7 / 9 / 11 / 13px | 同上 | frontend | 归并刻度集合，v2.1 前消除 |
 | `enterprise.css:474/484` | 5.2 | `min-width:1401` / `max-width:1400` | 为 1280 档做紧凑化 | frontend | **删除**，改附录 A 密度声明 |
 | `enterprise.css:327` | 2.9 | `disabled{opacity:1}` | 稿子要求快捷入口保持全彩 | frontend | **转为 9.1 一次性例外，批准**（不改全局值） |
-| `enterprise.css:47/155/298/400/403` 等 | 7.2 | 元素标签限定组件 | 沿袭 v1.x 写法 | frontend | 改类选择器，v2.1 前消除 |
+| `enterprise.css:47/155/298/400/403` 等 | 7.2 | 元素标签限定组件 | 历史写法 | frontend | 改类选择器，v2.1 前消除 |
 | `overview.css:53/55/76/77` | 1.2 / 1.3 | 白色 rgba / `#000` 遮罩 | 同 enterprise | frontend | 白底 → 令牌；遮罩并入 1.3，批准 |
 | `overview.css:110/314/397/538` | 1.4 | `15px / 10px / 10px / 25px` | 同上 | frontend | 归并 1.4 档位 |
 | `console-sidebar.css` 全文件 | 1.2 / 7.2 | 深色主题色值、`!important` ×11 | 深色侧栏不在 L1 浅色令牌覆盖范围 | frontend | 登记为独立皮肤，后续专项收敛 |
-| `tokens.css:61` | 1.1 / 9.3 | `--sk-fs-display-sm: 22px` | v1.1 时新增未登记 | frontend | **v2.0 正式并入 1.4，批准** |
+| `tokens.css:61` | 1.1 / 9.3 | `--sk-fs-display-sm: 22px` | 新增时未登记 | frontend | **v2.0 正式并入 1.4，批准** |
 | `tokens.css`（待加） | 1.1 | `--sk-space-unit` / `--sk-on-accent` | 通用化所需 | frontend | v2.1 落地 |
 
 ---

@@ -2,6 +2,8 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 
 export const modelSections = ['connections', 'models', 'profiles', 'playground', 'logs', 'monitor', 'access_keys', 'sensitive_words', 'alert_rules', 'quota'] as const;
 export type ModelSection = typeof modelSections[number];
+export const knowledgeSections = ['manage', 'applications', 'review', 'analytics'] as const;
+export type KnowledgeSection = typeof knowledgeSections[number];
 const pages = ['overview', 'enterprise', 'finance', 'sales', 'development', 'conversations', 'service-apps', 'agents', 'knowledge', 'tools', 'skills', 'handoff', 'tickets', 'memory', 'open-platform', 'evaluation', 'observability', 'access', 'members', 'roles', 'security', 'extensions', 'approvals'];
 export function normalizeRoute(value: string) {
   const [base, query] = value.split('?');
@@ -18,7 +20,9 @@ function normalizePath(value: string) {
   if (path === '/login') return path;
   if (path === '/channels') return '/open-platform/channels';
   if (path === '/open-platform/channels') return path;
+  if (path === '/knowledge') return '/knowledge/manage';
   if (pages.some(page => path === `/${page}`)) return path;
+  if (knowledgeSections.some(s => path === '/knowledge/' + s)) return path;
   if (/^\/conversations\/[0-9a-zA-Z_-]+$/.test(path)) return path;
   if (path === '/memory/pending') return path;
   if (/^\/memory\/customers\/[0-9a-zA-Z_-]+$/.test(path)) return path;

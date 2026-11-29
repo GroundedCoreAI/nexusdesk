@@ -16,6 +16,7 @@ import './styles/tokens.css';
 import './styles/workspace-shell.css';
 import './styles/design-system.css';
 import './styles/console-sidebar.css';
+import './styles/legacy-blue-console.css';
 import {consoleTheme} from './styles/theme';
 
 // Public chat surfaces live outside the console router: the widget runs in a

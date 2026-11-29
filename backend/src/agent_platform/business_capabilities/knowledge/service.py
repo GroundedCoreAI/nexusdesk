@@ -46,12 +46,23 @@ class KnowledgeService:
         async with self.engine.connect() as c:
             return await many(
                 c,
-                """SELECT k.*,count(d.document_id) AS document_count FROM knowledge_bases k
-                LEFT JOIN knowledge_links d ON d.kb_id=k.id WHERE k.tenant_id=:t"""
+                """SELECT k.*,count(d.document_id) AS document_count,
+                max(a.updated_at) AS updated_at,max(a.updated_by) AS updated_by
+                FROM knowledge_bases k
+                LEFT JOIN knowledge_links d ON d.kb_id=k.id
+                LEFT JOIN (
+                    SELECT resource,max(created_at) AS updated_at,
+                    (array_agg(actor ORDER BY created_at DESC,id DESC))[1] AS updated_by
+                    FROM audit_records
+                    WHERE action LIKE :action_prefix AND tenant_id=:t
+                    GROUP BY resource
+                ) a ON a.resource=CAST(k.id AS text)
+                WHERE k.tenant_id=:t"""
                 + scope_sql
                 + """
                 GROUP BY k.id ORDER BY k.created_at DESC LIMIT 200""",
                 t=tenant,
+                action_prefix="knowledge.%",
                 **scope_params,
             )
 
