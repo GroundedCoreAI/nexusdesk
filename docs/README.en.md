@@ -39,7 +39,7 @@ Documentation is grouped by purpose. The code and section 1 of each module READM
 | [Local development](development/local-development.en.md) | Dependencies, environment configuration, and startup |
 | [Capability development and extension rules](development/module-development.en.md) | Module boundaries, shared contracts, and delivery rules |
 | [Internationalization](development/internationalization.md) (Chinese) | Frontend localization conventions |
-| [UI design system](development/ui-design-system.md) (Chinese) | Theme, layout, and component styling conventions |
+| [UI design spec](design/ui-spec.md) (Chinese) | Single blue visual system, component contracts, and page declarations |
 
 ## Deployment and operations
 

@@ -1,0 +1,163 @@
+/* Knowledge center shell: hero, live stats, section tabs, secondary workbench.
+   Consumes --sk-* tokens only; .knowledge-shell is outside the legacy layer. */
+.knowledge-shell .console-content { padding: 0 24px 32px; }
+
+.knowledge-shell .kc-shell { display: flex; flex-direction: column; gap: 20px; min-width: 0; }
+
+/* ---- Hero banner ---- */
+.knowledge-shell .kc-hero {
+  position: relative;
+  display: flex;
+  align-items: center;
+  min-height: 136px;
+  overflow: hidden;
+  padding: 24px 32px;
+  border-radius: var(--sk-r-xl);
+  background: radial-gradient(circle at 78% 10%, rgba(255, 255, 255, .86), transparent 31%),
+    radial-gradient(ellipse at 78% 118%, rgba(255, 255, 255, .3), transparent 54%),
+    var(--sk-guide-gradient);
+  box-shadow: var(--sk-shadow-sm);
+}
+.knowledge-shell .kc-hero-copy { position: relative; z-index: 1; min-width: 0; }
+.knowledge-shell .kc-hero-badge {
+  display: inline-flex;
+  align-items: center;
+  height: 24px;
+  padding: 0 12px;
+  border-radius: var(--sk-r-pill);
+  background: linear-gradient(135deg, var(--sk-blue), var(--sk-blue-hover));
+  color: var(--sk-on-accent);
+  font-size: var(--sk-fs-xs);
+  font-weight: 500;
+  letter-spacing: .2px;
+}
+.knowledge-shell .kc-hero h1 {
+  margin: 10px 0 0;
+  font-size: var(--sk-fs-display);
+  font-weight: 700;
+  letter-spacing: -.5px;
+  color: var(--sk-ink);
+}
+.knowledge-shell .kc-hero-sub { margin: 6px 0 0; color: var(--sk-ink-2); font-size: var(--sk-fs-label); line-height: 1.5; }
+.knowledge-shell .kc-hero-art {
+  position: absolute;
+  inset: 0 12px 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  width: 42%;
+  max-width: 380px;
+  pointer-events: none;
+}
+.knowledge-shell .kc-hero-art img { max-height: 176px; width: auto; object-fit: contain; }
+
+/* ---- Live stats ---- */
+.knowledge-shell .kc-stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; }
+.knowledge-shell .kc-stat {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  padding: 18px 20px;
+  border: 1px solid var(--sk-line);
+  border-radius: var(--sk-r-lg);
+  background: var(--sk-card);
+  box-shadow: var(--sk-shadow-sm);
+  transition: border-color var(--sk-duration) var(--sk-ease), box-shadow var(--sk-duration) var(--sk-ease);
+}
+.knowledge-shell .kc-stat:hover { border-color: var(--sk-line-strong); box-shadow: var(--sk-shadow-hover); }
+.knowledge-shell .kc-stat::before {
+  content: '';
+  position: absolute;
+  top: 20px;
+  right: 20px;
+  width: 8px;
+  height: 8px;
+  border-radius: var(--sk-r-pill);
+  background: var(--sk-blue);
+}
+.knowledge-shell .kc-stat.tone-teal::before { background: var(--sk-accent-teal); }
+.knowledge-shell .kc-stat.tone-orange::before { background: var(--sk-accent-orange); }
+.knowledge-shell .kc-stat.tone-purple::before { background: var(--sk-accent-purple); }
+.knowledge-shell .kc-stat-label { color: var(--sk-muted); font-size: var(--sk-fs-label); }
+.knowledge-shell .kc-stat-value { color: var(--sk-ink); font-size: var(--sk-fs-value); font-weight: 700; line-height: 1.2; }
+
+/* ---- Section tabs ---- */
+.knowledge-shell .kc-tabs { display: flex; gap: 30px; overflow-x: auto; border-bottom: 1px solid var(--sk-line-soft); }
+.knowledge-shell .kc-tabs button.kc-tab {
+  flex-shrink: 0;
+  min-height: 0;
+  padding: 12px 0 10px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
+  background: transparent;
+  color: var(--sk-muted);
+  font-size: var(--sk-fs-body);
+  font-weight: 500;
+  transition: color var(--sk-duration) var(--sk-ease), border-color var(--sk-duration) var(--sk-ease);
+}
+.knowledge-shell .kc-tabs button.kc-tab:hover { background: transparent; color: var(--sk-ink); }
+.knowledge-shell .kc-tabs button.kc-tab.active { color: var(--sk-blue); border-bottom-color: var(--sk-blue); font-weight: 600; }
+
+/* ---- Tab content / secondary workbench ---- */
+.knowledge-shell .kc-panel { min-width: 0; }
+.knowledge-shell .kc-workbench { min-width: 0; }
+.knowledge-shell .kc-workbench-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 16px;
+  padding: 12px 16px;
+  border: 1px solid var(--sk-line);
+  border-radius: var(--sk-r-lg);
+  background: var(--sk-card-soft);
+}
+.knowledge-shell .kc-breadcrumb { display: flex; align-items: center; gap: 8px; min-width: 0; color: var(--sk-muted); font-size: var(--sk-fs-label); }
+.knowledge-shell .kc-crumb-sep { color: var(--sk-faint); }
+.knowledge-shell .kc-breadcrumb span:last-child { color: var(--sk-ink); font-weight: 600; }
+.knowledge-shell .kc-back {
+  flex-shrink: 0;
+  padding: 6px 14px;
+  border: 1px solid var(--sk-line-strong);
+  border-radius: var(--sk-r-sm);
+  background: var(--sk-card);
+  color: var(--sk-blue);
+  font-size: var(--sk-fs-label);
+  cursor: pointer;
+  transition: background var(--sk-duration) var(--sk-ease);
+}
+.knowledge-shell .kc-back:hover { background: var(--sk-blue-soft); }
+
+@media (max-width: 1551px) {
+  .knowledge-shell .kc-hero-art { width: 38%; }
+}
+@media (max-width: 1280px) {
+  .knowledge-shell .kc-hero-art { width: 34%; }
+  .knowledge-shell .kc-tabs { gap: 22px; }
+  .knowledge-shell .kc-stat { padding: 16px; }
+}
+@media (max-width: 1100px) {
+  .knowledge-shell .kc-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .knowledge-shell .kc-hero { padding: 20px 24px; }
+}
+@media (max-width: 760px) {
+  .knowledge-shell .console-content { padding: 0 16px 24px; }
+  .knowledge-shell .kc-hero { min-height: 0; padding: 18px 20px; }
+  .knowledge-shell .kc-hero-art { display: none; }
+  .knowledge-shell .kc-hero h1 { font-size: var(--sk-fs-display-sm); }
+  .knowledge-shell .kc-tabs { gap: 18px; }
+  .knowledge-shell .kc-tabs button.kc-tab { font-size: var(--sk-fs-label); }
+}
+@media (max-width: 520px) {
+  .knowledge-shell .kc-stats { grid-template-columns: minmax(0, 1fr); }
+  .knowledge-shell .kc-workbench-bar { flex-wrap: wrap; }
+  .knowledge-shell .kc-tabs { gap: 14px; }
+}
+
+/* Embedded workbench: WorkspacePage keeps its own hero/stats for standalone use;
+   hide them here so the center shell does not render the header twice. */
+.knowledge-shell .kc-workbench .knowledge-hero,
+.knowledge-shell .kc-workbench .knowledge-stats { display: none; }

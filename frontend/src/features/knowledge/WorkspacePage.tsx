@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { App, Alert, Button, Card, Checkbox, Drawer, Empty, Input, InputNumber, Modal, Pagination, Popconfirm, Select, Space, Table, Tabs, Tag, Upload } from 'antd';
 import type { UploadFile } from 'antd';
-import { ArrowLeftOutlined, FileTextOutlined, ReloadOutlined, UploadOutlined } from '@ant-design/icons';
+import { ArrowLeftOutlined, BookOutlined, CheckCircleOutlined, DatabaseOutlined, FileTextOutlined, LoadingOutlined, ReloadOutlined, UploadOutlined } from '@ant-design/icons';
 import { api, patch, post, put, token, type KnowledgeBase } from '../../shared/api/client';
 import { useAccess, useResource } from '../../shared/components/ui';
 import './knowledge.css';
@@ -181,7 +181,24 @@ export function WorkspacePage() {
         : effectiveSearchMode !== 'keyword' && library.data.vector_ready === false
             ? '向量索引尚未就绪，暂不能使用向量或混合检索。请先生成向量并发布，或切换关键词检索已发布内容。' : '' : '';
     const errorBanner = (error || documents.error || bases.error || library.error || tasks.error) && <Alert type="error" showIcon title="操作未完成" description={readableError(error || documents.error || bases.error || library.error || tasks.error)} />;
-    return <div className="knowledge-workspace">{!detail && <>{errorBanner}<Tabs className="knowledge-main-tabs" tabBarExtraContent={<Tag>默认 · 智能结构分片</Tag>} activeKey={tab} onChange={setTab} items={[{ key: 'documents', label: '文档中心' }, { key: 'libraries', label: '知识库' }, { key: 'search', label: '检索测试' }, { key: 'tasks', label: '处理任务' }]} />
+    return <div className="knowledge-workspace">{!detail && <>
+        <section className="knowledge-hero" aria-label="知识库概览">
+            <div className="knowledge-hero-badge">资源中心 · 知识库</div>
+            <h1>知识库</h1>
+            <p>统一管理企业知识资产，赋能 AI 员工更好地服务业务</p>
+            <div className="knowledge-hero-art"><img src="/assets/knowledge/knowledge-hero.svg" alt="" aria-hidden="true" /></div>
+        </section>
+        <div className="knowledge-stats">
+            {[{ tone: 'blue', icon: <DatabaseOutlined aria-hidden/>, value: bases.data?.length, label: '知识库总数', trend: 'M0 14 L10 10 L20 12 L30 6 L40 8 L50 2' },
+                { tone: 'teal', icon: <BookOutlined aria-hidden/>, value: documents.data?.total, label: '文档总数', trend: 'M0 12 L10 12 L20 9 L30 10 L40 5 L50 4' },
+                { tone: 'orange', icon: <LoadingOutlined aria-hidden/>, value: tasks.data?.filter(x => ['queued', 'running'].includes(x.status)).length ?? 0, label: '处理中任务', trend: 'M0 8 L10 9 L20 7 L30 11 L40 9 L50 12' },
+                { tone: 'purple', icon: <CheckCircleOutlined aria-hidden/>, value: tasks.data?.filter(x => x.status === 'completed').length ?? 0, label: '已完成任务', trend: 'M0 11 L10 8 L20 11 L30 7 L40 9 L50 5' }].map(stat => <div className={`knowledge-stat tone-${stat.tone}`} key={stat.label}>
+                <span className="knowledge-stat-icon" aria-hidden="true">{stat.icon}</span>
+                <div className="knowledge-stat-info"><strong>{stat.value == null ? '—' : stat.value}</strong><span>{stat.label}</span></div>
+                <svg className="knowledge-stat-trend" viewBox="0 0 50 16" aria-hidden="true"><path d={stat.trend} fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"/></svg>
+            </div>)}
+        </div>
+        {errorBanner}<Tabs className="knowledge-main-tabs" tabBarExtraContent={<Tag>默认 · 智能结构分片</Tag>} activeKey={tab} onChange={setTab} items={[{ key: 'documents', label: '文档中心' }, { key: 'libraries', label: '知识库' }, { key: 'search', label: '检索测试' }, { key: 'tasks', label: '处理任务' }]} />
         {tab === 'documents' && <div className="knowledge-layout"><FolderSidebar folders={folders.data || []} selected={folder} admin={admin} loading={folders.loading} error={folders.error} onRefresh={folders.refresh} onSelect={id => { setFolder(id); setPage(1); setSelected([]); }} onCreate={parent => newName(parent ? '新建子目录' : '新建根目录', async name => { await post(ROOT + '/folders', { name, parent_id: parent || null }); })} /><section>
             <nav className="knowledge-folder-path" aria-label="当前目录路径"><button onClick={() => { setFolder(undefined); setPage(1); setSelected([]); }}>全部文档</button>{folderPath(folders.data || [], folder).map((f, i, path) => <span key={f.id}><span className="knowledge-path-separator">/</span><button title={f.name} aria-current={i === path.length - 1 ? 'page' : undefined} onClick={() => { setFolder(f.id); setPage(1); setSelected([]); }}>{f.name}</button></span>)}</nav>
             <div className="knowledge-toolbar"><Space wrap>{admin && <><Button type="primary" icon={<UploadOutlined />} onClick={() => { setReplacement(undefined); setFiles([]); setUploadOpen(true); }}>导入文档</Button><Button disabled={!selected.length} onClick={() => setMoveOpen(true)}>批量移动</Button><Popconfirm title="删除所选文档？所有知识库将立即停止检索这些文档。" onConfirm={() => run(async () => { for (const id of selected) await api(ROOT + `/documents/${id}`, { method: 'DELETE' }); setSelected([]); refresh(); })}><Button danger disabled={!selected.length}>批量删除</Button></Popconfirm></>}<Button icon={<ReloadOutlined />} onClick={refresh}>刷新</Button></Space><span className="knowledge-muted">文件 → 分片 → 发布 → 检索</span></div>

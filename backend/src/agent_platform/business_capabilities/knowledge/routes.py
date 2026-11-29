@@ -318,3 +318,76 @@ async def preview_task_result(
     return await services(request).knowledge_workspace.preview_result(
         user.tenant, tid, offset, limit
     )
+
+
+# --- Knowledge Center (migration 0081); appended only, existing lines untouched ---
+from .center import (
+    ApplicationInput,
+    ApplicationTestInput,
+    ApplicationUpdateInput,
+    DecisionInput,
+    KnowledgeCenter,
+)
+
+
+def _center(request):
+    w = services(request).knowledge_workspace
+    return KnowledgeCenter(w.engine)
+
+
+@router.get("/applications")
+async def list_applications(request: Request, user: Reader):
+    return await _center(request).applications(user.tenant)
+
+
+@router.post("/applications", status_code=201)
+async def create_application(body: ApplicationInput, request: Request, user: Admin):
+    return await _center(request).create_application(user.tenant, user.actor, body)
+
+
+@router.get("/applications/{app_id}")
+async def get_application(app_id: UUID, request: Request, user: Reader):
+    return await _center(request).application(user.tenant, app_id)
+
+
+@router.put("/applications/{app_id}")
+async def update_application(
+    app_id: UUID, body: ApplicationUpdateInput, request: Request, user: Admin
+):
+    return await _center(request).update_application(user.tenant, user.actor, app_id, body)
+
+
+@router.delete("/applications/{app_id}", status_code=204)
+async def delete_application(app_id: UUID, request: Request, user: Admin):
+    await _center(request).delete_application(user.tenant, user.actor, app_id)
+
+
+@router.post("/applications/{app_id}/test")
+async def test_application(
+    app_id: UUID, body: ApplicationTestInput, request: Request, user: Reader
+):
+    return await _center(request).test(
+        user.tenant, app_id, body, services(request).retrieval
+    )
+
+
+@router.get("/reviews")
+async def list_reviews(request: Request, user: Reader, status: str | None = None):
+    return await _center(request).reviews(user.tenant, status)
+
+
+@router.post("/reviews/{review_id}/decision")
+async def decide_review(
+    review_id: UUID, body: DecisionInput, request: Request, user: Admin
+):
+    return await _center(request).decide(user.tenant, user.actor, review_id, body)
+
+
+@router.get("/reviews/{review_id}/diff")
+async def review_diff(review_id: UUID, request: Request, user: Reader):
+    return await _center(request).diff(user.tenant, review_id)
+
+
+@router.get("/analytics/overview")
+async def analytics_overview(request: Request, user: Reader):
+    return await _center(request).overview(user.tenant)

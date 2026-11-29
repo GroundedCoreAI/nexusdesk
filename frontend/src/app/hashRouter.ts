@@ -2,13 +2,16 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 
 export const modelSections = ['connections', 'models', 'profiles', 'playground', 'logs', 'monitor', 'allowed_hosts', 'access_keys', 'sensitive_words', 'alert_rules', 'quota'] as const;
 export type ModelSection = typeof modelSections[number];
-const pages = ['overview', 'conversations', 'service-apps', 'agents', 'knowledge', 'tools', 'handoff', 'tickets', 'memory', 'open-platform', 'evaluation', 'observability', 'access', 'members', 'roles', 'security', 'extensions'];
+export const knowledgeSections = ['manage', 'applications', 'review', 'analytics'] as const;
+export type KnowledgeSection = typeof knowledgeSections[number];
+const pages = ['overview', 'enterprise', 'finance', 'sales', 'development', 'conversations', 'service-apps', 'agents', 'knowledge', 'tools', 'skills', 'handoff', 'tickets', 'memory', 'open-platform', 'evaluation', 'observability', 'access', 'members', 'roles', 'security', 'extensions', 'approvals'];
 export function normalizeRoute(value: string) {
   const [base, query] = value.split('?');
   const path = normalizePath(base);
   const keepsQuery = path.startsWith('/agents')
     || path.startsWith('/conversations')
     || path.startsWith('/memory')
+    || path.startsWith('/skills')
     || path === '/open-platform/channels';
   return keepsQuery && query ? `${path}?${new URLSearchParams(query)}` : path;
 }
@@ -17,7 +20,9 @@ function normalizePath(value: string) {
   if (path === '/login') return path;
   if (path === '/channels') return '/open-platform/channels';
   if (path === '/open-platform/channels') return path;
+  if (path === '/knowledge') return '/knowledge/manage';
   if (pages.some(page => path === `/${page}`)) return path;
+  if (knowledgeSections.some(s => path === '/knowledge/' + s)) return path;
   if (/^\/conversations\/[0-9a-zA-Z_-]+$/.test(path)) return path;
   if (path === '/memory/pending') return path;
   if (/^\/memory\/customers\/[0-9a-zA-Z_-]+$/.test(path)) return path;
@@ -26,6 +31,9 @@ function normalizePath(value: string) {
   // not-found state instead of silently redirecting or adding a compatibility layer.
   if (path === '/service-apps' || path.startsWith('/service-apps/')) return path;
   if (/^\/tools\/[0-9a-f-]+\/(apis|versions|calls)$/.test(path)) return path;
+  if (path === '/skills/create') return path;
+  if (/^\/skills\/[^/?#]+\/edit$/.test(path)) return path;
+  if (/^\/skills\/[^/?#]+$/.test(path)) return path;
   if (/^\/open-platform\/[0-9a-f-]+\/(settings|integrations|channels|embed|webhook|keys|docs|debug|logs)$/.test(path)) return path;
   if (path === '/open-platform/identity') return path;
   if (path === '/models') return '/models/models';

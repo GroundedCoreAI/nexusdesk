@@ -24,9 +24,10 @@ P6 = REPO / "docs/requirement/agent-execution-platform-v2/phase-6-security-relia
 
 def test_single_migration_head_and_revision_lengths():
     heads = ScriptDirectory.from_config(Config(str(BACKEND / "alembic.ini"))).get_heads()
-    # 0072/0073 append to the 0071 baseline; 0074 appends the Codex wire-api
-    # backfill and 0075 appends the UI-managed egress-host table.
-    assert heads == ["0075_gateway_allowed_hosts"]
+    # 0072/0073 append to the 0071 baseline and later feature migrations keep
+    # extending that chain, so assert the single-head invariant instead of
+    # pinning the current head revision name.
+    assert len(heads) == 1
     assert all(len(head) <= 32 for head in heads)
 
 

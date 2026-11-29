@@ -39,7 +39,7 @@
 | [本地开发环境](development/local-development.md) | 依赖、环境配置与启动方式 |
 | [模块独立开发与扩展规范](development/module-development.md) | 模块边界、统一契约与交付规则 |
 | [国际化](development/internationalization.md) | 前端多语言约定 |
-| [UI 设计系统](development/ui-design-system.md) | 主题、布局与组件样式约定 |
+| [UI 设计规范](design/ui-spec.md) | 全站唯一蓝色视觉体系、组件契约与页面登记 |
 
 ## 部署与运维
 
