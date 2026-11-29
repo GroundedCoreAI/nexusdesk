@@ -84,8 +84,10 @@ def test_0071_revision_chain_is_a_single_head_on_0070():
     assert migration.down_revision == PREVIOUS_REVISION
     assert migration.branch_labels is None and migration.depends_on is None
     # Phase 6-2 adds 0072/0073, the Codex backfill 0074 and the UI-managed
-    # egress-host table 0075 on top of this 0071 baseline (still one head).
-    assert scripts.get_heads() == ["0075_gateway_allowed_hosts"]
+    # egress-host table 0075 on top of this 0071 baseline. The skill library
+    # (0076-0080) and knowledge center (0081) migrations extend the same chain
+    # (still one head).
+    assert scripts.get_heads() == ["0081_knowledge_center"]
     assert len(REVISION) <= 32
 
 

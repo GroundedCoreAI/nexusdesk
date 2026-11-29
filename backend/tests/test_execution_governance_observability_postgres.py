@@ -27,7 +27,7 @@ from agent_platform.core_platform.platform_services.platform_settings.settings i
 pytestmark = [pytest.mark.asyncio, pytest.mark.postgres]
 
 BACKEND = Path(__file__).resolve().parents[1]
-HEAD = "0075_gateway_allowed_hosts"
+HEAD = "0081_knowledge_center"
 CANARY = "CANARY-SECRET-DO-NOT-LEAK-9f8a7b"
 
 GOV_PATHS = [

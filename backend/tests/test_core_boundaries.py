@@ -176,6 +176,7 @@ def test_platform_services_exposes_explicit_service_groups_and_runtime_ports():
         "vector_index": object(),
         "knowledge_workspace": object(),
         "retrieval": object(),
+        "skill_library": object(),
         "memory": object(),
         "memory_store": object(),
         "conversations": object(),
