@@ -14,13 +14,15 @@
 .ss-form,.ss-panels { min-width:0; }
 .ss-panels { display:grid; gap:12px; }
 .ss-card { padding:16px 20px; }
-.ss-card-heading { display:flex; position:relative; align-items:center; gap:12px; padding:0; margin:0 0 12px; background:none; border:0; }
+.ss-card-heading { display:flex; position:relative; align-items:center; justify-content:flex-start; gap:12px; padding:0; margin:0 0 12px; background:none; border:0; }
+.ss-card-heading > div { min-width:0; overflow-wrap:anywhere; }
 .ss-card-heading h2 { display:flex; align-items:center; flex-wrap:wrap; gap:8px; margin:0 0 3px; font-size:18px; }
 .ss-fields { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:14px 30px; padding:5px 16px; }
 .ss-fields > :is(label,div) { display:grid; grid-template-columns:minmax(84px,24%) minmax(0,1fr); align-items:center; gap:10px; }
 .ss-switch { display:flex; align-items:center; gap:12px; }
 .ss-fields .ant-select,.ss-binding .ant-select { width:100%; }
 .ss-assistant { position:relative; overflow:hidden; border-color:#4385ff; background:linear-gradient(125deg,#f4f7ff,#e9f1ff 77%,#f3f6ff); }
+.ss-assistant .ss-card-heading { padding-inline-end:184px; }
 .ss-assistant .ss-icon { background:#e9ebff; width:54px; height:54px; }
 .ss-assistant .ss-icon img { width:52px; }
 .ss-assistant-art { position:absolute; inset-inline-end:24px; top:3px; display:flex; align-items:center; opacity:.55; pointer-events:none; }
@@ -38,7 +40,7 @@
 .ss-toggle-list small { color:var(--sk-muted); }
 .ss-actions { display:flex; justify-content:flex-end; gap:10px; margin-top:14px; }
 .ss-actions .ant-btn { min-width:82px; }
-@media(max-width:950px) { .ss-fields { grid-template-columns:1fr; } .ss-assistant-art { display:none; } }
+@media(max-width:950px) { .ss-fields { grid-template-columns:1fr; } .ss-assistant-art { display:none; } .ss-assistant .ss-card-heading { padding-inline-end:0; } }
 @media(max-width:660px) {
   .ss-layout { grid-template-columns:minmax(0,1fr); }
   .ss-nav { margin:0; flex-direction:row; overflow:auto; }
