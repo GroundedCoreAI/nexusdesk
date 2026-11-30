@@ -49,6 +49,7 @@ export type SpaceId = 'enterprise' | 'customer-service' | 'finance' | 'sales' | 
 
 interface ConsoleSidebarProps {
   page: string;
+  showVersion: boolean;
   role: string;
   collapsed: boolean;
   mobile: boolean;
@@ -275,6 +276,7 @@ export function getConsoleSections({ role, space, extensionGroups, labelFor }:
               ? [
                 leaf('members', <TeamOutlined />),
                 leaf('roles', <SafetyOutlined />),
+                leaf('system-settings', <SettingOutlined />),
                 leaf('extensions', <NodeIndexOutlined />, t('插件与扩展')),
               ]
               : []),
@@ -328,6 +330,7 @@ export function getConsoleSections({ role, space, extensionGroups, labelFor }:
 
 export function ConsoleSidebar({
   page,
+  showVersion,
   role,
   collapsed,
   mobile,
@@ -435,7 +438,7 @@ export function ConsoleSidebar({
       <div className="console-sidebar-footer">
         <div className="console-sidebar-edition">
           <span>{t('企业版')}</span>
-          <small>v2.0.0</small>
+          {showVersion && <small>v2.0.0</small>}
         </div>
         <Button
           type="text"
