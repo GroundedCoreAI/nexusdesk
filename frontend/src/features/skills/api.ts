@@ -6,6 +6,7 @@ import {
   normalizeReadiness,
   normalizeSkill,
   normalizeSkillPackage,
+  normalizeSkillReferences,
   normalizeTemplateCatalog,
   normalizeSkillOverview,
   normalizeTestRun,
@@ -24,6 +25,7 @@ import {
   type SkillPackageInfo,
   type SkillReadiness,
   type SkillRecord,
+  type SkillReference,
   type SkillTemplateCatalog,
   type SkillTestInput,
   type SkillTestRun,
@@ -195,6 +197,22 @@ export async function deleteSkillPackage(key: string): Promise<SkillRecord> {
     unwrap(await api<unknown>(skillPath(key, '/package'), { method: 'DELETE' }), 'skill'),
     key,
   );
+}
+
+/** Service applications currently bound to this Skill; a non-empty list blocks deletion. */
+export async function getSkillReferences(
+  key: string,
+  signal?: AbortSignal,
+): Promise<SkillReference[]> {
+  return normalizeSkillReferences(await api<unknown>(skillPath(key, '/references'), { signal }));
+}
+
+/**
+ * Hard delete. The server rejects it with 409 `skill_in_use` while any service
+ * application still references the Skill, so callers check references first.
+ */
+export async function deleteSkill(key: string): Promise<void> {
+  await api<unknown>(skillPath(key), { method: 'DELETE' });
 }
 
 export async function getSkillTemplates(signal?: AbortSignal): Promise<SkillTemplateCatalog> {

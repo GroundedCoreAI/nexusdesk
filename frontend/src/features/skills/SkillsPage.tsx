@@ -1,11 +1,12 @@
 import { SearchField } from '../../shared/components/SearchField';
 import { StatusLabel } from '../../shared/components/StatusLabel';
 import { useEffect, useState } from 'react';
-import { Alert, Button, Dropdown, Empty, Pagination, Select, Skeleton } from 'antd';
+import { Alert, App as AntApp, Button, Dropdown, Empty, Pagination, Select, Skeleton } from 'antd';
 import {
   AppstoreFilled,
   ArrowRightOutlined,
   ArrowUpOutlined,
+  DeleteOutlined,
   EditOutlined,
   MoreOutlined,
   PlusOutlined,
@@ -16,12 +17,14 @@ import {
 import { useTranslation } from 'react-i18next';
 import { errorText } from '../../i18n';
 import { CreateSkillPage } from './CreateSkillPage';
+import { deleteSkill, getSkillReferences, skillErrorCode, skillErrorMessage } from './api';
 import { SkillDetailPage, type SkillDetailTab } from './SkillDetailPage';
 import { SkillEditor, type EditorSection } from './SkillEditor';
 import {
   SKILL_CATEGORIES,
   SKILL_STATUSES,
   type SkillCategory,
+  type SkillReference,
   type SkillStatus,
   type SkillSummary,
 } from './contracts';
@@ -171,6 +174,7 @@ function SkillCatalogPage({
   onOpenCreate: () => void;
 }) {
   const { t, i18n } = useTranslation();
+  const { message, modal } = AntApp.useApp();
   const permissions = useSkillPermissions();
   const [query, setQuery] = useState('');
   const [debouncedQuery, setDebouncedQuery] = useState('');
@@ -180,6 +184,7 @@ function SkillCatalogPage({
   const [view, setView] = useState<SkillView>('grid');
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE);
+  const [deletePendingKey, setDeletePendingKey] = useState<string | null>(null);
   const catalog = useSkillCatalog({
     q: debouncedQuery,
     category,
@@ -233,6 +238,61 @@ function SkillCatalogPage({
     setCategory('all');
     setStatus('all');
     setPage(1);
+  };
+
+  /**
+   * Delete from the card menu. References are checked before the confirm dialog
+   * because a referenced Skill can never be removed: the server rejects the
+   * DELETE, so the reader gets the list of blocking applications instead of an
+   * irreversible dialog. A cancelled confirm issues no request at all.
+   */
+  const requestDelete = async (skill: SkillSummary) => {
+    if (deletePendingKey) return;
+    setDeletePendingKey(skill.key);
+    const references = await getSkillReferences(skill.key).catch((error: unknown) => {
+      message.error(skillErrorMessage(error));
+      return null;
+    });
+    setDeletePendingKey(null);
+    if (references === null) return;
+    if (references.length > 0) {
+      modal.error({
+        title: t('skill.delete.inUse'),
+        content: (
+          <ul className="skill-delete-references">
+            {references.map(reference => (
+              <li key={reference.application_id}>
+                {reference.application_name}
+                {reference.enabled ? '' : `（${t('skill.delete.inUseDisabled')}）`}
+              </li>
+            ))}
+          </ul>
+        ),
+        okText: t('skill.delete.close'),
+      });
+      return;
+    }
+    modal.confirm({
+      title: t('skill.delete.confirmTitle'),
+      content: t('skill.delete.confirmBody {{v0}}', { v0: skill.name || skill.key }),
+      okText: t('skill.action.delete'),
+      cancelText: t('common.cancel'),
+      okButtonProps: { danger: true },
+      onOk: async () => {
+        try {
+          await deleteSkill(skill.key);
+        } catch (error) {
+          const reason = skillErrorCode(error) === 'skill_in_use'
+            ? t('skill.delete.inUse')
+            : skillErrorMessage(error);
+          message.error(`${t('skill.delete.failed')}：${reason}`);
+          return;
+        }
+        message.success(t('skill.delete.success'));
+        catalog.refresh();
+        overview.refresh();
+      },
+    });
   };
   const createButtonTitle = permissions.loading
     ? t('skill.permission.loading')
@@ -433,7 +493,13 @@ function SkillCatalogPage({
                     data-skill-key={skill.key}
                     role="button"
                     tabIndex={0}
-                    onClick={() => onNavigate(`/skills/${encodeURIComponent(skill.key)}`)}
+                    onClick={event => {
+                      // The footer menu renders in a portal, so its clicks can
+                      // still reach this handler through the React tree. Never
+                      // let a menu action navigate the card behind the dialog.
+                      if ((event.target as HTMLElement).closest('.ant-dropdown')) return;
+                      onNavigate(`/skills/${encodeURIComponent(skill.key)}`);
+                    }}
                     onKeyDown={event => {
                       if (event.target === event.currentTarget && (event.key === 'Enter' || event.key === ' ')) {
                         event.preventDefault();
@@ -482,6 +548,17 @@ function SkillCatalogPage({
                               label: t('skill.action.edit'),
                               disabled: !canManage,
                               onClick: () => onNavigate(`/skills/${encodeURIComponent(skill.key)}/edit`),
+                            },
+                            {
+                              key: 'delete',
+                              icon: <DeleteOutlined />,
+                              label: t('skill.action.delete'),
+                              danger: true,
+                              disabled: !canManage || deletePendingKey === skill.key,
+                              onClick: (info: { domEvent: React.MouseEvent | React.KeyboardEvent }) => {
+                                info.domEvent.stopPropagation();
+                                void requestDelete(skill);
+                              },
                             },
                           ],
                         }}

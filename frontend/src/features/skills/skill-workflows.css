@@ -93,12 +93,12 @@
 .skill-wizard-step.is-complete .skill-wizard-number { border-color: #d8e9ff; background: #eaf3ff; color: #1677ff; font-size: 15px; }
 
 .skill-flow-stage { min-width: 0; }
-.create-mode-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+.create-mode-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; }
 .create-mode-card {
   position: relative;
   display: flex;
   min-width: 0;
-  min-height: 280px;
+  min-height: 212px;
   flex-direction: column;
   align-items: center;
   padding: 27px 30px 20px;
@@ -111,6 +111,7 @@
 }
 .create-mode-card:hover { border-color: #bcd5f7; box-shadow: 0 12px 28px rgba(42, 90, 163, .08); transform: translateY(-2px); }
 .create-mode-card.is-selected { border-color: #4792ff; background: linear-gradient(180deg, #f9fbff 0%, #f1f6ff 100%); box-shadow: 0 0 0 1px rgba(22,119,255,.2), 0 12px 28px rgba(42, 90, 163, .08); }
+.create-mode-card:focus-visible { outline: 2px solid rgba(22, 119, 255, .55); outline-offset: 2px; }
 .create-recommend {
   position: absolute;
   top: -1px;
@@ -156,8 +157,62 @@
 .create-prompt-preview .anticon { margin-top: 2px; color: #8aa2c2; }
 .create-mode-tags { display: flex; min-height: 58px; flex-wrap: wrap; align-content: flex-start; justify-content: center; gap: 7px; margin-top: 17px; }
 .create-mode-tags .ant-tag { margin: 0; padding: 4px 11px; border: 0; border-radius: 8px; background: #edf3fc; color: #74839a; font-size: 12px; line-height: 19px; }
-.create-mode-action { width: 100%; min-height: 40px; margin-top: auto; border-radius: 9px; font-size: 14px; }
+.create-mode-action { width: auto; min-height: 40px; border-radius: 9px; font-size: 14px; }
 .create-mode-action.ant-btn-default { border-color: #e2e9f3; color: #334159; }
+
+/* The selected mode's controls live in this full-width panel so the four
+   cards stay one compact, equal-height row. */
+.create-mode-detail {
+  margin-top: 16px;
+  overflow: hidden;
+  border: 1px solid var(--workflow-line);
+  border-radius: 14px;
+  background: #fff;
+  box-shadow: 0 10px 26px rgba(35, 65, 109, .045);
+}
+.create-mode-detail-head {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 12px;
+  padding: 15px 22px;
+  border-bottom: 1px solid #eef2f8;
+  background: linear-gradient(180deg, #fbfdff 0%, #f7faff 100%);
+}
+.create-mode-detail-head > div { min-width: 0; }
+.create-mode-detail-head .create-mode-icon { width: 44px; height: 44px; flex: 0 0 44px; border-radius: 12px; font-size: 21px; }
+.create-mode-detail-head h2 { margin: 0 0 2px; color: var(--workflow-ink); font-size: 15px; font-weight: 650; line-height: 1.4; }
+.create-mode-detail-head p { margin: 0; color: var(--workflow-muted); font-size: 12px; line-height: 1.6; }
+.create-mode-detail-body { padding: 18px 22px 16px; }
+.create-mode-detail-body > .create-ai-control,
+.create-mode-detail-body > .create-template-picker,
+.create-mode-detail-body > .create-package-control,
+.create-mode-detail-body > .create-professional-note { margin-top: 0; }
+.create-mode-detail .create-ai-control .ant-input { background: #fbfcff !important; font-size: 13px; }
+.create-mode-detail .create-ai-control .skill-field-help { margin-top: 8px; font-size: 11.5px; }
+.create-mode-detail .create-package-control { max-width: 620px; margin-inline: auto; }
+.create-mode-detail .skill-package-drop.is-compact { padding: 22px 18px; }
+.create-mode-detail-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 22px;
+  border-top: 1px solid #eef2f8;
+  background: #fbfcff;
+}
+.create-mode-detail-cancel { padding-inline: 4px; color: var(--workflow-muted); font-size: 13px; }
+.create-mode-detail-actions { display: flex; min-width: 0; align-items: center; gap: 14px; }
+
+@media (min-width: 921px) {
+  .create-mode-detail .create-template-picker .create-template-grid {
+    grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+  }
+}
+
+@media (max-width: 1100px) {
+  .create-mode-detail .create-template-picker .create-template-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
 
 .create-template-panel,
 .skill-flow-panel {
@@ -557,6 +612,9 @@
   .create-template-grid { grid-template-columns: repeat(5, minmax(0, 1fr)); }
   .create-template-card { padding-inline: 10px; }
   .create-template-card h3 { font-size: 13px; }
+  /* Four creation modes stay on one row; tighten the card for the narrower column. */
+  .create-mode-card { padding: 24px 20px 18px; }
+  .create-mode-card h2 { font-size: 20px; }
 }
 
 @media (max-width: 1320px) {
@@ -584,7 +642,7 @@
 
 @media (max-width: 920px) {
   .create-mode-grid { grid-template-columns: minmax(0, 1fr); }
-  .create-mode-card { min-height: 250px; }
+  .create-mode-card { min-height: 0; }
   .create-mode-card > p { max-width: 560px; min-height: auto; }
   .create-mode-action { max-width: 520px; }
   .create-prompt-preview { max-width: 520px; }
@@ -606,6 +664,7 @@
   .skill-flow-footer .ant-btn { padding-inline: 15px; }
   .skill-flow-footer > div { flex: 1; justify-content: flex-end; }
   .create-mode-card { padding: 24px 18px 17px; }
+  .create-mode-detail { padding: 16px 14px 14px; }
   .create-mode-icon { width: 62px; height: 62px; flex-basis: 62px; font-size: 29px; }
   .create-template-panel { padding: 15px; }
   .create-template-grid { grid-template-columns: minmax(0, 1fr); }
@@ -1278,6 +1337,7 @@
 
 .create-ai-control { width: 100%; margin-top: 14px; text-align: left; }
 .create-ai-control .ant-input { border-color: #dfe8f4 !important; border-radius: 9px !important; background: #f7faff !important; font-size: 12px; }
+.create-ai-control .skill-field-help { margin-top: 6px; }
 .create-ai-control .ant-alert { margin-top: 9px; text-align: left; }
 .create-template-picker { width: 100%; margin-top: 14px; text-align: left; }
 .create-template-picker .create-template-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); margin-top: 0; }
@@ -1445,11 +1505,8 @@
 
 /* --- Import a package: a fourth creation path ---------------------------- */
 
-/* Importing is not authoring, so it gets its own row instead of a fourth
-   cramped column next to the three authoring modes. */
-.create-mode-card.is-import { grid-column: 1 / -1; min-height: 0; padding-bottom: 24px; }
-.create-mode-card.is-import > p { max-width: 640px; min-height: 0; }
-.create-mode-card.is-import .create-mode-action { width: 100%; max-width: 280px; margin-top: 18px; }
+/* Import is a fourth creation path sharing the card row; its upload control
+   lives in the detail panel, so the card needs no special layout. */
 .create-mode-icon-package { background: radial-gradient(circle at 36% 28%, #fffdf7 0%, #fff3da 64%, #ffe6bd 100%); color: #d98b1f; }
 .create-package-control { width: 100%; max-width: 460px; margin-top: 18px; }
 .skill-package-drop.is-compact { padding: 15px 14px; gap: 3px; }

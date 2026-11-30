@@ -125,6 +125,29 @@ async def get_skill(skill_key: str, request: Request, user: SkillRead):
     )
 
 
+@router.get("/{skill_key}/references")
+async def skill_references(skill_key: str, request: Request, user: SkillRead):
+    """Applications that bind this Skill; an empty list means Delete is allowed."""
+
+    return await _service(request).references(
+        user.tenant,
+        skill_key,
+        scope=request.state.business_scope,
+    )
+
+
+@router.delete("/{skill_key}", status_code=204)
+async def delete_skill(skill_key: str, request: Request, user: SkillManage):
+    """Hard-delete the Skill. A bound Skill is refused with ``skill_in_use``."""
+
+    await _service(request).delete(
+        user.tenant,
+        user.actor,
+        skill_key,
+        scope=request.state.business_scope,
+    )
+
+
 @router.put("/{skill_key}/draft")
 async def save_draft(
     skill_key: str,

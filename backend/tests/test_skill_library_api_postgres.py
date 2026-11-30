@@ -1159,7 +1159,9 @@ async def test_catalog_filters_by_risk_and_weight(skill_platform):
 
     by_weight = (await client.get("/api/v1/skills", params={"weight": "declarative"})).json()
     assert by_weight["total"] == 2
-    assert (await client.get("/api/v1/skills", params={"weight": "executable"})).json()["total"] == 0
+    assert (await client.get("/api/v1/skills", params={"weight": "executable"})).json()[
+        "total"
+    ] == 0
 
 
 class FakeSkillArchive:
@@ -1298,9 +1300,7 @@ async def test_saving_a_draft_keeps_the_artefact_weight(skill_platform, package_
     assert saved["package"]["has_scripts"] is True
 
 
-async def test_replacing_a_package_leaves_one_row_and_one_object(
-    skill_platform, package_storage
-):
+async def test_replacing_a_package_leaves_one_row_and_one_object(skill_platform, package_storage):
     client, services, settings = skill_platform
     skill = await create_professional(client, "Look up an order")
     await upload_package(client, skill["key"], DECLARATIVE_PACKAGE)
@@ -1343,7 +1343,9 @@ async def test_rejected_packages_store_nothing(skill_platform, package_storage):
     client, _, _ = skill_platform
     skill = await create_professional(client, "Look up an order")
 
-    traversing = build_package({"SKILL.md": b"---\nname: x\ndescription: y\n---\n", "../x.txt": b"1"})
+    traversing = build_package(
+        {"SKILL.md": b"---\nname: x\ndescription: y\n---\n", "../x.txt": b"1"}
+    )
     assert (await upload_package(client, skill["key"], traversing)).status_code == 422
     assert (await upload_package(client, skill["key"], b"not a zip")).status_code == 415
     assert (await upload_package(client, skill["key"], b"")).status_code == 422
@@ -1447,13 +1449,15 @@ async def test_catalog_overview_reports_usage_and_rating(skill_platform):
 
     async with services.repository.engine.begin() as connection:
         scope = (
-            await connection.execute(
-                text(
-                    "SELECT tenant_id,business_id,workspace_id FROM skills WHERE id=:id"
-                ),
-                {"id": created["id"]},
+            (
+                await connection.execute(
+                    text("SELECT tenant_id,business_id,workspace_id FROM skills WHERE id=:id"),
+                    {"id": created["id"]},
+                )
             )
-        ).mappings().one()
+            .mappings()
+            .one()
+        )
         scope_params = {
             "tenant": scope["tenant_id"],
             "business": scope["business_id"],
@@ -1540,20 +1544,19 @@ async def test_catalog_pagination_and_server_side_sort(skill_platform):
         # bravo is the most recent, alpha the oldest; charlie sits in between.
         for skill, age_days in ((alpha, 3), (charlie, 2), (bravo, 1)):
             await connection.execute(
-                text(
-                    "UPDATE skills SET updated_at=now()-make_interval(days=>:days) "
-                    "WHERE id=:id"
-                ),
+                text("UPDATE skills SET updated_at=now()-make_interval(days=>:days) WHERE id=:id"),
                 {"id": skill["id"], "days": age_days},
             )
         scope = (
-            await connection.execute(
-                text(
-                    "SELECT tenant_id,business_id,workspace_id FROM skills WHERE id=:id"
-                ),
-                {"id": charlie["id"]},
+            (
+                await connection.execute(
+                    text("SELECT tenant_id,business_id,workspace_id FROM skills WHERE id=:id"),
+                    {"id": charlie["id"]},
+                )
             )
-        ).mappings().one()
+            .mappings()
+            .one()
+        )
         # charlie is the most used even though it is neither newest nor first
         # alphabetically.
         await connection.execute(
@@ -1614,3 +1617,206 @@ async def test_catalog_pagination_and_server_side_sort(skill_platform):
         charlie["key"],
         alpha["key"],
     ]
+
+
+async def count_skills(services, tenant):
+    async with services.repository.engine.connect() as connection:
+        return (
+            await connection.execute(
+                text("SELECT count(*) n FROM skills WHERE tenant_id=:tenant"),
+                {"tenant": tenant},
+            )
+        ).scalar_one()
+
+
+async def count_skill_versions(services, tenant, skill_id):
+    async with services.repository.engine.connect() as connection:
+        return (
+            await connection.execute(
+                text(
+                    "SELECT count(*) n FROM skill_versions "
+                    "WHERE tenant_id=:tenant AND skill_id=CAST(:skill AS uuid)"
+                ),
+                {"tenant": tenant, "skill": skill_id},
+            )
+        ).scalar_one()
+
+
+async def skill_row_scope(services, tenant, skill_key):
+    async with services.repository.engine.connect() as connection:
+        row = (
+            (
+                await connection.execute(
+                    text(
+                        "SELECT business_id,workspace_id FROM skills "
+                        "WHERE tenant_id=:tenant AND skill_key=:key"
+                    ),
+                    {"tenant": tenant, "key": skill_key},
+                )
+            )
+            .mappings()
+            .one()
+        )
+    return row["business_id"], row["workspace_id"]
+
+
+async def bind_referencing_application(client, services, tenant, skill):
+    """Create an application row plus the Skill binding that blocks deletion.
+
+    ``service_application_skills`` pins a Skill by plain text key and its
+    foreign key targets ``service_applications`` (which needs a real Agent), so
+    the guard can only be exercised with both rows present.
+    """
+
+    response = await client.post(
+        "/api/v1/agents",
+        json={"name": "Deletion reference agent", "config": {"system_prompt": "test"}},
+    )
+    assert response.status_code == 201, response.text
+    agent_id = response.json()["id"]
+    business, workspace = await skill_row_scope(services, tenant, skill["key"])
+    application_key = "delete-ref-" + uuid4().hex[:10]
+    application_name = "Deletion reference app"
+    async with services.repository.engine.begin() as connection:
+        application_id = (
+            await connection.execute(
+                text(
+                    """
+                    INSERT INTO service_applications(
+                        tenant_id,business_id,workspace_id,application_key,name,
+                        agent_id,agent_version,draft,created_by,updated_by
+                    ) VALUES(
+                        :tenant,:business,:workspace,:app_key,:name,
+                        CAST(:agent AS uuid),1,'{}'::jsonb,'test','test'
+                    )
+                    RETURNING id
+                    """
+                ),
+                {
+                    "tenant": tenant,
+                    "business": business,
+                    "workspace": workspace,
+                    "app_key": application_key,
+                    "name": application_name,
+                    "agent": agent_id,
+                },
+            )
+        ).scalar_one()
+        await connection.execute(
+            text(
+                """
+                INSERT INTO service_application_skills(
+                    tenant_id,business_id,workspace_id,application_id,skill_key,
+                    type,name,created_by,updated_by
+                ) VALUES(
+                    :tenant,:business,:workspace,CAST(:application AS uuid),:skill_key,
+                    'query',:name,'test','test'
+                )
+                """
+            ),
+            {
+                "tenant": tenant,
+                "business": business,
+                "workspace": workspace,
+                "application": str(application_id),
+                "skill_key": skill["key"],
+                "name": application_name,
+            },
+        )
+    return str(application_id), application_name
+
+
+async def test_delete_draft_removes_the_skill_and_writes_audit(skill_platform):
+    client, services, settings = skill_platform
+    skill = await create_professional(client, "Delete me")
+
+    references = (await client.get(f"/api/v1/skills/{skill['key']}/references")).json()
+    assert references == {"items": []}
+
+    deleted = await client.delete(f"/api/v1/skills/{skill['key']}")
+    assert deleted.status_code == 204
+    assert deleted.content == b""
+    assert (await client.get(f"/api/v1/skills/{skill['key']}")).status_code == 404
+    assert (await client.get("/api/v1/skills")).json()["total"] == 0
+    assert await count_skills(services, settings.tenant_id) == 0
+    # The audit trail outlives the row it describes.
+    assert await count_audit_actions(services, settings.tenant_id, "skill.delete") == 1
+
+
+async def test_delete_published_skill_cascades_versions(skill_platform):
+    client, services, settings = skill_platform
+    skill = await create_handoff(client)
+    run = await run_handoff_test(client, skill, str(uuid4()))
+    publish = await client.post(
+        f"/api/v1/skills/{skill['key']}/publish",
+        json={"revision": skill["draft_revision"], "bump": "minor", "release_notes": "Initial"},
+    )
+    assert publish.status_code == 200, publish.text
+    assert run["status"] == "passed"
+    versions = (await client.get(f"/api/v1/skills/{skill['key']}/versions")).json()
+    assert versions["total"] == 1
+    assert await count_skill_versions(services, settings.tenant_id, skill["id"]) == 1
+
+    deleted = await client.delete(f"/api/v1/skills/{skill['key']}")
+    assert deleted.status_code == 204
+    assert await count_skills(services, settings.tenant_id) == 0
+    assert await count_skill_versions(services, settings.tenant_id, skill["id"]) == 0
+
+
+async def test_delete_refused_when_application_binds_the_skill(skill_platform):
+    client, services, settings = skill_platform
+    skill = await create_professional(client, "Bound skill")
+    application_id, application_name = await bind_referencing_application(
+        client, services, settings.tenant_id, skill
+    )
+
+    references = (await client.get(f"/api/v1/skills/{skill['key']}/references")).json()
+    assert references == {
+        "items": [
+            {
+                "application_id": application_id,
+                "application_name": application_name,
+                "enabled": True,
+            }
+        ]
+    }
+
+    refused = await client.delete(f"/api/v1/skills/{skill['key']}")
+    assert refused.status_code == 409
+    assert refused.json()["detail"] == "skill_in_use"
+    # Refusal is not a mutation: the Skill and its audit trail stay untouched.
+    assert (await client.get(f"/api/v1/skills/{skill['key']}")).status_code == 200
+    assert await count_skills(services, settings.tenant_id) == 1
+    assert await count_audit_actions(services, settings.tenant_id, "skill.delete") == 0
+
+
+async def test_delete_discards_the_package_object(skill_platform, package_storage):
+    client, services, settings = skill_platform
+    skill = await create_professional(client, "Packaged skill")
+    uploaded = await upload_package(client, skill["key"], DECLARATIVE_PACKAGE)
+    assert uploaded.status_code == 200, uploaded.text
+    assert len(package_storage.objects) == 1
+
+    deleted = await client.delete(f"/api/v1/skills/{skill['key']}")
+    assert deleted.status_code == 204
+    assert await count_skills(services, settings.tenant_id) == 0
+    async with services.repository.engine.connect() as connection:
+        packages = (
+            await connection.execute(
+                text("SELECT count(*) n FROM skill_packages WHERE tenant_id=:tenant"),
+                {"tenant": settings.tenant_id},
+            )
+        ).scalar_one()
+    assert packages == 0
+    assert package_storage.objects == {}
+
+
+async def test_delete_unknown_skill_and_read_permissions(skill_platform):
+    client, _services, _settings = skill_platform
+    missing = await client.delete("/api/v1/skills/does-not-exist")
+    assert missing.status_code == 404
+    assert missing.json()["detail"] == "skill_not_found"
+    assert (await client.get("/api/v1/skills/does-not-exist/references")).status_code == 404
+
+    viewer = {"Authorization": "Bearer platform-viewer"}
+    assert (await client.delete("/api/v1/skills/does-not-exist", headers=viewer)).status_code == 403
