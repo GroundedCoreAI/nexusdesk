@@ -8,15 +8,16 @@
 /* ---- Hero banner. ---- */
 
 /* ---- Section tabs. ---- */
-.gateway-nav { display: flex; gap: 30px; border-bottom: 1px solid var(--sk-line-soft); margin-bottom: 22px; overflow-x: auto; }
-.gateway-nav button { flex-shrink: 0; background: transparent; color: var(--sk-muted); border-radius: 0; min-height: 0; padding: 12px 0 10px; font-size: 14px; font-weight: 500; border-bottom: 2px solid transparent; }
+.gateway-nav { display: flex; align-items: stretch; gap: 18px; border-bottom: 1px solid var(--sk-line-soft); margin-bottom: 22px; overflow-x: auto; }
+.gateway-nav button { flex-shrink: 0; background: transparent; color: var(--sk-muted); border-radius: 0; min-height: 44px; padding: 0 4px; white-space: nowrap; border: 0; box-shadow: none; font-size: 14px; font-weight: 500; border-bottom: 2px solid transparent; }
 .gateway-nav button:hover { background: transparent; color: var(--sk-ink); }
 .gateway-nav button.active { color: var(--sk-blue); border-bottom-color: var(--sk-blue); font-weight: 600; }
-.gateway-nav .gateway-refresh { margin-left: auto; padding-inline: 8px; color: var(--sk-muted); }
+.gateway-nav .gateway-refresh { margin-inline-start: auto; padding-inline: 12px; color: var(--sk-muted); }
+.gateway-nav > button:focus-visible { outline-offset: -3px; }
 
 /* ---- Catalog layout with left filter rail. ---- */
 .gateway-catalog { min-width: 0; background: transparent; }
-.gateway-catalog.with-filters { display: grid; grid-template-columns: 196px minmax(0, 1fr); gap: 24px; }
+.gateway-catalog.with-filters { display: grid; grid-template-columns: 196px minmax(0, 1fr); align-items: start; gap: 16px; }
 .gateway-filters { border-right: 1px solid var(--sk-line-soft); padding-right: 20px; }
 .gateway-filters .row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .gateway-filters .row h2 { display: flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 600; color: var(--sk-ink); }
@@ -25,7 +26,7 @@
 .gateway-filters select { font-size: 12px; padding: 8px 10px; border-radius: var(--sk-r-sm); }
 .gateway-filters .hint { font-size: 11px; }
 .gateway-filter-list { display: flex; flex-direction: column; gap: 4px; margin-top: 16px; }
-.gateway-filter-list button { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 0; text-align: left; background: transparent; color: var(--sk-ink-2); border-radius: var(--sk-r-sm); padding: 9px 12px; font-size: 13px; font-weight: 500; }
+.gateway-filter-list button { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 36px; text-align: start; border: 1px solid transparent; box-shadow: none; background: transparent; color: var(--sk-ink-2); border-radius: var(--sk-r-sm); padding: 6px 10px; font-size: 13px; font-weight: 500; }
 .gateway-filter-list button:hover { background: var(--sk-card-soft); color: var(--sk-ink); }
 .gateway-filter-list button.active { background: var(--sk-blue-soft); color: var(--sk-blue); font-weight: 600; }
 .gateway-filter-icon { display: inline-grid; place-items: center; font-size: 14px; color: var(--sk-muted); }
@@ -127,10 +128,10 @@
 }
 .console-layout:has(.model-gateway) .console-sider.ant-layout-sider-collapsed { padding: 0; border: 0; box-shadow: none; }
 .models-shell .console-body { background:var(--sk-card-soft-gradient); }
-.model-gateway .gateway-nav { gap:24px; margin-bottom:13px; }
+.model-gateway .gateway-nav { gap:clamp(10px,1.35vw,24px); margin-bottom:13px; }
 .model-gateway .gateway-filters.rc-surface { padding:14px; border:1px solid var(--sk-line); }
 .model-gateway .gateway-toolbar.rc-toolbar { margin-bottom:12px; }
-.model-gateway .gateway-workspace > .panel,
+.console-layout .model-gateway .gateway-workspace > .panel,
 .model-gateway > .panel { padding:14px; background:var(--sk-card); border:1px solid var(--sk-line); border-radius:var(--sk-r-lg); }
 .model-gateway .gateway-resource-table thead th { color:var(--sk-ink); background:var(--sk-card-soft); }
 .model-gateway .gateway-playground { gap:14px; }
