@@ -75,16 +75,17 @@ def test_seed_industries_defaults_off_and_is_env_overridable(monkeypatch):
     )
 
 
-def test_seed_sample_skills_defaults_off_and_is_env_overridable(monkeypatch):
-    # Sample Skills are demo content; a production migrate must not install them.
-    assert configuration().seed_sample_skills is False
-    monkeypatch.setenv("AGENT_SEED_SAMPLE_SKILLS", "true")
+def test_seed_sample_skills_defaults_on_and_is_env_overridable(monkeypatch):
+    # Demo content ships by default so a fresh database is not empty; production
+    # templates pin AGENT_SEED_SAMPLE_SKILLS=false explicitly.
+    assert configuration().seed_sample_skills is True
+    monkeypatch.setenv("AGENT_SEED_SAMPLE_SKILLS", "false")
     assert (
         Settings(
             _env_file=None,
             database_url="postgresql+asyncpg://test:test@localhost/test",
         ).seed_sample_skills
-        is True
+        is False
     )
 
 

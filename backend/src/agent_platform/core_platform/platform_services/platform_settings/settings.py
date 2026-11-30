@@ -55,10 +55,11 @@ class Settings(BaseSettings):
     # Off by default so production stays clean; deploy/quickstart enables it.
     seed_industries: bool = False
     # Bootstrap loads the sample Skill corpus (eight everyday customer-service
-    # Skills) so the capability library is not empty on a first login. Off by
-    # default: production stays clean, deploy/quickstart enables it. Samples are
-    # published only when the target has the dependency they declare.
-    seed_sample_skills: bool = False
+    # Skills) so the capability library is not empty on a first login. On by
+    # default so a fresh database is not empty; production templates pin it back
+    # to false with AGENT_SEED_SAMPLE_SKILLS=false. Samples are published only
+    # when the target has the dependency they declare.
+    seed_sample_skills: bool = True
     # Opt-in synthetic governance demo dataset for the execution platform. It
     # seeds fencing/usage/replay/parser/credential-audit rows so the 执行治理
     # panel has representative data. Default off: quickstart/production stay
