@@ -1,4 +1,3 @@
-import { ResourceHero } from '../../shared/components/ResourceHero';
 import { useRef, useState, type ReactNode } from 'react';
 import { Alert, App as AntApp, Button, Input, Skeleton, Tag } from 'antd';
 import {
@@ -229,7 +228,7 @@ export function CreateSkillPage({ onNavigate }: CreateSkillPageProps) {
               setPrompt(event.target.value);
               setFieldError('');
             }}
-            rows={4}
+            rows={3}
             maxLength={2000}
             showCount
             aria-label={t('skill.create.aiPromptLabel')}
@@ -349,11 +348,11 @@ export function CreateSkillPage({ onNavigate }: CreateSkillPageProps) {
     );
   }
 
+  const activeMode = creationModes.find(item => item.id === mode) ?? creationModes[0];
+
   return (
     <div className="skill-flow-page create-skill-page">
       <SkillBreadcrumb current={t('skill.create.title')} onOpenCatalog={() => onNavigate('/skills')} />
-
-      <ResourceHero title={t('skill.create.title')} description={t('skill.create.subtitle')} icon={<CodeOutlined />} art="/assets/skills/skill-hero-art.png" />
 
       <div className="skill-wizard rc-surface" aria-label={t('skill.create.processLabel')}>
         {processSteps.map((item, index) => (
@@ -413,6 +412,7 @@ export function CreateSkillPage({ onNavigate }: CreateSkillPageProps) {
               role="button"
               tabIndex={0}
               aria-pressed={selected}
+              aria-controls="skill-create-mode-detail"
               onClick={() => chooseMode(item.id)}
               onKeyDown={event => {
                 if (event.key === 'Enter' || event.key === ' ') {
@@ -426,46 +426,48 @@ export function CreateSkillPage({ onNavigate }: CreateSkillPageProps) {
               <span className={`create-mode-icon ${item.iconClass}`}>{item.icon}</span>
               <h2>{t(item.title)}</h2>
               <p>{t(item.description)}</p>
-              {selected && renderModeControl(item)}
-              <Button
-                type={selected ? 'primary' : 'default'}
-                className="create-mode-action"
-                loading={creating && mode === item.id}
-                disabled={actionDisabled(item.id)}
-                title={permissionTitle}
-                onClick={event => {
-                  event.stopPropagation();
-                  if (!selected) {
-                    chooseMode(item.id);
-                    return;
-                  }
-                  void submit(item.id);
-                }}
-              >
-                {t(`skill.create.mode.${item.id}.action`)}<ArrowRightOutlined aria-hidden="true" />
-              </Button>
             </article>
           );
         })}
       </section>
 
-      <footer className="skill-flow-footer">
-        <Button aria-label={t('skill.action.cancel')} onClick={() => onNavigate('/skills')}>
-          {t('skill.action.cancel')}
-        </Button>
-        <div>
-          <span className="skill-create-footer-note">{t('skill.create.footerNote')}</span>
-          <Button
-            type="primary"
-            loading={creating}
-            disabled={!canManage}
-            title={permissionTitle}
-            onClick={() => void submit()}
-          >
-            {t('skill.action.create')}<ArrowRightOutlined aria-hidden="true" />
-          </Button>
+      {/* Cards stay single-height entry points; the controls that need room
+          (prompt, template picker, zip drop, professional note) live in this
+          full-width panel instead of stretching the card. */}
+      <section
+        className="create-mode-detail"
+        id="skill-create-mode-detail"
+        aria-labelledby="skill-create-mode-detail-title"
+      >
+        <header className="create-mode-detail-head">
+          <span className={`create-mode-icon ${activeMode.iconClass}`}>{activeMode.icon}</span>
+          <div>
+            <h2 id="skill-create-mode-detail-title">{t(activeMode.title)}</h2>
+            <p>{t(activeMode.description)}</p>
+          </div>
+        </header>
+        <div className="create-mode-detail-body">
+          {renderModeControl(activeMode)}
         </div>
-      </footer>
+        <footer className="create-mode-detail-foot">
+          <Button type="text" className="create-mode-detail-cancel" onClick={() => onNavigate('/skills')}>
+            {t('skill.action.cancel')}
+          </Button>
+          <div className="create-mode-detail-actions">
+            <span className="skill-create-footer-note">{t('skill.create.footerNote')}</span>
+            <Button
+              type="primary"
+              className="create-mode-action"
+              loading={creating}
+              disabled={actionDisabled(activeMode.id)}
+              title={permissionTitle}
+              onClick={() => void submit(activeMode.id)}
+            >
+              {t(`skill.create.mode.${activeMode.id}.action`)}<ArrowRightOutlined aria-hidden="true" />
+            </Button>
+          </div>
+        </footer>
+      </section>
     </div>
   );
 }

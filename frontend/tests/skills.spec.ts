@@ -4,6 +4,7 @@ import type {
   SkillPackageInfo,
   SkillReadiness,
   SkillRecord,
+  SkillReference,
   SkillTemplate,
   SkillTestRun,
   SkillVersion,
@@ -30,6 +31,10 @@ interface MockOptions {
   packageAttached?: SkillPackageInfo;
   packageRejectCode?: string;
   importRejectCode?: string;
+  /** Service applications bound to every Skill; non-empty blocks the delete. */
+  references?: SkillReference[];
+  /** Overrides the `/me` permission list, e.g. ['skill.read'] to drop skill.manage. */
+  mePermissions?: string[];
 }
 
 interface MockState {
@@ -48,6 +53,9 @@ interface MockState {
   lastUploadName: string | null;
   importCalls: number;
   lastImportName: string | null;
+  referenceCalls: number;
+  deleteCalls: number;
+  lastDeletedKey: string | null;
 }
 
 function definition(category: SkillRecord['category'] = 'service') {
@@ -244,6 +252,9 @@ async function installApi(page: Page, options: MockOptions = {}) {
     lastUploadName: null,
     importCalls: 0,
     lastImportName: null,
+    referenceCalls: 0,
+    deleteCalls: 0,
+    lastDeletedKey: null,
   };
 
   await page.route('**/api/v1/**', async route => {
@@ -253,6 +264,11 @@ async function installApi(page: Page, options: MockOptions = {}) {
     const method = request.method();
 
     if (path === '/me') {
+      if (options.mePermissions) {
+        return route.fulfill({
+          json: { role: 'operator', tenant: '测试企业', actor: '张晓雯', permissions: options.mePermissions },
+        });
+      }
       const explicitPermissionTest = options.readinessChecks?.some(
         check => check.code === 'permission_granted' && check.status === 'fail',
       );
@@ -426,7 +442,20 @@ async function installApi(page: Page, options: MockOptions = {}) {
       }
     }
 
+    const referenceMatch = /^\/skills\/([^/]+)\/references$/.exec(path);
+    if (referenceMatch && method === 'GET') {
+      state.referenceCalls += 1;
+      return route.fulfill({ json: { items: options.references ?? [] } });
+    }
+
     const detailMatch = /^\/skills\/([^/]+)$/.exec(path);
+    if (detailMatch && method === 'DELETE') {
+      state.deleteCalls += 1;
+      const key = decodeURIComponent(detailMatch[1]);
+      state.lastDeletedKey = key;
+      state.skills = state.skills.filter(item => item.key !== key);
+      return route.fulfill({ status: 204, body: '' });
+    }
     if (detailMatch && method === 'GET') {
       if (options.detailStatus === 404) {
         return route.fulfill({ status: 404, json: { detail: 'skill_not_found' } });
@@ -606,22 +635,41 @@ test('search and category filters use API results without fixture fallback', asy
 test('create workbench gates AI and creates from a selected template', async ({ page }) => {
   const state = await installApi(page, { aiEnabled: false });
   await page.goto('/#/skills/create');
-  await expect(page.getByRole('heading', { name: '创建 Skill', exact: true })).toBeVisible();
-  // Three authoring modes plus the import path.
+  await expect(page.locator('.skill-wizard')).toBeVisible();
   await expect(page.locator('.create-mode-card')).toHaveCount(4);
   await expect(page.getByText('AI 创建当前不可用', { exact: true })).toBeVisible();
-  await expect(page.locator('.create-mode-card').filter({ hasText: '用 AI 创建' })
-    .getByRole('button', { name: '生成草稿', exact: true })).toBeDisabled();
+  // Controls live in the detail panel; the cards stay compact entry points.
+  await expect(page.locator('.create-mode-card').getByRole('button')).toHaveCount(0);
+  await expect(page.locator('.create-mode-detail').getByRole('button', { name: '生成草稿', exact: true })).toBeDisabled();
 
   await page.locator('.create-mode-card').filter({ hasText: '从模板创建' }).click();
   const templateCard = page.getByRole('radio').filter({ hasText: '客户信息提取' });
   await templateCard.click();
   await expect(templateCard).toHaveAttribute('aria-checked', 'true');
-  await page.locator('.create-mode-card').filter({ hasText: '从模板创建' })
+  await page.locator('.create-mode-detail')
     .getByRole('button', { name: '使用模板', exact: true }).click();
   await expect(page).toHaveURL(/#\/skills\/new-customer-skill\/edit$/);
   await expect(page.getByRole('heading', { name: '基本信息', exact: true })).toBeVisible();
   await expect.poll(() => state.skills.some(item => item.key === 'new-customer-skill')).toBe(true);
+});
+
+test('P4-UI-05 the four creation modes share one row', async ({ page }) => {
+  await installApi(page);
+  await page.goto('/#/skills/create');
+  const cards = page.locator('.create-mode-card');
+  await expect(cards).toHaveCount(4);
+  // The selected mode's controls render in a panel below the card row, not
+  // inside the cards, so the cards keep one uniform height.
+  await expect(page.locator('.create-mode-detail')).toBeVisible();
+  await expect(page.locator('.create-mode-card').getByRole('button')).toHaveCount(0);
+  const tops: number[] = [];
+  for (let index = 0; index < 4; index += 1) {
+    const box = await cards.nth(index).boundingBox();
+    expect(box).not.toBeNull();
+    tops.push(Math.round(box?.y ?? -1));
+  }
+  // One row means every mode card starts at the same vertical offset.
+  expect(Math.max(...tops) - Math.min(...tops)).toBeLessThanOrEqual(2);
 });
 
 test('editor saves drafts, blocks dirty navigation, and handles revision conflict', async ({ page }) => {
@@ -1216,4 +1264,85 @@ test('P3-UI-06 a rejected import explains the zip and stays on the create page',
   // Nothing was created, so there is nowhere to navigate to.
   await expect(page).toHaveURL(/#\/skills\/create$/);
   expect(state.importCalls).toBe(1);
+});
+
+function cardAction(page: Page, name: string) {
+  return page.locator('[data-testid="skill-card"]').filter({ hasText: name });
+}
+
+/** Cards by Skill key: mock records share tags, so card text can collide. */
+function cardByKey(page: Page, key: string) {
+  return page.locator(`[data-testid="skill-card"][data-skill-key="${key}"]`);
+}
+
+async function openDeleteMenu(page: Page, key: string) {
+  await cardByKey(page, key).locator('.skill-card-more').click();
+  await page.getByRole('menuitem', { name: /删\s*除/ }).click();
+}
+
+test('P4-UI-01 card delete removes an unreferenced Skill after confirmation', async ({ page }) => {
+  const state = await installApi(page);
+  await openCatalog(page);
+  await openDeleteMenu(page, 'invoice-extraction');
+
+  // The menu overlay lives in a portal; opening the dialog must not navigate.
+  await expect(page).toHaveURL(/#\/skills$/);
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.filter({ hasText: '删除 Skill' })).toBeVisible();
+  await expect(dialog).toContainText('发票信息提取');
+  await expect(page.locator('.ant-modal-confirm-title')).toContainText('删除 Skill');
+
+  await dialog.getByRole('button', { name: /删\s*除/ }).click();
+
+  await expect.poll(() => state.deleteCalls).toBe(1);
+  expect(state.lastDeletedKey).toBe('invoice-extraction');
+  expect(state.referenceCalls).toBe(1);
+  await expect(page.getByText('Skill 已删除', { exact: true })).toBeVisible();
+  await expect(cardByKey(page, 'invoice-extraction')).toHaveCount(0);
+  await expect(page.locator('[data-testid="skill-card"]')).toHaveCount(2);
+});
+
+test('P4-UI-02 cancelling the delete confirmation keeps the Skill and sends no DELETE', async ({ page }) => {
+  const state = await installApi(page);
+  await openCatalog(page);
+  await openDeleteMenu(page, 'customer-info-extraction');
+
+  const dialog = page.getByRole('dialog');
+  await expect(dialog).toBeVisible();
+  await dialog.getByRole('button', { name: /取\s*消/ }).click();
+
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  expect(state.deleteCalls).toBe(0);
+  await expect(page.locator('[data-testid="skill-card"]')).toHaveCount(3);
+});
+
+test('P4-UI-03 a referenced Skill lists the applications and blocks deletion', async ({ page }) => {
+  const state = await installApi(page, {
+    references: [
+      { application_id: 'app-support', application_name: '客服接待应用', enabled: true },
+      { application_id: 'app-legacy', application_name: '旧版工单应用', enabled: false },
+    ],
+  });
+  await openCatalog(page);
+  await openDeleteMenu(page, 'customer-info-extraction');
+
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.locator('.ant-modal-confirm-title'))
+    .toContainText('该 Skill 已被服务应用引用，无法删除');
+  await expect(dialog).toContainText('客服接待应用');
+  await expect(dialog).toContainText('旧版工单应用');
+  await expect(dialog).toContainText('已停用');
+
+  expect(state.referenceCalls).toBe(1);
+  expect(state.deleteCalls).toBe(0);
+  await expect(page.locator('[data-testid="skill-card"]')).toHaveCount(3);
+});
+
+test('P4-UI-04 the card delete entry is unavailable without skill.manage', async ({ page }) => {
+  await installApi(page, { mePermissions: ['skill.read'] });
+  await openCatalog(page);
+  const more = cardByKey(page, 'customer-info-extraction').locator('.skill-card-more');
+  await expect(more).toBeDisabled();
+  await expect(more).toHaveAttribute('title', '无权编辑此 Skill');
+  await expect(page.getByRole('menuitem', { name: /删\s*除/ })).toHaveCount(0);
 });

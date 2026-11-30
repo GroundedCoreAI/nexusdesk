@@ -185,6 +185,13 @@ export interface SkillRecord extends SkillSummary {
   definition: SkillDefinition;
 }
 
+/** One service application that binds this Skill by key; a non-empty list blocks deletion. */
+export interface SkillReference {
+  application_id: string;
+  application_name: string;
+  enabled: boolean;
+}
+
 export interface SkillCatalogFacet {
   value: string;
   count: number;
@@ -788,6 +795,20 @@ export function normalizeTools(value: unknown): ToolOption[] {
       name: stringOf(raw.display_name ?? raw.name, id),
       enabled: booleanOf(raw.enabled, true),
       effect,
+    }];
+  });
+}
+
+export function normalizeSkillReferences(value: unknown): SkillReference[] {
+  const sourceItems = Array.isArray(value) ? value : recordOf(value).items;
+  return arrayOf(sourceItems).flatMap(item => {
+    const raw = recordOf(item);
+    const id = stringOf(raw.application_id ?? raw.id);
+    if (!id) return [];
+    return [{
+      application_id: id,
+      application_name: stringOf(raw.application_name ?? raw.name, id),
+      enabled: booleanOf(raw.enabled, true),
     }];
   });
 }
