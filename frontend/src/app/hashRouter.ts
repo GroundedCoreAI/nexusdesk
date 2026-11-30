@@ -6,7 +6,7 @@ export const knowledgeSections = ['manage', 'applications', 'review', 'analytics
 export type KnowledgeSection = typeof knowledgeSections[number];
 export const knowledgeLibraryPrefix = '/knowledge/manage/library/';
 export const knowledgeCreatePath = '/knowledge/manage/create';
-const pages = ['overview', 'enterprise', 'finance', 'sales', 'development', 'conversations', 'service-apps', 'agents', 'knowledge', 'tools', 'skills', 'handoff', 'tickets', 'memory', 'open-platform', 'evaluation', 'observability', 'access', 'members', 'roles', 'security', 'extensions', 'approvals'];
+const pages = ['overview', 'enterprise', 'finance', 'sales', 'development', 'conversations', 'service-apps', 'agents', 'knowledge', 'tools', 'skills', 'handoff', 'tickets', 'memory', 'open-platform', 'evaluation', 'observability', 'access', 'members', 'roles', 'security', 'system-settings', 'extensions', 'approvals'];
 export function normalizeRoute(value: string) {
   const [base, query] = value.split('?');
   const path = normalizePath(base);

@@ -1,0 +1,50 @@
+.ss-page { color:var(--sk-ink); min-height:calc(100vh - 96px); background:radial-gradient(ellipse at top right,#eaf0fd,transparent 68%); }
+.ss-title { display:flex; align-items:center; gap:16px; padding:4px 10px 22px; }
+.ss-title h1 { margin:2px 0 4px; font-size:clamp(23px,2.1vw,31px); }
+.ss-title p,.ss-card-heading p,.ss-binding p { margin:0; color:var(--sk-muted); }
+.ss-crumb { color:var(--sk-muted); font-size:12px; }
+.ss-crumb span { margin-inline:4px; }
+.ss-icon { display:grid; place-items:center; flex:none; width:42px; height:42px; border-radius:12px; color:var(--sk-blue); background:linear-gradient(145deg,#f0f4ff,#e7edff); font-size:23px; }
+.ss-title .ss-icon { width:65px; height:65px; font-size:31px; }
+.ss-layout { display:grid; grid-template-columns:clamp(150px,16%,200px) minmax(0,1fr); align-items:stretch; gap:12px; }
+.ss-nav,.ss-card { border:1px solid var(--sk-line); border-radius:var(--sk-r-lg); background:var(--sk-card); box-shadow:var(--sk-shadow-sm); }
+.ss-nav { display:flex; flex-direction:column; gap:4px; align-self:stretch; padding:12px 8px; margin-bottom:54px; }
+.ss-nav button { display:flex; align-items:center; gap:10px; padding:10px 12px; border:0; border-radius:8px; box-shadow:none; background:transparent; text-align:start; color:var(--sk-ink); white-space:nowrap; }
+.ss-nav button[aria-current] { background:#e9ebff; color:var(--sk-blue-ink); font-weight:650; }
+.ss-form,.ss-panels { min-width:0; }
+.ss-panels { display:grid; gap:12px; }
+.ss-card { padding:16px 20px; }
+.ss-card-heading { display:flex; position:relative; align-items:center; gap:12px; padding:0; margin:0 0 12px; background:none; border:0; }
+.ss-card-heading h2 { display:flex; align-items:center; flex-wrap:wrap; gap:8px; margin:0 0 3px; font-size:18px; }
+.ss-fields { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:14px 30px; padding:5px 16px; }
+.ss-fields > :is(label,div) { display:grid; grid-template-columns:minmax(84px,24%) minmax(0,1fr); align-items:center; gap:10px; }
+.ss-switch { display:flex; align-items:center; gap:12px; }
+.ss-fields .ant-select,.ss-binding .ant-select { width:100%; }
+.ss-assistant { position:relative; overflow:hidden; border-color:#4385ff; background:linear-gradient(125deg,#f4f7ff,#e9f1ff 77%,#f3f6ff); }
+.ss-assistant .ss-icon { background:#e9ebff; width:54px; height:54px; }
+.ss-assistant .ss-icon img { width:52px; }
+.ss-assistant-art { position:absolute; inset-inline-end:24px; top:3px; display:flex; align-items:center; opacity:.55; pointer-events:none; }
+.ss-assistant-art img { width:100px; filter:drop-shadow(0 6px 14px #719bfb80); }
+.ss-assistant-art span { width:38px; height:15px; border-radius:10px 10px 4px 10px; background:#c7d5ff; }
+.ss-assistant-art span:last-child { align-self:start; margin-top:13px; }
+.ss-assistant-body { position:relative; padding:12px 16px; border:1px solid var(--sk-line); border-radius:12px; background:var(--sk-card); }
+.ss-binding { display:grid; grid-template-columns:minmax(95px,15%) minmax(0,1fr) auto; align-items:start; gap:12px; border-top:1px solid var(--sk-line); margin-top:10px; padding-top:10px; }
+.ss-binding > span { padding-top:8px; }
+.ss-binding p { margin-top:5px; font-size:12px; }
+.ss-agent { display:flex; align-items:center; gap:8px; overflow:hidden; }
+.ss-agent > .anticon { color:var(--sk-blue); }
+.ss-toggle-list { display:grid; gap:10px; border-top:1px solid var(--sk-line); padding:10px 12px 0; }
+.ss-toggle-list > div { display:grid; grid-template-columns:minmax(100px,13%) auto minmax(0,1fr); gap:12px; align-items:center; }
+.ss-toggle-list small { color:var(--sk-muted); }
+.ss-actions { display:flex; justify-content:flex-end; gap:10px; margin-top:14px; }
+.ss-actions .ant-btn { min-width:82px; }
+@media(max-width:950px) { .ss-fields { grid-template-columns:1fr; } .ss-assistant-art { display:none; } }
+@media(max-width:660px) {
+  .ss-layout { grid-template-columns:minmax(0,1fr); }
+  .ss-nav { margin:0; flex-direction:row; overflow:auto; }
+  .ss-card,.ss-fields { padding-inline:12px; }
+  .ss-binding { grid-template-columns:minmax(0,1fr); gap:5px; }
+  .ss-binding .ant-btn { justify-self:start; padding-inline:0; }
+  .ss-toggle-list > div { grid-template-columns:minmax(0,1fr) auto; }
+  .ss-toggle-list small { grid-column:1 / -1; }
+}
