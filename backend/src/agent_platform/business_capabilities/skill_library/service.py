@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import re
 import unicodedata
 from typing import Any
@@ -50,6 +51,8 @@ from .models import (
 )
 from .templates import get_template, template_catalog
 from .testing import SkillTestExecutor
+
+logger = logging.getLogger(__name__)
 
 SCHEMA_VERSION = "v1"
 
@@ -362,9 +365,7 @@ class SkillLibraryService:
                     "status": row["status"],
                     "runs": int(row["runs"]),
                     "success_rate": (
-                        round(int(row["succeeded"]) / int(row["runs"]), 4)
-                        if row["runs"]
-                        else None
+                        round(int(row["succeeded"]) / int(row["runs"]), 4) if row["runs"] else None
                     ),
                 }
                 for row in popular_rows
@@ -1186,6 +1187,134 @@ class SkillLibraryService:
         if stored is None:
             raise DomainError("skill_package_not_found", 404)
         return _package_record(stored)
+
+    async def references(
+        self,
+        tenant: str,
+        skill_key: str,
+        *,
+        scope: BusinessScope | None,
+    ) -> dict[str, Any]:
+        """Applications that bind this Skill by key.
+
+        Service applications pin Skills by a plain text key rather than a
+        foreign key, so the database will not reject a row whose Skill no
+        longer exists. Deletion therefore has to consult this list explicitly.
+        """
+
+        resolved = persisted_scope(tenant, scope)
+        async with self.engine.connect() as connection:
+            await _fetch_skill(connection, tenant, resolved, skill_key)
+            base, params = _scope_sql(resolved, "j")
+            rows = await many(
+                connection,
+                """
+                SELECT j.application_id, a.name AS application_name, j.enabled
+                FROM service_application_skills j
+                LEFT JOIN service_applications a
+                  ON a.tenant_id=j.tenant_id
+                 AND a.business_id=j.business_id
+                 AND a.workspace_id=j.workspace_id
+                 AND a.id=j.application_id
+                WHERE """
+                + base
+                + """
+                  AND j.skill_key=:skill_key
+                ORDER BY a.name NULLS LAST, j.application_id
+                """,
+                tenant=tenant,
+                **params,
+                skill_key=skill_key,
+            )
+        return {
+            "items": [
+                {
+                    "application_id": str(row["application_id"]),
+                    "application_name": row.get("application_name"),
+                    "enabled": bool(row["enabled"]),
+                }
+                for row in rows
+            ]
+        }
+
+    async def delete(
+        self,
+        tenant: str,
+        actor: str,
+        skill_key: str,
+        *,
+        scope: BusinessScope | None,
+    ) -> None:
+        """Hard-delete a Skill together with its versions and package bindings.
+
+        A Skill bound by a service application is refused. The row lock makes
+        the reference check and the delete one atomic decision, so a binding
+        cannot appear between the check and the delete.
+        """
+
+        resolved = persisted_scope(tenant, scope)
+        async with self.engine.begin() as connection:
+            row = await _fetch_skill(connection, tenant, resolved, skill_key, lock=True)
+            base, params = _scope_sql(resolved, "j")
+            bound = await many(
+                connection,
+                "SELECT 1 FROM service_application_skills j WHERE "
+                + base
+                + " AND j.skill_key=:skill_key LIMIT 1",
+                tenant=tenant,
+                **params,
+                skill_key=skill_key,
+            )
+            if bound:
+                raise DomainError("skill_in_use", 409)
+            package_keys = [
+                item["s3_key"]
+                for item in await many(
+                    connection,
+                    """
+                    SELECT s3_key FROM skill_packages
+                    WHERE tenant_id=:tenant AND business_id=:business
+                      AND workspace_id=:workspace AND skill_id=:skill_id
+                    """,
+                    tenant=tenant,
+                    business=resolved.business_id,
+                    workspace=resolved.workspace_id,
+                    skill_id=row["id"],
+                )
+            ]
+            await audit(
+                connection,
+                tenant,
+                actor,
+                "skill.delete",
+                row["skill_key"],
+                name=row["name"],
+                status_before=row["status"],
+                published_version=row.get("published_version"),
+                had_package=bool(package_keys),
+            )
+            await execute(
+                connection,
+                "DELETE FROM skills WHERE id=:id AND tenant_id=:tenant",
+                id=row["id"],
+                tenant=tenant,
+            )
+        # Object storage has no referential integrity to Postgres. Objects are
+        # discarded after the commit: a failure leaves an orphaned blob (safe
+        # to leak, since package keys embed their digest) instead of rolling
+        # back a delete Postgres has already committed.
+        if package_keys:
+            try:
+                archive = S3Archive(self.settings, profile="skill")
+                if archive.configured():
+                    for object_key in package_keys:
+                        await archive.delete(object_key)
+            except Exception as exc:  # noqa: BLE001 - cleanup must not fail the delete
+                logger.warning(
+                    "skill package cleanup failed key=%s reason=%s",
+                    skill_key,
+                    type(exc).__name__,
+                )
 
     async def attach_package(
         self,
@@ -2174,9 +2303,7 @@ def _package_key(tenant: str, scope: BusinessScope, skill_key: str, digest: str)
     """Digest addressed, never overwritten: same key always means same bytes."""
 
     hexdigest = digest.split(":", 1)[-1]
-    return (
-        f"skills/{tenant}/{scope.business_id}/{scope.workspace_id}/{skill_key}/{hexdigest}.zip"
-    )
+    return f"skills/{tenant}/{scope.business_id}/{scope.workspace_id}/{skill_key}/{hexdigest}.zip"
 
 
 def _package_filename(raw: str) -> str:
