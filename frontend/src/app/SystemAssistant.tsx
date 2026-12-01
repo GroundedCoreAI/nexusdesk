@@ -16,8 +16,8 @@ const help = [
     '保存草稿会保留修改，方便回到编辑页继续配置。',
     '确认配置后点击发布，生成可供试聊或服务应用使用的版本。',
   ] },
-  { id: 'tools', path: '/tools', link: '工具目录', question: '如何查看工具调用记录？', keywords: ['工具', '调用记录', 'tool', 'logs', 'टूल'], steps: [
-    '在资源中心打开工具目录，选择对应工具集。',
+  { id: 'tools', path: '/tools', link: '连接器中心', question: '如何查看工具调用记录？', keywords: ['工具', '调用记录', 'tool', 'logs', 'टूल'], steps: [
+    '在资源中心打开连接器中心，选择对应连接器。',
     '打开「调用记录」，可按名称、状态或时间查找记录。',
   ] },
   { id: 'tickets', path: '/tickets', link: '服务工单', question: '如何查看待处理工单？', keywords: ['工单', 'ticket', 'टिकट'], steps: [

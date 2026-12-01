@@ -33,7 +33,6 @@ import {
   SettingOutlined,
   TeamOutlined,
   ThunderboltOutlined,
-  ToolOutlined,
   UnorderedListOutlined,
 } from '@ant-design/icons';
 import { t } from '../i18n';
@@ -246,10 +245,9 @@ export function getConsoleSections({ role, space, extensionGroups, labelFor }:
           children: [
             leaf('skills', <ThunderboltOutlined />, t('Skill 能力库')),
             leaf('knowledge', <BookOutlined />),
-            leaf('tools', <ToolOutlined />),
+            leaf('tools', <LinkOutlined />),
             leaf('models', <ApiOutlined />),
             planned('workflows', <PartitionOutlined />, t('Workflow')),
-            planned('connectors', <LinkOutlined />, t('Connector')),
           ],
         },
         {
