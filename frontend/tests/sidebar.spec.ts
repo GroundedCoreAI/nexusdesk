@@ -1,5 +1,3 @@
-import { test, expect, type Page } from '@playwright/test';
-
 async function openShell(page: Page, extensionManifests: object[] = []) {
   await page.route('**/api/v1/**', async route => {
     const path = new URL(route.request().url()).pathname.replace('/api/v1', '');
@@ -47,6 +45,8 @@ test('planned capabilities reserve their positions without creating routes', asy
   await navigation.getByRole('button', { name: '资源中心', exact: true }).click();
   for (const name of ['知识库', '连接器中心', '模型网关', 'Skill 能力库']) {
     await expect(navigation.getByRole('button', { name, exact: true })).toBeEnabled();
+  }
+    await expect(navigation.getByRole('button', { name, exact: true })).toBeDisabled();
   }
 
   await navigation.getByRole('button', { name: '运营中心', exact: true }).click();
