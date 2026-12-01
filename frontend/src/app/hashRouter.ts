@@ -34,7 +34,7 @@ function normalizePath(value: string) {
   // service-app paths in the router so the page can render an explicit
   // not-found state instead of silently redirecting or adding a compatibility layer.
   if (path === '/service-apps' || path.startsWith('/service-apps/')) return path;
-  if (/^\/tools\/[0-9a-f-]+\/(apis|versions|calls)$/.test(path)) return path;
+  if (/^\/tools\/[0-9a-f-]+\/(apis|connection|versions|calls|references)$/.test(path)) return path;
   if (path === '/skills/create') return path;
   if (/^\/skills\/[^/?#]+\/edit$/.test(path)) return path;
   if (/^\/skills\/[^/?#]+$/.test(path)) return path;
