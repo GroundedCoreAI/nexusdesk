@@ -88,12 +88,14 @@ class KnowledgeToolContribution:
 
     async def _search(self, request, row, emit) -> ToolExecutionResult:
         params = KnowledgeSearchInput.model_validate(request.arguments)
-        config = (row.get("config", {}).get("agent", {}) or {}).get("config", {}) or {}
+        agent = row.get("config", {}).get("agent") or {}
+        config = agent.get("config") or {}
         knowledge_base_ids = [UUID(str(item)) for item in config.get("knowledge_base_ids", ())]
         results = await self.retrieval.for_agent(
             request.context.tenant_id,
             params.query,
             knowledge_base_ids,
+            agent_id=str(agent["id"]) if agent.get("id") else None,
         )
         results = json.loads(json.dumps(results, default=str))
         # The trace needs to answer "what did the model ask, what came back". Title and

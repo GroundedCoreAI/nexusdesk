@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { ArrowLeftOutlined, ArrowRightOutlined, BookOutlined, CheckCircleFilled, CodeOutlined, FileTextOutlined, InfoCircleOutlined, QuestionCircleOutlined, SettingOutlined } from '@ant-design/icons';
-import { Button, Checkbox, Form, Input, InputNumber, Radio, Select, Steps } from 'antd';
+import { Alert, Button, Checkbox, Form, Input, InputNumber, Radio, Select, Steps } from 'antd';
+import { useAction } from '../../shared/components/ui';
 import { t } from '../../i18n';
 import './knowledge-create.css';
 
@@ -11,9 +12,15 @@ export interface KnowledgeDraft {
   type: string;
 }
 
-interface CreateKnowledgePageProps {
+export interface LibraryChunking {
+  strategy: 'hybrid' | 'fixed' | 'recursive';
+  size: number;
+  overlap: number;
+}
+
+export interface CreateKnowledgePageProps {
   onCancel: () => void;
-  onCreate: (draft: KnowledgeDraft) => void;
+  onCreate: (draft: KnowledgeDraft, chunking: LibraryChunking) => Promise<void>;
 }
 
 const steps = ['基础信息', '数据处理配置', '访问权限', '确认创建'];
@@ -26,9 +33,9 @@ const types = [
 ] as const;
 const options = (values: string[]) => values.map(value => ({ value, label: t(value) }));
 const defaults = {
-  name: '产品知识库',
+  name: '',
   business: '客户服务',
-  description: '用于管理公司产品介绍、功能说明、使用指南、常见问题、版本更新等资料，为 AI 客服提供准确的产品知识支持。',
+  description: '',
   type: types[0][0],
   embedding: 'bge-large-zh-v1.5',
   strategy: '智能分片（自动识别标题与段落）',
@@ -41,6 +48,7 @@ const defaults = {
 };
 
 export function CreateKnowledgePage({ onCancel, onCreate }: CreateKnowledgePageProps) {
+  const action = useAction();
   const [step, setStep] = useState(0);
   const [form] = Form.useForm<typeof defaults>();
   const data: typeof defaults = form.getFieldsValue(true);
@@ -48,30 +56,37 @@ export function CreateKnowledgePage({ onCancel, onCreate }: CreateKnowledgePageP
   function processingFields() {
     return <div className="kw-grid">
       <div>
-        <Form.Item name="embedding" label={t('Embedding 模型')} rules={[{ required: true }]}><Select options={options(['bge-large-zh-v1.5', 'bge-m3'])} /></Form.Item>
+        <Form.Item name="embedding" label={t('Embedding 模型')} rules={[{ required: true }]}><Select disabled options={options(['bge-large-zh-v1.5', 'bge-m3'])} /></Form.Item>
         <Form.Item name="strategy" label={t('默认分片策略')} rules={[{ required: true }]}><Select options={options([defaults.strategy, '固定长度分片', '按段落分片'])} /></Form.Item>
-        <Form.Item name="size" label={t('分片大小')} rules={[{ required: true }]}><InputNumber min={1} suffix="Token" /></Form.Item>
-        <Form.Item name="overlap" label={t('分片重叠')} rules={[{ required: true }]}><InputNumber min={0} suffix="Token" /></Form.Item>
+        <Form.Item name="size" label={t('分片大小')} rules={[{ required: true }]}><InputNumber min={100} max={4000} precision={0} /></Form.Item>
+        <Form.Item name="overlap" label={t('分片重叠')} dependencies={['size']} rules={[{ required: true }, ({ getFieldValue }) => ({
+          validator: (_, value: number) => value == null || value < getFieldValue('size')
+            ? Promise.resolve() : Promise.reject(new Error(t('分片重叠必须小于分片大小'))),
+        })]}><InputNumber min={0} max={500} precision={0} /></Form.Item>
       </div>
       <div>
-        <Form.Item name="retrieval" label={t('检索方式')}><Checkbox.Group options={options(defaults.retrieval)} /></Form.Item>
-        <Form.Item name="rerank" label={t('重排序模型')}><Select allowClear options={options(['bge-reranker-v2-m3', 'bge-reranker-large'])} /></Form.Item>
-        <Form.Item name="indexing" label={t('索引方式')}><Radio.Group options={options([defaults.indexing, '手动索引（导入后由人工触发）'])} /></Form.Item>
+        <Form.Item name="retrieval" label={t('检索方式')}><Checkbox.Group disabled options={options(defaults.retrieval)} /></Form.Item>
+        <Form.Item name="rerank" label={t('重排序模型')}><Select disabled allowClear options={options(['bge-reranker-v2-m3', 'bge-reranker-large'])} /></Form.Item>
+        <Form.Item name="indexing" label={t('索引方式')}><Radio.Group disabled options={options([defaults.indexing, '手动索引（导入后由人工触发）'])} /></Form.Item>
       </div>
     </div>;
   }
 
   return <div className="kw-page">
     <div className="kw-top">
-      <div><Button icon={<ArrowLeftOutlined />} aria-label={t('返回')} onClick={onCancel} /><h2>{t('创建知识库')}</h2></div>
+      <div><Button icon={<ArrowLeftOutlined />} aria-label={t('返回')} disabled={action.busy} onClick={onCancel} /><h2>{t('创建知识库')}</h2></div>
       <Steps current={step} items={steps.map(title => ({ title: t(title) }))} />
     </div>
     <div className="kw-layout">
       <Form form={form} className="kd-panel kw-form" initialValues={defaults} layout="horizontal"
         onFinish={() => {
           if (step < steps.length - 1) { setStep(step + 1); return; }
-          const { name, business, description, type } = form.getFieldsValue(true);
-          onCreate({ name: name.trim(), business, description: description.trim(), type });
+          const { name, business, description, type, strategy, size, overlap } = form.getFieldsValue(true);
+          void action.run(() => onCreate({ name: name.trim(), business, description: description.trim(), type }, {
+            strategy: strategy === '固定长度分片' ? 'fixed' : strategy === '按段落分片' ? 'recursive' : 'hybrid',
+            size,
+            overlap,
+          }));
         }}>
         {step === 0 && <>
           <section>
@@ -91,22 +106,22 @@ export function CreateKnowledgePage({ onCancel, onCreate }: CreateKnowledgePageP
           </section>
           <section><h3><SettingOutlined /> {t('配置设置')}</h3>{processingFields()}</section>
         </>}
-        {step === 1 && <section><h3><SettingOutlined /> {t('数据处理配置')}</h3>{processingFields()}</section>}
+        {step === 1 && <section><h3><SettingOutlined /> {t('数据处理配置')}</h3>{processingFields()}<Alert type="info" message={t('当前可保存分片配置')} showIcon /></section>}
         {step === 2 && <section><h3><BookOutlined /> {t('访问权限')}</h3>
-          <Form.Item name="access" label={t('可见范围')}><Radio.Group options={options(['当前业务', '全体成员', '仅创建者'])} /></Form.Item>
+          <Alert type="info" message={t('知识库沿用当前工作区的访问权限')} showIcon />
         </section>}
         {step === 3 && <section><h3><CheckCircleFilled /> {t('确认创建')}</h3>
           <dl className="kw-summary">{[
             ['知识库名称', data.name], ['所属业务', t(data.business)], ['知识库描述', data.description], ['知识库类型', t(data.type)],
-            ['Embedding 模型', data.embedding], ['默认分片策略', t(data.strategy)], ['分片大小', data.size],
-            ['分片重叠', data.overlap], ['检索方式', data.retrieval.map(value => t(value)).join('、')], ['重排序模型', data.rerank ?? '—'],
-            ['索引方式', t(data.indexing)], ['访问权限', t(data.access)],
+            ['默认分片策略', t(data.strategy)], ['分片大小', data.size],
+            ['分片重叠', data.overlap],
           ].map(([label, value]) => <div key={label}><dt>{t(String(label))}</dt><dd>{value}</dd></div>)}</dl>
         </section>}
+        {action.error && <Alert type="error" message={action.error} showIcon />}
         <footer>
-          <Button onClick={onCancel}>{t('取消')}</Button>
-          {step > 0 && <Button onClick={() => setStep(step - 1)}>{t('上一步')}</Button>}
-          <Button type="primary" htmlType="submit" icon={<ArrowRightOutlined />} iconPlacement="end">
+          <Button disabled={action.busy} onClick={onCancel}>{t('取消')}</Button>
+          {step > 0 && <Button disabled={action.busy} onClick={() => setStep(step - 1)}>{t('上一步')}</Button>}
+          <Button type="primary" htmlType="submit" loading={action.busy} icon={<ArrowRightOutlined />} iconPlacement="end">
             {step === steps.length - 1 ? t('确认创建') : t('下一步·{{step}}', { step: t(steps[step + 1]) })}
           </Button>
         </footer>

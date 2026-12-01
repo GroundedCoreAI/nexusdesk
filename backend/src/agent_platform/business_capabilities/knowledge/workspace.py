@@ -2,7 +2,7 @@ import asyncio
 import hashlib
 import json
 from pathlib import PurePath
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -71,7 +71,7 @@ class Workspace:
         return required(
             await one(
                 c,
-                "SELECT * FROM knowledge_bases k WHERE id=:id AND tenant_id=:t"
+                "SELECT * FROM knowledge_bases k WHERE id=:id AND tenant_id=:t AND k.enabled"
                 + scope_sql
                 + (" FOR UPDATE" if lock else ""),
                 id=kid,
@@ -79,6 +79,134 @@ class Workspace:
                 **scope_params,
             )
         )
+
+    async def copy_library(self, tenant: str, actor: str, kid: UUID, name: str) -> dict:
+        async with self.engine.begin() as c:
+            source = await self.base(c, tenant, kid, True)
+            copied = required(
+                await one(
+                    c,
+                    """INSERT INTO knowledge_bases(id,tenant_id,business_id,workspace_id,name,spec,settings)
+                SELECT :copy,tenant_id,business_id,workspace_id,:name,spec,settings
+                FROM knowledge_bases WHERE id=:source RETURNING *""",
+                    copy=uuid4(),
+                    source=kid,
+                    name=name,
+                )
+            )
+            documents = await many(
+                c,
+                """SELECT l.document_id,l.draft_version
+                FROM knowledge_links l JOIN knowledge_documents d ON d.id=l.document_id
+                WHERE l.kb_id=:source AND l.enabled AND d.enabled AND d.processing<>'deleted'
+                AND d.tenant_id=:t AND d.business_id=:business AND d.workspace_id=:workspace
+                ORDER BY d.id FOR UPDATE OF d""",
+                source=kid,
+                t=tenant,
+                business=source["business_id"],
+                workspace=source["workspace_id"],
+            )
+            for document in documents:
+                did = document["document_id"]
+                version = required(
+                    await one(
+                        c,
+                        "SELECT COALESCE(max(version),0)+1 AS n FROM knowledge_versions WHERE document_id=:d",
+                        d=did,
+                    )
+                )["n"]
+                await execute(
+                    c,
+                    """INSERT INTO knowledge_versions(document_id,version,content,chunking,pages)
+                    SELECT document_id,:version,content,chunking,pages FROM knowledge_versions
+                    WHERE document_id=:d AND version=:source_version""",
+                    d=did,
+                    version=version,
+                    source_version=document["draft_version"],
+                )
+                await execute(
+                    c,
+                    """INSERT INTO knowledge_chunks(id,document_id,version,ordinal,content,terms,source,enabled)
+                    SELECT gen_random_uuid(),document_id,:version,ordinal,content,terms,source,enabled
+                    FROM knowledge_chunks WHERE document_id=:d AND version=:source_version""",
+                    d=did,
+                    version=version,
+                    source_version=document["draft_version"],
+                )
+                await execute(
+                    c,
+                    """INSERT INTO knowledge_links(kb_id,document_id,draft_version)
+                    VALUES(:copy,:d,:version)""",
+                    copy=copied["id"],
+                    d=did,
+                    version=version,
+                )
+            await audit(
+                c, tenant, actor, "knowledge.library_copied", copied["id"], source_id=str(kid)
+            )
+            return copied
+
+    async def library_delete_checks(self, tenant: str, kid: UUID) -> dict:
+        async with self.engine.connect() as c:
+            base = await self.base(c, tenant, kid)
+            return await self._library_delete_checks(c, base)
+
+    async def _library_delete_checks(self, c, base: dict) -> dict:
+        kid = base["id"]
+        references = await many(
+            c,
+            """SELECT DISTINCT kind,name FROM (
+                SELECT 'knowledge_application' AS kind, name
+                FROM knowledge_applications WHERE tenant_id=:t
+                AND jsonb_exists(knowledge_base_ids,:key)
+                UNION ALL
+                SELECT 'agent',a.name FROM agents a LEFT JOIN agent_versions v
+                    ON v.agent_id=a.id AND v.version=a.published_version
+                WHERE a.tenant_id=:t AND NOT a.archived AND
+                    (jsonb_exists(a.draft->'knowledge_base_ids',:key)
+                    OR jsonb_exists(v.config->'knowledge_base_ids',:key))
+                UNION ALL
+                SELECT 'open_application', name FROM open_applications
+                WHERE tenant_id=:t AND :kid=ANY(knowledge_base_ids)
+                UNION ALL
+                SELECT 'service_application',a.name FROM service_applications a
+                LEFT JOIN service_application_skills s ON s.application_id=a.id AND s.enabled
+                LEFT JOIN service_application_versions v ON v.application_id=a.id AND v.version=a.published_version
+                LEFT JOIN agent_versions av ON av.agent_id=a.agent_id AND av.version=a.agent_version
+                WHERE a.tenant_id=:t AND NOT a.archived AND
+                    (jsonb_exists(s.config->'knowledge_base_ids',:key)
+                    OR jsonb_exists(av.config->'knowledge_base_ids',:key)
+                    OR jsonb_path_exists(v.config,'$.skills[*].knowledge_base_ids[*] ? (@ == $id)',
+                        jsonb_build_object('id',CAST(:key AS text))))
+            ) refs ORDER BY kind,name""",
+            t=base["tenant_id"],
+            kid=kid,
+            key=str(kid),
+        )
+        active = await one(
+            c,
+            """SELECT id FROM knowledge_tasks WHERE tenant_id=:t AND business_id=:business
+            AND workspace_id=:workspace AND status IN ('queued','running') AND
+            ((kind='index' AND resource_id=:kid) OR config->>'kb_id'=:key) LIMIT 1""",
+            t=base["tenant_id"],
+            business=base["business_id"],
+            workspace=base["workspace_id"],
+            kid=kid,
+            key=str(kid),
+        )
+        return {"references": references, "active_tasks": bool(active) or base["index_requested"]}
+
+    async def delete_library(self, tenant: str, actor: str, kid: UUID) -> None:
+        async with self.engine.begin() as c:
+            base = await self.base(c, tenant, kid, True)
+            checks = await self._library_delete_checks(c, base)
+            if checks["references"]:
+                raise DomainError("knowledge_library_in_use", 409)
+            if checks["active_tasks"]:
+                raise DomainError("knowledge_library_has_active_tasks", 409)
+            await execute(c, "UPDATE knowledge_bases SET enabled=false WHERE id=:id", id=kid)
+            await execute(c, "UPDATE knowledge_links SET enabled=false WHERE kb_id=:id", id=kid)
+            await audit(c, tenant, actor, "knowledge.library_deleted", kid)
 
     async def folders(self, tenant):
         scope_sql, scope_params = resource_scope_clause(alias="f")
@@ -91,6 +219,33 @@ class Workspace:
                 t=tenant,
                 **scope_params,
             )
+
+    async def validate_folder_name(self, c, tenant, parent, name, folder=None):
+        name = name.strip()
+        if not name:
+            raise DomainError("knowledge_folder_name_required", 422)
+        scope_sql, scope_params = resource_scope_clause(alias="f")
+        await execute(
+            c,
+            "SELECT pg_advisory_xact_lock(hashtextextended(:key,0))",
+            key=f"knowledge-folder:{tenant}:{parent}",
+        )
+        existing = await one(
+            c,
+            "SELECT id FROM knowledge_folders f WHERE tenant_id=:t"
+            + scope_sql
+            + " AND parent_id IS NOT DISTINCT FROM CAST(:parent AS uuid)"
+            + " AND lower(btrim(name))=lower(:name)"
+            + " AND id IS DISTINCT FROM CAST(:folder AS uuid)",
+            t=tenant,
+            parent=parent,
+            name=name,
+            folder=folder,
+            **scope_params,
+        )
+        if existing:
+            raise DomainError("knowledge_folder_name_exists", 409)
+        return name
 
     async def create_folder(self, tenant, actor, name, parent):
         scope_sql, scope_params = resource_scope_clause(alias="f")
@@ -107,6 +262,7 @@ class Workspace:
                         **scope_params,
                     )
                 )
+            name = await self.validate_folder_name(c, tenant, parent, name)
             row = await one(
                 c,
                 """INSERT INTO knowledge_folders(
@@ -121,8 +277,78 @@ class Workspace:
             await audit(c, tenant, actor, "knowledge.folder_created", row["id"])
             return row
 
+    async def rename_folder(self, tenant, actor, folder, name):
+        scope_sql, scope_params = resource_scope_clause(alias="f")
+        async with self.engine.begin() as c:
+            current = required(
+                await one(
+                    c,
+                    "SELECT parent_id FROM knowledge_folders f WHERE id=:id AND tenant_id=:t"
+                    + scope_sql,
+                    id=folder,
+                    t=tenant,
+                    **scope_params,
+                )
+            )
+            name = await self.validate_folder_name(c, tenant, current["parent_id"], name, folder)
+            row = required(
+                await one(
+                    c,
+                    "UPDATE knowledge_folders f SET name=:name WHERE id=:id AND tenant_id=:t"
+                    + scope_sql
+                    + " RETURNING f.*",
+                    id=folder,
+                    t=tenant,
+                    name=name,
+                    **scope_params,
+                )
+            )
+            await audit(c, tenant, actor, "knowledge.folder_renamed", folder)
+            return row
+
+    async def delete_folder(self, tenant, actor, folder):
+        scope_sql, scope_params = resource_scope_clause(alias="f")
+        async with self.engine.begin() as c:
+            required(
+                await one(
+                    c,
+                    "SELECT id FROM knowledge_folders f WHERE id=:id AND tenant_id=:t"
+                    + scope_sql
+                    + " FOR UPDATE",
+                    id=folder,
+                    t=tenant,
+                    **scope_params,
+                )
+            )
+            occupied = await one(
+                c,
+                """SELECT 1 FROM knowledge_folders WHERE parent_id=:id
+                UNION ALL SELECT 1 FROM knowledge_documents WHERE folder_id=:id AND processing<>'deleted'
+                LIMIT 1""",
+                id=folder,
+            )
+            if occupied:
+                raise DomainError("knowledge_folder_not_empty", 409)
+            await execute(
+                c,
+                "UPDATE knowledge_documents SET folder_id=NULL WHERE folder_id=:id AND processing='deleted'",
+                id=folder,
+            )
+            await execute(c, "DELETE FROM knowledge_folders WHERE id=:id", id=folder)
+            await audit(c, tenant, actor, "knowledge.folder_deleted", folder)
+
     async def list_documents(
-        self, tenant, query="", folder=None, offset=0, kind=None, status=None, limit=20
+        self,
+        tenant,
+        query="",
+        folder=None,
+        offset=0,
+        kind=None,
+        status=None,
+        limit=20,
+        *,
+        referenced=None,
+        include_deleted=True,
     ):
         scope_sql, scope_params = resource_scope_clause(alias="d")
         filters = (
@@ -132,6 +358,14 @@ class Workspace:
             "AND (CAST(:kind AS text) IS NULL OR lower(d.filename) LIKE :kind) "
             "AND (CAST(:status AS text) IS NULL OR d.processing=:status)"
         )
+        if not include_deleted:
+            filters += " AND d.processing<>'deleted'"
+        if referenced is not None:
+            filters += (
+                " AND EXISTS (SELECT 1 FROM knowledge_links l "
+                "WHERE l.document_id=d.id AND l.enabled) = :referenced"
+            )
+            scope_params = {**scope_params, "referenced": referenced}
         params = {
             "t": tenant,
             "q": "%" + query + "%",
@@ -190,7 +424,7 @@ class Workspace:
                 c,
                 """SELECT l.*,k.name FROM knowledge_links l
                 JOIN knowledge_bases k ON k.id=l.kb_id
-                WHERE l.document_id=:d AND k.tenant_id=:t"""
+                WHERE l.document_id=:d AND k.tenant_id=:t AND k.enabled"""
                 + resource_scope_clause(alias="k")[0],
                 d=did,
                 t=tenant,
@@ -244,7 +478,18 @@ class Workspace:
             raise DomainError("knowledge_task_already_active", 409)
         return row
 
-    async def upload(self, tenant, actor, filename, content, folder, mode, kid):
+    async def upload(
+        self,
+        tenant,
+        actor,
+        filename,
+        content,
+        folder,
+        mode,
+        kid,
+        *,
+        policy: ChunkingPolicy | None = None,
+    ):
         filename = filename.replace("\\", "/").rsplit("/", 1)[-1]
         if not filename or len(filename) > 200:
             raise DomainError("invalid_document_filename")
@@ -282,10 +527,10 @@ class Workspace:
                         **resource_scope_clause(alias="f")[1],
                     )
                 )
-            policy = ChunkingPolicy()
-            if kid:
-                base = await self.base(c, tenant, kid)
-                policy = ChunkingPolicy.model_validate(base["settings"].get("chunking", {}))
+            base = await self.base(c, tenant, kid, True) if kid else None
+            policy = policy or ChunkingPolicy.model_validate(
+                base["settings"].get("chunking", {}) if base else {}
+            )
             digest = hashlib.sha256(content).hexdigest()
             await execute(
                 c, "SELECT pg_advisory_xact_lock(hashtextextended(:key,0))", key=tenant + digest
@@ -677,12 +922,70 @@ class Workspace:
             await audit(c, tenant, actor, "knowledge.draft_saved", did, version=version)
             return {"id": did, "version": version}
 
+    async def submit_review(self, tenant, actor, kid, did):
+        async with self.engine.begin() as c:
+            await self.base(c, tenant, kid, True)
+            doc = await self.document(c, tenant, did, True)
+            if doc["processing"] != "ready" or not doc["enabled"]:
+                raise DomainError("document_not_ready", 409)
+            link = required(
+                await one(
+                    c,
+                    "SELECT draft_version FROM knowledge_links WHERE kb_id=:k AND document_id=:d AND enabled",
+                    k=kid,
+                    d=did,
+                )
+            )
+            version = link["draft_version"]
+            existing = await one(
+                c,
+                """SELECT id FROM knowledge_reviews WHERE tenant_id=:t AND kb_id=:k
+                AND document_id=:d AND version=:v AND status='pending'""",
+                t=tenant,
+                k=kid,
+                d=did,
+                v=version,
+            )
+            if existing:
+                return existing
+            quality = await one(
+                c,
+                """SELECT length(content) AS content_chars,
+                (SELECT count(*) FROM knowledge_chunks WHERE document_id=:d AND version=:v AND enabled) AS chunk_count
+                FROM knowledge_versions WHERE document_id=:d AND version=:v""",
+                d=did,
+                v=version,
+            )
+            review_id = uuid4()
+            await execute(
+                c,
+                """INSERT INTO knowledge_reviews(id,tenant_id,kb_id,document_id,version,source,submitter,quality_report)
+                VALUES(:id,:t,:k,:d,:v,'manual',:actor,CAST(:quality AS jsonb))""",
+                id=review_id,
+                t=tenant,
+                k=kid,
+                d=did,
+                v=version,
+                actor=actor,
+                quality=json.dumps(dict(quality or {})),
+            )
+            await audit(
+                c,
+                tenant,
+                actor,
+                "knowledge.review_submitted",
+                review_id,
+                document_id=str(did),
+                kb_id=str(kid),
+            )
+            return {"id": review_id}
+
     async def link(self, tenant, actor, kid, dids):
         async with self.engine.begin() as c:
             await self.base(c, tenant, kid, True)
             linked, skipped = [], []
-            for did in dict.fromkeys(dids):
-                doc = await self.document(c, tenant, did)
+            for did in sorted(set(dids)):
+                doc = await self.document(c, tenant, did, True)
                 if doc["processing"] != "ready":
                     skipped.append({"document_id": str(did), "reason": "document_not_ready"})
                     continue
@@ -701,6 +1004,40 @@ class Workspace:
                     c, "UPDATE knowledge_bases SET revision=revision+1 WHERE id=:k", k=kid
                 )
             return {"linked": linked, "skipped": skipped}
+
+    async def library_versions(self, tenant, kid):
+        scope_sql, scope_params = resource_scope_clause(alias="d")
+        async with self.engine.connect() as c:
+            await self.base(c, tenant, kid)
+            return await many(
+                c,
+                """SELECT v.document_id,d.title,v.version,v.created_at,
+                v.version=l.published_version AS published
+                FROM knowledge_links l JOIN knowledge_documents d ON d.id=l.document_id
+                JOIN knowledge_versions v ON v.document_id=d.id
+                WHERE l.kb_id=:k AND l.enabled AND d.tenant_id=:t
+                  AND v.version <= GREATEST(l.draft_version,l.published_version)"""
+                + scope_sql
+                + " ORDER BY v.created_at DESC,v.document_id,v.version DESC LIMIT 200",
+                t=tenant,
+                k=kid,
+                **scope_params,
+            )
+
+    async def library_audit(self, tenant, kid):
+        scope_sql, scope_params = resource_scope_clause(alias="a")
+        async with self.engine.connect() as c:
+            await self.base(c, tenant, kid)
+            return await many(
+                c,
+                """SELECT a.id,a.actor,a.action,a.created_at FROM audit_records a
+                WHERE a.tenant_id=:t AND (a.resource=:kid OR a.details->>'kb_id'=:kid)"""
+                + scope_sql
+                + " ORDER BY a.created_at DESC,a.id DESC LIMIT 100",
+                t=tenant,
+                kid=str(kid),
+                **scope_params,
+            )
 
     async def library(self, tenant, kid):
         base_scope_sql, base_scope_params = resource_scope_clause(alias="k")
@@ -816,7 +1153,17 @@ class Workspace:
             await audit(c, tenant, actor, "knowledge.publish_requested", kid)
             return {"task_id": task["id"], "status": task["status"]}
 
-    async def mutate_document(self, tenant, actor, did, folder=None, enabled=None, delete=False):
+    async def mutate_document(
+        self,
+        tenant,
+        actor,
+        did,
+        folder=None,
+        enabled=None,
+        delete=False,
+        *,
+        only_unreferenced=False,
+    ):
         folder_scope_sql, folder_scope_params = resource_scope_clause(alias="f")
         async with self.engine.begin() as c:
             await self.document(c, tenant, did, True)
@@ -832,6 +1179,12 @@ class Workspace:
                     )
                 )
             if delete:
+                if only_unreferenced and await one(
+                    c,
+                    "SELECT 1 FROM knowledge_links WHERE document_id=:d AND enabled LIMIT 1",
+                    d=did,
+                ):
+                    raise DomainError("document_has_library_references", 409)
                 # Logical deletion immediately hides every published association and preserves history.
                 await execute(
                     c,
@@ -863,16 +1216,29 @@ class Workspace:
             await audit(c, tenant, actor, "knowledge.document_changed", did, deleted=delete)
             return {"ok": True}
 
-    async def tasks(self, tenant, document_id=None):
+    async def tasks(self, tenant, document_id=None, library_id=None):
         scope_sql, scope_params = resource_scope_clause()
         async with self.engine.connect() as c:
+            if library_id is not None:
+                await self.base(c, tenant, library_id)
             return await many(
                 c,
-                "SELECT id,kind,resource_id,status,attempts,error_code,cancel_requested,progress,updated_at FROM knowledge_tasks WHERE tenant_id=:t"
+                "SELECT id,kind,resource_id,status,attempts,error_code,cancel_requested,progress,updated_at "
+                "FROM knowledge_tasks WHERE tenant_id=:t"
                 + scope_sql
-                + " AND (CAST(:d AS uuid) IS NULL OR resource_id=CAST(:d AS uuid)) ORDER BY created_at DESC LIMIT 100",
+                + """
+                AND (CAST(:d AS uuid) IS NULL OR resource_id=CAST(:d AS uuid))
+                AND (CAST(:k AS uuid) IS NULL OR
+                    (kind='index' AND resource_id=CAST(:k AS uuid)) OR
+                    (kind IN ('parse','preview') AND (
+                        config->>'kb_id'=CAST(:k AS text) OR resource_id IN (
+                            SELECT document_id FROM knowledge_links WHERE kb_id=CAST(:k AS uuid) AND enabled
+                        )
+                    ))
+                ) ORDER BY created_at DESC,id LIMIT 100""",
                 t=tenant,
                 d=document_id,
+                k=str(library_id) if library_id is not None else None,
                 **scope_params,
             )
 

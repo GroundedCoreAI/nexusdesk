@@ -26,7 +26,6 @@ import {
   MenuUnfoldOutlined,
   MessageOutlined,
   NodeIndexOutlined,
-  PartitionOutlined,
   RightOutlined,
   RobotOutlined,
   SafetyOutlined,
@@ -247,7 +246,6 @@ export function getConsoleSections({ role, space, extensionGroups, labelFor }:
             leaf('knowledge', <BookOutlined />),
             leaf('tools', <LinkOutlined />),
             leaf('models', <ApiOutlined />),
-            planned('workflows', <PartitionOutlined />, t('Workflow')),
           ],
         },
         {
@@ -260,6 +258,10 @@ export function getConsoleSections({ role, space, extensionGroups, labelFor }:
             planned('cost-analytics', <DollarOutlined />, t('成本分析')),
           ],
         },
+        // Open platform closes the platform-capability group, directly under
+        // Operations: it is something operators reach while running the platform,
+        // not an admin permission surface like the group that follows.
+        leaf('open-platform', <ApiOutlined />),
       ],
     },
     {
@@ -281,7 +283,6 @@ export function getConsoleSections({ role, space, extensionGroups, labelFor }:
             leaf('security', <LockOutlined />),
           ],
         },
-        leaf('open-platform', <ApiOutlined />),
       ],
     },
   ];
@@ -435,7 +436,7 @@ export function ConsoleSidebar({
       </nav>
       <div className="console-sidebar-footer">
         <div className="console-sidebar-edition">
-          <span>{t('企业版')}</span>
+          <span>{t('开源版')}</span>
           {showVersion && <small>v2.0.0</small>}
         </div>
         <Button

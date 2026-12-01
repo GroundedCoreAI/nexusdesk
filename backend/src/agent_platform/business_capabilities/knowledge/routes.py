@@ -1,3 +1,4 @@
+from datetime import date
 from typing import Literal
 from urllib.parse import quote
 from uuid import UUID
@@ -29,8 +30,11 @@ def settings(request):
     return request.app.state.runtime.groups.runtime.settings
 
 
-class FolderInput(BaseModel):
+class FolderNameInput(BaseModel):
     name: str = Field(min_length=1, max_length=100)
+
+
+class FolderInput(FolderNameInput):
     parent_id: UUID | None = None
 
 
@@ -89,6 +93,18 @@ async def create_folder(body: FolderInput, request: Request, user: Admin):
     )
 
 
+@router.patch("/folders/{fid}")
+async def rename_folder(fid: UUID, body: FolderNameInput, request: Request, user: Admin):
+    return await services(request).knowledge_workspace.rename_folder(
+        user.tenant, user.actor, fid, body.name
+    )
+
+
+@router.delete("/folders/{fid}", status_code=204)
+async def delete_folder(fid: UUID, request: Request, user: Admin):
+    await services(request).knowledge_workspace.delete_folder(user.tenant, user.actor, fid)
+
+
 @router.get("/documents")
 async def documents(
     request: Request,
@@ -99,9 +115,19 @@ async def documents(
     limit: int = Query(default=20, ge=1, le=200),
     kind: str | None = None,
     status: str | None = None,
+    referenced: bool | None = None,
+    include_deleted: bool = True,
 ):
     return await services(request).knowledge_workspace.list_documents(
-        user.tenant, q, folder, offset, kind, status, limit
+        user.tenant,
+        q,
+        folder,
+        offset,
+        kind,
+        status,
+        limit,
+        referenced=referenced,
+        include_deleted=include_deleted,
     )
 
 
@@ -113,14 +139,20 @@ async def upload(
     folder: UUID | None = None,
     mode: Literal["manual", "automatic"] = "manual",
     kb: UUID | None = None,
+    strategy: Literal["hybrid", "fixed", "recursive"] | None = None,
+    size: int = Query(800, ge=100, le=4000),
+    overlap: int = Query(100, ge=0, le=500),
 ):
+    if strategy and overlap >= size:
+        raise DomainError("invalid_chunk_overlap", 422)
+    policy = ChunkingPolicy(strategy=strategy, size=size, overlap=overlap) if strategy else None
     content = bytearray()
     async for block in request.stream():
         content.extend(block)
         if len(content) > settings(request).knowledge_upload_bytes:
             raise DomainError("document_size_exceeded", 413)
     return await services(request).knowledge_workspace.upload(
-        user.tenant, user.actor, filename, bytes(content), folder, mode, kb
+        user.tenant, user.actor, filename, bytes(content), folder, mode, kb, policy=policy
     )
 
 
@@ -209,15 +241,49 @@ async def move(did: UUID, body: MoveInput, request: Request, user: Admin):
 
 
 @router.delete("/documents/{did}")
-async def delete(did: UUID, request: Request, user: Admin):
+async def delete(did: UUID, request: Request, user: Admin, only_unreferenced: bool = False):
     return await services(request).knowledge_workspace.mutate_document(
-        user.tenant, user.actor, did, delete=True
+        user.tenant, user.actor, did, delete=True, only_unreferenced=only_unreferenced
     )
 
 
 @router.get("/libraries/{kid}")
 async def library(kid: UUID, request: Request, user: Reader):
     return await services(request).knowledge_workspace.library(user.tenant, kid)
+
+
+class CopyLibraryInput(BaseModel):
+    name: str = Field(min_length=1, max_length=100)
+
+
+@router.post("/libraries/{kid}/copy", status_code=201)
+async def copy_library(kid: UUID, body: CopyLibraryInput, request: Request, user: Admin) -> dict:
+    name = body.name.strip()
+    if not name:
+        raise DomainError("knowledge_library_name_required", 422)
+    return await services(request).knowledge_workspace.copy_library(
+        user.tenant, user.actor, kid, name
+    )
+
+
+@router.get("/libraries/{kid}/delete-check")
+async def library_delete_checks(kid: UUID, request: Request, user: Admin) -> dict:
+    return await services(request).knowledge_workspace.library_delete_checks(user.tenant, kid)
+
+
+@router.delete("/libraries/{kid}", status_code=204)
+async def delete_library(kid: UUID, request: Request, user: Admin) -> None:
+    await services(request).knowledge_workspace.delete_library(user.tenant, user.actor, kid)
+
+
+@router.get("/libraries/{kid}/versions")
+async def library_versions(kid: UUID, request: Request, user: Reader):
+    return await services(request).knowledge_workspace.library_versions(user.tenant, kid)
+
+
+@router.get("/libraries/{kid}/audit")
+async def library_audit(kid: UUID, request: Request, user: Reader):
+    return await services(request).knowledge_workspace.library_audit(user.tenant, kid)
 
 
 @router.post("/libraries/{kid}/documents")
@@ -282,8 +348,8 @@ async def search(body: SearchInput, request: Request, user: Reader):
 
 
 @router.get("/tasks")
-async def tasks(request: Request, user: Reader):
-    return await services(request).knowledge_workspace.tasks(user.tenant)
+async def tasks(request: Request, user: Reader, kb: UUID | None = None):
+    return await services(request).knowledge_workspace.tasks(user.tenant, library_id=kb)
 
 
 @router.post("/tasks/{tid}/{action}")
@@ -366,9 +432,7 @@ async def delete_application(app_id: UUID, request: Request, user: Admin):
 async def test_application(
     app_id: UUID, body: ApplicationTestInput, request: Request, user: Reader
 ):
-    return await _center(request).test(
-        user.tenant, app_id, body, services(request).retrieval
-    )
+    return await _center(request).test(user.tenant, app_id, body, services(request).retrieval)
 
 
 @router.get("/reviews")
@@ -376,10 +440,15 @@ async def list_reviews(request: Request, user: Reader, status: str | None = None
     return await _center(request).reviews(user.tenant, status)
 
 
+@router.post("/libraries/{kid}/documents/{did}/review")
+async def submit_review(kid: UUID, did: UUID, request: Request, user: Admin):
+    return await services(request).knowledge_workspace.submit_review(
+        user.tenant, user.actor, kid, did
+    )
+
+
 @router.post("/reviews/{review_id}/decision")
-async def decide_review(
-    review_id: UUID, body: DecisionInput, request: Request, user: Admin
-):
+async def decide_review(review_id: UUID, body: DecisionInput, request: Request, user: Admin):
     return await _center(request).decide(user.tenant, user.actor, review_id, body)
 
 
@@ -389,5 +458,11 @@ async def review_diff(review_id: UUID, request: Request, user: Reader):
 
 
 @router.get("/analytics/overview")
-async def analytics_overview(request: Request, user: Reader):
-    return await _center(request).overview(user.tenant)
+async def analytics_overview(
+    request: Request,
+    user: Reader,
+    start: date | None = None,
+    end: date | None = None,
+    kb: UUID | None = None,
+):
+    return await _center(request).overview(user.tenant, start, end, kb)

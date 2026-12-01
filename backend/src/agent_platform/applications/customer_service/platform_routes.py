@@ -81,6 +81,13 @@ class NameInput(Input):
     name: str = Field(min_length=1, max_length=100)
 
 
+class KnowledgeBaseCreateInput(NameInput):
+    chunking: ChunkingPolicy | None = None
+    description: str = Field(default="", max_length=200)
+    business: str = Field(default="", max_length=100)
+    type: str = Field(default="", max_length=100)
+
+
 class RevisionInput(Input):
     revision: int = Field(ge=1)
 
@@ -1108,8 +1115,14 @@ async def bases(request: Request, user: Reader):
 
 
 @router.post("/knowledge-bases", status_code=201)
-async def create_base(body: NameInput, request: Request, user: Admin):
-    return await business(request).knowledge.create_base(user.tenant, user.actor, body.name)
+async def create_base(body: KnowledgeBaseCreateInput, request: Request, user: Admin):
+    return await business(request).knowledge.create_base(
+        user.tenant,
+        user.actor,
+        body.name,
+        spec={"description": body.description, "business": body.business, "category": body.type},
+        chunking=body.chunking,
+    )
 
 
 @router.get("/knowledge-bases/{kid}/documents")
@@ -2041,9 +2054,7 @@ async def governance_cleanup_failures(
         raise _gov_db_error(exc) from None
     items = []
     for row in rows:
-        category_value = (
-            "failed" if row["cleanup_status"] == "failed" else "unconfirmed_cancel"
-        )
+        category_value = "failed" if row["cleanup_status"] == "failed" else "unconfirmed_cancel"
         items.append(
             {
                 "run_id": str(row["id"]),
@@ -2212,7 +2223,8 @@ async def governance_usage_conflicts(
     dup_select = (
         "SELECT u.id,u.run_id,u.tenant_id,u.source,u.source_event_id,u.supersedes_id,"
         "u.usage,u.cost,u.is_estimate,u.created_at,'duplicate' AS kind"
-        " FROM runtime_usage_ledger u" + base_where
+        " FROM runtime_usage_ledger u"
+        + base_where
         + " AND EXISTS (SELECT 1 FROM runtime_usage_ledger v"
         " WHERE v.run_id=u.run_id AND v.source=u.source AND v.id<>u.id)"
     )
@@ -2225,9 +2237,7 @@ async def governance_usage_conflicts(
     cte = " WITH gov_all AS (" + combined + ") "
     try:
         async with runtime(request).engine.connect() as conn:
-            total = int(
-                await conn.scalar(text(cte + "SELECT count(*) FROM gov_all"), params) or 0
-            )
+            total = int(await conn.scalar(text(cte + "SELECT count(*) FROM gov_all"), params) or 0)
             rows = (
                 (
                     await conn.execute(
@@ -2411,9 +2421,7 @@ async def governance_parser_diagnostics(
         raise _gov_db_error(exc) from None
     items = [
         {
-            "bucket_start": (
-                row["bucket_start"].isoformat() if row["bucket_start"] else None
-            ),
+            "bucket_start": (row["bucket_start"].isoformat() if row["bucket_start"] else None),
             "category": row["category"],
             "reason_code": str(row["reason_code"] or "")[:_GOV_MAX_FILTER_CHARS],
             "count": row["count"],

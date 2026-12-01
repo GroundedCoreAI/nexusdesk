@@ -1,18 +1,26 @@
 import asyncio
+import logging
 import time
 from typing import Literal
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
+from sqlalchemy.exc import SQLAlchemyError
 
 from agent_platform.business_capabilities.evaluation.scoring import ProfileRef
 from agent_platform.core_platform.platform_services.model_gateway.contracts import RerankRequest
-from agent_platform.core_platform.platform_services.persistence.store import DomainError, many
+from agent_platform.core_platform.platform_services.persistence.store import (
+    DomainError,
+    audit,
+    many,
+)
 from agent_platform.core_platform.platform_services.tenant_isolation.service import (
     resource_scope_clause,
 )
 
 from .chunking import ChunkingPolicy
+
+logger = logging.getLogger(__name__)
 
 
 class LibrarySettings(BaseModel):
@@ -55,7 +63,7 @@ class Retrieval:
     def __init__(self, engine, knowledge, vector, gateway):
         self.engine, self.knowledge, self.vector, self.gateway = engine, knowledge, vector, gateway
 
-    async def search(self, tenant, body):
+    async def search(self, tenant, body, *, agent_id: str | None = None):
         start = time.monotonic()
         scope_sql, scope_params = resource_scope_clause(alias="k")
         async with self.engine.connect() as c:
@@ -70,6 +78,35 @@ class Retrieval:
             )
         if {b["id"] for b in bases} != set(body.kb_ids):
             raise DomainError("knowledge_base_not_found", 404)
+        result = None
+        try:
+            result = await self._search(tenant, body, bases, start)
+            return result
+        finally:
+            try:
+                async with self.engine.begin() as connection:
+                    await audit(
+                        connection,
+                        tenant,
+                        "knowledge-retrieval",
+                        "knowledge.search",
+                        "retrieval",
+                        library_ids=[str(base["id"]) for base in bases],
+                        matched_library_ids=sorted(
+                            {
+                                library_id
+                                for hit in (result or {}).get("items", [])
+                                for library_id in hit["knowledge_base_ids"]
+                            }
+                        ),
+                        agent_id=agent_id,
+                        success=result is not None,
+                        hit=bool(result and result["items"]),
+                    )
+            except SQLAlchemyError:
+                logger.warning("Could not persist knowledge search metrics")
+
+    async def _search(self, tenant, body, bases, start):
         timings, all_hits = {}, []
         budget = min(
             (LibrarySettings.model_validate(b["published_settings"]).context_chars for b in bases),
@@ -157,8 +194,10 @@ class Retrieval:
             "context_chars": used,
         }
 
-    async def for_agent(self, tenant, query, kb_ids):
+    async def for_agent(self, tenant, query, kb_ids, *, agent_id: str | None = None):
         if not kb_ids:
             return []
-        result = await self.search(tenant, SearchInput(query=query, kb_ids=kb_ids))
+        result = await self.search(
+            tenant, SearchInput(query=query, kb_ids=kb_ids), agent_id=agent_id
+        )
         return result["items"]

@@ -1,4 +1,5 @@
 import asyncio
+from urllib.parse import urlsplit
 
 import boto3
 from botocore.config import Config
@@ -104,6 +105,8 @@ class S3Archive:
 
     def _client(self):
         endpoint, _bucket, access, secret = self._resolve()
+        # Local development storage must stay reachable when a system proxy is set.
+        local = bool(endpoint and urlsplit(endpoint).hostname in {"localhost", "127.0.0.1", "::1"})
         return boto3.client(
             "s3",
             endpoint_url=endpoint,
@@ -115,5 +118,6 @@ class S3Archive:
                 read_timeout=30,
                 retries={"max_attempts": 1},
                 s3={"addressing_style": "path"},
+                **({"proxies": {}} if local else {}),
             ),
         )

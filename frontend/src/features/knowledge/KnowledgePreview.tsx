@@ -1,31 +1,22 @@
+import { KnowledgeDocumentCenter } from './KnowledgeDocumentCenter';
 import { SearchField } from '../../shared/components/SearchField';
 import { StatusLabel } from '../../shared/components/StatusLabel';
 import { useState } from 'react';
 import dayjs from 'dayjs';
 import { AppstoreOutlined, AuditOutlined, BarChartOutlined, BookFilled, CheckCircleOutlined, ClockCircleOutlined, FileTextOutlined, SearchOutlined, SettingOutlined, ThunderboltOutlined } from '@ant-design/icons';
-import { Button, Checkbox, DatePicker, Input, Modal, Pagination, Segmented, Select, Switch, Table, Tabs, Tag } from 'antd';
-import { t } from '../../i18n';
+import { Alert, Empty, Spin, Button, Checkbox, DatePicker, Input, Modal, Pagination, Segmented, Select, Switch, Table, Tabs, Tag } from 'antd';
+import { dateTime, t } from '../../i18n';
 import type { KnowledgeSection } from '../../app/hashRouter';
 import { KnowledgeMetrics, KnowledgeTrend } from './KnowledgeDashboard';
-import type { KnowledgeDraft } from './CreateKnowledgePage';
-import { KnowledgeLibraryDetail, type LibraryDetail } from './KnowledgeLibraryDetail';
-import { KnowledgeImportPage, type ImportFile } from './KnowledgeImportPage';
+import { useAccess, useResource } from '../../shared/components/ui';
+import { knowledgeRate, toLibrary, type KnowledgeAnalytics, type LibraryRecord, type LibraryWorkspace } from './libraryData';
+import { KnowledgeLibraryDetail } from './KnowledgeLibraryDetail';
+import { KnowledgeImportPage } from './KnowledgeImportPage';
+import { knowledgeWorkspace } from './knowledgeOperations';
+import { KnowledgeSearch } from './KnowledgeSearch';
+import { LibraryMenu } from './LibraryMenu';
 import './knowledge-preview.css';
 
-const libraries = [
-  { name: '产品知识库', description: '管理公司产品介绍、功能说明、版本更新、使用指南等资料。', business: '产品服务', type: '产品知识', docs: '1,268', chunks: '68.5K', agents: 3, status: '已发布', index: '正常', version: 'v2.3', date: '2026-11-25 14:30' },
-  { name: '售后知识库', description: '售后政策、故障排查、维修流程、退换货等售后服务知识。', business: '客户服务', type: '服务知识', docs: '582', chunks: '26.8K', agents: 2, status: '已发布', index: '正常', version: 'v1.9', date: '2026-11-24 16:18' },
-  { name: 'FAQ 知识库', description: '高频问题与标准解答，覆盖产品咨询、使用、售后等常见问题。', business: '客户服务', type: 'FAQ 问答', docs: '436', chunks: '18.2K', agents: 4, status: '已发布', index: '正常', version: 'v1.6', date: '2026-11-24 10:27' },
-  { name: '服务知识库', description: '客户服务流程、服务话术、工单处理规范等运营知识。', business: '运营服务', type: '流程规范', docs: '268', chunks: '11.6K', agents: 2, status: '待发布', index: '构建中', version: 'v1.2-rc', date: '2026-11-25 11:06' },
-  { name: '制度规范库', description: '公司管理制度、业务规范、合规要求、操作指引等内部知识。', business: '企业管理', type: '制度规范', docs: '326', chunks: '14.7K', agents: 1, status: '已发布', index: '正常', version: 'v2.0', date: '2026-11-20 09:40' },
-  { name: '技术文档库', description: '系统架构、技术方案、接口文档、部署运维等技术资料。', business: '技术支持', type: '技术文档', docs: '892', chunks: '49.1K', agents: 3, status: '已发布', index: '异常', version: 'v1.5', date: '2026-11-23 18:45' },
-  { name: '销售工具库', description: '销售话术、客户案例、产品对比与方案模板。', business: '运营服务', type: '产品知识', docs: '155', chunks: '8.2K', agents: 1, status: '待发布', index: '构建中', version: 'v1.1', date: '2026-11-21 09:30' },
-  { name: '办公指南', description: '内部办公操作、申请流程和常见问题。', business: '企业管理', type: '流程规范', docs: '132', chunks: '6.4K', agents: 2, status: '已发布', index: '正常', version: 'v1.1', date: '2026-11-20 14:30' },
-  { name: '物流运营库', description: '发货、配送、签收和物流异常说明。', business: '运营服务', type: '服务知识', docs: '195', chunks: '9.3K', agents: 2, status: '已发布', index: '正常', version: 'v2.1', date: '2026-11-19 08:40' },
-  { name: '会员权益库', description: '会员等级、权益和积分使用政策。', business: '客户服务', type: '产品知识', docs: '84', chunks: '3.5K', agents: 1, status: '已发布', index: '正常', version: 'v1.0', date: '2026-11-18 10:20' },
-  { name: '培训资料库', description: '内部培训、员工手册与学习资料。', business: '企业管理', type: '技术文档', docs: '114', chunks: '5.1K', agents: 1, status: '已发布', index: '正常', version: 'v1.2', date: '2026-11-17 11:00' },
-  { name: '研发知识库', description: '工程规范、研发流程和技术实践。', business: '技术支持', type: '技术文档', docs: '427', chunks: '21.6K', agents: 2, status: '已发布', index: '正常', version: 'v2.2', date: '2026-11-16 09:15' },
-];
 
 const applications = [
   ['客服知识应用', '客服问答、产品使用、售后政策', '客服', '产品知识库', '售后知识库', 'AI 客服', '混合检索', '62.5K', '95.8%'],
@@ -83,7 +74,8 @@ function PreviewForm({ title, onClose }: { title: string; onClose: () => void })
   </Modal>;
 }
 
-function LibraryPreview({ onCreate, rows, onLibrary }: { onCreate?: () => void; rows: LibraryDetail[]; onLibrary?: (id: string) => void }) {
+function LibraryPreview({ onCreate, onLibrary }: { onCreate?: () => void; onLibrary?: (id: string) => void }) {
+  const { admin } = useAccess();
   const [view, setView] = useState('知识库列表');
   const [layout, setLayout] = useState('cards');
   const [query, setQuery] = useState('');
@@ -91,54 +83,74 @@ function LibraryPreview({ onCreate, rows, onLibrary }: { onCreate?: () => void; 
   const [status, setStatus] = useState<string>();
   const [indexStatus, setIndexStatus] = useState<string>();
   const [page, setPage] = useState(1);
-  const [form, setForm] = useState<string>();
-  const filtered = rows.filter(row => row.name.includes(query.trim()) && (!business || business === row.business)
+  const list = useResource<LibraryRecord[]>(view === '知识库列表' ? '/knowledge-bases' : null);
+  const tasks = useResource<{ id: string; kind: string; status: string; updated_at: string; error_code?: string }[]>(
+    view === '处理任务' ? knowledgeWorkspace + '/tasks' : null, 3000);
+  const taskKinds: Record<string, string> = { parse: '文档导入', preview: '文档预览', index: '索引构建' };
+  const taskStates: Record<string, string> = { queued: '排队中', running: '处理中', completed: '已完成', failed: '失败', cancelled: '已取消' };
+  const rows = (list.data ?? []).map(toLibrary);
+  function refreshAfterDelete() {
+    setPage(1);
+    list.refresh();
+  }
+  const filtered = rows.filter(row => (row.name + ' ' + row.description).toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()) && (!business || business === row.business)
     && (!status || status === row.status) && (!indexStatus || indexStatus === row.index));
   return <div className="kd-stack">
     <div className="kp-toolbar">
       <div className="kd-subnav">{['文档中心', '知识库列表', '处理任务'].map(item =>
         <button type="button" key={item} onClick={() => setView(item)} aria-pressed={view === item}>{t(item)}</button>)}</div>
-      <Button type="primary" onClick={view === '文档中心' ? () => setForm('导入文档') : onCreate}>＋ {t(view === '文档中心' ? '导入文档' : '创建知识库')}</Button>
+      {view !== '文档中心' && admin && <Button type="primary" onClick={onCreate}>＋ {t('创建知识库')}</Button>}
     </div>
-    {view === '知识库列表' ? <>
-      <Metrics values={[[ '知识库总数', String(rows.length)],['已发布','9'],['待发布', String(rows.filter(row => row.status === '待发布').length)],['索引异常','1']]} />
+    {view === '知识库列表' ? !list.data ? <section className="kd-panel">{list.error ? <>
+      <Alert type="error" message={list.error} showIcon /><Button onClick={list.refresh}>{t('重试')}</Button>
+    </> : <Spin />}</section> : <>
+      <KnowledgeMetrics items={[
+        { label: '知识库总数', value: rows.length },
+        { label: '已发布', value: rows.filter(row => row.status === '已发布').length },
+        { label: '待发布', value: rows.filter(row => row.status === '待发布').length },
+        { label: '索引异常', value: rows.filter(row => row.index === '异常').length },
+      ]} />
       <div className="kp-toolbar kp-library-tools ui-filterbar">
         <h2>{t('知识库列表')}</h2>
         <SearchField allowClear  aria-label={t('搜索知识库')} placeholder={t('搜索知识库')} value={query} onChange={event => { setQuery(event.target.value); setPage(1); }} />
         <Filter label="所属业务" values={[...new Set(rows.map(row => row.business))]} value={business} onChange={value => { setBusiness(value); setPage(1); }} />
         <Filter label="发布状态" values={['已发布', '待发布']} value={status} onChange={value => { setStatus(value); setPage(1); }} />
-        <Filter label="索引状态" values={['正常','构建中','异常']} value={indexStatus} onChange={value => { setIndexStatus(value); setPage(1); }} />
+        <Filter label="索引状态" values={['正常','构建中','异常','未构建']} value={indexStatus} onChange={value => { setIndexStatus(value); setPage(1); }} />
         <Segmented value={layout} onChange={setLayout} options={[{ value: 'cards', label: t('卡片'), icon: <AppstoreOutlined /> },{value: 'table',label:t('列表') }]} />
       </div>
-      {layout === 'cards' ? <div className="kd-card-grid">{filtered.slice((page - 1) * 6, page * 6).map((row, i) =>
+      {!filtered.length ? <Empty description={t('暂无数据')} /> : layout === 'cards' ? <div className="kd-card-grid">{filtered.slice((page - 1) * 6, page * 6).map((row, i) =>
         <article className="kd-panel kp-library ui-card-surface" key={row.id}>
           <div className="kp-toolbar"><ItemName name={row.name} detail={row.description} index={i} />
             <StatusLabel status={row.index === '异常' ? 'error' : row.status === '待发布' ? 'staged' : 'published'}>{t(row.index === '异常' ? '索引异常' : row.status)}</StatusLabel></div>
-          <div className="kp-library-tags"><Tag>{row.business}</Tag><Tag>{row.type}</Tag></div>
+          <div className="kp-library-tags"><Tag>{t(row.business)}</Tag><Tag>{t(row.type)}</Tag></div>
           <div className="kp-library-numbers">{[[ '文档数', row.docs ], ['分片数', row.chunks], ['关联 AI 员工', row.agents]].map(([label,value]) => <div key={label}><small>{t(String(label))}</small><strong>{value}</strong></div>)}</div>
           <div className="kp-meta"><span>{t('索引状态')} {t(row.index)}</span><span>{row.version}</span><span>{row.date}</span></div>
-          <footer><Button type="link" onClick={() => onLibrary?.(row.id)}>{t('查看详情')} →</Button></footer>
+          <footer><Button type="link" onClick={() => onLibrary?.(row.id)}>{t('查看详情')} →</Button>
+            {admin && <LibraryMenu library={row} onCopy={id => onLibrary?.(id)} onDelete={refreshAfterDelete} />}
+          </footer>
         </article>)}</div>
         : <Table rowKey="id" dataSource={filtered} pagination={false} scroll={{x: 780}} columns={[
           { title: t('名称'), dataIndex: 'name', render: (value, row) => <Button type="link" onClick={() => onLibrary?.(row.id)}>{value}</Button> },
           { title: t('所属业务'), dataIndex: 'business' }, { title: t('文档数'), dataIndex: 'docs' }, { title: t('分片数'), dataIndex: 'chunks' },
-          { title: t('发布状态'), dataIndex: 'status' }, { title: t('更新时间'), dataIndex: 'date' },
+          { title: t('发布状态'), dataIndex: 'status', render: value => t(value) }, { title: t('更新时间'), dataIndex: 'date' },
+          ...(admin ? [{ title: t('操作'), key: 'actions', render: (_: unknown, row: (typeof rows)[number]) =>
+            <LibraryMenu library={row} onCopy={id => onLibrary?.(id)} onDelete={refreshAfterDelete} /> }] : []),
         ]} />}
       {layout === 'cards' && <Pagination className="kp-pagination" current={page} pageSize={6} total={filtered.length} showSizeChanger={false} onChange={setPage} />}
-    </> : <section className="kd-panel">
+    </> : view === '文档中心' ? <KnowledgeDocumentCenter /> : <section className="kd-panel">
       <header className="kp-toolbar"><h2>{t(view)}</h2></header>
-      <Table rowKey={row => row[0]} dataSource={reviews} pagination={false} scroll={{x: 600}} columns={[
-        { title: t(view === '处理任务' ? '处理任务' : '名称'), render: (_, row) => <ItemName name={row[0]} detail={row[1]} symbol={<FileTextOutlined />} /> },
-        { title: t('知识库'), render: (_, row) => <Tag>{row[2]}</Tag> },
-        { title: t('状态'), render: () => <StatusLabel status={view === '处理任务' ? 'completed' : 'published'}>{t(view === '处理任务' ? '已完成' : '已发布')}</StatusLabel> },
-        { title: t('更新时间'), render: (_, row) => row[5] },
+      {tasks.error && <Alert type="error" message={tasks.error} showIcon />}
+      <Table rowKey="id" loading={tasks.loading} dataSource={tasks.data ?? []} pagination={{ pageSize: 8 }} scroll={{x: 600}} columns={[
+        { title: t('处理任务'), render: (_, row) => <ItemName name={t(taskKinds[row.kind] ?? row.kind)} detail={row.id} symbol={<FileTextOutlined />} /> },
+        { title: t('状态'), render: (_, row) => <StatusLabel status={row.status === 'failed' ? 'error' : row.status === 'completed' ? 'completed' : row.status === 'running' ? 'running' : 'pending'}>{t(taskStates[row.status] ?? row.status)}</StatusLabel> },
+        { title: t('详情'), render: (_, row) => row.error_code ?? '—' },
+        { title: t('更新时间'), render: (_, row) => dateTime(row.updated_at) },
       ]} />
     </section>}
-    {form && <PreviewForm title={form} onClose={() => setForm(undefined)} />}
   </div>;
 }
 
-function ApplicationPreview() {
+function ApplicationPreview({ onAnalytics }: { onAnalytics?: () => void }) {
   const [category, setCategory] = useState('全部应用');
   const [query, setQuery] = useState('');
   const [disabled, setDisabled] = useState(['技术支持应用']);
@@ -165,12 +177,12 @@ function ApplicationPreview() {
       </section>
       <aside className="kd-stack"><KnowledgeTrend title="知识应用运行趋势" />
         <section className="kd-panel"><h2>{t('快捷操作')}</h2><div className="kp-quick">
-          {['检索测试','检索策略配置','关联 AI 员工','应用效果分析'].map((item, index) => <Button key={item} type="text" onClick={() => setAction(item)}
+          {['检索测试','检索策略配置','关联 AI 员工','应用效果分析'].map((item, index) => <Button key={item} type="text" onClick={() => item === '应用效果分析' ? onAnalytics?.() : setAction(item)}
             icon={[<SearchOutlined />,<SettingOutlined />,<AppstoreOutlined />,<BarChartOutlined />][index]}>{t(item)}</Button>)}
         </div></section>
       </aside>
     </div>
-    {action && <PreviewForm title={action} onClose={() => setAction(undefined)} />}
+    {action === '检索测试' ? <KnowledgeSearch onClose={() => setAction(undefined)} /> : action && <PreviewForm title={action} onClose={() => setAction(undefined)} />}
   </div>;
 }
 
@@ -234,52 +246,101 @@ function ReviewPreview() {
   </div>;
 }
 
-const analytics = [
-  { title:'知识库使用排行', names:libraries.slice(0,5).map(row => row.name), values:['62.5K','28.7K','18.9K','12.4K','8.6K'], rates:['97.1%','95.6%','94.3%','92.8%','91.2%'] },
-  { title:'AI 员工知识使用分析', names:['AI 客服','AI 销售','AI 办公助手','AI 技术助手'],values:['62.5K','28.7K','18.9K','12.4K'],rates:['96.2%','93.5%','97.1%','95.8%'] },
-  { title:'知识质量分析', names:['需优化知识','长期未更新','存在冲突','低使用知识'],values:['24','56','8','73'],rates:[] },
-];
-const gaps = ['退换政策相关问题','产品兼容性问题','物流异常处理','售后维修政策','会员权益说明'];
+const ranges = { '近 7 天': 7, '近 30 天': 30, '近 90 天': 90 };
+type Range = keyof typeof ranges;
+
 function AnalyticsPreview() {
-  const [range, setRange] = useState('近 30 天');
+  const [range, setRange] = useState<Range>('近 30 天');
+  const [dates, setDates] = useState<[dayjs.Dayjs, dayjs.Dayjs]>(() => [dayjs().subtract(29, 'day'), dayjs()]);
+  const start = dates[0].format('YYYY-MM-DD');
+  const end = dates[1].format('YYYY-MM-DD');
+  const resource = useResource<KnowledgeAnalytics>('/knowledge-workspace/analytics/overview?start=' + start + '&end=' + end, 5000);
+  const data = resource.data;
+  const misses = (data?.library_usage ?? []).map(item => ({ ...item, misses: item.successes - item.hits }))
+    .filter(item => item.misses > 0).sort((a, b) => b.misses - a.misses).slice(0, 5);
+  const fullHits = data?.search_full_hit_total ?? data?.search_hit_total ?? 0;
+  const partialHits = (data?.search_hit_total ?? 0) - fullHits;
+  const coverage = data?.search_success_total ? data.search_hit_total / data.search_success_total * 100 : 0;
+  const fullCoverage = data?.search_success_total ? fullHits / data.search_success_total * 100 : 0;
+  const days = new Map(data?.trend.map(day => [day.day, day]));
+  const span = dates[1].startOf('day').diff(dates[0].startOf('day'), 'day') + 1;
+  const trend = Array.from({ length: Math.min(366, span) }, (_, i) =>
+    days.get(dates[0].add(i, 'day').format('YYYY-MM-DD')) ?? { calls: 0, hits: 0 });
   return <div className="kd-stack">
-    <div className="kp-toolbar kp-align-end"><Select aria-label={t('时间范围')} value={range} onChange={setRange} options={['近 7 天','近 30 天','近 90 天'].map(value => ({value,label:t(value)}))} />
-      <DatePicker.RangePicker key={range} defaultValue={[dayjs('2026-11-25').subtract(range === '近 7 天' ? 6 : range === '近 90 天' ? 89 : 29, 'day'), dayjs('2026-11-25')]} /></div>
-    <Metrics values={[[ '文档总数','1,286'],['有效知识量','1,152'],['知识调用量','156.8K'],['检索成功率','96.2%'],['知识命中率','92.7%'],['未命中问题','126']]} />
-    <div className="kd-analytics-grid">
-      <KnowledgeTrend title="知识调用趋势" />
-      <section className="kd-panel"><h2>{t('知识覆盖率')}</h2><div className="kp-coverage"><div className="kd-donut"><strong>94.1%</strong></div><ul className="kd-data-list">
-        {['已覆盖','部分覆盖','未覆盖'].map((item,i) => <li key={item}><span>{t(item)}</span><strong>{['94.1%','4.2%','1.7%'][i]}</strong></li>)}</ul></div></section>
-      <section className="kd-panel"><h2>{t('知识缺口分析')}</h2><ul className="kd-data-list kd-bars">
-        {gaps.map((item,i) => <li key={item}><span>{t(item)}</span><i aria-hidden style={{width:[90,75,60,44,30][i]+'%'}} /><strong>{[42,35,28,21,15][i]}</strong></li>)}</ul></section>
+    <div className="kp-toolbar kp-align-end">
+      <Select aria-label={t('时间范围')} value={range} onChange={value => {
+        setRange(value);
+        setDates([dayjs().subtract(ranges[value] - 1, 'day'), dayjs()]);
+      }} options={Object.keys(ranges).map(value => ({value,label:t(value)}))} />
+      <DatePicker.RangePicker value={dates} allowClear={false} disabledDate={(current, info) =>
+        !!info.from && Math.abs(current.diff(info.from, 'day')) > 365}
+        onChange={value => { if (value?.[0] && value[1]) setDates([value[0], value[1]]); }} />
     </div>
-    <div className="kd-analytics-grid kd-analytics-bottom">{analytics.map(panel => <section key={panel.title} className="kd-panel">
-      <h2>{t(panel.title)}</h2><ul className="kd-data-list kp-ranking">{panel.names.map((item,i) => <li key={item}><span><b>{i+1}</b> {t(item)}</span><strong>{panel.values[i]}</strong><span>{panel.rates[i]}</span></li>)}</ul>
-    </section>)}</div>
+    {resource.error && <Alert type="error" message={resource.error} showIcon />}
+    <KnowledgeMetrics items={[
+      { label: '文档总数', value: data?.document_total ?? '—' },
+      { label: '有效知识量', value: data?.published_document_total ?? '—' },
+      { label: '知识调用量', value: data?.search_total ?? '—' },
+      { label: '检索成功率', value: data ? knowledgeRate(data.search_success_total, data.search_total) : '—' },
+      { label: '知识命中率', value: data ? knowledgeRate(data.search_hit_total, data.search_total) : '—' },
+      { label: '未命中问题', value: data ? data.search_success_total - data.search_hit_total : '—' },
+    ]} />
+    <div className="kd-analytics-grid">
+      <KnowledgeTrend title="知识调用趋势" data={trend} />
+      <section className="kd-panel"><h2>{t('知识覆盖率')}</h2><div className="kp-coverage"><div className="kd-donut"
+        style={{ background: `conic-gradient(#26c6a5 0 ${fullCoverage}%, #5499ff ${fullCoverage}% ${coverage}%, #e1e9f7 ${coverage}%)` }}>
+        <strong>{data ? knowledgeRate(data.search_hit_total, data.search_success_total) : '—'}</strong></div><ul className="kd-data-list">
+        <li><span>{t('已覆盖')}</span><strong>{data ? knowledgeRate(fullHits, data.search_success_total) : '—'}</strong></li>
+        <li><span>{t('部分覆盖')}</span><strong>{data ? knowledgeRate(partialHits, data.search_success_total) : '—'}</strong></li>
+        <li><span>{t('未覆盖')}</span><strong>{data ? knowledgeRate(data.search_success_total - data.search_hit_total, data.search_success_total) : '—'}</strong></li>
+      </ul></div></section>
+      <section className="kd-panel"><h2>{t('知识缺口分析')}</h2>{misses.length ? <ul className="kd-data-list kd-bars">
+        {misses.map(item => <li key={item.kb_id}><span>{item.name}</span><i aria-hidden style={{ width: item.misses / misses[0].misses * 90 + '%' }} /><strong>{item.misses}</strong></li>)}
+      </ul> : <Empty description={t('暂无数据')} />}</section>
+    </div>
+    <div className="kd-analytics-grid kd-analytics-bottom">
+      <section className="kd-panel"><h2>{t('知识库使用排行')}</h2><ul className="kd-data-list kp-ranking">
+        {(data?.library_usage ?? []).filter(item => item.calls > 0).slice(0, 5).map((item, i) => <li key={item.kb_id}><span><b>{i + 1}</b> {item.name}</span><strong>{item.calls}</strong><span>{knowledgeRate(item.hits, item.calls)}</span></li>)}
+      </ul></section>
+      <section className="kd-panel"><h2>{t('AI 员工知识使用分析')}</h2>{data?.agent_usage?.length ? <ul className="kd-data-list kp-ranking">
+        {data.agent_usage.map(item => <li key={item.id}><span>{item.name}</span><strong>{item.calls}</strong>
+          <span>{knowledgeRate(item.successes, item.calls)} · {knowledgeRate(item.hits, item.calls)}</span></li>)}
+      </ul> : <Empty description={t('暂无数据')} />}</section>
+      <section className="kd-panel"><h2>{t('知识质量分析')}</h2><ul className="kd-data-list kp-ranking">
+        {([
+          ['失败', data?.failed_document_total], ['长期未更新', data?.stale_document_total],
+          ['存在冲突', undefined], ['低使用知识', undefined],
+        ] as const).map(([item, value]) => <li key={item}><span>{t(item)}</span><strong>{value ?? '—'}</strong></li>)}
+      </ul></section>
+    </div>
   </div>;
 }
 
-export function KnowledgePreview({ section, onCreate, created, libraryId, importing, imported, onImported, onLibrary, onBack }: {
-  section: KnowledgeSection; onCreate?: () => void; created: KnowledgeDraft[];
-  libraryId?: string; importing?: boolean; imported?: ImportFile[]; onImported: (id: string, files: ImportFile[]) => void;
-  onLibrary?: (id: string, importing?: boolean) => void; onBack: () => void;
+export function KnowledgePreview({ section, onCreate, libraryId, importing, showDocuments, onImported, onLibrary, onBack, onAnalytics }: {
+  section: KnowledgeSection; onCreate?: () => void;
+  libraryId?: string; importing?: boolean; showDocuments?: boolean; onImported: (id: string) => void;
+  onLibrary?: (id: string, importing?: boolean) => void; onBack: () => void; onAnalytics?: () => void;
 }) {
-  const rows: LibraryDetail[] = [
-    ...created.map((draft, index) => ({ ...draft, id: 'demo-' + (created.length - index), docs: '0', chunks: '0', agents: 0, status: '待发布', index: '正常', version: '—', date: '—' })),
-    ...libraries.map((row, index) => ({ ...row, id: 'sample-' + (index + 1) })),
-  ];
-  if (libraryId) {
-    const library = rows.find(row => row.id === libraryId);
-    if (importing && library) return <KnowledgeImportPage key={libraryId} library={library}
-      onBack={() => onLibrary?.(libraryId)} onComplete={files => onImported(libraryId, files)} />;
-    return <KnowledgeLibraryDetail key={libraryId} library={library} imported={imported}
+  const detail = useResource<LibraryWorkspace>(libraryId ? '/knowledge-workspace/libraries/' + libraryId : null, 2500);
+  if (libraryId && (!detail.data || detail.data.id !== libraryId)) {
+    return <section className="kd-panel">{detail.error ? <>
+      <Alert type="error" message={detail.error} showIcon />
+      <Button onClick={detail.refresh}>{t('重试')}</Button>
+      {libraryId && <Button onClick={onBack}>{t('返回')}</Button>}
+    </> : <Spin />}</section>;
+  }
+  if (libraryId && detail.data) {
+    const library = toLibrary(detail.data);
+    if (importing) return <KnowledgeImportPage key={libraryId} library={library} chunking={detail.data.settings?.chunking}
+      onBack={() => onLibrary?.(libraryId)} onComplete={() => onImported(libraryId)} />;
+    return <KnowledgeLibraryDetail key={libraryId} library={library} workspace={detail.data} showDocuments={showDocuments}
       onImport={() => onLibrary?.(libraryId, true)} onBack={onBack} />;
   }
   switch (section) {
-    case 'applications': return <ApplicationPreview />;
+    case 'applications': return <ApplicationPreview onAnalytics={onAnalytics} />;
     case 'review': return <ReviewPreview />;
     case 'analytics': return <AnalyticsPreview />;
-    default: return <LibraryPreview onCreate={onCreate} rows={rows} onLibrary={onLibrary} />;
+    default: return <LibraryPreview onCreate={onCreate} onLibrary={onLibrary} />;
   }
 }
 

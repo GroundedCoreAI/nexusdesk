@@ -22,7 +22,7 @@ function normalizePath(value: string) {
   if (path === '/login') return path;
   if (path === '/channels') return '/open-platform/channels';
   if (path === '/open-platform/channels') return path;
-  if (/^\/knowledge\/manage\/library\/(sample|demo)-[0-9]+(?:\/import)?$/.test(path)) return path;
+  if (/^\/knowledge\/manage\/library\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(?:\/import)?$/.test(path)) return path;
   if (path === knowledgeCreatePath) return path;
   if (path === '/knowledge') return '/knowledge/manage';
   if (pages.some(page => path === `/${page}`)) return path;

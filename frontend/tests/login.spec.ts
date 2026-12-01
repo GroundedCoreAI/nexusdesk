@@ -77,7 +77,7 @@ test('enterprise tab authenticates through trusted popup',async({page})=>{
 test('login layout fits desktop and mobile with initialization guidance',async({page},testInfo)=>{
   await mock(page,{initialized:false});await page.goto('/');
   await expect(page.getByText('本地管理员尚未初始化，请联系部署管理员完成设置。')).toBeVisible();
-  await expect(page).toHaveTitle(/nexusdesk/);
+  await expect(page).toHaveTitle(/NexusDesk/);
   await page.screenshot({path:testInfo.outputPath('login-desktop.png'),fullPage:true});
   await page.setViewportSize({width:390,height:844});
   expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBe(390);

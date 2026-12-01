@@ -3,8 +3,9 @@ import { BookFilled } from '@ant-design/icons';
 import { t } from '../../i18n';
 import { knowledgeSections, type KnowledgeSection } from '../../app/hashRouter';
 import { KnowledgePreview, knowledgeHeroIcons } from './KnowledgePreview';
-import { CreateKnowledgePage, type KnowledgeDraft } from './CreateKnowledgePage';
-import type { ImportFile } from './KnowledgeImportPage';
+import { CreateKnowledgePage } from './CreateKnowledgePage';
+import { post } from '../../shared/api/client';
+import { useAccess } from '../../shared/components/ui';
 import './knowledge-center.css';
 
 const tabLabels: Record<KnowledgeSection, string> = {
@@ -23,8 +24,8 @@ export function KnowledgePage({ routeSection = 'manage', creating, importing, li
   onCreate?: () => void;
   onNavigate?: (section: KnowledgeSection) => void;
 }) {
-  const [created, setCreated] = useState<KnowledgeDraft[]>([]);
-  const [imports, setImports] = useState<Record<string, ImportFile[]>>({});
+  const [importedLibrary, setImportedLibrary] = useState<string>();
+  const { admin } = useAccess();
   const close = () => onNavigate?.('manage');
   return <div className="kc-shell kp-shell">
     <section className="kc-hero kp-hero">
@@ -41,14 +42,14 @@ export function KnowledgePage({ routeSection = 'manage', creating, importing, li
       {knowledgeSections.map(section => <button type="button" role="tab" key={section}
         aria-selected={routeSection === section} className={'kc-tab' + (routeSection === section ? ' active' : '')}
         onClick={() => onNavigate?.(section)}>{t(tabLabels[section])}</button>)}
-      <span className="kp-demo-label">{t('演示数据')}</span>
+      {(routeSection === 'applications' || routeSection === 'review') && <span className="kp-demo-label">{t('演示数据')}</span>}
     </div>
-    {creating ? <CreateKnowledgePage onCancel={close} onCreate={draft => {
-      setCreated(previous => [draft, ...previous]);
-      close();
-    }} /> : <KnowledgePreview key={routeSection} section={routeSection} onCreate={onCreate} created={created} libraryId={libraryId} importing={importing} onLibrary={onLibrary} onBack={close}
-      imported={libraryId ? imports[libraryId] : undefined} onImported={(id, files) => {
-        setImports(previous => ({ ...previous, [id]: [...(previous[id] ?? []), ...files] }));
+    {creating && admin ? <CreateKnowledgePage onCancel={close} onCreate={async (draft, chunking) => {
+      const library = await post<{ id: string }>('/knowledge-bases', { ...draft, chunking });
+      onLibrary?.(library.id);
+    }} /> : <KnowledgePreview key={libraryId ?? routeSection} section={routeSection} onCreate={onCreate} libraryId={libraryId} importing={importing} onLibrary={onLibrary} onBack={close} onAnalytics={() => onNavigate?.('analytics')}
+      showDocuments={!!libraryId && importedLibrary === libraryId} onImported={id => {
+        setImportedLibrary(id);
         onLibrary?.(id);
       }} />}
   </div>;
