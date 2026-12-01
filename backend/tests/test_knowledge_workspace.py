@@ -18,6 +18,75 @@ ROOT = "/api/v1/knowledge-workspace"
 
 @pytest.mark.asyncio
 @pytest.mark.postgres
+async def test_copy_library_shares_document_but_owns_chunks_and_delete_preserves_source(platform):
+    client, services, settings = platform
+    workspace = services.groups.business.knowledge_workspace
+    source = (await client.post("/api/v1/knowledge-bases", json={"name": "Original"})).json()["id"]
+    path = ROOT + "/libraries/"
+    content = b"# Warranty\n\nWarranty applies for one year."
+    upload = await client.post(
+        ROOT + "/uploads", params={"filename": "warranty.md", "kb": source}, content=content
+    )
+    assert upload.status_code == 202, upload.text
+    did = upload.json()["id"]
+    assert (await client.delete(path + source)).status_code == 409
+    assert await workspace.run_next(settings.tenant_id)
+    source_view = (await client.get(path + source)).json()
+    response = await client.post(path + source + "/copy", json={"name": "Copy"})
+    assert response.status_code == 201, response.text
+    copy = response.json()["id"]
+    copied_view = (await client.get(path + copy)).json()
+    source_doc = source_view["documents"][0]
+    copied_doc = copied_view["documents"][0]
+    assert copied_doc["document_id"] == source_doc["document_id"] == did
+    assert copied_doc["draft_version"] != source_doc["draft_version"]
+    assert copied_doc["chunk_count"] == source_doc["chunk_count"] == 1
+    assert copied_doc["published_version"] is None
+    for library in [source, copy]:
+        publish = await client.post(path + library + "/publish")
+        assert publish.status_code == 202, publish.text
+        assert await workspace.run_next(settings.tenant_id)
+    chunks = []
+    for library in [source, copy]:
+        results = await client.post(
+            ROOT + "/search", json={"query": "Warranty", "kb_ids": [library]}
+        )
+        assert results.status_code == 200, results.text
+        chunks.append(results.json()["items"][0])
+    assert chunks[0]["chunk_id"] != chunks[1]["chunk_id"]
+    assert chunks[0]["excerpt"] == chunks[1]["excerpt"]
+    edit = await client.put(
+        ROOT + f"/documents/{did}/draft",
+        json={"revision": source_doc["current_version"], "chunks": [{"content": "Updated terms"}]},
+    )
+    assert edit.status_code == 200, edit.text
+    assert edit.json()["version"] > copied_doc["draft_version"]
+    assert (await client.get(path + copy)).json()["documents"][0]["draft_version"] == copied_doc[
+        "draft_version"
+    ]
+    app = await client.post(
+        ROOT + "/applications", json={"name": "References copy", "knowledge_base_ids": [copy]}
+    )
+    assert app.status_code == 201, app.text
+    checks = await client.get(path + copy + "/delete-check")
+    assert checks.status_code == 200, checks.text
+    assert checks.json()["references"] == [
+        {"kind": "knowledge_application", "name": "References copy"}
+    ]
+    assert (await client.delete(path + copy)).status_code == 409
+    assert (await client.delete(ROOT + "/applications/" + app.json()["id"])).status_code == 204
+    removed = await client.delete(path + copy)
+    assert removed.status_code == 204, removed.text
+    assert (await client.get(path + copy)).status_code == 404
+    bases = (await client.get("/api/v1/knowledge-bases")).json()
+    assert source in {base["id"] for base in bases}
+    assert copy not in {base["id"] for base in bases}
+    assert (await client.get(ROOT + "/documents/" + did + "/download")).content == content
+    assert (await client.get(path + source)).json()["published_document_count"] == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.postgres
 async def test_semantic_preview_cache_reused_for_pages_and_save(platform):
     import asyncio
     from unittest.mock import AsyncMock
@@ -242,6 +311,145 @@ async def test_workspace_publish_draft_isolation_and_tenant(platform):
     ).status_code == 200
     result = await client.post(ROOT + "/search", json={"query": "退款", "kb_ids": [kb["id"]]})
     assert result.json()["items"] == []
+    analytics = await client.get(ROOT + "/analytics/overview", params={"kb": kb["id"]})
+    assert analytics.status_code == 200, analytics.text
+    stats = analytics.json()
+    assert stats["search_total"] == 4
+    assert stats["search_success_total"] == 3
+    assert stats["search_hit_total"] == 2
+    assert stats["library_usage"][0]["calls"] == 4
+    assert stats["library_usage"][0]["hits"] == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.postgres
+async def test_workspace_import_applies_explicit_policy_and_creates_draft_link(platform):
+    client, services, settings = platform
+    library = await client.post("/api/v1/knowledge-bases", json={"name": "Import wizard"})
+    kid = library.json()["id"]
+    response = await client.post(
+        ROOT + "/uploads",
+        params={
+            "filename": "wizard.md",
+            "kb": kid,
+            "strategy": "fixed",
+            "size": 200,
+            "overlap": 20,
+        },
+        content=("# Warranty\n\n" + "Warranty applies for one year. " * 100).encode(),
+    )
+    assert response.status_code == 202, response.text
+    assert await services.groups.business.knowledge_workspace.run_next(settings.tenant_id)
+    doc = (await client.get(ROOT + "/documents/" + response.json()["id"])).json()
+    assert doc["processing"] == "ready"
+    assert doc["version"]["chunking"]["strategy"] == "fixed"
+    assert doc["version"]["chunking"]["size"] == 200
+    assert doc["version"]["chunking"]["overlap"] == 20
+    assert doc["libraries"][0]["kb_id"] == kid
+    assert doc["libraries"][0]["published_version"] is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.postgres
+async def test_knowledge_library_create_persists_metadata_and_chunking(platform):
+    client, _, _ = platform
+    created = await client.post(
+        "/api/v1/knowledge-bases",
+        json={
+            "name": "New library",
+            "business": "Support",
+            "type": "FAQ",
+            "description": "Real metadata",
+            "chunking": {"strategy": "fixed", "size": 600, "overlap": 60},
+        },
+    )
+    assert created.status_code == 201, created.text
+    row = created.json()
+    assert row["spec"]["description"] == "Real metadata"
+    assert row["settings"]["chunking"]["size"] == 600
+    listed = (await client.get("/api/v1/knowledge-bases")).json()
+    assert next(item for item in listed if item["id"] == row["id"])["chunk_count"] == 0
+
+
+@pytest.mark.asyncio
+@pytest.mark.postgres
+async def test_document_center_rename_and_delete_folder(platform):
+    client, _, _ = platform
+    root = ROOT + "/folders"
+    parent = (await client.post(root, json={"name": "Parent"})).json()["id"]
+    child = (await client.post(root, json={"name": "Child", "parent_id": parent})).json()["id"]
+    renamed = await client.patch(root + "/" + child, json={"name": "Renamed"})
+    assert renamed.status_code == 200
+    assert renamed.json()["name"] == "Renamed"
+    assert (await client.post(root, json={"name": " Parent "})).status_code == 409
+    assert (
+        await client.post(root, json={"name": "renamed", "parent_id": parent})
+    ).status_code == 409
+    sibling = (await client.post(root, json={"name": "Sibling", "parent_id": parent})).json()["id"]
+    assert (await client.patch(root + "/" + sibling, json={"name": "Renamed"})).status_code == 409
+    assert (await client.delete(root + "/" + sibling)).status_code == 204
+    other = (await client.post(root, json={"name": "Renamed"})).json()["id"]
+    assert (await client.delete(root + "/" + other)).status_code == 204
+    assert (await client.delete(root + "/" + parent)).status_code == 409
+    uploaded = await client.post(
+        ROOT + f"/uploads?filename=file.md&folder={child}", content=b"# File"
+    )
+    assert uploaded.status_code == 202
+    assert (await client.delete(root + "/" + child)).status_code == 409
+    assert (await client.delete(ROOT + "/documents/" + uploaded.json()["id"])).status_code == 200
+    assert (await client.delete(root + "/" + child)).status_code == 204
+    assert (await client.delete(root + "/" + parent)).status_code == 204
+
+
+@pytest.mark.asyncio
+@pytest.mark.postgres
+async def test_document_center_filters_and_preserves_shared_file(platform):
+    client, services, settings = platform
+    workspace = services.groups.business.knowledge_workspace
+    uploaded = await client.post(ROOT + "/uploads?filename=shared.md", content=b"# Shared")
+    assert uploaded.status_code == 202, uploaded.text
+    document_id = uploaded.json()["id"]
+    assert await workspace.run_next(settings.tenant_id)
+
+    for name in ("First", "Second"):
+        library = await client.post("/api/v1/knowledge-bases", json={"name": name})
+        assert library.status_code == 201, library.text
+        link = await client.post(
+            ROOT + f"/libraries/{library.json()['id']}/documents",
+            json={"document_ids": [document_id]},
+        )
+        assert len(link.json()["linked"]) == 1
+        if name == "First":
+            first_library_id = library.json()["id"]
+
+    review_path = ROOT + f"/libraries/{first_library_id}/documents/{document_id}/review"
+    first_review = await client.post(review_path)
+    assert first_review.status_code == 200, first_review.text
+    assert (await client.post(review_path)).json() == first_review.json()
+    queue = await client.get(ROOT + "/reviews?status=pending")
+    assert queue.json()["items"][0]["document_id"] == document_id
+    assert queue.json()["items"][0]["quality_report"]["chunk_count"] > 0
+    audit_rows = await client.get(ROOT + f"/libraries/{first_library_id}/audit")
+    assert audit_rows.status_code == 200, audit_rows.text
+    assert any(item["action"] == "knowledge.review_submitted" for item in audit_rows.json())
+    tasks = await client.get(ROOT + f"/tasks?kb={first_library_id}")
+    assert tasks.status_code == 200, tasks.text
+    assert any(str(item["resource_id"]) == document_id for item in tasks.json())
+
+    listing = await client.get(ROOT + "/documents?referenced=true&limit=1")
+    assert listing.json()["total"] == 1
+    assert listing.json()["items"][0]["library_count"] == 2
+    assert (await client.get(ROOT + "/documents?referenced=false")).json()["total"] == 0
+
+    url = ROOT + f"/documents/{document_id}"
+    assert (await client.delete(url + "?only_unreferenced=true")).status_code == 409
+    assert (
+        await client.delete(ROOT + f"/libraries/{first_library_id}/documents/{document_id}")
+    ).status_code == 200
+    assert (await client.get(url + "/download")).content == b"# Shared"
+    assert (await client.get(ROOT + "/documents?referenced=true")).json()["items"][0][
+        "library_count"
+    ] == 1
 
 
 @pytest.mark.asyncio
@@ -297,7 +505,9 @@ async def test_live_vector_publication_and_agent_retrieval(platform):
     assert response.status_code == 200, response.text
     assert response.json()["items"][0]["channels"] == ["keyword", "vector"]
     assert "rerank_score" in response.json()["items"][0]
-    assert await services.groups.business.retrieval.for_agent(settings.tenant_id, "退款", [UUID(kid)])
+    assert await services.groups.business.retrieval.for_agent(
+        settings.tenant_id, "退款", [UUID(kid)]
+    )
     did = upload.json()["id"]
     replacement = await client.post(
         ROOT + f"/documents/{did}/replace?filename=live.md",

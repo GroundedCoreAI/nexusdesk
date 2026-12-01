@@ -16,7 +16,7 @@ test('knowledge, publication, conversation, confirmed ticket, handoff and evalua
     };
     const parents: Record<string, string> = {
       'Agent 管理': 'AI 员工', 人工协同: '服务策略', 质量大盘: '运营中心',
-      运行与审计: '运营中心', 工具目录: '资源中心', 知识库: '资源中心',
+      运行与审计: '运营中心', 连接器中心: '资源中心', 知识库: '资源中心',
       访问与策略: '系统管理',
     };
     const label = labels[name] ?? name;
@@ -122,7 +122,7 @@ test('knowledge, publication, conversation, confirmed ticket, handoff and evalua
   await expect(page.locator('.quality-board')).toContainText(agent);
   await expect(page.locator('.quality-board')).toContainText('待复核队列');
   // The former 渠道接入 section was renamed to 开放平台.
-  for (const name of ['工具目录', '服务工单', '开放平台', '运行与审计', '访问与策略', '平台总览']) {
+  for (const name of ['连接器中心', '服务工单', '开放平台', '运行与审计', '访问与策略', '平台总览']) {
     await nav(name);
     await expect(page.getByRole('heading', { name, exact: true, level: 1 })).toBeVisible();
     await expect(page.locator('.alert.error')).toHaveCount(0);

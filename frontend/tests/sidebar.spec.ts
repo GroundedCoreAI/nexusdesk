@@ -45,11 +45,8 @@ test('planned capabilities reserve their positions without creating routes', asy
   await expect(navigation.getByRole('button', { name: '审批与待办', exact: true })).toBeDisabled();
 
   await navigation.getByRole('button', { name: '资源中心', exact: true }).click();
-  for (const name of ['知识库', '工具目录', '模型网关', 'Skill 能力库']) {
+  for (const name of ['知识库', '连接器中心', '模型网关', 'Skill 能力库']) {
     await expect(navigation.getByRole('button', { name, exact: true })).toBeEnabled();
-  }
-  for (const name of ['Workflow', 'Connector']) {
-    await expect(navigation.getByRole('button', { name, exact: true })).toBeDisabled();
   }
 
   await navigation.getByRole('button', { name: '运营中心', exact: true }).click();

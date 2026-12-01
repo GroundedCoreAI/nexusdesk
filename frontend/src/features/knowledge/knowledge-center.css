@@ -103,18 +103,6 @@
 
 /* ---- Tab content / secondary workbench ---- */
 .knowledge-shell .kc-panel { min-width: 0; }
-.knowledge-shell .kc-workbench { min-width: 0; }
-.knowledge-shell .kc-workbench-bar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  margin-bottom: 16px;
-  padding: 12px 16px;
-  border: 1px solid var(--sk-line);
-  border-radius: var(--sk-r-lg);
-  background: var(--sk-card-soft);
-}
 .knowledge-shell .kc-breadcrumb { display: flex; align-items: center; gap: 8px; min-width: 0; color: var(--sk-muted); font-size: var(--sk-fs-label); }
 .knowledge-shell .kc-crumb-sep { color: var(--sk-faint); }
 .knowledge-shell .kc-breadcrumb span:last-child { color: var(--sk-ink); font-weight: 600; }
@@ -153,14 +141,9 @@
 }
 @media (max-width: 520px) {
   .knowledge-shell .kc-stats { grid-template-columns: minmax(0, 1fr); }
-  .knowledge-shell .kc-workbench-bar { flex-wrap: wrap; }
   .knowledge-shell .kc-tabs { gap: 14px; }
 }
 
-/* Embedded workbench: WorkspacePage keeps its own hero/stats for standalone use;
-   hide them here so the center shell does not render the header twice. */
-.knowledge-shell .kc-workbench .knowledge-hero,
-.knowledge-shell .kc-workbench .knowledge-stats { display: none; }
 /* Console navigation stays in the shared shell. */
 .knowledge-shell .kc-shell { gap: 14px; }
 .knowledge-shell .kc-hero {
@@ -186,7 +169,6 @@
 .knowledge-shell .tone-orange .kc-stat-icon { background: #fff1df; color: #ae590a; }
 .knowledge-shell .tone-purple .kc-stat-icon { background: #efe7ff; color: #7346d9; }
 .knowledge-shell .kc-stat-copy { display: grid; gap: 4px; }
-.knowledge-shell .kc-workbench-bar { background: var(--sk-card); }
 @media (max-width: 760px) {
   .knowledge-shell .kc-hero-copy { column-gap: 14px; }
   .knowledge-shell .kc-hero-icon { width: 48px; height: 48px; font-size: 26px; }

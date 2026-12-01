@@ -31,8 +31,12 @@ void i18n.use(initReactI18next).init({
 export function t(key:string, options?:Record<string,unknown>):string {return i18n.t(key, options) as string;}
 export function locale():Locale {return i18n.language as Locale;}
 export function changeLanguage(value:Locale) {void i18n.changeLanguage(value);}
+// The browser tab carries the platform mark (`NexusDesk.` + product name), which
+// is deliberately not the same copy as the in-app console brand: the tab is what
+// users recognise in a crowded tab strip, the sidebar names the console module.
+const TITLE_BRAND='NexusDesk.';
 function updateDocument() {
-  document.documentElement.lang=locale();document.title='nexusdesk · '+t('智能客服平台');
+  document.documentElement.lang=locale();document.title=TITLE_BRAND+t('企业 AI 运营平台');
 }
 i18n.on('languageChanged',()=>{try{localStorage.setItem(LOCALE_KEY,locale());}catch{/* Preference remains for this session. */}updateDocument();});
 updateDocument();

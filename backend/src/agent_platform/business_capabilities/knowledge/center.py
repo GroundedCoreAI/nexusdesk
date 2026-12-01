@@ -6,6 +6,7 @@ is aggregated from real tables and never invents hit-rate or latency numbers.
 """
 
 import json
+from datetime import date, timedelta
 from typing import Literal
 from uuid import UUID, uuid4
 
@@ -17,6 +18,9 @@ from agent_platform.core_platform.platform_services.persistence.store import (
     many,
     one,
     required,
+)
+from agent_platform.core_platform.platform_services.tenant_isolation.service import (
+    resource_scope_clause,
 )
 
 from .retrieval import SearchInput
@@ -64,8 +68,7 @@ DECISION_STATUS = {
     "withdraw": "withdrawn",
 }
 
-# Phase two needs search telemetry; these are reported as pending, not faked.
-PENDING_METRICS = ["hit_rate", "avg_latency", "no_result_rate"]
+PENDING_METRICS = ["semantic_conflicts", "quality_scoring", "low_document_usage"]
 
 
 def _json(value):
@@ -151,8 +154,7 @@ class KnowledgeCenter:
                 raise DomainError("knowledge_application_conflict", 409)
             duplicate = await one(
                 c,
-                "SELECT id FROM knowledge_applications"
-                " WHERE tenant_id=:t AND name=:n AND id<>:id",
+                "SELECT id FROM knowledge_applications WHERE tenant_id=:t AND name=:n AND id<>:id",
                 t=tenant,
                 n=body.name,
                 id=app_id,
@@ -200,8 +202,7 @@ class KnowledgeCenter:
             deleted = required(
                 await one(
                     c,
-                    "DELETE FROM knowledge_applications"
-                    " WHERE id=:id AND tenant_id=:t RETURNING id",
+                    "DELETE FROM knowledge_applications WHERE id=:id AND tenant_id=:t RETURNING id",
                     id=app_id,
                     t=tenant,
                 )
@@ -218,8 +219,6 @@ class KnowledgeCenter:
         sql += " ORDER BY created_at DESC,id LIMIT 200"
         async with self.engine.connect() as c:
             rows = await many(c, sql, **params)
-        for row in rows:
-            row["quality_report"] = {}
         return {"items": rows}
 
     async def decide(self, tenant, actor, review_id, body):
@@ -255,7 +254,6 @@ class KnowledgeCenter:
                 status=status,
                 comment=body.comment,
             )
-        row["quality_report"] = {}
         return row
 
     async def diff(self, tenant, review_id):
@@ -291,44 +289,135 @@ class KnowledgeCenter:
         }
 
     # -- knowledge analytics ------------------------------------------
-    async def overview(self, tenant):
+    async def overview(
+        self,
+        tenant: str,
+        start: date | None = None,
+        end: date | None = None,
+        library_id: UUID | None = None,
+    ) -> dict:
+        end = end or date.today()
+        start = start or end - timedelta(days=29)
+        if end < start or (end - start).days > 365:
+            raise DomainError("invalid_analytics_range", 422)
+        doc_scope, params = resource_scope_clause("d")
+        base_scope, _ = resource_scope_clause("k")
+        audit_scope, _ = resource_scope_clause("a")
         async with self.engine.connect() as c:
-            documents = await one(
+            inventory = await one(
                 c,
-                "SELECT count(*) AS n FROM knowledge_documents"
-                " WHERE tenant_id=:t AND processing<>'deleted'",
+                """SELECT count(*) AS document_total,
+                    count(*) FILTER (WHERE d.processing='failed') AS failed_document_total,
+                    count(*) FILTER (WHERE d.processing='ready' AND d.updated_at < now() - interval '180 days') AS stale_document_total,
+                    count(*) FILTER (WHERE d.enabled AND d.processing='ready' AND EXISTS (
+                        SELECT 1 FROM knowledge_links l JOIN knowledge_bases k ON k.id=l.kb_id
+                        WHERE l.document_id=d.id AND k.tenant_id=d.tenant_id AND k.enabled
+                        AND l.enabled AND l.published_version IS NOT NULL"""
+                + base_scope
+                + """ )) AS published_document_total
+                FROM knowledge_documents d WHERE d.tenant_id=:t AND d.processing<>'deleted'"""
+                + doc_scope,
                 t=tenant,
+                **params,
             )
             chunks = await one(
                 c,
                 """SELECT count(*) AS n FROM knowledge_chunks ch
                 JOIN knowledge_documents d ON d.id=ch.document_id
-                WHERE d.tenant_id=:t AND d.processing<>'deleted'""",
+                WHERE d.tenant_id=:t AND d.processing<>'deleted'"""
+                + doc_scope,
                 t=tenant,
+                **params,
             )
+            task_scope, _ = resource_scope_clause()
             tasks = await one(
                 c,
                 """SELECT count(*) FILTER (WHERE status='completed') AS completed,
                     count(*) FILTER (WHERE status IN ('completed','failed','cancelled')) AS settled
-                FROM knowledge_tasks WHERE tenant_id=:t""",
+                FROM knowledge_tasks WHERE tenant_id=:t"""
+                + task_scope,
                 t=tenant,
+                **params,
+            )
+            events_sql = (
+                """SELECT a.created_at, a.details FROM audit_records a
+                WHERE a.tenant_id=:t AND a.action='knowledge.search'
+                AND a.created_at>=CAST(:start AS date) AND a.created_at<CAST(:end AS date)+1"""
+                + audit_scope
+            )
+            event_params = dict(t=tenant, start=start, end=end, **params)
+            if library_id:
+                events_sql += " AND jsonb_exists(a.details->'library_ids', :library_id)"
+                event_params["library_id"] = str(library_id)
+            hit_sql = "details->>'hit'='true'"
+            if library_id:
+                hit_sql = "jsonb_exists(details->'matched_library_ids', :library_id)"
+            full_hit_sql = (
+                "jsonb_array_length(details->'library_ids')="
+                "jsonb_array_length(details->'matched_library_ids') AND details->>'hit'='true'"
+            )
+            if library_id:
+                full_hit_sql = hit_sql
+            trend = await many(
+                c,
+                """SELECT CAST(created_at AS date) AS day, count(*) AS calls,
+                    count(*) FILTER (WHERE details->>'success'='true') AS successes,
+                    count(*) FILTER (WHERE """
+                + hit_sql
+                + """) AS hits,
+                    count(*) FILTER (WHERE """
+                + full_hit_sql
+                + """) AS full_hits
+                    FROM ("""
+                + events_sql
+                + """) events GROUP BY 1 ORDER BY 1""",
+                **event_params,
             )
             usage = await many(
                 c,
-                """SELECT k.id AS kb_id,k.name,count(l.document_id) AS document_count
-                FROM knowledge_bases k
-                LEFT JOIN knowledge_links l ON l.kb_id=k.id AND l.enabled
-                WHERE k.tenant_id=:t GROUP BY k.id,k.name
-                ORDER BY document_count DESC,k.name""",
-                t=tenant,
+                """WITH events AS ("""
+                + events_sql
+                + """),
+                per_library AS (
+                    SELECT library.id, count(*) AS calls,
+                           count(*) FILTER (WHERE e.details->>'success'='true') AS successes,
+                           count(*) FILTER (WHERE jsonb_exists(e.details->'matched_library_ids',library.id)) AS hits
+                    FROM events e CROSS JOIN LATERAL jsonb_array_elements_text(e.details->'library_ids') library(id)
+                    GROUP BY library.id
+                )
+                SELECT k.id AS kb_id,k.name,
+                       (SELECT count(*) FROM knowledge_links l WHERE l.kb_id=k.id AND l.enabled) AS document_count,
+                       COALESCE(p.calls,0) AS calls,COALESCE(p.hits,0) AS hits,COALESCE(p.successes,0) AS successes
+                FROM knowledge_bases k LEFT JOIN per_library p ON p.id=CAST(k.id AS text)
+                WHERE k.tenant_id=:t AND k.enabled"""
+                + base_scope
+                + " ORDER BY calls DESC,document_count DESC,k.name",
+                **event_params,
+            )
+            agents = await many(
+                c,
+                """SELECT k.id,k.name,count(*) AS calls,
+                    count(*) FILTER (WHERE events.details->>'success'='true') AS successes,
+                    count(*) FILTER (WHERE events.details->>'hit'='true') AS hits
+                    FROM ("""
+                + events_sql
+                + """) events JOIN agents k ON CAST(k.id AS text)=events.details->>'agent_id'
+                    WHERE k.tenant_id=:t GROUP BY k.id,k.name ORDER BY calls DESC,k.name LIMIT 10""",
+                **event_params,
             )
         settled = tasks["settled"]
         return {
-            "document_total": documents["n"],
+            **inventory,
             "chunk_total": chunks["n"],
             "task_success_rate": round(tasks["completed"] / settled, 4) if settled else None,
             "library_usage": usage,
-            "pending_metrics": list(PENDING_METRICS),
+            "trend": trend,
+            "search_total": sum(day["calls"] for day in trend),
+            "search_success_total": sum(day["successes"] for day in trend),
+            "search_hit_total": sum(day["hits"] for day in trend),
+            "search_full_hit_total": sum(day["full_hits"] for day in trend),
+            "agent_usage": agents,
+            "pending_metrics": PENDING_METRICS,
         }
 
     # -- application test: delegate to the existing Retrieval.search ----
