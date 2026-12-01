@@ -6,7 +6,7 @@ is aggregated from real tables and never invents hit-rate or latency numbers.
 """
 
 import json
-from datetime import date, timedelta
+from datetime import UTC, date, datetime, timedelta
 from typing import Literal
 from uuid import UUID, uuid4
 
@@ -296,7 +296,7 @@ class KnowledgeCenter:
         end: date | None = None,
         library_id: UUID | None = None,
     ) -> dict:
-        end = end or date.today()
+        end = end or datetime.now(UTC).date()
         start = start or end - timedelta(days=29)
         if end < start or (end - start).days > 365:
             raise DomainError("invalid_analytics_range", 422)
