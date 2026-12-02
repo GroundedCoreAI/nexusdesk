@@ -116,7 +116,7 @@ sh nexusdesk deploy
 
 PowerShell 使用 `Copy-Item` 复制模板，再执行 `.\nexusdesk.ps1 deploy`。环境变量文件中的特殊字符按 Compose .env 规则引用；数据库 URL 的密码需要 URL 编码。不要把真实 .env、主密钥提交到代码仓库。
 
-包含 Web、API、Runtime Worker、Knowledge Worker、Memory Worker 五个常驻容器，共用后端镜像；另有一次性 migrate 服务。Memory Worker 执行会话摘要等异步记忆任务（复用 `memory_tasks` 表认领，非新中间件），与 Runtime Worker 解耦、可独立伸缩。中间件由外部提供，不重复启动、不修改已有 PostgreSQL / Milvus / MinIO。脚本先构建镜像，停止应用服务，重新执行迁移与已配置存储连接检查，成功后启动全部服务；迁移失败不启动应用。服务应用示例由 `AGENT_SERVICE_APP_EXAMPLES_ENABLED` 独立控制；如需在目标库预置行业案例，另设 `AGENT_SEED_INDUSTRIES=true`（写入 36 篇标注为虚构的演示文档，脚本不提供清理）。
+包含 Web、API、Runtime Worker、Channel Worker、Knowledge Worker、Memory Worker 六个常驻容器，共用后端镜像；另有一次性 migrate 服务。Memory Worker 执行会话摘要等异步记忆任务（复用 `memory_tasks` 表认领，非新中间件），与 Runtime Worker 解耦、可独立伸缩。中间件由外部提供，不重复启动、不修改已有 PostgreSQL / Milvus / MinIO。脚本先构建镜像，停止应用服务，重新执行迁移与已配置存储连接检查，成功后启动全部服务；迁移失败不启动应用。服务应用示例由 `AGENT_SERVICE_APP_EXAMPLES_ENABLED` 独立控制；如需在目标库预置行业案例，另设 `AGENT_SEED_INDUSTRIES=true`（写入 36 篇标注为虚构的演示文档，脚本不提供清理）。
 
 migrate 一次性服务本身就是初始化步骤：建表（Alembic 迁移到 head）、创建默认管理员（admin / nexusdesk，首次登录强制改密）、创建主密钥、检查已配置的 Milvus / S3 连通性。`AGENT_SERVICE_APP_EXAMPLES_ENABLED=true` 时，会在库中已存在已发布 Agent 的前提下安装游戏玩家、购物消费、创作者与出行服务四个不可变服务应用示例；没有已发布 Agent 时该 seed 幂等返回 0，不伪造 Agent。也可在发布 Agent 后手动补跑：
 
@@ -134,6 +134,9 @@ docker compose --env-file deploy/production/.env -f deploy/production/compose.ya
 - 生产拓扑只提供明文 HTTP，不生成也不挂载任何证书：Web 默认绑定 `127.0.0.1:8080`，由宿主机或已有入口代理（Nginx、Caddy、云负载均衡等）终止 TLS，容器本身不参与证书管理。确认网络访问控制后再设置 `NEXUSDESK_BIND`。这一条与体验模式不同——体验模式为方便局域网访问自带自签证书，生产请始终用受信任的证书对外服务。
 - 生产不自动注入身份。全新部署使用 admin / nexusdesk 登录并首次改密；已有管理员不会被覆盖。服务令牌可通过登录页折叠入口使用，角色 Token 必须不同。企业 SSO 在开放平台配置。
 - 模型、业务 API 域名必须列入相应白名单。API 与 Worker 读取相同的 .env，`AGENT_EMBEDDED_WORKER=false`。
+- 运行时护栏（compose 已内置，可覆盖不删除）：每个容器都做日志轮转（json-file，10 MB × 3 个文件，`NEXUSDESK_LOG_MAX_SIZE` / `NEXUSDESK_LOG_MAX_FILES`），有内存、CPU、进程数上限（`NEXUSDESK_API_MEM_LIMIT`、`NEXUSDESK_WORKER_MEM_LIMIT`、`NEXUSDESK_RUNTIME_WORKER_MEM_LIMIT` 等，见 `.env.example`）。这些是防爆护栏，不是容量规划依据：扩容前请按上面的连接预算重新核算后覆盖。
+- `init: true` 让 tini 充当 PID 1，迁移与 seed 派生的子进程会被回收，SIGTERM 也能在 `stop_grace_period` 内送达；后端容器 `cap_drop: ALL`（本来就以 uid 10001 的非 root 用户运行，无需任何 capability），全部容器带 `no-new-privileges`。Web 容器保留默认 capability（nginx master 需要切到 nginx 用户）。
+- Web 容器健康检查打 nginx 自己的 `/healthz`，不依赖 API 就绪；`docker compose up -d --wait` 因此会等 Web 真正可服务。nginx 通过 Docker 内置 DNS（`127.0.0.11`，`valid=10s`）逐请求解析 `api`，API 容器重建后不会继续把流量打到旧地址。
 
 ### 主密钥与已有数据
 
@@ -160,7 +163,7 @@ docker compose --env-file deploy/production/.env -f deploy/production/compose.ya
 docker compose --env-file deploy/production/.env -f deploy/production/compose.yaml up -d --scale runtime-worker=2 --scale knowledge-worker=2 --scale memory-worker=2
 ```
 
-API 就绪检查为 `/api/v1/ready`；它不代表模型调用一定成功。Worker 暂无独立 HTTP 健康接口，需结合容器日志、租约与任务进度判断。Nginx 已关闭流式缓冲，代理读超时为 650 秒；代理允许 100 MB，请求仍受后端上传限制约束。
+API 就绪检查为 `/api/v1/ready`；它不代表模型调用一定成功。Web 容器健康检查打 nginx 自己的 `/healthz`，与 API 解耦。Worker 暂无独立 HTTP 健康接口，需结合容器日志、租约与任务进度判断。Nginx 已关闭流式缓冲、代理读超时为 650 秒，并对 `/api/` 与 `/openapi/` 关闭 gzip（避免流式响应被压缩缓冲）；代理允许 100 MB，请求仍受后端上传限制约束。
 
 PostgreSQL 的连接预算应覆盖 API 和每个 Worker 的独立连接池。Milvus 内部推理/索引所需资源另行评估；生产 Compose 是部署拓扑，不等于高可用、SSO、监控、备份恢复等生产验收全部完成。
 
@@ -168,7 +171,7 @@ PostgreSQL 的连接预算应覆盖 API 和每个 Worker 的独立连接池。Mi
 
 服务应用连接需要一个真实可访问的上游。仓库自带一个演示服务 `backend/examples/mock_business`，暴露 25 个业务接口（订单、工单、客户、账单等）与 15 个业务对象夹具，响应体统一为 `{code,message,data}`，并支持故障注入，用于验证超时、5xx 与降级路径。
 
-**三套 Compose（根目录 `compose.yaml`、体验模式、生产拓扑）都包含该服务，且默认启动。** 不需要它时用显式服务名启动其余部分：
+**三套 Compose（根目录 `compose.yaml`、体验模式、生产拓扑）都包含该服务。** 根目录与体验模式默认启动；生产拓扑默认不启动（见下文），需要时用 `--profile demo` 显式拉起。不需要它时用显式服务名启动其余部分：
 
 ```sh
 # 体验模式只要应用和数据库
@@ -179,9 +182,16 @@ docker compose up -d postgres
 
 体验模式直接 `up -d` 即可，服务在 Compose 网络内的地址是 `http://mock-business:8010`，宿主机调试用 `http://127.0.0.1:8010`（仅绑定回环，可用 `NEXUSDESK_MOCK_PORT` 改端口）。
 
-生产拓扑同样默认随 `sh nexusdesk deploy` 启动，不发布宿主机端口，只允许同网络的 `api` 访问。`.env.example` 已把 `mock-business` 放进 `AGENT_TOOL_ALLOWED_HOSTS` 并打开 `AGENT_TOOL_ALLOW_PRIVATE_NETWORKS`（该服务解析到私网 172.x 地址，两个都要），从模板复制的 `.env` 开箱可连通。
+生产拓扑把它放在 `demo` profile 之后，`sh nexusdesk deploy` 默认不启动它——一个不校验调用方、还能被注入 5xx 的上游不该默认跑在生产。需要演示验证时显式拉起：
 
-**上线前必须清理**：这个服务不校验调用方，还能被外部触发注入 5xx，留在生产环境等于人为开了一个故障入口。接入真实业务系统后，从 `deploy/production/compose.yaml` 删除 `mock-business` 服务，并去掉 `.env` 里的 `mock-business` 白名单项与 `AGENT_TOOL_ALLOW_PRIVATE_NETWORKS`。
+```sh
+docker compose --env-file deploy/production/.env -f deploy/production/compose.yaml \
+  --profile demo up -d mock-business
+```
+
+它不发布宿主机端口，只允许同网络的 `api` 访问。`.env.example` 仍把 `mock-business` 放进 `AGENT_TOOL_ALLOWED_HOSTS` 并打开 `AGENT_TOOL_ALLOW_PRIVATE_NETWORKS`（该服务解析到私网 172.x 地址，两个都要），但只在启用该服务时才需要；接入真实业务系统后一并去掉这两项即可。
+
+**启用即需清理**：这个服务不校验调用方，还能被外部触发注入 5xx，留在生产环境等于人为开了一个故障入口。演示结束后执行 `docker compose ... --profile demo stop mock-business`，并去掉 `.env` 里的 `mock-business` 白名单项与 `AGENT_TOOL_ALLOW_PRIVATE_NETWORKS`。
 
 镜像：
 

@@ -1,4 +1,14 @@
 name: nexusdesk-production
+
+# Container log rotation. Docker's default json-file driver grows without any
+# bound, so one crash-looping service can fill the host disk before anyone
+# notices. 10 MB x 3 files per container keeps a usable post-mortem window.
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: ${NEXUSDESK_LOG_MAX_SIZE:-10m}
+    max-file: ${NEXUSDESK_LOG_MAX_FILES:-3}
+
 x-backend: &backend
   image: nexusdesk-backend:${NEXUSDESK_VERSION:-local}
   build:
@@ -19,7 +29,27 @@ x-backend: &backend
     AGENT_EXAMPLE_MOCK_BASE_URL: ${AGENT_EXAMPLE_MOCK_BASE_URL:-http://mock-business:8010}
   volumes:
     - credentials:/data/credentials
+  # Runtime resilience and hardening defaults shared by every backend role.
+  # - init: tini runs as PID 1, so the alembic/seed children bootstrap.py
+  #   spawns are reaped and SIGTERM reaches the app within the grace period
+  #   below instead of being swallowed by an uninterruptible PID 1.
+  # - mem_limit / cpus / pids_limit are generous ceilings, not a sizing guide:
+  #   they keep one runaway process from taking the whole host down. Size them
+  #   against the per-process connection budget in deploy/README.md before
+  #   scaling workers, and override per service in .env.
+  # - no-new-privileges plus cap_drop ALL: every backend container already runs
+  #   as the unprivileged nexusdesk user (uid 10001) and needs no Linux
+  #   capability, so nothing legitimate is lost.
+  logging: *default-logging
+  init: true
   stop_grace_period: 45s
+  mem_limit: ${NEXUSDESK_WORKER_MEM_LIMIT:-1g}
+  cpus: ${NEXUSDESK_WORKER_CPUS:-1}
+  pids_limit: ${NEXUSDESK_WORKER_PIDS_LIMIT:-512}
+  security_opt:
+    - no-new-privileges:true
+  cap_drop:
+    - ALL
 services:
   migrate:
     <<: *backend
@@ -28,6 +58,11 @@ services:
   api:
     <<: *backend
     restart: unless-stopped
+    # The API serves every request and streams chat responses, so its ceiling
+    # is higher than a worker's. Raise it with NEXUSDESK_API_MEM_LIMIT instead
+    # of removing the limit.
+    mem_limit: ${NEXUSDESK_API_MEM_LIMIT:-2g}
+    cpus: ${NEXUSDESK_API_CPUS:-2}
     depends_on:
       migrate:
         condition: service_completed_successfully
@@ -39,6 +74,11 @@ services:
       start_period: 30s
   runtime-worker:
     <<: *backend
+    # This worker supervises the execution processes, so it gets more memory
+    # and process headroom than the plain queue workers below.
+    mem_limit: ${NEXUSDESK_RUNTIME_WORKER_MEM_LIMIT:-2g}
+    cpus: ${NEXUSDESK_RUNTIME_WORKER_CPUS:-1.5}
+    pids_limit: ${NEXUSDESK_RUNTIME_WORKER_PIDS_LIMIT:-1024}
     # YAML merge replaces whole keys (08 R-7): the anchor's credentials volume
     # must be redeclared next to the dedicated execution root, and the
     # anchor's environment map must be redeclared too. API and the other
@@ -116,26 +156,50 @@ services:
         NODE_IMAGE: ${NODE_IMAGE:-node:22-alpine}
         NGINX_IMAGE: ${NGINX_IMAGE:-nginx:1.28-alpine}
     restart: unless-stopped
+    # Same log rotation and ceilings as the backend roles. The nginx master has
+    # to keep the default capabilities (it drops to the nginx user for workers),
+    # so only no-new-privileges applies here.
+    logging: *default-logging
+    mem_limit: ${NEXUSDESK_WEB_MEM_LIMIT:-256m}
+    pids_limit: ${NEXUSDESK_WEB_PIDS_LIMIT:-128}
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      # /healthz is answered by nginx itself, so a restarted API does not make
+      # the web tier flap. `busybox wget` exists in nginx:alpine (the default
+      # NGINX_IMAGE); a Debian-based nginx override needs a different probe.
+      test: [CMD-SHELL, "busybox wget -q -O /dev/null http://127.0.0.1:8080/healthz || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
     ports:
       - "${NEXUSDESK_BIND:-127.0.0.1}:${NEXUSDESK_PORT:-8080}:8080"
     depends_on:
       api:
         condition: service_healthy
 
-  # Demo upstream for service-application connections (25 endpoints). Starts
-  # by default so a fresh deployment is usable without wiring a real system.
+  # Demo upstream for service-application connections (25 endpoints). Opt-in:
+  # it only starts when the `demo` profile is requested, because a production
+  # deployment must not run an upstream that authenticates nobody and can be
+  # told to inject 5xx faults. Enable it for demo validation with
+  #   docker compose --env-file deploy/production/.env \
+  #     -f deploy/production/compose.yaml --profile demo up -d mock-business
   # The api container reaches it at http://mock-business:8010, which must also
   # appear in AGENT_TOOL_ALLOWED_HOSTS in .env. No host port is published.
-  # Before going live against real systems, remove this service and its entry
-  # from AGENT_TOOL_ALLOWED_HOSTS: it authenticates nobody and can be told to
-  # inject 5xx faults, so leaving it running in production is a liability.
   mock-business:
     image: ${NEXUSDESK_MOCK_IMAGE:-nexusdesk/mock-business-api:local}
     build:
       context: ../../backend/examples/mock_business
       args:
         PYTHON_IMAGE: ${PYTHON_IMAGE:-python:3.12-slim-bookworm}
+    profiles: [demo]
     restart: unless-stopped
+    logging: *default-logging
+    mem_limit: ${NEXUSDESK_MOCK_MEM_LIMIT:-256m}
+    pids_limit: ${NEXUSDESK_MOCK_PIDS_LIMIT:-128}
+    security_opt:
+      - no-new-privileges:true
     environment:
       MOCK_AUTH_TOKEN: ${MOCK_AUTH_TOKEN:-}
       MOCK_LATENCY_MS: ${MOCK_LATENCY_MS:-0}
