@@ -11,17 +11,27 @@ platform = _platform_fixture
 pytestmark = [pytest.mark.asyncio, pytest.mark.postgres]
 
 
-async def test_quickstart_seed_is_repeatable_and_installs_service_application_examples(
-    platform, monkeypatch
-):
+@pytest.mark.parametrize("production", [False, True], ids=["quickstart", "production"])
+async def test_seed_is_repeatable_and_installs_service_application_examples(
+    platform, monkeypatch, production: bool
+) -> None:
     client, services, settings = platform
+    if production:
+        settings = settings.model_copy(
+            update={
+                "environment": "production",
+                "quickstart_mode": False,
+                "model_backend": "unconfigured",
+            }
+        )
     monkeypatch.setattr(seed, "Settings", lambda: settings)
     monkeypatch.setattr(seed_service_apps, "Settings", lambda: settings)
 
     # The workspace seed and the independent v2 example installer must both be
     # idempotent. Running each twice models a restart on the same database.
-    await seed.main()
-    await seed.main()
+    if not production:
+        await seed.main()
+        await seed.main()
     await seed_service_apps.main()
     await seed_service_apps.main()
 

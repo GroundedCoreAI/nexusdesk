@@ -18,8 +18,7 @@ from agent_platform.core_platform.platform_services.model_gateway.contracts impo
 from agent_platform.core_platform.platform_services.platform_settings.settings import Settings
 
 
-async def main():
-    settings = Settings()
+async def seed_sample_workspace(settings: Settings) -> None:
     tenant, actor = settings.tenant_id, "seed"
     async with runtime_services(settings) as runtime:
         p = runtime.groups
@@ -45,7 +44,16 @@ async def main():
                         ),
                     )
                 agents = await p.business.agents.list(tenant)
-                agent = next((a for a in agents if a["name"] == "示例客服 Agent"), None)
+                agent = next(
+                    (
+                        a
+                        for a in agents
+                        if a["name"] == "示例客服 Agent"
+                        and a["is_example"]
+                        and a["created_by"] == actor
+                    ),
+                    None,
+                )
                 if not agent:
                     catalog = p.runtime.gateway.catalog
 
@@ -93,6 +101,7 @@ async def main():
                             ),
                         ),
                     )
+                if agent["published_version"] is None:
                     await p.business.agents.publish(
                         tenant, actor, agent["id"], agent["draft_revision"]
                     )
@@ -102,6 +111,10 @@ async def main():
                 )
             finally:
                 await lock.execute(text("SELECT pg_advisory_unlock(71432020)"))
+
+
+async def main() -> None:
+    await seed_sample_workspace(Settings())
 
 
 if __name__ == "__main__":
