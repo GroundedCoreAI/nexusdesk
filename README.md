@@ -2,7 +2,7 @@
 
 **English** · [简体中文](README.zh-CN.md) · [Documentation](https://groundedcoreai.github.io/nexusdesk/en/) · [Website](https://www.aidet.top/en/index.html)
 
-[![docs](https://img.shields.io/badge/docs-online-1c74c4)](https://groundedcoreai.github.io/nexusdesk/en/) [![CI](https://github.com/GroundedCoreAI/nexusdesk/actions/workflows/ci.yml/badge.svg)](https://github.com/GroundedCoreAI/nexusdesk/actions/workflows/ci.yml) [![license](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE) [![release](https://img.shields.io/github/v/release/GroundedCoreAI/nexusdesk)](https://github.com/GroundedCoreAI/nexusdesk/releases) [![docker pulls](https://img.shields.io/docker/pulls/groundedcore/nexusdesk-quickstart)](https://hub.docker.com/r/groundedcore/nexusdesk-quickstart) [![website](https://img.shields.io/badge/website-aidet.top-blue)](https://www.aidet.top)
+[![docs](https://img.shields.io/badge/docs-online-1c74c4)](https://groundedcoreai.github.io/nexusdesk/en/) [![CI](https://github.com/GroundedCoreAI/nexusdesk/actions/workflows/ci.yml/badge.svg)](https://github.com/GroundedCoreAI/nexusdesk/actions/workflows/ci.yml) [![license](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE) [![release](https://img.shields.io/github/v/release/GroundedCoreAI/nexusdesk)](https://github.com/GroundedCoreAI/nexusdesk/releases) [![website](https://img.shields.io/badge/website-aidet.top-blue)](https://www.aidet.top)
 
 > **Join us! Kill the Staff.**
 
@@ -38,102 +38,22 @@ The Harness is not another agent, and it does not require every business process
 in advance as a fixed workflow. It gives the agent's dynamic execution a controllable, traceable, and
 governable engineering boundary.
 
-## Quickstart
+## Demo · single Docker image
 
-Requires Docker and Docker Compose v2. On Docker Desktop, use Linux containers.
+Install Docker and use Linux containers. The default `latest` tag tracks the latest verified integration build.
 
-**Option 1: build locally**
-
-The first run requires network access and compiles the frontend.
-
-```bash
-# Linux / macOS
-sh nexusdesk quickstart
+```sh
+docker pull docker.io/groundedcore/nexusdesk-quickstart
+docker run -d --name nexusdesk-demo --stop-timeout 75 -p 127.0.0.1:8080:8080 -v nexusdesk-demo-data:/data docker.io/groundedcore/nexusdesk-quickstart
 ```
 
-```powershell
-# Windows PowerShell
-.\nexusdesk.ps1 quickstart
-```
+Once the container is healthy, open **https://localhost:8080** and sign in with
+`admin / nexusdesk`. The image includes PostgreSQL, a simulated model, and official examples.
+The local endpoint uses a self-signed certificate. Keep the demo bound to loopback.
 
-**Option 2: use the published image**
-
-```bash
-NEXUSDESK_IMAGE_REGISTRY=docker.io/groundedcore/ NEXUSDESK_VERSION=latest \
-  docker compose -f deploy/quickstart/compose.yaml up -d
-```
-
-Once it is running, open **https://localhost:8080** and go to **Service applications**. Quickstart
-installs four immutable service-application examples (game, shopping, creator, and mobility).
-Open an example preview, then copy it into your workspace before configuring connections or
-editing skills.
-
-Quickstart mode ships with a self-signed certificate, so the first visit warns that the certificate
-is untrusted. See the [deployment guide](deploy/README.md#体验模式的-https) for certificate
-setup and LAN access.
-
-Prefer not to deploy locally? Read the [online documentation](https://groundedcoreai.github.io/nexusdesk/en/) for features, configuration and the API.
-
-Nine industry case sets are also preloaded: 9 knowledge bases, 18 Agent drafts, and 36 documents.
-Every resource name carries the `[案例]` (case) prefix, and the agent list can be filtered with
-Scope → Cases only.
-
-The capability library starts with eight sample Skills — customer intent, order lookup, invoice
-extraction, sales analysis, refund policy, customer profile, code generation and task flow — so it
-is never empty on a first login. They are ordinary records: open, edit, test or re-publish them
-like your own.
-
-> **Security note**
->
-> Quickstart mode uses a mock model and does not represent real answer quality. The default
-> credentials `admin / nexusdesk` are for local evaluation only and are not a production
-> authentication boundary. Keep the default `127.0.0.1` binding; to expose the service, restrict
-> access to trusted IPs with a security group or firewall.
-
-## Production deployment
-
-Copy the configuration template, fill in role tokens and the external PostgreSQL connection, and
-configure Milvus / S3 as needed:
-
-```bash
-# Linux / macOS
-cp deploy/production/.env.example deploy/production/.env
-# Edit deploy/production/.env
-sh nexusdesk deploy
-```
-
-```powershell
-# Windows PowerShell
-Copy-Item deploy/production/.env.example deploy/production/.env
-# Edit deploy/production/.env
-.\nexusdesk.ps1 deploy
-```
-
-The default URL is **http://localhost:8080**.
-
-The platform can start without a default model. Configure and publish a Chat profile in the model
-gateway, bind it to an agent, and then you can start a conversation.
-
-The production topology includes six long-running services — API, Runtime Worker, Channel Worker,
-Knowledge Worker, Memory Worker, and Web — plus a one-shot migration job.
-
-Both Compose files ship a demo business upstream (`mock-business`, started with the stack by
-default) for wiring up service-application connections: 25 business endpoints, a uniform
-`{code,message,data}` envelope, and on-demand 5xx injection. Inside the Compose network it answers
-at `http://mock-business:8010`; from the host use `http://127.0.0.1:8010`.
-
-To start only the app and its database, name the services explicitly:
-
-```bash
-docker compose -f deploy/quickstart/compose.yaml up -d postgres app
-```
-
-It authenticates nobody, so remove it from the production topology once real business systems are
-wired up. See the [deployment guide](deploy/README.md#演示业务接口mock-business) for details and
-caveats.
-
-See the [deployment guide](deploy/README.md) for HTTPS, backup, upgrade, and external access
-configuration.
+For [Demo with the deployment package](deploy/README.md#demo-from-the-deployment-archive),
+[production deployment](deploy/README.md#production-from-the-deployment-archive), and
+[source builds](deploy/README.md#快速体验无需模型密钥), see the deployment guide.
 
 ## Core capabilities and architecture
 

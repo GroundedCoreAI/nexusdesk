@@ -35,5 +35,6 @@ NexusDesk 使用 PostgreSQL 保存业务数据与任务队列，其他服务按�
 - [根目录 Compose](../../compose.yaml) 仅启动开发用 PostgreSQL。
 - [快速体验 Compose](../../deploy/quickstart/compose.yaml) 启动 App 与 PostgreSQL 两容器。
 - [生产 Compose](../../deploy/production/compose.yaml) 启动 Web、API、Runtime Worker、Knowledge Worker，以及一次性迁移服务，复用外部中间件。
+- [单机内置中间件 overlay](../../deploy/production/compose.bundled.yaml) 是可选模式（`scripts/deploy-production.sh --bundled`）：在同一台机器上追加 PostgreSQL（pgvector）、Milvus standalone 与 MinIO（含一次性建桶），连接串按服务名注入后端容器，不改默认拓扑。它不提供高可用或自动备份。
 - [知识库中间件 Compose](../../deploy/knowledge/compose.yaml) 是特定服务器的部署配置，包含固定地址与 host 网络设置，不能直接作为通用模板。历史环境信息见 [服务器记录](../archive/middleware-server.md)。
 - 容器访问同一 Compose 网络内的服务时使用服务名，访问外部中间件时使用可达地址；容器内的 `127.0.0.1` 不代表宿主机。

@@ -27,6 +27,9 @@ scripts/*
 !scripts/ai-pr-review/
 # The architecture gate is source and runs in CI.
 !scripts/check_architecture.py
+# The one-command production deploy is source, not a local scratch script.
+!scripts/deploy-production.sh
+!scripts/init-production.sh
 .run-logs/
 # Local agent artifacts (memory, plan drafts, probe scripts)
 .workbuddy/

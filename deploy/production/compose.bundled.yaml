@@ -1,0 +1,166 @@
+# Single-host bundled middleware overlay for deploy/production/compose.yaml.
+#
+# This file is NEVER used alone. It layers the application topology from
+# compose.yaml onto a bundled single-host set of datastores:
+#
+#   docker compose --env-file deploy/production/.env \
+#     -f deploy/production/compose.yaml -f deploy/production/compose.bundled.yaml up -d
+#
+# or through the deployment script, which also handles the start/stop order:
+#
+#   sh scripts/deploy-production.sh --bundled --ref v0.3.0
+#
+# What it adds: PostgreSQL 17 with pgvector, Milvus standalone with embedded
+# etcd and local storage, MinIO, and a one-shot bucket initializer. Nothing is
+# published on the host network. The base compose file stays external-only, so
+# this overlay is the opt-in "everything on one machine" mode and changes
+# nothing for deployments that keep using external middleware.
+#
+# It is NOT a high-availability or backup solution. There is exactly one copy
+# of each datastore on one host; deploy/README.md documents what to back up.
+name: nexusdesk-production
+
+x-bundled-logging: &bundled-logging
+  driver: json-file
+  options:
+    max-size: ${NEXUSDESK_LOG_MAX_SIZE:-10m}
+    max-file: ${NEXUSDESK_LOG_MAX_FILES:-3}
+
+# Connection settings injected into every backend role. Compose merges
+# `environment` maps per key, and environment wins over `env_file`, so the
+# external-middleware values in .env are replaced for this overlay's services
+# only (nothing is written back to .env, and base-compose deployments are
+# unaffected). POSTGRES_PASSWORD/MINIO_* are validated with `:?`, so an
+# incomplete .env fails at `docker compose config` instead of at runtime.
+x-bundled-env: &bundled-env
+  AGENT_DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-nexusdesk}:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in deploy/production/.env}@postgres:5432/${POSTGRES_DB:-nexusdesk}
+  AGENT_MILVUS_URL: http://milvus:19530
+  # Bundled Milvus runs without authentication; the app sends no auth header.
+  AGENT_MILVUS_TOKEN: ""
+  AGENT_KNOWLEDGE_S3_ENDPOINT: http://minio:9000
+  AGENT_KNOWLEDGE_S3_BUCKET: ${KNOWLEDGE_S3_BUCKET:-agent-knowledge}
+  AGENT_KNOWLEDGE_S3_ACCESS_KEY: ${MINIO_ROOT_USER:?set MINIO_ROOT_USER in deploy/production/.env}
+  AGENT_KNOWLEDGE_S3_SECRET_KEY: ${MINIO_ROOT_PASSWORD:?set MINIO_ROOT_PASSWORD in deploy/production/.env}
+
+services:
+  postgres:
+    image: ${POSTGRES_IMAGE:-pgvector/pgvector:pg17}
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-nexusdesk}
+      POSTGRES_USER: ${POSTGRES_USER:-nexusdesk}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in deploy/production/.env}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    logging: *bundled-logging
+    mem_limit: ${BUNDLED_POSTGRES_MEM_LIMIT:-1g}
+    cpus: ${BUNDLED_POSTGRES_CPUS:-1}
+    pids_limit: ${BUNDLED_POSTGRES_PIDS_LIMIT:-256}
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test: [CMD-SHELL, "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+
+  # Standalone Milvus with embedded etcd and local (volume) storage: no extra
+  # etcd or MinIO for Milvus itself, matching deploy/knowledge/compose.yaml.
+  milvus:
+    image: ${MILVUS_IMAGE:-milvusdb/milvus:v2.5.10}
+    restart: unless-stopped
+    command: [milvus, run, standalone]
+    environment:
+      ETCD_USE_EMBED: "true"
+      ETCD_DATA_DIR: /var/lib/milvus/etcd
+      ETCD_CONFIG_PATH: /milvus/configs/embedEtcd.yaml
+      COMMON_STORAGETYPE: local
+    volumes:
+      - milvus_data:/var/lib/milvus
+      - ../knowledge/embedEtcd.yaml:/milvus/configs/embedEtcd.yaml:ro
+    logging: *bundled-logging
+    mem_limit: ${BUNDLED_MILVUS_MEM_LIMIT:-4g}
+    cpus: ${BUNDLED_MILVUS_CPUS:-2}
+    pids_limit: ${BUNDLED_MILVUS_PIDS_LIMIT:-1024}
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      # The official Milvus image ships curl; this is the probe its own compose
+      # uses for the standalone container.
+      test: [CMD, curl, -f, http://127.0.0.1:9091/healthz]
+      interval: 15s
+      timeout: 10s
+      retries: 10
+      start_period: 60s
+
+  minio:
+    image: ${MINIO_IMAGE:-minio/minio:RELEASE.2025-04-22T22-12-26Z}
+    restart: unless-stopped
+    command: [server, /data]
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:?set MINIO_ROOT_USER in deploy/production/.env}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?set MINIO_ROOT_PASSWORD in deploy/production/.env}
+    volumes:
+      - minio_data:/data
+    logging: *bundled-logging
+    mem_limit: ${BUNDLED_MINIO_MEM_LIMIT:-1g}
+    cpus: ${BUNDLED_MINIO_CPUS:-1}
+    pids_limit: ${BUNDLED_MINIO_PIDS_LIMIT:-256}
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      # curl is part of the official minio/minio image.
+      test: [CMD, curl, -f, http://127.0.0.1:9000/minio/health/live]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+
+  # Creates the knowledge bucket exactly once. migrate only performs a
+  # read-only head_bucket check, so the bucket has to exist first. The
+  # minio/minio image already contains the `mc` client, so no extra image is
+  # pulled. `mc` reads MC_HOST_<alias>, which avoids a persistent mc config.
+  minio-init:
+    image: ${MINIO_IMAGE:-minio/minio:RELEASE.2025-04-22T22-12-26Z}
+    restart: "no"
+    depends_on:
+      minio:
+        condition: service_healthy
+    environment:
+      # MINIO_ROOT_PASSWORD is embedded in this URL: keep it URL-safe
+      # (letters/digits, or percent-encode reserved characters).
+      MC_HOST_local: http://${MINIO_ROOT_USER:?set MINIO_ROOT_USER in deploy/production/.env}:${MINIO_ROOT_PASSWORD:?set MINIO_ROOT_PASSWORD in deploy/production/.env}@minio:9000
+    entrypoint: [/usr/bin/mc]
+    command: [mb, --ignore-existing, "local/${KNOWLEDGE_S3_BUCKET:-agent-knowledge}"]
+    logging: *bundled-logging
+    pids_limit: 64
+
+  # A manual `docker compose up -d` (without the deployment script) must run
+  # migrate only after the datastores are ready. The script starts them
+  # explicitly instead of relying on these conditions.
+  migrate:
+    depends_on:
+      postgres:
+        condition: service_healthy
+      milvus:
+        condition: service_healthy
+      minio-init:
+        condition: service_completed_successfully
+    environment: *bundled-env
+
+  api:
+    environment: *bundled-env
+  runtime-worker:
+    environment: *bundled-env
+  channel-worker:
+    environment: *bundled-env
+  knowledge-worker:
+    environment: *bundled-env
+  memory-worker:
+    environment: *bundled-env
+
+volumes:
+  postgres_data:
+  milvus_data:
+  minio_data:

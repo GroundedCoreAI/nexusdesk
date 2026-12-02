@@ -1,5 +1,74 @@
 # NexusDesk Docker 部署
 
+## Install NexusDesk from a release
+
+Install Docker. The deployment archive also requires the Docker Compose plugin.
+Download `nexusdesk-docker-vX.Y.Z.zip` from the matching GitHub Release and extract
+it where you plan to keep the deployment configuration. The archive pins the
+Demo, Backend and Web images by digest. It does not include the application
+source tree. If registry access requires authentication, run `docker login ghcr.io`
+before deploying.
+
+### Demo with one Docker command
+
+The default `latest` tag tracks the latest verified integration build. To pin a release, use its Demo image reference from `deploy/release.env`.
+
+```sh
+docker pull docker.io/groundedcore/nexusdesk-quickstart
+docker run -d --name nexusdesk-demo --stop-timeout 75 \
+  -p 127.0.0.1:8080:8080 -v nexusdesk-demo-data:/data \
+  docker.io/groundedcore/nexusdesk-quickstart
+```
+
+Open <https://localhost:8080> after the container becomes healthy and sign in with
+the public Demo account (`admin` / `nexusdesk`). The single container runs
+PostgreSQL, the app, and the business mock. It uses a self-signed certificate and
+a simulated model. Keep the Demo endpoint on loopback when using the public account.
+Use `docker logs nexusdesk-demo` to follow startup. Reuse the named volume to
+preserve data when recreating the container.
+
+### Demo from the deployment archive
+
+From the extracted directory, run `sh nexusdesk demo` on Linux or macOS, or
+`.\nexusdesk.ps1 demo` in PowerShell. Compose launches the same standalone
+image and manages its own project and named volume. Set `NEXUSDESK_DEMO_PORT`
+before starting if port 8080 is already in use. The two Demo entry points use
+different volumes by default.
+
+### Production from the deployment archive
+
+Run these commands from the extracted directory on the Docker host:
+
+```sh
+sh nexusdesk init
+sh nexusdesk doctor
+sh nexusdesk deploy
+```
+
+Use `.\nexusdesk.ps1 init`, `.\nexusdesk.ps1 doctor`, and
+`.\nexusdesk.ps1 deploy` with PowerShell. Linux is the primary production host.
+
+`init` creates `deploy/production/.env` with generated credentials and leaves
+an existing file intact. It configures an internal PostgreSQL instance and
+binds the web port to `127.0.0.1:8081`. To use an external PostgreSQL server,
+set `NEXUSDESK_DATABASE_MODE=external` and configure `AGENT_DATABASE_URL` in
+that file. Configure a trusted HTTPS reverse proxy before exposing the web
+endpoint. Keep the database password, connection URI, and initial administrator
+password private. The generated credential is only applied to the historical
+initial administrator password while it is still awaiting first login.
+
+`doctor` validates the Compose configuration and checks for unresolved
+placeholders. `deploy` pulls images, starts the internal database when selected,
+runs migrations, and starts the separate application services. Sign in as
+`admin` using `AGENT_INITIAL_ADMIN_PASSWORD` on the first installation and
+change it when prompted. The production defaults enable the existing official
+industry, skill, and service application seeds, with the mock business service
+and synthetic memory seed disabled.
+
+Source checkouts retain `quickstart` and the source-build production path.
+The archive is produced after the release commit's images are published.
+
+
 提供两容器快速体验与独立 Worker 生产拓扑。需要 Docker Engine / Docker Desktop（Linux 容器模式）与支持 `--wait` 的 Docker Compose v2。首次启动需要联网拉取镜像与构建依赖；后续可保留镜像离线启动。已在 Linux Docker 主机完成镜像构建与两套拓扑启动验证，范围见 [部署验证记录](validation-20260923.md)。
 
 ## 快速体验：无需模型密钥
@@ -111,12 +180,18 @@ AGENT_CODEX_PATH_ENV=/opt/nexusdesk/codex/node/bin:/opt/nexusdesk/codex/bin:/usr
 ```sh
 cp deploy/production/.env.example deploy/production/.env
 # 编辑 .env，替换数据库、角色 Token 等占位符，模型可在启动后通过界面配置
-sh nexusdesk deploy
+sh scripts/deploy-production.sh --ref v0.3.0
+# 或从注册表拉取已发布镜像，不在服务器上构建（.env 里设置 NEXUSDESK_IMAGE_REGISTRY）
+# sh scripts/deploy-production.sh --ref v0.3.0 --pull
 ```
 
-PowerShell 使用 `Copy-Item` 复制模板，再执行 `.\nexusdesk.ps1 deploy`。环境变量文件中的特殊字符按 Compose .env 规则引用；数据库 URL 的密码需要 URL 编码。不要把真实 .env、主密钥提交到代码仓库。
+Linux 上一条命令完成“拉取指定发布版本 + 校验 + 构建 + 迁移 + 起栈”：`--ref` 会先 `git fetch origin --tags --prune` 再检出该 tag/分支（要求工作区干净，生产不要跟 `integration`）；不带 `--ref` 时按当前检出的代码部署。其他选项：`--pull` 拉取镜像而不构建（需在 `.env` 设置 `NEXUSDESK_IMAGE_REGISTRY` 与 `NEXUSDESK_VERSION`）、`--no-build` 复用本机已有镜像、`--check` 只校验配置不部署。
 
-包含 Web、API、Runtime Worker、Knowledge Worker、Memory Worker 五个常驻容器，共用后端镜像；另有一次性 migrate 服务。Memory Worker 执行会话摘要等异步记忆任务（复用 `memory_tasks` 表认领，非新中间件），与 Runtime Worker 解耦、可独立伸缩。中间件由外部提供，不重复启动、不修改已有 PostgreSQL / Milvus / MinIO。脚本先构建镜像，停止应用服务，重新执行迁移与已配置存储连接检查，成功后启动全部服务；迁移失败不启动应用。服务应用示例由 `AGENT_SERVICE_APP_EXAMPLES_ENABLED` 独立控制；如需在目标库预置行业案例，另设 `AGENT_SEED_INDUSTRIES=true`（写入 36 篇标注为虚构的演示文档，脚本不提供清理）。
+脚本在构建前校验 `.env` 存在、没有残留的 `REPLACE_*` 占位符、compose 配置有效；随后停止**全部**服务（含此前漏停的 channel-worker、memory-worker）、只执行一次 migrate、再以健康检查为准启动应用服务；migrate 或健康检查失败时打印恢复与回滚提示并返回非零。`sh nexusdesk deploy` 现在是它的简写。
+
+PowerShell 使用 `Copy-Item` 复制模板，再执行 `.\nexusdesk.ps1 deploy`（同样的占位符与配置校验、全量停机、单次 migrate）。环境变量文件中的特殊字符按 Compose .env 规则引用；数据库 URL 的密码需要 URL 编码。不要把真实 .env、主密钥提交到代码仓库。
+
+包含 Web、API、Runtime Worker、Channel Worker、Knowledge Worker、Memory Worker 六个常驻容器，共用后端镜像；另有一次性 migrate 服务。Memory Worker 执行会话摘要等异步记忆任务（复用 `memory_tasks` 表认领，非新中间件），与 Runtime Worker 解耦、可独立伸缩。中间件由外部提供，不重复启动、不修改已有 PostgreSQL / Milvus / MinIO。脚本先构建镜像，停止应用服务，重新执行迁移与已配置存储连接检查，成功后启动全部服务；迁移失败不启动应用。服务应用示例由 `AGENT_SERVICE_APP_EXAMPLES_ENABLED` 独立控制；如需在目标库预置行业案例，另设 `AGENT_SEED_INDUSTRIES=true`（写入 36 篇标注为虚构的演示文档，脚本不提供清理）。
 
 migrate 一次性服务本身就是初始化步骤：建表（Alembic 迁移到 head）、创建默认管理员（admin / nexusdesk，首次登录强制改密）、创建主密钥、检查已配置的 Milvus / S3 连通性。`AGENT_SERVICE_APP_EXAMPLES_ENABLED=true` 时，会在库中已存在已发布 Agent 的前提下安装游戏玩家、购物消费、创作者与出行服务四个不可变服务应用示例；没有已发布 Agent 时该 seed 幂等返回 0，不伪造 Agent。也可在发布 Agent 后手动补跑：
 
@@ -134,6 +209,31 @@ docker compose --env-file deploy/production/.env -f deploy/production/compose.ya
 - 生产拓扑只提供明文 HTTP，不生成也不挂载任何证书：Web 默认绑定 `127.0.0.1:8080`，由宿主机或已有入口代理（Nginx、Caddy、云负载均衡等）终止 TLS，容器本身不参与证书管理。确认网络访问控制后再设置 `NEXUSDESK_BIND`。这一条与体验模式不同——体验模式为方便局域网访问自带自签证书，生产请始终用受信任的证书对外服务。
 - 生产不自动注入身份。全新部署使用 admin / nexusdesk 登录并首次改密；已有管理员不会被覆盖。服务令牌可通过登录页折叠入口使用，角色 Token 必须不同。企业 SSO 在开放平台配置。
 - 模型、业务 API 域名必须列入相应白名单。API 与 Worker 读取相同的 .env，`AGENT_EMBEDDED_WORKER=false`。
+- 运行时护栏（compose 已内置，可覆盖不删除）：每个容器都做日志轮转（json-file，10 MB × 3 个文件，`NEXUSDESK_LOG_MAX_SIZE` / `NEXUSDESK_LOG_MAX_FILES`），有内存、CPU、进程数上限（`NEXUSDESK_API_MEM_LIMIT`、`NEXUSDESK_WORKER_MEM_LIMIT`、`NEXUSDESK_RUNTIME_WORKER_MEM_LIMIT` 等，见 `.env.example`）。这些是防爆护栏，不是容量规划依据：扩容前请按上面的连接预算重新核算后覆盖。
+- `init: true` 让 tini 充当 PID 1，迁移与 seed 派生的子进程会被回收，SIGTERM 也能在 `stop_grace_period` 内送达；后端容器 `cap_drop: ALL`（本来就以 uid 10001 的非 root 用户运行，无需任何 capability），全部容器带 `no-new-privileges`。Web 容器保留默认 capability（nginx master 需要切到 nginx 用户）。
+- Web 容器健康检查打 nginx 自己的 `/healthz`，不依赖 API 就绪；`docker compose up -d --wait` 因此会等 Web 真正可服务。nginx 通过 Docker 内置 DNS（`127.0.0.11`，`valid=10s`）逐请求解析 `api`，API 容器重建后不会继续把流量打到旧地址。
+
+### 单机内置中间件（--bundled）
+
+默认生产拓扑复用外部中间件。需要在一台机器上连中间件一起起来时，用 bundled overlay：它在基础 compose 之上追加 PostgreSQL 17（pgvector）、Milvus standalone（内嵌 etcd、本地存储）与 MinIO，并把连接串以服务名注入所有后端容器。默认拓扑完全不受影响，连接串也不写回 `.env`。
+
+```sh
+# .env 里补上 POSTGRES_PASSWORD / MINIO_ROOT_USER / MINIO_ROOT_PASSWORD
+sh scripts/deploy-production.sh --bundled --ref v0.3.0
+# 或使用已发布镜像，不在服务器构建
+sh scripts/deploy-production.sh --bundled --ref v0.3.0 --pull
+```
+
+Windows 对应 `.\nexusdesk.ps1 deploy -Bundled`。
+
+要求与行为：
+
+- `.env` 必须设置 `POSTGRES_PASSWORD`、`MINIO_ROOT_USER`、`MINIO_ROOT_PASSWORD`；外置那组 `AGENT_DATABASE_URL` / Milvus / S3 配置可以保留不动，bundled 模式会覆盖它们，占位符检查也会跳过这几项。
+- 密码请用 URL 安全字符：`POSTGRES_PASSWORD` 会拼进 `AGENT_DATABASE_URL`，`MINIO_ROOT_PASSWORD` 会拼进 `mc` 的连接 URL；含特殊字符时必须百分号编码。
+- 数据落在三个具名卷（项目名前缀）：`postgres_data`、`milvus_data`、`minio_data`。备份用 `docker compose ... exec postgres pg_dump ...` 与卷归档，`master.key` 仍然单独备份。
+- 中间件不发布宿主机端口，只在 compose 网络内可达；首次部署会拉取 pgvector / Milvus / MinIO 镜像，内网可用 `POSTGRES_IMAGE`、`MILVUS_IMAGE`、`MINIO_IMAGE` 换源。
+- 顺序由脚本保证：先等中间件健康并创建知识库桶，再停应用容器、跑一次 migrate、最后起应用。手动 `docker compose ... up -d` 时，overlay 给 migrate 加的 `depends_on` 条件保证同样的顺序。
+- **它不是高可用或备份方案**：每个数据存储只有一份，主机故障即整体不可用；容量、备份与恢复要自己评估。正式生产仍建议外置中间件。
 
 ### 主密钥与已有数据
 
@@ -151,7 +251,7 @@ docker compose --env-file deploy/production/.env -f deploy/production/compose.ya
 
 ### 升级、扩容与排障
 
-升级前备份数据库与密钥，再执行 `sh nexusdesk deploy`。该命令有应用停机窗口，当前不提供滚动升级或自动数据库回滚。旧镜像不能代替数据库备份。可使用 `NEXUSDESK_VERSION` 标记镜像版本；正式发布建议固定并验证基础镜像 digest。
+升级前备份数据库与密钥，再执行 `sh scripts/deploy-production.sh --ref <新版本 tag>`。该命令有应用停机窗口，当前不提供滚动升级或自动数据库回滚。旧镜像不能代替数据库备份。可使用 `NEXUSDESK_VERSION` 标记镜像版本；正式发布建议固定并验证基础镜像 digest。
 
 ```sh
 docker compose --env-file deploy/production/.env -f deploy/production/compose.yaml ps
@@ -160,7 +260,7 @@ docker compose --env-file deploy/production/.env -f deploy/production/compose.ya
 docker compose --env-file deploy/production/.env -f deploy/production/compose.yaml up -d --scale runtime-worker=2 --scale knowledge-worker=2 --scale memory-worker=2
 ```
 
-API 就绪检查为 `/api/v1/ready`；它不代表模型调用一定成功。Worker 暂无独立 HTTP 健康接口，需结合容器日志、租约与任务进度判断。Nginx 已关闭流式缓冲，代理读超时为 650 秒；代理允许 100 MB，请求仍受后端上传限制约束。
+API 就绪检查为 `/api/v1/ready`；它不代表模型调用一定成功。Web 容器健康检查打 nginx 自己的 `/healthz`，与 API 解耦。Worker 暂无独立 HTTP 健康接口，需结合容器日志、租约与任务进度判断。Nginx 已关闭流式缓冲、代理读超时为 650 秒，并对 `/api/` 与 `/openapi/` 关闭 gzip（避免流式响应被压缩缓冲）；代理允许 100 MB，请求仍受后端上传限制约束。
 
 PostgreSQL 的连接预算应覆盖 API 和每个 Worker 的独立连接池。Milvus 内部推理/索引所需资源另行评估；生产 Compose 是部署拓扑，不等于高可用、SSO、监控、备份恢复等生产验收全部完成。
 
@@ -168,7 +268,7 @@ PostgreSQL 的连接预算应覆盖 API 和每个 Worker 的独立连接池。Mi
 
 服务应用连接需要一个真实可访问的上游。仓库自带一个演示服务 `backend/examples/mock_business`，暴露 25 个业务接口（订单、工单、客户、账单等）与 15 个业务对象夹具，响应体统一为 `{code,message,data}`，并支持故障注入，用于验证超时、5xx 与降级路径。
 
-**三套 Compose（根目录 `compose.yaml`、体验模式、生产拓扑）都包含该服务，且默认启动。** 不需要它时用显式服务名启动其余部分：
+**三套 Compose（根目录 `compose.yaml`、体验模式、生产拓扑）都包含该服务。** 根目录与体验模式默认启动；生产拓扑默认不启动（见下文），需要时用 `--profile demo` 显式拉起。不需要它时用显式服务名启动其余部分：
 
 ```sh
 # 体验模式只要应用和数据库
@@ -179,9 +279,16 @@ docker compose up -d postgres
 
 体验模式直接 `up -d` 即可，服务在 Compose 网络内的地址是 `http://mock-business:8010`，宿主机调试用 `http://127.0.0.1:8010`（仅绑定回环，可用 `NEXUSDESK_MOCK_PORT` 改端口）。
 
-生产拓扑同样默认随 `sh nexusdesk deploy` 启动，不发布宿主机端口，只允许同网络的 `api` 访问。`.env.example` 已把 `mock-business` 放进 `AGENT_TOOL_ALLOWED_HOSTS` 并打开 `AGENT_TOOL_ALLOW_PRIVATE_NETWORKS`（该服务解析到私网 172.x 地址，两个都要），从模板复制的 `.env` 开箱可连通。
+生产拓扑把它放在 `demo` profile 之后，`sh nexusdesk deploy` 默认不启动它——一个不校验调用方、还能被注入 5xx 的上游不该默认跑在生产。需要演示验证时显式拉起：
 
-**上线前必须清理**：这个服务不校验调用方，还能被外部触发注入 5xx，留在生产环境等于人为开了一个故障入口。接入真实业务系统后，从 `deploy/production/compose.yaml` 删除 `mock-business` 服务，并去掉 `.env` 里的 `mock-business` 白名单项与 `AGENT_TOOL_ALLOW_PRIVATE_NETWORKS`。
+```sh
+docker compose --env-file deploy/production/.env -f deploy/production/compose.yaml \
+  --profile demo up -d mock-business
+```
+
+它不发布宿主机端口，只允许同网络的 `api` 访问。`.env.example` 仍把 `mock-business` 放进 `AGENT_TOOL_ALLOWED_HOSTS` 并打开 `AGENT_TOOL_ALLOW_PRIVATE_NETWORKS`（该服务解析到私网 172.x 地址，两个都要），但只在启用该服务时才需要；接入真实业务系统后一并去掉这两项即可。
+
+**启用即需清理**：这个服务不校验调用方，还能被外部触发注入 5xx，留在生产环境等于人为开了一个故障入口。演示结束后执行 `docker compose ... --profile demo stop mock-business`，并去掉 `.env` 里的 `mock-business` 白名单项与 `AGENT_TOOL_ALLOW_PRIVATE_NETWORKS`。部署脚本每次都会 `docker compose stop` 停掉全部服务（包括此前用 `--profile demo` 起的 mock-business），随后只重启六个常驻服务，因此它不会在下次部署中自行复活。
 
 镜像：
 
@@ -248,9 +355,11 @@ HNSW 索引随列级联删除，无需单独处理。清理完成后设 `POSTGRE
 
 ## 自动部署（GitHub Actions CI/CD）
 
-`.github/workflows/deploy.yml` 在 main 分支 CI 通过后（或手动触发）自动部署 quickstart 单容器拓扑：Actions 构建 `quickstart` 镜像推送到 GHCR（`ghcr.io/<owner>/nexusdesk-quickstart:<commit-sha>`），再 SSH 登录服务器执行 `docker compose pull && up -d --wait`。容器引导自动执行数据库迁移，健康检查未通过则部署失败。只修改文档、CI 或测试时不会构建和部署新镜像；手工触发始终执行完整部署。
+`.github/workflows/deploy.yml` 在 main 分支 CI 通过后（或手动触发）自动部署 quickstart 单容器拓扑：Actions 构建 `quickstart` 镜像推送到 GHCR（`ghcr.io/<owner>/nexusdesk-quickstart:<12 位 sha>`），再 SSH 登录服务器执行 `docker compose pull && up -d --wait`。容器引导自动执行数据库迁移，健康检查未通过则部署失败。只修改文档、CI 或测试时不会构建和部署新镜像；手工触发始终执行完整部署。
 
-配置 Docker Hub 凭据后，部署前会先用 `buildx imagetools create` 把同一镜像直传到 Docker Hub（`docker.io/<namespace>/nexusdesk-quickstart`），并优先从 Docker Hub 拉取；这样可避开部分服务器访问 GHCR 过慢的问题。同步或登录失败会直接回退 GHCR；Docker Hub 拉取超时也会在服务器上自动切换到使用临时 `GITHUB_TOKEN` 鉴权的 GHCR。若命名空间与登录账号不同（例如目标是组织），另外设仓库变量 `DOCKERHUB_NAMESPACE`，默认取 `DOCKERHUB_USERNAME`。
+同一次构建还会把生产用的 `nexusdesk-backend` 与 `nexusdesk-web` 镜像按同一个 SHA 标签推到注册表，但这套工作流**不会部署生产**——生产部署仍由人工执行（见上文“镜像与网络”）。
+
+配置 Docker Hub 凭据后，部署前会先用 `buildx imagetools create` 把同一镜像直传到 Docker Hub（`docker.io/<namespace>/nexusdesk-quickstart`），并优先从 Docker Hub 拉取；这样可避开部分服务器访问 GHCR 过慢的问题。同步或登录失败会直接回退 GHCR；Docker Hub 拉取超时也会在服务器上自动切换到使用临时 `GITHUB_TOKEN` 鉴权的 GHCR。若命名空间与登录账号不同（例如目标是组织），另外设仓库变量 `DOCKERHUB_NAMESPACE`，官方仓库默认使用 `groundedcore`，其他仓库默认取 `DOCKERHUB_USERNAME`。
 
 
 自动部署会顺带把访问地址交给证书：`NEXUSDESK_TLS_HOSTS` 默认取 `DEPLOY_HOST`，也就是服务器实际被访问的那个地址；两者不一致时，用仓库变量 `NEXUSDESK_TLS_HOSTS` 覆盖（多个地址用英文逗号分隔）。少了这一步，证书只覆盖回环地址，用公网地址访问时浏览器会提示名称不匹配——注意这和"证书不受信任"是两条不同的警告，导入 `ca.crt` 只能消除后者。
@@ -297,19 +406,34 @@ postgres 镜像仍从 Docker Hub 拉取；服务器访问 Docker Hub 受限时�
 
 ## 镜像与网络
 
-预构建的 quickstart 镜像发布在两个注册表，内容完全一致（同一个 index，连 attestation 一并复制）：
+CD 工作流先将镜像发布到 GHCR，配置 Docker Hub 凭据后再同步。测试部署和生产镜像使用 12 位提交 SHA 固定版本；单容器体验同时发布 `<SHA>-standalone` 和默认拉取的 `latest`。
 
-| 注册表 | 地址 | 特点 |
+| 目标 | 镜像名 | 用途 |
 | --- | --- | --- |
-| GHCR | `ghcr.io/<owner>/nexusdesk-quickstart` | 首次发布默认私有；CI 使用临时 token 拉取，也可在 Packages 中手动设为公开 |
-| Docker Hub | `docker.io/<namespace>/nexusdesk-quickstart` | 便于搜索和分享，但匿名拉取**有限速**（按 IP 计），共用出口 IP 时可能撞上限 |
+| `quickstart` | `nexusdesk-quickstart:<SHA>` | 测试服务器，由 Compose 启动依赖 |
+| `demo-standalone` | `nexusdesk-quickstart:<SHA>-standalone` | 单容器体验，通过验证的 integration 构建同步更新 `latest` |
+| `backend` | `nexusdesk-backend` | 生产拓扑的 API 与各 Worker |
+| `web` | `nexusdesk-web` | 生产拓扑的 Nginx + 前端 |
 
-只有 `quickstart` 目标发布。生产用的 `backend` / `web` 目标不推送到任何注册表，由使用者在本地构建。标签包含每个提交的 40 位 commit-sha，以及跟随最新构建的 `latest`。
+注册表有两个：`ghcr.io/<owner>/<镜像名>`（首次发布默认私有；CI 使用临时 token 拉取，也可在 Packages 中手动设为公开）与 `docker.io/<namespace>/<镜像名>`（便于搜索和分享，但匿名拉取**有限速**，按 IP 计）。Docker Hub 凭据缺失或同步失败时 CD 自动回退 GHCR。生产服务器从 GHCR 拉私有包时需要 `docker login ghcr.io`（带 `read:packages` 的 PAT）；把包设为公开或改用 Docker Hub 镜像可免登录。
 
-用预构建镜像启动（跳过本地构建前端）：
+因此生产服务器可以不装源码、不跑构建，只保留 compose 文件与 `.env`：
 
 ```sh
-NEXUSDESK_IMAGE_REGISTRY=docker.io/<namespace>/ NEXUSDESK_VERSION=latest \
+# .env 里只需写好 NEXUSDESK_IMAGE_REGISTRY
+sh scripts/deploy-production.sh --ref v0.3.0 --pull
+```
+
+`--ref` 检出发布 tag，并把本次运行的镜像 tag 固定为该提交 SHA 的前 12 位（通过导出 `NEXUSDESK_VERSION` 覆盖 .env 插值，不修改文件）；`--pull` 先 `docker compose pull`，再按健康检查起栈。没有仓库源码时（只拷了 compose 文件与 `.env`），直接在 `.env` 写死 `NEXUSDESK_VERSION=<12 位 sha>`，再执行 `docker compose ... pull && up -d --wait`。
+
+回滚 = `sh scripts/deploy-production.sh --ref <上一个 tag> --pull`（前提是该 SHA 的镜像已由一次成功的 CI 构建发布过）。数据库迁移仍不支持自动回滚，恢复要用备份。本地构建路径不受影响——不设 `NEXUSDESK_IMAGE_REGISTRY` 时镜像名回到 `nexusdesk-backend:local` / `nexusdesk-web:local`。
+
+镜像来源：`main` 上发布提交（release 合并提交）的 CI 成功后构建并发布版本镜像；`integration` 的 CI 成功时同样发布（供测试服务器与回滚验证）。生产部署本身仍需人工执行，工作流不会自动部署生产。
+
+用预构建镜像启动 quickstart（跳过本地构建前端）：
+
+```sh
+NEXUSDESK_IMAGE_REGISTRY=docker.io/<namespace>/ NEXUSDESK_VERSION=<12 位 sha> \
   docker compose -f deploy/quickstart/compose.yaml up -d
 ```
 
@@ -319,8 +443,10 @@ NEXUSDESK_IMAGE_REGISTRY=docker.io/<namespace>/ NEXUSDESK_VERSION=latest \
 
 ```sh
 curl -fsSLo compose.yaml https://raw.githubusercontent.com/<owner>/nexusdesk/main/deploy/quickstart/compose.yaml
-NEXUSDESK_IMAGE_REGISTRY=docker.io/<namespace>/ NEXUSDESK_VERSION=latest docker compose -f compose.yaml up -d
+NEXUSDESK_IMAGE_REGISTRY=docker.io/<namespace>/ NEXUSDESK_VERSION=<12 位 sha> docker compose -f compose.yaml up -d
 ```
+
+Compose Quickstart 使用不带后缀的提交 SHA 标签。生产使用 `nexusdesk-backend` 和 `nexusdesk-web` 的同一 SHA 标签，或使用正式部署包固定的 Digest。
 
 **排查提示**：compose 未声明 `pull_policy`，按 [Compose 规范](https://docs.docker.com/reference/compose-file/build/)的规则**先尝试拉取，拉不到才回退构建**。所以拉取一旦失败（标签写错、网络不通、撞限速），它会转去构建，而 `build.context`（`../..`）在单独取用的 compose 文件旁并不存在，最终报的是**构建上下文找不到**——看着像 compose 文件坏了，实际是拉取阶段就失败了。先用 `docker compose pull` 单独确认拉取是否通过，再判断问题出在哪一段。
 
