@@ -112,6 +112,8 @@ AGENT_CODEX_PATH_ENV=/opt/nexusdesk/codex/node/bin:/opt/nexusdesk/codex/bin:/usr
 cp deploy/production/.env.example deploy/production/.env
 # 编辑 .env，替换数据库、角色 Token 等占位符，模型可在启动后通过界面配置
 sh scripts/deploy-production.sh --ref v0.3.0
+# 或从注册表拉取已发布镜像，不在服务器上构建（.env 里设置 NEXUSDESK_IMAGE_REGISTRY）
+# sh scripts/deploy-production.sh --ref v0.3.0 --pull
 ```
 
 Linux 上一条命令完成“拉取指定发布版本 + 校验 + 构建 + 迁移 + 起栈”：`--ref` 会先 `git fetch origin --tags --prune` 再检出该 tag/分支（要求工作区干净，生产不要跟 `integration`）；不带 `--ref` 时按当前检出的代码部署。其他选项：`--pull` 拉取镜像而不构建（需在 `.env` 设置 `NEXUSDESK_IMAGE_REGISTRY` 与 `NEXUSDESK_VERSION`）、`--no-build` 复用本机已有镜像、`--check` 只校验配置不部署。
@@ -262,7 +264,9 @@ HNSW 索引随列级联删除，无需单独处理。清理完成后设 `POSTGRE
 
 ## 自动部署（GitHub Actions CI/CD）
 
-`.github/workflows/deploy.yml` 在 main 分支 CI 通过后（或手动触发）自动部署 quickstart 单容器拓扑：Actions 构建 `quickstart` 镜像推送到 GHCR（`ghcr.io/<owner>/nexusdesk-quickstart:<commit-sha>`），再 SSH 登录服务器执行 `docker compose pull && up -d --wait`。容器引导自动执行数据库迁移，健康检查未通过则部署失败。只修改文档、CI 或测试时不会构建和部署新镜像；手工触发始终执行完整部署。
+`.github/workflows/deploy.yml` 在 main 分支 CI 通过后（或手动触发）自动部署 quickstart 单容器拓扑：Actions 构建 `quickstart` 镜像推送到 GHCR（`ghcr.io/<owner>/nexusdesk-quickstart:<12 位 sha>`），再 SSH 登录服务器执行 `docker compose pull && up -d --wait`。容器引导自动执行数据库迁移，健康检查未通过则部署失败。只修改文档、CI 或测试时不会构建和部署新镜像；手工触发始终执行完整部署。
+
+同一次构建还会把生产用的 `nexusdesk-backend` 与 `nexusdesk-web` 镜像按同一个 SHA 标签推到注册表，但这套工作流**不会部署生产**——生产部署仍由人工执行（见上文“镜像与网络”）。
 
 配置 Docker Hub 凭据后，部署前会先用 `buildx imagetools create` 把同一镜像直传到 Docker Hub（`docker.io/<namespace>/nexusdesk-quickstart`），并优先从 Docker Hub 拉取；这样可避开部分服务器访问 GHCR 过慢的问题。同步或登录失败会直接回退 GHCR；Docker Hub 拉取超时也会在服务器上自动切换到使用临时 `GITHUB_TOKEN` 鉴权的 GHCR。若命名空间与登录账号不同（例如目标是组织），另外设仓库变量 `DOCKERHUB_NAMESPACE`，默认取 `DOCKERHUB_USERNAME`。
 
@@ -311,19 +315,33 @@ postgres 镜像仍从 Docker Hub 拉取；服务器访问 Docker Hub 受限时�
 
 ## 镜像与网络
 
-预构建的 quickstart 镜像发布在两个注册表，内容完全一致（同一个 index，连 attestation 一并复制）：
+CD 工作流把三个 Dockerfile 目标都发布到两个注册表，内容一致（同一个 index，attestation 一并复制），标签统一为提交 SHA 的前 12 位，**不发布 `latest`**：
 
-| 注册表 | 地址 | 特点 |
+| 目标 | 镜像名 | 用途 |
 | --- | --- | --- |
-| GHCR | `ghcr.io/<owner>/nexusdesk-quickstart` | 首次发布默认私有；CI 使用临时 token 拉取，也可在 Packages 中手动设为公开 |
-| Docker Hub | `docker.io/<namespace>/nexusdesk-quickstart` | 便于搜索和分享，但匿名拉取**有限速**（按 IP 计），共用出口 IP 时可能撞上限 |
+| `quickstart` | `nexusdesk-quickstart` | 测试服务器 / 体验拓扑（单容器） |
+| `backend` | `nexusdesk-backend` | 生产拓扑的 API 与各 Worker |
+| `web` | `nexusdesk-web` | 生产拓扑的 Nginx + 前端 |
 
-只有 `quickstart` 目标发布。生产用的 `backend` / `web` 目标不推送到任何注册表，由使用者在本地构建。标签包含每个提交的 40 位 commit-sha，以及跟随最新构建的 `latest`。
+注册表有两个：`ghcr.io/<owner>/<镜像名>`（首次发布默认私有；CI 使用临时 token 拉取，也可在 Packages 中手动设为公开）与 `docker.io/<namespace>/<镜像名>`（便于搜索和分享，但匿名拉取**有限速**，按 IP 计）。Docker Hub 凭据缺失或同步失败时 CD 自动回退 GHCR。生产服务器从 GHCR 拉私有包时需要 `docker login ghcr.io`（带 `read:packages` 的 PAT）；把包设为公开或改用 Docker Hub 镜像可免登录。
 
-用预构建镜像启动（跳过本地构建前端）：
+因此生产服务器可以不装源码、不跑构建，只保留 compose 文件与 `.env`：
 
 ```sh
-NEXUSDESK_IMAGE_REGISTRY=docker.io/<namespace>/ NEXUSDESK_VERSION=latest \
+# .env 里只需写好 NEXUSDESK_IMAGE_REGISTRY
+sh scripts/deploy-production.sh --ref v0.3.0 --pull
+```
+
+`--ref` 检出发布 tag，并把本次运行的镜像 tag 固定为该提交 SHA 的前 12 位（通过导出 `NEXUSDESK_VERSION` 覆盖 .env 插值，不修改文件）；`--pull` 先 `docker compose pull`，再按健康检查起栈。没有仓库源码时（只拷了 compose 文件与 `.env`），直接在 `.env` 写死 `NEXUSDESK_VERSION=<12 位 sha>`，再执行 `docker compose ... pull && up -d --wait`。
+
+回滚 = `sh scripts/deploy-production.sh --ref <上一个 tag> --pull`（前提是该 SHA 的镜像已由一次成功的 CI 构建发布过）。数据库迁移仍不支持自动回滚，恢复要用备份。本地构建路径不受影响——不设 `NEXUSDESK_IMAGE_REGISTRY` 时镜像名回到 `nexusdesk-backend:local` / `nexusdesk-web:local`。
+
+镜像来源：`main` 上发布提交（release 合并提交）的 CI 成功后构建并发布三个镜像；`integration` 的 CI 成功时同样发布（供测试服务器与回滚验证）。生产部署本身仍需人工执行，工作流不会自动部署生产。
+
+用预构建镜像启动 quickstart（跳过本地构建前端）：
+
+```sh
+NEXUSDESK_IMAGE_REGISTRY=docker.io/<namespace>/ NEXUSDESK_VERSION=<12 位 sha> \
   docker compose -f deploy/quickstart/compose.yaml up -d
 ```
 
@@ -333,8 +351,10 @@ NEXUSDESK_IMAGE_REGISTRY=docker.io/<namespace>/ NEXUSDESK_VERSION=latest \
 
 ```sh
 curl -fsSLo compose.yaml https://raw.githubusercontent.com/<owner>/nexusdesk/main/deploy/quickstart/compose.yaml
-NEXUSDESK_IMAGE_REGISTRY=docker.io/<namespace>/ NEXUSDESK_VERSION=latest docker compose -f compose.yaml up -d
+NEXUSDESK_IMAGE_REGISTRY=docker.io/<namespace>/ NEXUSDESK_VERSION=<12 位 sha> docker compose -f compose.yaml up -d
 ```
+
+标签没有 `latest`，先在注册表的 Packages/Tags 页面选一个提交 SHA 标签；生产同理，用 `nexusdesk-backend` / `nexusdesk-web` 的同 SHA 标签。
 
 **排查提示**：compose 未声明 `pull_policy`，按 [Compose 规范](https://docs.docker.com/reference/compose-file/build/)的规则**先尝试拉取，拉不到才回退构建**。所以拉取一旦失败（标签写错、网络不通、撞限速），它会转去构建，而 `build.context`（`../..`）在单独取用的 compose 文件旁并不存在，最终报的是**构建上下文找不到**——看着像 compose 文件坏了，实际是拉取阶段就失败了。先用 `docker compose pull` 单独确认拉取是否通过，再判断问题出在哪一段。
 

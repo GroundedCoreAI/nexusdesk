@@ -4,11 +4,15 @@ name: CD (test deploy)
 #
 # Branch-management spec V2 (.agents/skills/groundedcoreai-dev-workflow/
 # references/workflow-spec-v2.md), §5.2/§5.3/§5.4:
-#   - Triggers ONLY when the CI workflow completes for a PUSH to `integration`
+#   - Deploys ONLY when the CI workflow completes for a PUSH to `integration`
 #     with conclusion `success` (workflow_run). PR checks, failed/cancelled
 #     runs and other branches never deploy.
+#   - A successful push to `main` (the release merge commit) also builds and
+#     publishes the images under its commit-SHA tag, but NEVER deploys. That
+#     is artifact creation, not deployment: production pulls these images and
+#     is still released manually.
 #   - Deploys the exact commit SHA the upstream CI verified — never the moving
-#     tip of `integration`; `latest` is never used as an image tag.
+#     tip; `latest` is never used as an image tag.
 #   - No manual approval, no git tags, no GitHub Releases.
 #   - `main` updates, release tags and GitHub Releases never deploy anything.
 #
@@ -19,11 +23,22 @@ name: CD (test deploy)
 #   - Only the deploy job (GitHub Environment `testing`) sees the SSH secrets;
 #     configure DEPLOY_HOST / DEPLOY_PORT / DEPLOY_USER / DEPLOY_SSH_KEY as
 #     secrets of the `testing` environment (no required reviewers).
+#
+# Published images (all built from the CI-verified commit, tagged with the
+# first 12 characters of that SHA; `latest` is never published):
+#   - nexusdesk-quickstart  the single-container test-server topology
+#   - nexusdesk-backend     deploy/production/compose.yaml backend target
+#   - nexusdesk-web         deploy/production/compose.yaml web target
+# The production images are never deployed by this workflow (production
+# deployment stays manual), but publishing them lets a production host pull
+# immutable images and roll back by tag instead of building from source.
 on:
   workflow_run:
     workflows: [CI]
     types: [completed]
-    branches: [integration]
+    # `main` pushes publish release artifacts only; `integration` pushes also
+    # deploy them to the test server (guarded below).
+    branches: [integration, main]
   # Manual redeploy of a historical integration commit (spec V2 §5.3: keep the
   # ability to redeploy previously verified versions).
   workflow_dispatch:
@@ -53,6 +68,7 @@ jobs:
       WR_HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
       WR_HTML_URL: ${{ github.event.workflow_run.html_url }}
     outputs:
+      should_build: ${{ steps.check.outputs.should_build }}
       should_deploy: ${{ steps.check.outputs.should_deploy }}
       commit_sha: ${{ steps.check.outputs.commit_sha }}
       image_tag: ${{ steps.check.outputs.image_tag }}
@@ -63,30 +79,49 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          echo "should_build=false" >> "$GITHUB_OUTPUT"
           echo "should_deploy=false" >> "$GITHUB_OUTPUT"
           echo "upstream_run_url=${WR_HTML_URL:-manual}" >> "$GITHUB_OUTPUT"
 
           if [ "${{ github.event_name }}" = "workflow_run" ]; then
-            # Deploy only when the upstream CI run was a push to `integration`
-            # that concluded successfully. Anything else (PR checks, failures,
-            # cancellations, other branches) must not deploy.
-            if [ "${WR_EVENT}" != "push" ] || [ "${WR_BRANCH}" != "integration" ]; then
-              echo "::notice::Upstream run is not a push to integration (event=${WR_EVENT}, branch=${WR_BRANCH}); skipping deploy."
+            # Build artifacts only when the upstream CI run was a push (not PR
+            # checks) that concluded successfully. Anything else (failures,
+            # cancellations, pull_request runs) must neither build nor deploy.
+            if [ "${WR_EVENT}" != "push" ] || [ "${WR_CONCLUSION}" != "success" ]; then
+              echo "::notice::Upstream run is not a successful push (event=${WR_EVENT}, conclusion=${WR_CONCLUSION}); skipping."
               exit 0
             fi
-            if [ "${WR_CONCLUSION}" != "success" ]; then
-              echo "::notice::Upstream CI conclusion is '${WR_CONCLUSION}'; skipping deploy."
-              exit 0
-            fi
+            case "${WR_BRANCH}" in
+              integration)
+                # Daily integration: publish artifacts and deploy to the test
+                # server.
+                SHOULD_DEPLOY=true
+                echo "should_deploy=true" >> "$GITHUB_OUTPUT"
+                ;;
+              main)
+                # Release line: publish immutable artifacts for production to
+                # pull, but never deploy (spec V2 §5.2).
+                SHOULD_DEPLOY=false
+                ;;
+              *)
+                echo "::notice::Upstream branch '${WR_BRANCH}' is not integration or main; skipping."
+                exit 0
+                ;;
+            esac
             SHA="${WR_HEAD_SHA}"
           else
+            # Manual dispatch: build and deploy a commit already merged into
+            # integration (verified against the integration tip below).
             SHA="${{ inputs.commit_sha }}"
+            echo "should_deploy=true" >> "$GITHUB_OUTPUT"
           fi
 
-          # Only immutable commit SHAs may be deployed; branch names and
-          # mutable tags such as `latest` are rejected.
+          echo "should_build=true" >> "$GITHUB_OUTPUT"
+
+          # Only immutable commit SHAs may be built or deployed; branch names
+          # and mutable tags such as `latest` are rejected.
           if ! [[ "${SHA}" =~ ^[0-9a-f]{40}$ ]]; then
-            echo "::error::Ref '${SHA}' is not a full 40-char commit SHA. Refusing to deploy."
+            echo "::error::Ref '${SHA}' is not a full 40-char commit SHA. Refusing to build or deploy."
             exit 1
           fi
 
@@ -101,15 +136,19 @@ jobs:
           fi
 
           IMAGE_TAG="$(echo "${SHA}" | cut -c1-12)"
-          echo "Deploying commit ${SHA} (image tag ${IMAGE_TAG})"
-          echo "should_deploy=true" >> "$GITHUB_OUTPUT"
+          if [ "${{ github.event_name }}" = "workflow_run" ]; then
+            echo "Building ${SHA} (image tag ${IMAGE_TAG}); deploy=${SHOULD_DEPLOY}"
+          else
+            echo "Deploying commit ${SHA} (image tag ${IMAGE_TAG})"
+          fi
           echo "commit_sha=${SHA}" >> "$GITHUB_OUTPUT"
           echo "image_tag=${IMAGE_TAG}" >> "$GITHUB_OUTPUT"
 
   build:
-    name: Build and push image
+    name: Build and push images
     needs: guard
-    if: needs.guard.outputs.should_deploy == 'true'
+    # Builds for both branches; only integration goes on to deploy.
+    if: needs.guard.outputs.should_build == 'true'
     runs-on: ubuntu-latest
     # Credential isolation: this job must NOT receive SSH/deploy secrets.
     env:
@@ -156,6 +195,33 @@ jobs:
           cache-from: type=gha,scope=quickstart
           cache-to: type=gha,mode=max,scope=quickstart
 
+      # The production topology runs the backend image split from the web
+      # image (deploy/production/compose.yaml). Publishing both under the same
+      # immutable commit-SHA tag lets a production host pull instead of
+      # building from source, and gives it a tag to roll back to.
+      - name: Build and push backend image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          target: backend
+          push: true
+          tags: |
+            ghcr.io/${{ steps.ghcr.outputs.ghcr_namespace }}/nexusdesk-backend:${{ env.IMAGE_TAG }}
+          cache-from: type=gha,scope=backend
+          cache-to: type=gha,mode=max,scope=backend
+
+      - name: Build and push web image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          target: web
+          push: true
+          tags: |
+            ghcr.io/${{ steps.ghcr.outputs.ghcr_namespace }}/nexusdesk-web:${{ env.IMAGE_TAG }}
+          # Reuses the frontend-build layers of the quickstart scope.
+          cache-from: type=gha,scope=quickstart
+          cache-to: type=gha,mode=max,scope=web
+
       - name: Login to Docker Hub
         id: dockerhub
         if: ${{ vars.DOCKERHUB_USERNAME != '' }}
@@ -165,15 +231,19 @@ jobs:
           username: ${{ vars.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
 
-      - name: Mirror image to Docker Hub
+      - name: Mirror images to Docker Hub
         id: mirror
         if: ${{ steps.dockerhub.outcome == 'success' }}
         continue-on-error: true
         # Registry-to-registry copy preserves the manifest and layer digests.
+        # Mirrors all three published images, not just the quickstart one.
         run: |
-          docker buildx imagetools create \
-            -t "${DOCKERHUB_NAMESPACE}/nexusdesk-quickstart:${IMAGE_TAG}" \
-            "ghcr.io/${{ steps.ghcr.outputs.ghcr_namespace }}/nexusdesk-quickstart:${IMAGE_TAG}"
+          set -euo pipefail
+          for image in nexusdesk-quickstart nexusdesk-backend nexusdesk-web; do
+            docker buildx imagetools create \
+              -t "${DOCKERHUB_NAMESPACE}/${image}:${IMAGE_TAG}" \
+              "ghcr.io/${{ steps.ghcr.outputs.ghcr_namespace }}/${image}:${IMAGE_TAG}"
+          done
 
       - name: Select deployment registry
         id: registry

@@ -118,7 +118,12 @@ if [ -n "$REF" ]; then
   info "Fetching origin (tags and prune) for $REF"
   git -C "$ROOT" fetch origin --tags --prune || die "git fetch failed; check the remote and credentials."
   git -C "$ROOT" checkout --quiet "$REF" || die "Cannot check out $REF; use a release tag or branch that exists on origin."
-  info "Deploying $(git -C "$ROOT" rev-parse --short HEAD) ($REF)"
+  SHA_SHORT=$(git -C "$ROOT" rev-parse HEAD | cut -c1-12)
+  # Pin the image tag to the release commit for this run, so a pulled image
+  # and the checked-out compose file always belong to the same commit. This
+  # overrides NEXUSDESK_VERSION from the env file for this invocation only.
+  export NEXUSDESK_VERSION="$SHA_SHORT"
+  info "Deploying $(git -C "$ROOT" rev-parse --short HEAD) ($REF), image tag $SHA_SHORT"
 fi
 
 # 2. Refuse unresolved template placeholders. Only assignment lines count, so
@@ -140,8 +145,15 @@ fi
 
 # 4. Build or pull images.
 if [ "$PULL" -eq 1 ]; then
+  # Shell environment wins over the env file, so `--ref` (which exports a SHA
+  # NEXUSDESK_VERSION) satisfies the checks below without editing .env.
+  REGISTRY_VALUE="${NEXUSDESK_IMAGE_REGISTRY:-$(sed -n 's/^NEXUSDESK_IMAGE_REGISTRY=\(.*\)$/\1/p' "$ENV_FILE" | tail -n 1)}"
+  VERSION_VALUE="${NEXUSDESK_VERSION:-$(sed -n 's/^NEXUSDESK_VERSION=\(.*\)$/\1/p' "$ENV_FILE" | tail -n 1)}"
+  [ -n "$REGISTRY_VALUE" ] || die "--pull needs NEXUSDESK_IMAGE_REGISTRY in $ENV_FILE (see deploy/production/.env.example)."
+  [ -n "$VERSION_VALUE" ] && [ "$VERSION_VALUE" != "local" ] \
+    || die "--pull needs a published image tag: pass --ref or set NEXUSDESK_VERSION in $ENV_FILE."
   info "Pulling images"
-  dc pull || die "Image pull failed; check NEXUSDESK_IMAGE_REGISTRY/NEXUSDESK_VERSION and registry login."
+  dc pull || die "Image pull failed; check the registry prefix/tag and 'docker login'."
 elif [ "$BUILD" -eq 1 ]; then
   info "Building images"
   dc build || die "Image build failed; the running stack was not touched."

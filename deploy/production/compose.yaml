@@ -10,7 +10,7 @@ x-logging: &default-logging
     max-file: ${NEXUSDESK_LOG_MAX_FILES:-3}
 
 x-backend: &backend
-  image: nexusdesk-backend:${NEXUSDESK_VERSION:-local}
+  image: ${NEXUSDESK_IMAGE_REGISTRY:-}nexusdesk-backend:${NEXUSDESK_VERSION:-local}
   build:
     context: ../..
     target: backend
@@ -147,7 +147,7 @@ services:
       migrate:
         condition: service_completed_successfully
   web:
-    image: nexusdesk-web:${NEXUSDESK_VERSION:-local}
+    image: ${NEXUSDESK_IMAGE_REGISTRY:-}nexusdesk-web:${NEXUSDESK_VERSION:-local}
     build:
       context: ../..
       target: web
