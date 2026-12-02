@@ -501,7 +501,7 @@ def test_docker_hub_mirror_cannot_fail_a_deploy():
     assert "vars.DOCKERHUB_USERNAME" in login["if"]
     assert "secrets." not in login["if"]
 
-    mirror = steps["Mirror image to Docker Hub"]
+    mirror = next(step for step in build["steps"] if step.get("id") == "mirror")
     assert mirror["continue-on-error"] is True
     assert "steps.dockerhub.outcome" in mirror["if"]
 
@@ -568,16 +568,20 @@ def test_deploy_workflow_only_deploys_ci_verified_integration_commits():
     workflow_run = triggers["workflow_run"]
     assert workflow_run["workflows"] == ["CI"]
     assert workflow_run["types"] == ["completed"]
-    assert workflow_run["branches"] == ["integration"]
+    assert set(workflow_run["branches"]) == {"integration", "main"}
     sha_input = triggers["workflow_dispatch"]["inputs"]["commit_sha"]
     assert sha_input["required"] is True
 
-    # The guard job re-validates the upstream run: push event on `integration`
-    # with conclusion success, and resolves an immutable full commit SHA.
+    # The guard accepts successful pushes and distinguishes publication from deployment.
     guard = workflow["jobs"]["guard"]
     guard_run = "\n".join(step.get("run", "") for step in guard["steps"])
     assert '"${WR_EVENT}" != "push"' in guard_run
-    assert '"${WR_BRANCH}" != "integration"' in guard_run
+    integration_case = guard_run.split("integration)", 1)[1].split(";;", 1)[0]
+    main_case = guard_run.split("main)", 1)[1].split(";;", 1)[0]
+    assert 'echo "should_deploy=false"' in guard_run
+    assert 'echo "should_deploy=true"' in integration_case
+    assert 'echo "should_deploy=true"' not in main_case
+    assert 'echo "should_build=true"' in guard_run
     assert '"${WR_CONCLUSION}" != "success"' in guard_run
     assert "^[0-9a-f]{40}$" in guard_run
 
@@ -594,11 +598,12 @@ def test_deploy_workflow_only_deploys_ci_verified_integration_commits():
     deploy = workflow["jobs"]["deploy"]
     # Test-server deploys run without approval on the `testing` Environment.
     assert deploy["environment"] == "testing"
+    assert deploy["if"] == "needs.guard.outputs.should_deploy == 'true'"
+    assert ":latest" not in yaml.dump(deploy)
 
     # Credential isolation: SSH deploy secrets appear only in the deploy job,
     # never in guard/build, and no job creates git tags or GitHub Releases.
     all_steps_dump = yaml.dump({k: v.get("steps", []) for k, v in workflow["jobs"].items()})
-    assert ":latest" not in all_steps_dump
     assert "git tag" not in all_steps_dump
     for job_name in ("guard", "build"):
         job_dump = yaml.dump(workflow["jobs"][job_name])
