@@ -10,14 +10,12 @@ case "${1:-}" in
    echo "Self-signed certificate; import the generated ca.crt as a trusted root to silence the browser warning."
    ;;
  deploy)
-   ENV_FILE="$ROOT/deploy/production/.env"
-   [ -f "$ENV_FILE" ] || { echo "Copy deploy/production/.env.example to .env and configure credentials first." >&2; exit 1; }
-   dc() { docker compose --env-file "$ENV_FILE" -f "$ROOT/deploy/production/compose.yaml" "$@"; }
-   dc build
-   dc stop web api runtime-worker knowledge-worker
-   dc up --no-deps --force-recreate --exit-code-from migrate migrate
-   dc up -d --wait --wait-timeout 180
-   echo "NexusDesk services started. Open the configured web port."
+   # The production sequence (env/config validation, full stop, exactly one
+   # migrate, failure hints, optional --ref checkout) lives in
+   # scripts/deploy-production.sh so both platforms share one implementation.
+   # Extra arguments are forwarded: `sh nexusdesk deploy --ref v0.3.0`.
+   shift
+   exec sh "$ROOT/scripts/deploy-production.sh" "$@"
    ;;
  *) echo "Usage: sh nexusdesk quickstart | deploy" >&2; exit 2 ;;
 esac

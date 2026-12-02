@@ -111,10 +111,14 @@ AGENT_CODEX_PATH_ENV=/opt/nexusdesk/codex/node/bin:/opt/nexusdesk/codex/bin:/usr
 ```sh
 cp deploy/production/.env.example deploy/production/.env
 # 编辑 .env，替换数据库、角色 Token 等占位符，模型可在启动后通过界面配置
-sh nexusdesk deploy
+sh scripts/deploy-production.sh --ref v0.3.0
 ```
 
-PowerShell 使用 `Copy-Item` 复制模板，再执行 `.\nexusdesk.ps1 deploy`。环境变量文件中的特殊字符按 Compose .env 规则引用；数据库 URL 的密码需要 URL 编码。不要把真实 .env、主密钥提交到代码仓库。
+Linux 上一条命令完成“拉取指定发布版本 + 校验 + 构建 + 迁移 + 起栈”：`--ref` 会先 `git fetch origin --tags --prune` 再检出该 tag/分支（要求工作区干净，生产不要跟 `integration`）；不带 `--ref` 时按当前检出的代码部署。其他选项：`--pull` 拉取镜像而不构建（需在 `.env` 设置 `NEXUSDESK_IMAGE_REGISTRY` 与 `NEXUSDESK_VERSION`）、`--no-build` 复用本机已有镜像、`--check` 只校验配置不部署。
+
+脚本在构建前校验 `.env` 存在、没有残留的 `REPLACE_*` 占位符、compose 配置有效；随后停止**全部**服务（含此前漏停的 channel-worker、memory-worker）、只执行一次 migrate、再以健康检查为准启动应用服务；migrate 或健康检查失败时打印恢复与回滚提示并返回非零。`sh nexusdesk deploy` 现在是它的简写。
+
+PowerShell 使用 `Copy-Item` 复制模板，再执行 `.\nexusdesk.ps1 deploy`（同样的占位符与配置校验、全量停机、单次 migrate）。环境变量文件中的特殊字符按 Compose .env 规则引用；数据库 URL 的密码需要 URL 编码。不要把真实 .env、主密钥提交到代码仓库。
 
 包含 Web、API、Runtime Worker、Channel Worker、Knowledge Worker、Memory Worker 六个常驻容器，共用后端镜像；另有一次性 migrate 服务。Memory Worker 执行会话摘要等异步记忆任务（复用 `memory_tasks` 表认领，非新中间件），与 Runtime Worker 解耦、可独立伸缩。中间件由外部提供，不重复启动、不修改已有 PostgreSQL / Milvus / MinIO。脚本先构建镜像，停止应用服务，重新执行迁移与已配置存储连接检查，成功后启动全部服务；迁移失败不启动应用。服务应用示例由 `AGENT_SERVICE_APP_EXAMPLES_ENABLED` 独立控制；如需在目标库预置行业案例，另设 `AGENT_SEED_INDUSTRIES=true`（写入 36 篇标注为虚构的演示文档，脚本不提供清理）。
 
@@ -154,7 +158,7 @@ docker compose --env-file deploy/production/.env -f deploy/production/compose.ya
 
 ### 升级、扩容与排障
 
-升级前备份数据库与密钥，再执行 `sh nexusdesk deploy`。该命令有应用停机窗口，当前不提供滚动升级或自动数据库回滚。旧镜像不能代替数据库备份。可使用 `NEXUSDESK_VERSION` 标记镜像版本；正式发布建议固定并验证基础镜像 digest。
+升级前备份数据库与密钥，再执行 `sh scripts/deploy-production.sh --ref <新版本 tag>`。该命令有应用停机窗口，当前不提供滚动升级或自动数据库回滚。旧镜像不能代替数据库备份。可使用 `NEXUSDESK_VERSION` 标记镜像版本；正式发布建议固定并验证基础镜像 digest。
 
 ```sh
 docker compose --env-file deploy/production/.env -f deploy/production/compose.yaml ps
@@ -191,7 +195,7 @@ docker compose --env-file deploy/production/.env -f deploy/production/compose.ya
 
 它不发布宿主机端口，只允许同网络的 `api` 访问。`.env.example` 仍把 `mock-business` 放进 `AGENT_TOOL_ALLOWED_HOSTS` 并打开 `AGENT_TOOL_ALLOW_PRIVATE_NETWORKS`（该服务解析到私网 172.x 地址，两个都要），但只在启用该服务时才需要；接入真实业务系统后一并去掉这两项即可。
 
-**启用即需清理**：这个服务不校验调用方，还能被外部触发注入 5xx，留在生产环境等于人为开了一个故障入口。演示结束后执行 `docker compose ... --profile demo stop mock-business`，并去掉 `.env` 里的 `mock-business` 白名单项与 `AGENT_TOOL_ALLOW_PRIVATE_NETWORKS`。
+**启用即需清理**：这个服务不校验调用方，还能被外部触发注入 5xx，留在生产环境等于人为开了一个故障入口。演示结束后执行 `docker compose ... --profile demo stop mock-business`，并去掉 `.env` 里的 `mock-business` 白名单项与 `AGENT_TOOL_ALLOW_PRIVATE_NETWORKS`。部署脚本每次都会 `docker compose stop` 停掉全部服务（包括此前用 `--profile demo` 起的 mock-business），随后只重启六个常驻服务，因此它不会在下次部署中自行复活。
 
 镜像：
 

@@ -15,9 +15,16 @@ if ($Mode -eq 'quickstart') {
     $environmentFile = Join-Path $PSScriptRoot 'deploy/production/.env'
     if (-not (Test-Path -LiteralPath $environmentFile)) { throw 'Copy deploy/production/.env.example to .env and configure credentials first.' }
     $script:ComposeArguments = @('--env-file', $environmentFile, '-f', (Join-Path $PSScriptRoot 'deploy/production/compose.yaml'))
+    # Keep this in step with scripts/deploy-production.sh: refuse unresolved
+    # placeholders and an invalid compose file before building, stop every
+    # service, run migrate once, then start the app services without starting
+    # the one-shot migrate service a second time.
+    $placeholders = Select-String -LiteralPath $environmentFile -Pattern '^[A-Za-z_][A-Za-z0-9_]*=[^#]*REPLACE'
+    if ($placeholders) { throw "Replace the REPLACE_* placeholders in $environmentFile before deploying." }
+    Invoke-Compose config -q
     Invoke-Compose build
-    Invoke-Compose stop web api runtime-worker knowledge-worker
+    Invoke-Compose stop
     Invoke-Compose up --no-deps --force-recreate --exit-code-from migrate migrate
-    Invoke-Compose up -d --wait --wait-timeout 180
+    Invoke-Compose up -d --no-deps --wait --wait-timeout 300 web api runtime-worker channel-worker knowledge-worker memory-worker
     Write-Host 'NexusDesk services started. Open the configured web port.'
 }
