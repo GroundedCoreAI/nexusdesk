@@ -193,7 +193,7 @@ PowerShell 使用 `Copy-Item` 复制模板，再执行 `.\nexusdesk.ps1 deploy`�
 
 包含 Web、API、Runtime Worker、Channel Worker、Knowledge Worker、Memory Worker 六个常驻容器，共用后端镜像；另有一次性 migrate 服务。Memory Worker 执行会话摘要等异步记忆任务（复用 `memory_tasks` 表认领，非新中间件），与 Runtime Worker 解耦、可独立伸缩。中间件由外部提供，不重复启动、不修改已有 PostgreSQL / Milvus / MinIO。脚本先构建镜像，停止应用服务，重新执行迁移与已配置存储连接检查，成功后启动全部服务；迁移失败不启动应用。服务应用示例由 `AGENT_SERVICE_APP_EXAMPLES_ENABLED` 独立控制；如需在目标库预置行业案例，另设 `AGENT_SEED_INDUSTRIES=true`（写入 36 篇标注为虚构的演示文档，脚本不提供清理）。
 
-migrate 一次性服务本身就是初始化步骤：建表（Alembic 迁移到 head）、创建默认管理员（admin / nexusdesk，首次登录强制改密）、创建主密钥、检查已配置的 Milvus / S3 连通性。`AGENT_SERVICE_APP_EXAMPLES_ENABLED=true` 时，会在库中已存在已发布 Agent 的前提下安装游戏玩家、购物消费、创作者与出行服务四个不可变服务应用示例；没有已发布 Agent 时该 seed 幂等返回 0，不伪造 Agent。也可在发布 Agent 后手动补跑：
+migrate 一次性服务本身就是初始化步骤：建表（Alembic 迁移到 head）、创建默认管理员（admin / nexusdesk，首次登录强制改密）、创建主密钥、检查已配置的 Milvus / S3 连通性。`AGENT_SERVICE_APP_EXAMPLES_ENABLED=true` 时，会安装游戏玩家、购物消费、创作者与出行服务四个不可变服务应用示例。空库会先创建并发布专用示例 Agent，仅该示例使用模拟模型，生产默认模型和 Mock Business 开关保持原配置。也可手动补跑：
 
 ```sh
 docker compose --env-file deploy/production/.env -f deploy/production/compose.yaml run --rm --no-deps migrate python -m agent_platform.applications.seed_service_apps

@@ -11,6 +11,7 @@ application.
 import asyncio
 
 from agent_platform.applications.customer_service.runtime_composition import runtime_services
+from agent_platform.applications.seed import seed_sample_workspace
 from agent_platform.core_platform.platform_services.platform_settings.settings import Settings
 
 
@@ -20,6 +21,11 @@ async def main() -> None:
         print("Service application examples are disabled; nothing to seed.")
         return
     async with runtime_services(settings) as runtime:
+        published = await runtime.groups.business.agents.catalog(
+            settings.tenant_id, status="published", page_size=1
+        )
+        if published["total"] == 0:
+            await seed_sample_workspace(settings)
         result = await runtime.groups.business.service_apps.seed_defaults(
             settings.tenant_id,
             actor="seed-service-apps",
