@@ -417,9 +417,7 @@
 /* The Skill reference uses a compact 80px global header. */
 .skills-header-leading { width: 100%; }
 .console-layout.skills-shell .console-header-actions { flex: 0 0 auto; flex-wrap: nowrap; gap: 36px; }
-.console-layout.skills-shell .notification-button.ant-btn { width: 30px; min-width: 30px; height: 38px; background: transparent !important; color: #42516a; font-size: 22px; }
-.console-layout.skills-shell .notification-button.ant-btn:hover,
-.console-layout.skills-shell .notification-button.ant-btn:focus-visible { background: rgba(255, 255, 255, .7) !important; color: #253650 !important; }
+.console-layout.skills-shell .notification-button.ant-btn { width: 30px; min-width: 30px; height: 38px; font-size: 22px; }
 .console-layout.skills-shell .notification-anchor .ant-badge-count { min-width: 22px; height: 22px; padding-inline: 5px; border-radius: 11px; background: #f25555; box-shadow: 0 0 0 2px #fff; font-size: 11px; line-height: 22px; }
 .console-layout.skills-shell .skills-account.ant-btn { display: flex; height: 44px; align-items: center; gap: 12px; padding: 0; background: transparent; color: #22324c; font-size: 14px; font-weight: 600; box-shadow: none; }
 .console-layout.skills-shell .skills-account.ant-btn:hover { background: transparent !important; color: #253047 !important; }

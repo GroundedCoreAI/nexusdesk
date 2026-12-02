@@ -7,23 +7,23 @@
   height: 36px;
   padding: 0;
   border: 1px solid transparent;
-  border-radius: 50%;
-  background: rgba(255, 255, 255, .65);
-  color: #737887;
+  border-radius: var(--sk-r-sm);
+  background: transparent;
+  color: var(--sk-ink);
   box-shadow: none;
   transition: background .18s, border-color .18s, color .18s;
 }
 
 .notification-button.ant-btn:hover,
 .notification-button.ant-btn.is-open {
-  border-color: #e4e0f5;
-  background: #eeecfa !important;
-  color: #6356d9 !important;
+  border-color: transparent;
+  background: var(--sk-blue-soft);
+  color: var(--sk-blue-ink);
 }
 
 .notification-button.ant-btn:focus-visible {
-  outline: 2px solid #958bea;
-  outline-offset: 3px;
+  outline: 2px solid var(--sk-blue);
+  outline-offset: 2px;
 }
 
 .notification-button.ant-btn .anticon {
@@ -46,7 +46,7 @@
   right: 5px;
   width: 7px;
   height: 7px;
-  border-radius: 50%;
+  border-radius: var(--sk-r-sm);
   background: #c2c7d2;
   box-shadow: 0 0 0 2px #fff;
   pointer-events: none;
