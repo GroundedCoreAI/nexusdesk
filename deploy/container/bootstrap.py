@@ -10,7 +10,11 @@ from pathlib import Path
 from sqlalchemy import text
 
 from agent_platform.applications.local_tls import ensure_certificate
-from agent_platform.core_platform.platform_services.identity.local_admin import seed_default_admin
+from agent_platform.core_platform.platform_services.identity.local_admin import (
+    hash_password,
+    seed_default_admin,
+    verify_password,
+)
 from agent_platform.core_platform.platform_services.persistence.database import create_engine
 from agent_platform.core_platform.platform_services.secrets.vault import CredentialVault
 from agent_platform.core_platform.platform_services.platform_settings.settings import Settings
@@ -114,6 +118,31 @@ async def initialize_administrator(settings):
     engine = create_engine(settings)
     try:
         await seed_default_admin(engine, settings.tenant_id)
+        initial_password = os.environ.get("AGENT_INITIAL_ADMIN_PASSWORD")
+        if initial_password and not settings.quickstart_mode:
+            password_hash = hash_password(initial_password)
+            async with engine.begin() as connection:
+                parameters = {"tenant": settings.tenant_id}
+                result = await connection.execute(
+                    text("""
+                        SELECT password_hash FROM local_admin_credentials
+                        WHERE tenant_id = :tenant AND username = 'admin'
+                              AND must_change_password
+                        FOR UPDATE
+                    """),
+                    parameters,
+                )
+                current_hash = result.scalar_one_or_none()
+                # Alembic can already have seeded the historical default.
+                # Preserve an administrator's changed or generated password.
+                if current_hash and verify_password("nexusdesk", current_hash):
+                    await connection.execute(
+                        text("""
+                            UPDATE local_admin_credentials SET password_hash = :password_hash
+                            WHERE tenant_id = :tenant AND username = 'admin'
+                        """),
+                        {**parameters, "password_hash": password_hash},
+                    )
     finally:
         await engine.dispose()
 
@@ -282,7 +311,8 @@ def main(mode):
             seed_service_applications()
         if settings.seed_industries:
             seed_industry_cases(settings)
-            seed_memory_demo()
+            if os.environ.get("AGENT_SEED_MEMORY_DEMO", "true").lower() == "true":
+                seed_memory_demo()
         if settings.seed_sample_skills:
             seed_sample_skills()
         if settings.seed_execution_governance_demo:

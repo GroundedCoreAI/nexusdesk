@@ -1,5 +1,74 @@
 # NexusDesk Docker 部署
 
+## Install NexusDesk from a release
+
+Install Docker. The deployment archive also requires the Docker Compose plugin.
+Download `nexusdesk-docker-vX.Y.Z.zip` from the matching GitHub Release and extract
+it where you plan to keep the deployment configuration. The archive pins the
+Demo, Backend and Web images by digest. It does not include the application
+source tree. If registry access requires authentication, run `docker login ghcr.io`
+before deploying.
+
+### Demo with one Docker command
+
+The default `latest` tag tracks the latest verified integration build. To pin a release, use its Demo image reference from `deploy/release.env`.
+
+```sh
+docker pull docker.io/groundedcore/nexusdesk-quickstart
+docker run -d --name nexusdesk-demo --stop-timeout 75 \
+  -p 127.0.0.1:8080:8080 -v nexusdesk-demo-data:/data \
+  docker.io/groundedcore/nexusdesk-quickstart
+```
+
+Open <https://localhost:8080> after the container becomes healthy and sign in with
+the public Demo account (`admin` / `nexusdesk`). The single container runs
+PostgreSQL, the app, and the business mock. It uses a self-signed certificate and
+a simulated model. Keep the Demo endpoint on loopback when using the public account.
+Use `docker logs nexusdesk-demo` to follow startup. Reuse the named volume to
+preserve data when recreating the container.
+
+### Demo from the deployment archive
+
+From the extracted directory, run `sh nexusdesk demo` on Linux or macOS, or
+`.\nexusdesk.ps1 demo` in PowerShell. Compose launches the same standalone
+image and manages its own project and named volume. Set `NEXUSDESK_DEMO_PORT`
+before starting if port 8080 is already in use. The two Demo entry points use
+different volumes by default.
+
+### Production from the deployment archive
+
+Run these commands from the extracted directory on the Docker host:
+
+```sh
+sh nexusdesk init
+sh nexusdesk doctor
+sh nexusdesk deploy
+```
+
+Use `.\nexusdesk.ps1 init`, `.\nexusdesk.ps1 doctor`, and
+`.\nexusdesk.ps1 deploy` with PowerShell. Linux is the primary production host.
+
+`init` creates `deploy/production/.env` with generated credentials and leaves
+an existing file intact. It configures an internal PostgreSQL instance and
+binds the web port to `127.0.0.1:8081`. To use an external PostgreSQL server,
+set `NEXUSDESK_DATABASE_MODE=external` and configure `AGENT_DATABASE_URL` in
+that file. Configure a trusted HTTPS reverse proxy before exposing the web
+endpoint. Keep the database password, connection URI, and initial administrator
+password private. The generated credential is only applied to the historical
+initial administrator password while it is still awaiting first login.
+
+`doctor` validates the Compose configuration and checks for unresolved
+placeholders. `deploy` pulls images, starts the internal database when selected,
+runs migrations, and starts the separate application services. Sign in as
+`admin` using `AGENT_INITIAL_ADMIN_PASSWORD` on the first installation and
+change it when prompted. The production defaults enable the existing official
+industry, skill, and service application seeds, with the mock business service
+and synthetic memory seed disabled.
+
+Source checkouts retain `quickstart` and the source-build production path.
+The archive is produced after the release commit's images are published.
+
+
 提供两容器快速体验与独立 Worker 生产拓扑。需要 Docker Engine / Docker Desktop（Linux 容器模式）与支持 `--wait` 的 Docker Compose v2。首次启动需要联网拉取镜像与构建依赖；后续可保留镜像离线启动。已在 Linux Docker 主机完成镜像构建与两套拓扑启动验证，范围见 [部署验证记录](validation-20260923.md)。
 
 ## 快速体验：无需模型密钥
@@ -290,7 +359,7 @@ HNSW 索引随列级联删除，无需单独处理。清理完成后设 `POSTGRE
 
 同一次构建还会把生产用的 `nexusdesk-backend` 与 `nexusdesk-web` 镜像按同一个 SHA 标签推到注册表，但这套工作流**不会部署生产**——生产部署仍由人工执行（见上文“镜像与网络”）。
 
-配置 Docker Hub 凭据后，部署前会先用 `buildx imagetools create` 把同一镜像直传到 Docker Hub（`docker.io/<namespace>/nexusdesk-quickstart`），并优先从 Docker Hub 拉取；这样可避开部分服务器访问 GHCR 过慢的问题。同步或登录失败会直接回退 GHCR；Docker Hub 拉取超时也会在服务器上自动切换到使用临时 `GITHUB_TOKEN` 鉴权的 GHCR。若命名空间与登录账号不同（例如目标是组织），另外设仓库变量 `DOCKERHUB_NAMESPACE`，默认取 `DOCKERHUB_USERNAME`。
+配置 Docker Hub 凭据后，部署前会先用 `buildx imagetools create` 把同一镜像直传到 Docker Hub（`docker.io/<namespace>/nexusdesk-quickstart`），并优先从 Docker Hub 拉取；这样可避开部分服务器访问 GHCR 过慢的问题。同步或登录失败会直接回退 GHCR；Docker Hub 拉取超时也会在服务器上自动切换到使用临时 `GITHUB_TOKEN` 鉴权的 GHCR。若命名空间与登录账号不同（例如目标是组织），另外设仓库变量 `DOCKERHUB_NAMESPACE`，官方仓库默认使用 `groundedcore`，其他仓库默认取 `DOCKERHUB_USERNAME`。
 
 
 自动部署会顺带把访问地址交给证书：`NEXUSDESK_TLS_HOSTS` 默认取 `DEPLOY_HOST`，也就是服务器实际被访问的那个地址；两者不一致时，用仓库变量 `NEXUSDESK_TLS_HOSTS` 覆盖（多个地址用英文逗号分隔）。少了这一步，证书只覆盖回环地址，用公网地址访问时浏览器会提示名称不匹配——注意这和"证书不受信任"是两条不同的警告，导入 `ca.crt` 只能消除后者。
@@ -337,11 +406,12 @@ postgres 镜像仍从 Docker Hub 拉取；服务器访问 Docker Hub 受限时�
 
 ## 镜像与网络
 
-CD 工作流把三个 Dockerfile 目标都发布到两个注册表，内容一致（同一个 index，attestation 一并复制），标签统一为提交 SHA 的前 12 位，**不发布 `latest`**：
+CD 工作流先将镜像发布到 GHCR，配置 Docker Hub 凭据后再同步。测试部署和生产镜像使用 12 位提交 SHA 固定版本；单容器体验同时发布 `<SHA>-standalone` 和默认拉取的 `latest`。
 
 | 目标 | 镜像名 | 用途 |
 | --- | --- | --- |
-| `quickstart` | `nexusdesk-quickstart` | 测试服务器 / 体验拓扑（单容器） |
+| `quickstart` | `nexusdesk-quickstart:<SHA>` | 测试服务器，由 Compose 启动依赖 |
+| `demo-standalone` | `nexusdesk-quickstart:<SHA>-standalone` | 单容器体验，通过验证的 integration 构建同步更新 `latest` |
 | `backend` | `nexusdesk-backend` | 生产拓扑的 API 与各 Worker |
 | `web` | `nexusdesk-web` | 生产拓扑的 Nginx + 前端 |
 
@@ -358,7 +428,7 @@ sh scripts/deploy-production.sh --ref v0.3.0 --pull
 
 回滚 = `sh scripts/deploy-production.sh --ref <上一个 tag> --pull`（前提是该 SHA 的镜像已由一次成功的 CI 构建发布过）。数据库迁移仍不支持自动回滚，恢复要用备份。本地构建路径不受影响——不设 `NEXUSDESK_IMAGE_REGISTRY` 时镜像名回到 `nexusdesk-backend:local` / `nexusdesk-web:local`。
 
-镜像来源：`main` 上发布提交（release 合并提交）的 CI 成功后构建并发布三个镜像；`integration` 的 CI 成功时同样发布（供测试服务器与回滚验证）。生产部署本身仍需人工执行，工作流不会自动部署生产。
+镜像来源：`main` 上发布提交（release 合并提交）的 CI 成功后构建并发布版本镜像；`integration` 的 CI 成功时同样发布（供测试服务器与回滚验证）。生产部署本身仍需人工执行，工作流不会自动部署生产。
 
 用预构建镜像启动 quickstart（跳过本地构建前端）：
 
@@ -376,7 +446,7 @@ curl -fsSLo compose.yaml https://raw.githubusercontent.com/<owner>/nexusdesk/mai
 NEXUSDESK_IMAGE_REGISTRY=docker.io/<namespace>/ NEXUSDESK_VERSION=<12 位 sha> docker compose -f compose.yaml up -d
 ```
 
-标签没有 `latest`，先在注册表的 Packages/Tags 页面选一个提交 SHA 标签；生产同理，用 `nexusdesk-backend` / `nexusdesk-web` 的同 SHA 标签。
+Compose Quickstart 使用不带后缀的提交 SHA 标签。生产使用 `nexusdesk-backend` 和 `nexusdesk-web` 的同一 SHA 标签，或使用正式部署包固定的 Digest。
 
 **排查提示**：compose 未声明 `pull_policy`，按 [Compose 规范](https://docs.docker.com/reference/compose-file/build/)的规则**先尝试拉取，拉不到才回退构建**。所以拉取一旦失败（标签写错、网络不通、撞限速），它会转去构建，而 `build.context`（`../..`）在单独取用的 compose 文件旁并不存在，最终报的是**构建上下文找不到**——看着像 compose 文件坏了，实际是拉取阶段就失败了。先用 `docker compose pull` 单独确认拉取是否通过，再判断问题出在哪一段。
 

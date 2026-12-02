@@ -12,7 +12,7 @@ name: CD (test deploy)
 #     is artifact creation, not deployment: production pulls these images and
 #     is still released manually.
 #   - Deploys the exact commit SHA the upstream CI verified — never the moving
-#     tip; `latest` is never used as an image tag.
+#     tip. Test deployment always pulls the verified SHA tag.
 #   - No manual approval, no git tags, no GitHub Releases.
 #   - `main` updates, release tags and GitHub Releases never deploy anything.
 #
@@ -25,7 +25,7 @@ name: CD (test deploy)
 #     secrets of the `testing` environment (no required reviewers).
 #
 # Published images (all built from the CI-verified commit, tagged with the
-# first 12 characters of that SHA; `latest` is never published):
+# first 12 characters of that SHA):
 #   - nexusdesk-quickstart  the single-container test-server topology
 #   - nexusdesk-backend     deploy/production/compose.yaml backend target
 #   - nexusdesk-web         deploy/production/compose.yaml web target
@@ -67,6 +67,7 @@ jobs:
       WR_EVENT: ${{ github.event.workflow_run.event }}
       WR_HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
       WR_HTML_URL: ${{ github.event.workflow_run.html_url }}
+      MANUAL_COMMIT_SHA: ${{ inputs.commit_sha }}
     outputs:
       should_build: ${{ steps.check.outputs.should_build }}
       should_deploy: ${{ steps.check.outputs.should_deploy }}
@@ -112,7 +113,7 @@ jobs:
           else
             # Manual dispatch: build and deploy a commit already merged into
             # integration (verified against the integration tip below).
-            SHA="${{ inputs.commit_sha }}"
+            SHA="$MANUAL_COMMIT_SHA"
             echo "should_deploy=true" >> "$GITHUB_OUTPUT"
           fi
 
@@ -154,7 +155,7 @@ jobs:
     env:
       COMMIT_SHA: ${{ needs.guard.outputs.commit_sha }}
       IMAGE_TAG: ${{ needs.guard.outputs.image_tag }}
-      DOCKERHUB_NAMESPACE: ${{ vars.DOCKERHUB_NAMESPACE || vars.DOCKERHUB_USERNAME }}
+      DOCKERHUB_NAMESPACE: ${{ vars.DOCKERHUB_NAMESPACE || (github.repository == 'GroundedCoreAI/nexusdesk' && 'groundedcore') || vars.DOCKERHUB_USERNAME }}
     outputs:
       image_registry: ${{ steps.registry.outputs.image_registry }}
       ghcr_namespace: ${{ steps.ghcr.outputs.ghcr_namespace }}
@@ -189,11 +190,51 @@ jobs:
           build-args: |
             VITE_PREFILL_LOGIN=true
           push: true
-          # Only the immutable commit-SHA tag is published; never `latest`.
+          # The test-server image uses the commit-SHA tag.
           tags: |
             ghcr.io/${{ steps.ghcr.outputs.ghcr_namespace }}/nexusdesk-quickstart:${{ env.IMAGE_TAG }}
           cache-from: type=gha,scope=quickstart
           cache-to: type=gha,mode=max,scope=quickstart
+
+      - name: Build standalone Demo image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          target: demo-standalone
+          build-args: |
+            VITE_PREFILL_LOGIN=true
+          load: true
+          tags: ghcr.io/${{ steps.ghcr.outputs.ghcr_namespace }}/nexusdesk-quickstart:${{ env.IMAGE_TAG }}-standalone
+          cache-from: type=gha,scope=quickstart
+          cache-to: type=gha,mode=max,scope=demo-standalone
+
+      - name: Verify and publish standalone Demo image
+        env:
+          DEMO_IMAGE: ghcr.io/${{ steps.ghcr.outputs.ghcr_namespace }}/nexusdesk-quickstart:${{ env.IMAGE_TAG }}-standalone
+        run: |
+          set -euo pipefail
+          trap 'docker logs nexusdesk-demo; docker rm -f nexusdesk-demo' EXIT
+          docker run -d --name nexusdesk-demo --stop-timeout 75 "$DEMO_IMAGE"
+          for ((attempt=0; attempt<60; attempt++)); do
+            case "$(docker inspect -f '{{.State.Status}} {{.State.Health.Status}}' nexusdesk-demo)" in
+              "running healthy")
+                docker exec nexusdesk-demo python -c "from urllib.request import urlopen; urlopen('http://127.0.0.1:8010/health', timeout=5).close()"
+                docker push "$DEMO_IMAGE"
+                exit 0
+                ;;
+              "exited "*|"running unhealthy") exit 1 ;;
+            esac
+            sleep 5
+          done
+          exit 1
+
+      - name: Update the latest standalone Demo tag on GHCR
+        if: github.event_name == 'workflow_run' && github.event.workflow_run.head_branch == 'integration'
+        env:
+          DEMO_REPOSITORY: ghcr.io/${{ steps.ghcr.outputs.ghcr_namespace }}/nexusdesk-quickstart
+        run: |
+          docker buildx imagetools create \
+            -t "${DEMO_REPOSITORY}:latest" "${DEMO_REPOSITORY}:${IMAGE_TAG}-standalone"
 
       # The production topology runs the backend image split from the web
       # image (deploy/production/compose.yaml). Publishing both under the same
@@ -236,7 +277,7 @@ jobs:
         if: ${{ steps.dockerhub.outcome == 'success' }}
         continue-on-error: true
         # Registry-to-registry copy preserves the manifest and layer digests.
-        # Mirrors all three published images, not just the quickstart one.
+        # Mirror the standalone Demo alongside the existing deployment images.
         run: |
           set -euo pipefail
           for image in nexusdesk-quickstart nexusdesk-backend nexusdesk-web; do
@@ -244,6 +285,17 @@ jobs:
               -t "${DOCKERHUB_NAMESPACE}/${image}:${IMAGE_TAG}" \
               "ghcr.io/${{ steps.ghcr.outputs.ghcr_namespace }}/${image}:${IMAGE_TAG}"
           done
+          docker buildx imagetools create \
+            -t "${DOCKERHUB_NAMESPACE}/nexusdesk-quickstart:${IMAGE_TAG}-standalone" \
+            "ghcr.io/${{ steps.ghcr.outputs.ghcr_namespace }}/nexusdesk-quickstart:${IMAGE_TAG}-standalone"
+
+      - name: Update the latest standalone Demo tag on Docker Hub
+        if: steps.mirror.outcome == 'success' && github.event_name == 'workflow_run' && github.event.workflow_run.head_branch == 'integration'
+        continue-on-error: true
+        run: |
+          docker buildx imagetools create \
+            -t "${DOCKERHUB_NAMESPACE}/nexusdesk-quickstart:latest" \
+            "ghcr.io/${{ steps.ghcr.outputs.ghcr_namespace }}/nexusdesk-quickstart:${IMAGE_TAG}-standalone"
 
       - name: Select deployment registry
         id: registry

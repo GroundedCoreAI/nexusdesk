@@ -2,7 +2,7 @@
 
 **简体中文** · [English](README.md) · [在线文档](https://groundedcoreai.github.io/nexusdesk/) · [官网](https://www.aidet.top)
 
-[![docs](https://img.shields.io/badge/docs-online-1c74c4)](https://groundedcoreai.github.io/nexusdesk/) [![CI](https://github.com/GroundedCoreAI/nexusdesk/actions/workflows/ci.yml/badge.svg)](https://github.com/GroundedCoreAI/nexusdesk/actions/workflows/ci.yml) [![license](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE) [![release](https://img.shields.io/github/v/release/GroundedCoreAI/nexusdesk)](https://github.com/GroundedCoreAI/nexusdesk/releases) [![docker pulls](https://img.shields.io/docker/pulls/groundedcore/nexusdesk-quickstart)](https://hub.docker.com/r/groundedcore/nexusdesk-quickstart) [![website](https://img.shields.io/badge/website-aidet.top-blue)](https://www.aidet.top)
+[![docs](https://img.shields.io/badge/docs-online-1c74c4)](https://groundedcoreai.github.io/nexusdesk/) [![CI](https://github.com/GroundedCoreAI/nexusdesk/actions/workflows/ci.yml/badge.svg)](https://github.com/GroundedCoreAI/nexusdesk/actions/workflows/ci.yml) [![license](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE) [![release](https://img.shields.io/github/v/release/GroundedCoreAI/nexusdesk)](https://github.com/GroundedCoreAI/nexusdesk/releases) [![website](https://img.shields.io/badge/website-aidet.top-blue)](https://www.aidet.top)
 
 > **Join us! Kill the Staff.**
 
@@ -24,78 +24,21 @@ NexusDesk 围绕 **ReAct Agent 与 Harness Engineering** 构建：
 
 Harness 不是另一个 Agent，也不是要求所有业务都预先编排成固定流程。它负责让 Agent 的动态执行具备可控、可追踪和可治理的工程边界。
 
-## 快速体验
+## 体验环境 · 单镜像
 
-需要 Docker 与 Docker Compose v2。Docker Desktop 请选择 Linux 容器模式。
+安装 Docker 并使用 Linux 容器。默认的 `latest` 标签指向最新通过验证的 integration 构建。
 
-**方式一：本地构建**
-
-首次运行需要联网并编译前端。
-
-```bash
-# Linux / macOS
-sh nexusdesk quickstart
+```sh
+docker pull docker.io/groundedcore/nexusdesk-quickstart
+docker run -d --name nexusdesk-demo --stop-timeout 75 -p 127.0.0.1:8080:8080 -v nexusdesk-demo-data:/data docker.io/groundedcore/nexusdesk-quickstart
 ```
 
-```powershell
-# Windows PowerShell
-.\nexusdesk.ps1 quickstart
-```
+容器健康后打开 **https://localhost:8080**，用 `admin / nexusdesk` 登录。
+镜像内置 PostgreSQL、模拟模型和官方示例。访问使用自签名证书，请保留本机回环地址绑定。
 
-**方式二：使用已发布镜像**
-
-```bash
-NEXUSDESK_IMAGE_REGISTRY=docker.io/groundedcore/ NEXUSDESK_VERSION=latest \
-  docker compose -f deploy/quickstart/compose.yaml up -d
-```
-
-启动后打开 **https://localhost:8080**，进入「服务应用」。体验模式会安装游戏、购物、创作者和出行四个不可变服务应用示例；先打开示例预览，再复制到自己的工作区，之后才可配置应用连接或编辑技能。
-
-体验模式自带自签证书，首次访问会提示证书不受信任。证书配置和局域网访问说明见[部署手册](deploy/README.md#体验模式的-https)。
-
-不想本地部署?直接看[在线文档](https://groundedcoreai.github.io/nexusdesk/)了解全部功能、配置项和接口。
-
-同时预置 9 个行业案例：9 个知识库、18 个 Agent 草稿和 36 篇文档，资源名均带 `[案例]` 前缀，Agent 列表可用「范围 → 仅看案例」筛选。
-
-> **安全提醒**
->
-> 体验模式使用模拟模型，不代表真实回答质量。默认账号 `admin / nexusdesk` 仅用于本地体验，不构成生产认证边界。请保持默认 `127.0.0.1` 绑定；如需开放访问，请使用安全组或防火墙限制可信 IP。
-
-## 生产部署
-
-复制配置模板，填写角色 Token 和外部 PostgreSQL，按需配置 Milvus / S3：
-
-```bash
-# Linux / macOS
-cp deploy/production/.env.example deploy/production/.env
-# 编辑 deploy/production/.env
-sh nexusdesk deploy
-```
-
-```powershell
-# Windows PowerShell
-Copy-Item deploy/production/.env.example deploy/production/.env
-# 编辑 deploy/production/.env
-.\nexusdesk.ps1 deploy
-```
-
-默认访问 **http://localhost:8080**。
-
-平台无需默认模型即可启动；在模型网关配置并发布 Chat 方案、绑定 Agent 后即可对话。
-
-生产拓扑包含 API、Runtime Worker、Channel Worker、Knowledge Worker、Memory Worker、Web 六个常驻服务和一次性的迁移任务。
-
-两套 Compose 都自带演示业务接口（`mock-business`，默认随栈启动，无需额外参数），用于打通服务应用的连接：25 个业务端点、统一 `{code,message,data}` 包体、支持 5xx 故障注入，容器内地址为 `http://mock-business:8010`，宿主机调试用 `http://127.0.0.1:8010`。
-
-只需要应用和数据库时，显式指定服务名即可跳过它：
-
-```bash
-docker compose -f deploy/quickstart/compose.yaml up -d postgres app
-```
-
-该服务不校验调用方，接入真实业务系统后应从生产拓扑中移除，详见[部署手册](deploy/README.md#演示业务接口mock-business)。
-
-HTTPS、备份、升级与外部访问配置见[部署手册](deploy/README.md)。
+其他方式请参阅独立部署文档中的[部署包体验](deploy/README.md#demo-from-the-deployment-archive)、
+[生产部署](deploy/README.md#production-from-the-deployment-archive)和
+[源码构建](deploy/README.md#快速体验无需模型密钥)。
 
 ## 核心能力与架构
 

@@ -47,15 +47,30 @@ set -eu
 
 ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 ENV_FILE="${NEXUSDESK_ENV_FILE:-$ROOT/deploy/production/.env}"
+case "$ENV_FILE" in
+  /*) ;;
+  *) ENV_FILE="$PWD/$ENV_FILE" ;;
+esac
 COMPOSE_FILE="$ROOT/deploy/production/compose.yaml"
 BUNDLE_FILE="$ROOT/deploy/production/compose.bundled.yaml"
 WAIT_TIMEOUT="${COMPOSE_WAIT_TIMEOUT:-300}"
+POSTGRES_FILE="$ROOT/deploy/production/compose.postgres.yaml"
+PACKAGE="$ROOT/deploy/release.env"
+export NEXUSDESK_RUNTIME_ENV="$ENV_FILE"
 
 REF=""
 BUILD=1
 PULL=0
 CHECK=0
 BUNDLED=0
+POSTGRES=0
+if [ -f "$PACKAGE" ]; then
+  set -a
+  . "$PACKAGE"
+  set +a
+  PULL=1
+  BUILD=0
+fi
 
 # The application services started at the end of a deployment. Kept in one
 # place so the external and bundled flows cannot drift apart.
@@ -100,6 +115,7 @@ while [ $# -gt 0 ]; do
       ;;
     --no-build)
       BUILD=0
+      PULL=0
       shift
       ;;
     --check)
@@ -119,7 +135,13 @@ done
 command -v docker >/dev/null 2>&1 || die "Install Docker Engine/Desktop with Compose v2 first."
 docker compose version >/dev/null 2>&1 || die "This script needs Docker Compose v2."
 [ -f "$ENV_FILE" ] || die "No $ENV_FILE. Copy deploy/production/.env.example to .env and fill it in."
-[ -f "$COMPOSE_FILE" ] || die "Missing $COMPOSE_FILE. Run this script from the repository checkout."
+[ -f "$COMPOSE_FILE" ] || die "Missing $COMPOSE_FILE."
+DATABASE_MODE=$(sed -n 's/^NEXUSDESK_DATABASE_MODE=\(.*\)$/\1/p' "$ENV_FILE" | tail -n 1 | tr -d '\r')
+case "$DATABASE_MODE" in
+  bundled) POSTGRES=1 ;;
+  external|"") ;;
+  *) die "NEXUSDESK_DATABASE_MODE must be bundled or external." ;;
+esac
 if [ "$BUNDLED" -eq 1 ]; then
   [ -f "$BUNDLE_FILE" ] || die "Missing $BUNDLE_FILE (required by --bundled)."
   for var in POSTGRES_PASSWORD MINIO_ROOT_USER MINIO_ROOT_PASSWORD; do
@@ -131,6 +153,8 @@ fi
 dc() {
   if [ "$BUNDLED" -eq 1 ]; then
     docker compose --env-file "$ENV_FILE" -f "$COMPOSE_FILE" -f "$BUNDLE_FILE" "$@"
+  elif [ "$POSTGRES" -eq 1 ]; then
+    docker compose --env-file "$ENV_FILE" -f "$COMPOSE_FILE" -f "$POSTGRES_FILE" "$@"
   else
     docker compose --env-file "$ENV_FILE" -f "$COMPOSE_FILE" "$@"
   fi
@@ -143,7 +167,13 @@ if [ -n "$REF" ]; then
   [ -z "$(git -C "$ROOT" status --porcelain)" ] || die "Working tree is dirty; commit or stash changes before --ref."
   info "Fetching origin (tags and prune) for $REF"
   git -C "$ROOT" fetch origin --tags --prune || die "git fetch failed; check the remote and credentials."
-  git -C "$ROOT" checkout --quiet "$REF" || die "Cannot check out $REF; use a release tag or branch that exists on origin."
+  if git -C "$ROOT" show-ref --verify --quiet "refs/remotes/origin/$REF"; then
+    TARGET="refs/remotes/origin/$REF"
+  else
+    TARGET="$REF"
+  fi
+  COMMIT=$(git -C "$ROOT" rev-parse --verify --end-of-options "$TARGET^{commit}") || die "Cannot resolve release ref $REF."
+  git -C "$ROOT" checkout --quiet --detach "$COMMIT" || die "Cannot check out $REF."
   SHA_SHORT=$(git -C "$ROOT" rev-parse HEAD | cut -c1-12)
   # Pin the image tag to the release commit for this run, so a pulled image
   # and the checked-out compose file always belong to the same commit. This
@@ -207,6 +237,10 @@ if [ "$BUNDLED" -eq 1 ]; then
   info "Stopping application services (middleware keeps running)"
   # shellcheck disable=SC2086 -- APP_SERVICES intentionally word-splits.
   dc stop $APP_SERVICES || die "Failed to stop the application services; nothing was migrated."
+elif [ "$POSTGRES" -eq 1 ]; then
+  info "Starting bundled PostgreSQL"
+  dc up -d --wait --wait-timeout "$WAIT_TIMEOUT" postgres || die "PostgreSQL failed its health check."
+  dc stop $APP_SERVICES || die "Failed to stop the application services; nothing was migrated."
 else
   # A migration must never run while an old container still serves traffic or
   # claims work.
@@ -216,13 +250,13 @@ fi
 
 # 6. Run migrations exactly once (one-shot service).
 info "Running migrations and configured storage checks"
-dc up --no-deps --force-recreate --exit-code-from migrate migrate \
+dc up --no-build --no-deps --force-recreate --exit-code-from migrate migrate \
   || die "migrate failed. Application services are stopped and were not restarted."
 
 # 7. Start the application services without starting migrate a second time.
 info "Starting application services (healthcheck budget ${WAIT_TIMEOUT}s)"
 # shellcheck disable=SC2086 -- APP_SERVICES intentionally word-splits.
-dc up -d --no-deps --wait --wait-timeout "$WAIT_TIMEOUT" $APP_SERVICES \
+dc up -d --no-build --no-deps --wait --wait-timeout "$WAIT_TIMEOUT" $APP_SERVICES \
   || die "A service failed its health check. Inspect 'docker compose ... ps' and 'logs' before retrying."
 
 info "Deployment finished"

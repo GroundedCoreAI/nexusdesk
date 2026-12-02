@@ -4,6 +4,22 @@ ROOT=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 command -v docker >/dev/null 2>&1 || { echo "Install Docker Engine/Desktop with Compose v2 first." >&2; exit 1; }
 docker compose version >/dev/null
 case "${1:-}" in
+ demo)
+   PACKAGE="$ROOT/deploy/release.env"
+   if [ -f "$PACKAGE" ]; then
+     set -a
+     . "$PACKAGE"
+     set +a
+   fi
+   docker compose -f "$ROOT/deploy/demo/compose.yaml" up -d --pull missing --wait --wait-timeout 300
+   echo "NexusDesk demo: https://localhost:${NEXUSDESK_DEMO_PORT:-8080}"
+   ;;
+ init)
+   exec sh "$ROOT/scripts/init-production.sh"
+   ;;
+ doctor)
+   exec sh "$ROOT/scripts/deploy-production.sh" --check
+   ;;
  quickstart)
    docker compose -f "$ROOT/deploy/quickstart/compose.yaml" up -d --build --wait --wait-timeout 300
    echo "NexusDesk demo: https://localhost:${NEXUSDESK_PORT:-8080}"
@@ -17,5 +33,5 @@ case "${1:-}" in
    shift
    exec sh "$ROOT/scripts/deploy-production.sh" "$@"
    ;;
- *) echo "Usage: sh nexusdesk quickstart | deploy" >&2; exit 2 ;;
+ *) echo "Usage: sh nexusdesk demo | init | doctor | quickstart | deploy" >&2; exit 2 ;;
 esac

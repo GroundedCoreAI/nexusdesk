@@ -1,2 +1,5 @@
 
 /nexusdesk text eol=lf
+/scripts/deploy-production.sh text eol=lf
+/scripts/init-production.sh text eol=lf
+/deploy/demo/start.sh text eol=lf

@@ -10,14 +10,14 @@ x-logging: &default-logging
     max-file: ${NEXUSDESK_LOG_MAX_FILES:-3}
 
 x-backend: &backend
-  image: ${NEXUSDESK_IMAGE_REGISTRY:-}nexusdesk-backend:${NEXUSDESK_VERSION:-local}
+  image: ${NEXUSDESK_BACKEND_IMAGE:-${NEXUSDESK_IMAGE_REGISTRY:-}nexusdesk-backend:${NEXUSDESK_VERSION:-local}}
   build:
     context: ../..
     target: backend
     network: ${NEXUSDESK_BUILD_NETWORK:-default}
     args:
       PYTHON_IMAGE: ${PYTHON_IMAGE:-python:3.12-slim-bookworm}
-  env_file: .env
+  env_file: ${NEXUSDESK_RUNTIME_ENV:-.env}
   environment:
     AGENT_ENVIRONMENT: production
     AGENT_QUICKSTART_MODE: "false"
@@ -147,7 +147,7 @@ services:
       migrate:
         condition: service_completed_successfully
   web:
-    image: ${NEXUSDESK_IMAGE_REGISTRY:-}nexusdesk-web:${NEXUSDESK_VERSION:-local}
+    image: ${NEXUSDESK_WEB_IMAGE:-${NEXUSDESK_IMAGE_REGISTRY:-}nexusdesk-web:${NEXUSDESK_VERSION:-local}}
     build:
       context: ../..
       target: web
