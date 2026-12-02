@@ -144,6 +144,28 @@ docker compose --env-file deploy/production/.env -f deploy/production/compose.ya
 - `init: true` 让 tini 充当 PID 1，迁移与 seed 派生的子进程会被回收，SIGTERM 也能在 `stop_grace_period` 内送达；后端容器 `cap_drop: ALL`（本来就以 uid 10001 的非 root 用户运行，无需任何 capability），全部容器带 `no-new-privileges`。Web 容器保留默认 capability（nginx master 需要切到 nginx 用户）。
 - Web 容器健康检查打 nginx 自己的 `/healthz`，不依赖 API 就绪；`docker compose up -d --wait` 因此会等 Web 真正可服务。nginx 通过 Docker 内置 DNS（`127.0.0.11`，`valid=10s`）逐请求解析 `api`，API 容器重建后不会继续把流量打到旧地址。
 
+### 单机内置中间件（--bundled）
+
+默认生产拓扑复用外部中间件。需要在一台机器上连中间件一起起来时，用 bundled overlay：它在基础 compose 之上追加 PostgreSQL 17（pgvector）、Milvus standalone（内嵌 etcd、本地存储）与 MinIO，并把连接串以服务名注入所有后端容器。默认拓扑完全不受影响，连接串也不写回 `.env`。
+
+```sh
+# .env 里补上 POSTGRES_PASSWORD / MINIO_ROOT_USER / MINIO_ROOT_PASSWORD
+sh scripts/deploy-production.sh --bundled --ref v0.3.0
+# 或使用已发布镜像，不在服务器构建
+sh scripts/deploy-production.sh --bundled --ref v0.3.0 --pull
+```
+
+Windows 对应 `.\nexusdesk.ps1 deploy -Bundled`。
+
+要求与行为：
+
+- `.env` 必须设置 `POSTGRES_PASSWORD`、`MINIO_ROOT_USER`、`MINIO_ROOT_PASSWORD`；外置那组 `AGENT_DATABASE_URL` / Milvus / S3 配置可以保留不动，bundled 模式会覆盖它们，占位符检查也会跳过这几项。
+- 密码请用 URL 安全字符：`POSTGRES_PASSWORD` 会拼进 `AGENT_DATABASE_URL`，`MINIO_ROOT_PASSWORD` 会拼进 `mc` 的连接 URL；含特殊字符时必须百分号编码。
+- 数据落在三个具名卷（项目名前缀）：`postgres_data`、`milvus_data`、`minio_data`。备份用 `docker compose ... exec postgres pg_dump ...` 与卷归档，`master.key` 仍然单独备份。
+- 中间件不发布宿主机端口，只在 compose 网络内可达；首次部署会拉取 pgvector / Milvus / MinIO 镜像，内网可用 `POSTGRES_IMAGE`、`MILVUS_IMAGE`、`MINIO_IMAGE` 换源。
+- 顺序由脚本保证：先等中间件健康并创建知识库桶，再停应用容器、跑一次 migrate、最后起应用。手动 `docker compose ... up -d` 时，overlay 给 migrate 加的 `depends_on` 条件保证同样的顺序。
+- **它不是高可用或备份方案**：每个数据存储只有一份，主机故障即整体不可用；容量、备份与恢复要自己评估。正式生产仍建议外置中间件。
+
 ### 主密钥与已有数据
 
 凭据卷保存 `/data/credentials/master.key`，三个后端容器共享。全新空数据库允许创建密钥；已有 gateway/tool 加密凭据却缺失密钥时迁移初始化会失败，禁止生成替代密钥后继续。

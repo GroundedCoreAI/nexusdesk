@@ -27,6 +27,11 @@
 #   --ref <git-ref>     Fetch origin, require a clean tree, then check out <ref>
 #                       before deploying. Use a release tag or release branch;
 #                       do not track `integration` in production.
+#   --bundled           Also start the single-host bundled middleware overlay
+#                       (deploy/production/compose.bundled.yaml): PostgreSQL
+#                       with pgvector, Milvus standalone and MinIO. Requires
+#                       POSTGRES_PASSWORD, MINIO_ROOT_USER and
+#                       MINIO_ROOT_PASSWORD in the env file.
 #   --pull              Pull the images instead of building them. Requires
 #                       NEXUSDESK_IMAGE_REGISTRY and NEXUSDESK_VERSION in the
 #                       env file and registry credentials on the host.
@@ -43,15 +48,21 @@ set -eu
 ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 ENV_FILE="${NEXUSDESK_ENV_FILE:-$ROOT/deploy/production/.env}"
 COMPOSE_FILE="$ROOT/deploy/production/compose.yaml"
+BUNDLE_FILE="$ROOT/deploy/production/compose.bundled.yaml"
 WAIT_TIMEOUT="${COMPOSE_WAIT_TIMEOUT:-300}"
 
 REF=""
 BUILD=1
 PULL=0
 CHECK=0
+BUNDLED=0
+
+# The application services started at the end of a deployment. Kept in one
+# place so the external and bundled flows cannot drift apart.
+APP_SERVICES="web api runtime-worker channel-worker knowledge-worker memory-worker"
 
 usage() {
-  sed -n '2,40p' "$0" | sed -E 's/^# ?/ /'
+  sed -n '2,44p' "$0" | sed -E 's/^# ?/ /'
 }
 
 die() {
@@ -76,6 +87,10 @@ while [ $# -gt 0 ]; do
       ;;
     --ref=*)
       REF=${1#--ref=}
+      shift
+      ;;
+    --bundled)
+      BUNDLED=1
       shift
       ;;
     --pull)
@@ -105,9 +120,20 @@ command -v docker >/dev/null 2>&1 || die "Install Docker Engine/Desktop with Com
 docker compose version >/dev/null 2>&1 || die "This script needs Docker Compose v2."
 [ -f "$ENV_FILE" ] || die "No $ENV_FILE. Copy deploy/production/.env.example to .env and fill it in."
 [ -f "$COMPOSE_FILE" ] || die "Missing $COMPOSE_FILE. Run this script from the repository checkout."
+if [ "$BUNDLED" -eq 1 ]; then
+  [ -f "$BUNDLE_FILE" ] || die "Missing $BUNDLE_FILE (required by --bundled)."
+  for var in POSTGRES_PASSWORD MINIO_ROOT_USER MINIO_ROOT_PASSWORD; do
+    value=$(sed -n "s/^${var}=\(.*\)$/\1/p" "$ENV_FILE" | tail -n 1)
+    [ -n "$value" ] || die "--bundled needs $var in $ENV_FILE (see deploy/production/.env.example)."
+  done
+fi
 
 dc() {
-  docker compose --env-file "$ENV_FILE" -f "$COMPOSE_FILE" "$@"
+  if [ "$BUNDLED" -eq 1 ]; then
+    docker compose --env-file "$ENV_FILE" -f "$COMPOSE_FILE" -f "$BUNDLE_FILE" "$@"
+  else
+    docker compose --env-file "$ENV_FILE" -f "$COMPOSE_FILE" "$@"
+  fi
 }
 
 # 1. Optional git update, pinned to an explicit release ref.
@@ -127,8 +153,15 @@ if [ -n "$REF" ]; then
 fi
 
 # 2. Refuse unresolved template placeholders. Only assignment lines count, so
-#    comments that mention REPLACE do not trip this check.
-UNRESOLVED=$(grep -E '^[A-Za-z_][A-Za-z0-9_]*=[^#]*REPLACE' "$ENV_FILE" || true)
+#    comments that mention REPLACE do not trip this check. In bundled mode the
+#    overlay replaces the middleware keys itself, so leftover external
+#    placeholders there are harmless (they are overridden, not used).
+if [ "$BUNDLED" -eq 1 ]; then
+  UNRESOLVED=$(grep -E '^[A-Za-z_][A-Za-z0-9_]*=[^#]*REPLACE' "$ENV_FILE" \
+    | grep -vE '^AGENT_(DATABASE_URL|MILVUS_URL|MILVUS_TOKEN|KNOWLEDGE_S3_[A-Z_]+)=' || true)
+else
+  UNRESOLVED=$(grep -E '^[A-Za-z_][A-Za-z0-9_]*=[^#]*REPLACE' "$ENV_FILE" || true)
+fi
 if [ -n "$UNRESOLVED" ]; then
   printf '%s\n' "$UNRESOLVED" | sed -E 's/=.*/=<unresolved>/' >&2
   die "Replace the REPLACE_* placeholders in $ENV_FILE before deploying."
@@ -161,10 +194,25 @@ else
   info "Reusing the images already present on the host"
 fi
 
-# 5. Stop every running service. A migration must never run while an old
-#    container still serves traffic or claims work.
-info "Stopping every application service"
-dc stop || die "Failed to stop the running services; nothing was migrated."
+# 5. Bring the bundled datastores up and keep them running across the migration
+#    window; only the application containers are stopped. In external mode every
+#    service of this project is stopped, as before.
+if [ "$BUNDLED" -eq 1 ]; then
+  info "Starting bundled middleware (postgres, milvus, minio)"
+  dc up -d --wait --wait-timeout "$WAIT_TIMEOUT" postgres milvus minio \
+    || die "Bundled middleware failed to become healthy; inspect its logs."
+  info "Creating the knowledge bucket (idempotent)"
+  dc run --rm --no-deps minio-init \
+    || die "The MinIO bucket initializer failed; check MINIO_* credentials and the minio logs."
+  info "Stopping application services (middleware keeps running)"
+  # shellcheck disable=SC2086 -- APP_SERVICES intentionally word-splits.
+  dc stop $APP_SERVICES || die "Failed to stop the application services; nothing was migrated."
+else
+  # A migration must never run while an old container still serves traffic or
+  # claims work.
+  info "Stopping every application service"
+  dc stop || die "Failed to stop the running services; nothing was migrated."
+fi
 
 # 6. Run migrations exactly once (one-shot service).
 info "Running migrations and configured storage checks"
@@ -173,8 +221,8 @@ dc up --no-deps --force-recreate --exit-code-from migrate migrate \
 
 # 7. Start the application services without starting migrate a second time.
 info "Starting application services (healthcheck budget ${WAIT_TIMEOUT}s)"
-dc up -d --no-deps --wait --wait-timeout "$WAIT_TIMEOUT" \
-  web api runtime-worker channel-worker knowledge-worker memory-worker \
+# shellcheck disable=SC2086 -- APP_SERVICES intentionally word-splits.
+dc up -d --no-deps --wait --wait-timeout "$WAIT_TIMEOUT" $APP_SERVICES \
   || die "A service failed its health check. Inspect 'docker compose ... ps' and 'logs' before retrying."
 
 info "Deployment finished"
