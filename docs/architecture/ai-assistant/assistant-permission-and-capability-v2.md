@@ -659,7 +659,7 @@ Write Execution Ledger
 
 ---
 
-## 15.1 二次 Review 的范围与依赖决策
+# 16. 二次 Review 的范围与依赖决策
 
 - 首期只开放只读客服与平台运行观测 Tool；Profile 仅为客服员工、平台运维、平台管理员。
 - 当前有效数据范围仅为本人、当前 business、当前 workspace；tenant 表示部署，不代表用户可切换的业务租户。
@@ -669,7 +669,7 @@ Write Execution Ledger
 - 资源级授权统一复用 Authorization Architecture 的 `resource_grants` 契约；不建设第二套授权表或通用 ABAC。
 - 管理审计写入 `audit_records`；Tool 执行事实写入 `tool_calls`；模型网关调用事实写入 `gateway_calls`。统一关联 conversation/run/trace ID，不合并成重复账本。
 
-# 16. 实施路线
+# 17. 实施路线
 
 ## Phase 0：现有能力核验与安全整改（P0）
 
@@ -727,7 +727,7 @@ Write Execution Ledger
 
 ---
 
-# 17. 验收标准
+# 18. 验收标准
 
 - [ ] 复用现有 IAM/RBAC。
 - [ ] 不新建独立 ABAC Policy Engine 或第二套 IAM。
@@ -752,7 +752,7 @@ Write Execution Ledger
 
 ---
 
-# 18. 相关架构文档
+# 19. 相关架构文档
 
 - [总体产品与架构设计 V2](./nexusdesk-ai-assistant-v2.md)
 - [平台智能观测专项 V2](./platform-observability-v2.md)
