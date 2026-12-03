@@ -196,7 +196,9 @@ For example:
 
 | Existing Tool Registry name | Authorization resource ID | Runtime resolution |
 |---|---|---|
-| `customer.ticket.query` | `tool:customer.ticket.query` | Remove the `tool:` type prefix and resolve the remaining name through the Tool Registry |
+| `ticket_lookup` (current built-in) | `tool:ticket_lookup` | Remove the `tool:` type prefix and resolve the remaining name through the Tool Registry |
+| `knowledge_search` (current built-in) | `tool:knowledge_search` | Same deterministic prefix mapping |
+| `customer.ticket.query` (namespaced registered-name example from the review) | `tool:customer.ticket.query` | Preserve the dotted registered name exactly; do not translate dots to hyphens |
 | `{existing.registered.tool.name}` | `tool:{existing.registered.tool.name}` | Same deterministic prefix mapping; never translate dots to hyphens or rename the registered Tool |
 
 The mapping function must be centralized and reversible. A grant is invalid if its resource ID cannot resolve to an active Tool Registry entry. Add a contract test that iterates every active Tool grant, normalizes its ID, and asserts that the canonical Tool name resolves. Tool renames are authorization migrations: update grants and audit the change; do not silently alias or reinterpret old IDs.
@@ -253,7 +255,7 @@ The first implementation must use one focused table, `resource_grants`. This is 
 | `policy_version` | integer | Yes | Monotonic version used for cache invalidation and decision traceability |
 | `reason` | text | No | Administrative justification |
 | `expires_at` | timestamp | No | Optional expiry; expired rows are not effective |
-| `created_by`, `updated_by` | string | Yes / nullable | Authenticated administrative actor IDs |
+| `created_by`, `updated_by` | string | Yes | Authenticated administrative actor IDs; set both to the creator on insert |
 | `created_at`, `updated_at` | timestamp | Yes | UTC audit timestamps |
 | `revoked_by`, `revoked_at` | string / timestamp | No | Revocation actor and time |
 
@@ -283,7 +285,7 @@ CREATE TABLE resource_grants (
     expires_at TIMESTAMPTZ NULL,
     created_by VARCHAR(128) NOT NULL,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-    updated_by VARCHAR(128) NULL,
+    updated_by VARCHAR(128) NOT NULL,
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     revoked_by VARCHAR(128) NULL,
     revoked_at TIMESTAMPTZ NULL
