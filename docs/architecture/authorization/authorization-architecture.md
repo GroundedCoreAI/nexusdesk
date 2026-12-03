@@ -437,6 +437,18 @@ Before adding Collection authorization, choose and document one mapping:
 
 Do not treat a many-to-many KB/document link as an authorization inheritance boundary without a clear ownership rule.
 
+### 9.2.1 Collection mapping remains an explicit open decision
+
+The current Knowledge model does not contain a first-class business Collection entity. Until the Knowledge owner confirms whether Collection maps to a folder, a Knowledge Base, or a future independent entity:
+
+- Do not create Collection grants or expose Collection as an independently authorizable resource.
+- Do not silently map Collection IDs to folder IDs in the Authorization layer.
+- Keep the existing Knowledge Base / folder / Document model authoritative.
+- Record the selected mapping and migration behavior in an ADR before enabling Collection-level enforcement.
+
+This is the remaining AUTH-06 decision; it does not block the initial Tool-only authorization slice.
+
+
 ### 9.3 Phased ACL subjects
 
 Document ACL is a later phase. Start with USER and ROLE subjects only. ORGANIZATION and DEPARTMENT are deferred until identity, membership, and synchronization models exist.
@@ -745,17 +757,6 @@ Only after a separate security review:
 | Status | Proposed; confirm with Knowledge Center implementation owner |
 | Decision | Knowledge Center owns document ACL storage, inheritance, retrieval filtering, and revocation. The Authorization component provides a common decision contract and delegates to Knowledge. |
 | Rationale | Avoid two ACL sources of truth and keep document/chunk lifecycle with the owning module. |
-
-### 9.2.1 Collection mapping remains an explicit open decision
-
-The current Knowledge model does not contain a first-class business Collection entity. Until the Knowledge owner confirms whether Collection maps to a folder, a Knowledge Base, or a future independent entity:
-
-- Do not create Collection grants or expose Collection as an independently authorizable resource.
-- Do not silently map Collection IDs to folder IDs in the Authorization layer.
-- Keep the existing Knowledge Base / folder / Document model authoritative.
-- Record the selected mapping and migration behavior in an ADR before enabling Collection-level enforcement.
-
-This is the remaining AUTH-06 decision; it does not block the initial Tool-only authorization slice.
 
 ## 17. Terminology
 
