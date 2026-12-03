@@ -9,7 +9,9 @@
 | 版本 | 2.0 |
 | 状态 | Proposed / 待评审 |
 | 日期 | 2026-11-29 |
-| 上位文档 | [NexusDesk AI Assistant 总体设计](./nexusdesk-ai-assistant.md) |
+| 上位文档 | [NexusDesk AI Assistant 总体设计](./nexusdesk-ai-assistant-v2.md) |
+| 权限专项 | [Assistant Permission and Capability](./assistant-permission-and-capability-v2.md) |
+| 统一授权基线 | [Authorization Architecture](../authorization/authorization-architecture.md) |
 
 > 本文定义 NexusDesk 平台运行观测能力及其与 AI Assistant 的集成方式。根据当前代码评审结果，现有系统尚未具备标准 Prometheus/OpenTelemetry/独立 Logs/Traces 存储体系。因此，本设计采用渐进式建设，首期复用现有运行数据，独立观测平台作为后续平台工程。
 
@@ -196,7 +198,8 @@ flowchart TB
     subgraph QUERY["Assistant Observability Access"]
         HANDLER["Platform Capability Handlers"]
         POLICY["ExecutionPolicy"]
-        SCOPE["Scope Predicate"]
+        RESOURCE["Resource Grant (when enabled)"]
+        SCOPE["Handler Scope Predicate"]
         RESULT["Structured Result Builder"]
     end
 
@@ -218,7 +221,8 @@ flowchart TB
     MON --> DB
 
     AGENT --> POLICY
-    POLICY --> HANDLER
+    POLICY --> RESOURCE
+    RESOURCE --> HANDLER
     HANDLER --> SCOPE
     SCOPE --> DB
     HANDLER --> RESULT
@@ -461,14 +465,19 @@ sequenceDiagram
     participant E as ReAct Engine
     participant T as Tool Gateway
     participant P as ExecutionPolicy
+    participant RG as Resource Grant (when enabled)
     participant O as Observability Handler
     participant D as Existing Data Sources
 
     U->>A: 当前平台运行是否正常？
     A->>E: Execute Request
     E->>T: platform.runtime.summary
-    T->>P: Permission Check
+    T->>P: Capability/action check
     P-->>T: Allow
+    opt Resource grant enabled for this resource
+        T->>RG: Principal + resource + QUERY
+        RG-->>T: Allow
+    end
     T->>O: Query Platform Summary
     O->>D: Read Runtime Data
     D-->>O: Structured Result
@@ -784,21 +793,33 @@ Trace 不应包含敏感业务字段。
 
 # 14. 安全与权限
 
-详细权限规则遵循：
+详细授权模型遵循：
 
-`assistant-permission-and-capability.md`
+- [统一 Authorization Architecture](../authorization/authorization-architecture.md)
+- [Assistant Permission and Capability](./assistant-permission-and-capability-v2.md)
 
 基本原则：
 
-1. 观测数据也受 IAM/ExecutionPolicy 控制。
-2. 不允许运维角色默认读取所有业务敏感数据。
-3. 按 business/workspace 限制查询范围。
-4. 日志必须脱敏。
-5. Trace 必须过滤敏感字段。
-6. 限制时间范围和返回记录数量。
-7. 不开放任意底层查询语言。
-8. Tool 输出必须经过统一预算和大小控制。
-9. 所有查询操作可审计。
+1. 观测数据查询遵循统一 L0–L3 授权边界：现有 IAM/RBAC、ExecutionPolicy、适用的资源级 Grant，以及 Handler 的数据范围过滤。
+2. Profile 仅限制助手可用能力，不授予平台或业务数据权限。
+3. 不允许运维角色默认读取所有业务敏感数据；平台运行数据与业务数据必须分别定义查询范围。
+4. 当前按部署单租户处理，按可信 business/workspace/user 上下文限制业务查询；不得虚构组织、部门或团队授权。
+5. 观测 Handler 必须从服务端执行上下文获取范围，不能信任 LLM 生成的 scope、时间范围、维度或过滤参数。
+6. 日志必须脱敏，Trace 必须过滤敏感字段。
+7. 限制时间范围、维度、聚合方式和返回记录数量；未来 Metric Catalog/Query Service 建成后，再引入指标级、维度级和聚合约束。
+8. 不开放任意底层查询语言，不允许助手直接访问数据库。
+9. Tool 输出必须经过统一预算、字段白名单、脱敏和大小控制。
+10. 所有查询操作可审计，拒绝决策和权限版本应可关联到 Run/Tool ledger。
+
+---
+
+# 14.1 Authorization Context
+
+遵循按需创建原则：登录、打开助手页面或查询能力列表时，不创建授权上下文。用户首次提交消息后，由 AI Gateway 建立会话授权基线；每个 Run 创建或刷新有效授权快照。
+
+观测 Tool 执行时必须验证当前 Principal、Conversation/Run 绑定和相关权限版本。Context ID 仅用于关联，不是访问凭证。Worker 重启后从持久化 Run 上下文恢复必要的授权引用，并在执行资源调用前重新校验。
+
+若 Principal、授权上下文或 Handler 所需 business/workspace scope 缺失、过期或不匹配，查询必须失败关闭，不能回退到无范围查询。
 
 ---
 
