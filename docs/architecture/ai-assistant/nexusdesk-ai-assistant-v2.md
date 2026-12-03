@@ -182,6 +182,9 @@ flowchart TD
     F --> G[加载 Agent 配置快照]
     G --> H[展示欢迎语和快捷入口]
     H --> I[用户开始对话]
+    I --> J[服务端创建 Session Authorization Baseline]
+    J --> K[创建 Per-Run Effective Authorization Snapshot]
+    K --> L[启动 Agent Execution]
 ```
 
 助手初始化失败不得影响用户正常登录和工作台使用。
@@ -669,7 +672,7 @@ sequenceDiagram
 
 权限专项详见：
 
-`assistant-permission-and-capability.md`
+[assistant-permission-and-capability-v2.md](./assistant-permission-and-capability-v2.md)
 
 总体原则：
 
@@ -694,6 +697,35 @@ sequenceDiagram
 接口应按需解析，使用短 TTL 缓存，并支持权限变化失效。它不得创建 Session Authorization Baseline，也不得返回可被当作 bearer credential 的授权上下文。缓存结果只用于界面展示；每次 Run/Tool 执行仍需在服务端重新验证权限。
 
 能力发现接口是 UI 能力展示依据，不替代执行时授权。
+
+## 10.2 Authorization Context 生命周期
+
+统一遵循 [Authorization Architecture](../authorization/authorization-architecture.md)：
+
+- 登录、进入助手页面、调用能力发现接口时，不创建 Authorization Context。
+- 首次用户消息提交后，AI Gateway 从认证会话中解析 Principal，校验或创建 Conversation Owner Binding，并建立 Session Authorization Baseline。
+- 每次 Run 创建或刷新 Per-Run Effective Authorization Snapshot，持久化必要的版本、绑定和有效约束，以支持 Worker 重启和多实例执行。
+- 后续消息复用 Conversation 绑定，但不把旧 Run 的授权快照当作永久权限。
+- Tool 调用前按权限、策略、Agent Config 和资源版本重新验证；版本变化或上下文不匹配时拒绝或刷新。
+- Context ID 只是关联引用，不是授权凭证；不能仅凭 Context ID 执行资源访问。
+- Supervisor/Worker 继承 Run 的授权上限，但每次资源调用仍逐项校验；Worker 不得扩权。
+
+逻辑流程：
+
+```text
+Login / Open Assistant UI
+  -> No Authorization Context created
+First User Message
+  -> Resolve trusted Principal
+  -> Bind Conversation owner + Assistant
+  -> Create Session Authorization Baseline
+  -> Create Per-Run Effective Authorization Snapshot
+  -> Start Agent Runtime
+Each Tool Call
+  -> Validate Principal / Context / Policy versions
+  -> RBAC + ExecutionPolicy + applicable Resource Grant
+  -> Handler enforces trusted data scope
+```
 
 ---
 
