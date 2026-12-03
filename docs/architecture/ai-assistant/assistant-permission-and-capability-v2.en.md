@@ -25,7 +25,15 @@ No layer may be skipped. The LLM, Memory, Skill text, client payload, or Runtime
 
 ## 2. First-phase Profiles and scope
 
-Only three Profiles are in scope: customer-service staff, platform operations, and platform administrator. They are not equivalent to the existing fixed IAM roles. Resolve Profiles on the server using the authenticated user's permissions and current business/workspace context.
+Only three Profiles are in scope: customer-service staff, platform operations, and platform administrator. They are not equivalent to the existing fixed IAM roles. Resolve Profiles on the server using the authenticated user's permissions and current business/workspace context:
+
+| Profile | Server-side eligibility | Scope |
+|---|---|---|
+| Customer-service staff | `operator`, `viewer`, or `admin` with both `ticket.read` and `conversation.read` | Current business/workspace; each Tool is checked separately |
+| Platform operations | Existing role with `observability.read` | Platform runtime data only; no implied business-data access |
+| Platform administrator | `admin`; management APIs separately require permissions such as `agent.manage` and `tool.manage` | Chat remains read-only in phase one |
+
+A user may qualify for multiple Profiles. The Capabilities API returns the actual set for the current context; the frontend must not infer Profiles from role names.
 
 The current tenant is the deployment boundary. Initial data scope is limited to the authenticated user, current business, and current workspace. Organization/department, team hierarchy, cross-business access, and cross-workspace defaults are not assumed.
 
