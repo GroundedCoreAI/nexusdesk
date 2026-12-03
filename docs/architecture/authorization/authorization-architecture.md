@@ -266,6 +266,7 @@ Required integrity rules:
 - Index active lookup by tenant, subject, resource type/ID, action, and status. Never use wildcard resource IDs in the initial implementation.
 - Grant creation, update, disable, and revoke operations require an authenticated administrative actor and write to the existing management audit store (`audit_records`). Authorization decisions continue to be recorded through the existing execution ledger / focused decision record; do not create a duplicate general audit store.
 - A row with a missing, disabled, expired, or unresolvable resource is never effective.
+- The evaluator checks `expires_at` on every decision. Grant administration must transition expired ACTIVE rows to `EXPIRED` before creating a replacement, preserving the partial-unique-index invariant; expiration must never be treated as an implicit renewal.
 
 The following is a logical PostgreSQL shape. Final column types and naming must follow the repository's migration conventions and canonical ID types; this block is a design contract, not a migration already applied:
 
