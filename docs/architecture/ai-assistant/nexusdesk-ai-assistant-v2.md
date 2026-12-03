@@ -178,9 +178,15 @@ NexusDesk AI Assistant 是平台级统一助手。
 
 Profile 是 Assistant 的工作上下文，不是 IAM Role。
 
-现有 IAM 使用 admin、operator、viewer 三种固定角色，不能直接假设它们分别等于客服、运维和管理员。
+现有 IAM 使用 admin、operator、viewer 三种固定角色。首期按现有角色和权限点做服务端映射，不新增 IAM Role，也不把 Profile 名称写入授权主体：
 
-需要通过现有角色、权限点和业务上下文进行映射。
+| Profile | 首期准入条件（服务端判断） | 数据上下文与限制 |
+|---|---|---|
+| customer-service | 当前角色为 operator/viewer/admin，且具备 `ticket.read` 与 `conversation.read`；实际可用 Tool 仍逐项检查权限 | 必须绑定当前 business/workspace；只查询该范围内客服数据 |
+| platform-ops | 具备 `observability.read`（当前 operator/viewer/admin 角色权限目录中已有） | 只允许平台运行观测数据；不因此自动获得业务工单、客户或知识数据权限 |
+| platform-admin | 当前角色为 `admin`；助手管理 API 另行检查 `agent.manage`、`tool.manage` 等具体管理权限 | 首期助手交互仍只读；管理权限不意味着可以通过聊天执行写操作 |
+
+一个用户可以同时满足多个 Profile。Capabilities API 返回当前请求上下文中实际可用的 Profile/Tool；前端不得仅根据角色名称推断。
 
 首期不建设客服主管 Profile，因为当前没有完整的组织/团队数据模型。
 
