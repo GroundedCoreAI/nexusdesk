@@ -187,17 +187,15 @@ Can Execute Tool
 
 Profile 不等于 IAM Role。
 
-当前 IAM 只有 admin、operator、viewer 三个固定角色。
+当前 IAM 只有 admin、operator、viewer 三个固定角色。首期服务端映射规则如下：
 
-Profile 映射必须结合现有角色、权限点和 business/workspace 上下文。
+| Profile | 角色/权限准入 | 数据范围 |
+|---|---|---|
+| customer-service | operator/viewer/admin 且同时具有 `ticket.read`、`conversation.read` | 当前 business/workspace；Tool 仍逐项授权 |
+| platform-ops | 具有 `observability.read` | 仅平台运行观测数据，不自动获得业务数据权限 |
+| platform-admin | admin；管理 API 还需检查 `agent.manage`、`tool.manage` 等权限点 | 首期聊天仍只读，不因 admin Profile 开放写操作 |
 
-不能简单写死：
-
-```text
-operator = customer-service
-```
-
-应通过服务端解析规则确定。
+一个用户可以满足多个 Profile；Capabilities API 返回当前上下文实际可用集合。不得仅根据角色名称在前端推断 Profile。
 
 ## 5.2 Profile 配置方式
 
