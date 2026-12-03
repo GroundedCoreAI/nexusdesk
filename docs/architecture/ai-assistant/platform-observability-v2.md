@@ -7,8 +7,8 @@
 | 项目 | NexusDesk |
 | 文档类型 | 平台智能观测专项设计 |
 | 版本 | 2.0 |
-| 状态 | Proposed / 待评审 |
-| 日期 | 2026-11-29 |
+| 状态 | Revised target design / implementation gated by Phase 0 |
+| 日期 | 2026-12-04 |
 | 上位文档 | [NexusDesk AI Assistant 总体设计](./nexusdesk-ai-assistant-v2.md) |
 | 权限专项 | [Assistant Permission and Capability](./assistant-permission-and-capability-v2.md) |
 | 统一授权基线 | [Authorization Architecture](../authorization/authorization-architecture.md) |
@@ -823,6 +823,14 @@ Trace 不应包含敏感业务字段。
 
 ---
 
+### 14.2 Data-scope and trust requirements
+
+1. 首期观测查询仅复用现有 PostgreSQL 聚合查询、Run/Worker/Lease、Model Gateway 和 Tool Ledger；不得宣称具有独立 Metrics/Logs/Traces 故障域。
+2. 每个观测 Handler 必须从服务端可信 Principal/Authorization Context 解析 deployment tenant、business 和 workspace 范围。当前 tenant 是部署边界，首期不支持组织/部门或跨 tenant 查询。
+3. LLM 生成的过滤条件、business/workspace ID、时间范围和资源 ID 都是不可信输入。服务端必须将其与可信上下文求交集；模型参数只能进一步收窄，不能覆盖或扩大授权范围。
+4. 运维 Profile 不自动拥有全部业务数据权限。平台运行数据与业务数据分别声明来源、授权要求和允许的聚合粒度；无授权时只返回平台级非敏感聚合或拒绝。
+5. 所有查询经过统一 Authorization/ExecutionPolicy 与 Handler 数据范围检查，并关联 `conversation_id`、`run_id`、`tool_call_id`。拒绝和数据不可用均返回显式状态，不回退到无范围查询。
+
 # 15. 故障与降级
 
 | 故障 | 处理方式 |
@@ -944,7 +952,7 @@ Trace 不应包含敏感业务字段。
 
 现有执行平台继续提供运行事实数据。
 
-现有 PostgreSQL 聚合观测能力继续作为首期数据来源。
+现有 PostgreSQL 聚合观测能力继续作为首期数据来源。它与业务共享数据库和故障域，首期必须在 UI 和结果信封中披露该限制；独立采集、存储和查询服务作为单独平台工程立项。
 
 未来独立 Observability Layer 负责跨服务 Metrics、Logs、Traces 和 Alerts。
 
