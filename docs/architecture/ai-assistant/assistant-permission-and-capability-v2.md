@@ -6,8 +6,8 @@
 | 项目 | NexusDesk |
 | 文档类型 | 权限与能力治理专项 |
 | 版本 | 2.0 |
-| 状态 | Proposed / 待评审 |
-| 日期 | 2026-11-29 |
+| 状态 | Revised target design / implementation gated by Phase 0 |
+| 日期 | 2026-12-04 |
 | 上位文档 | [AI Assistant 总体设计](./nexusdesk-ai-assistant-v2.md) |
 | 统一权限基线 | [Authorization Architecture](../authorization/authorization-architecture.md) |
 
@@ -71,6 +71,12 @@
 | L3 — Data Scope | 限制具体业务数据行和字段 | Capability Handler / Repository 的可信 scope predicate |
 
 不建设通用 ABAC Policy Engine，不把 Profile 当成 IAM Role，也不把 Handler 的业务数据范围逻辑迁移到通用策略层。
+
+## 3.2.1 Tool resource identity
+
+Tool 授权资源 ID 必须由现有 Tool Registry 注册名确定，不得另造 hyphenated key。统一格式为 `tool:{registered_tool_name}`，例如现有注册名 `customer.ticket.query` 对应 `tool:customer.ticket.query`。授权执行时去除 `tool:` 前缀后必须能解析到同一个 Registry 项；新增契约测试验证每条 Tool Grant 都能解析。Tool 重命名必须作为授权数据迁移处理。
+
+L2 Grant 的唯一数据模型、字段、唯一索引、审计、迁移和回滚要求统一定义在 [Authorization Architecture §6.2](../authorization/authorization-architecture.md#62-minimal-l2-grant-model--required-before-phase-1)。本专项不再重复定义 Grant 表，也不允许 Assistant 自建 Grant 存储。
 
 ## 3.2 有效执行条件
 
@@ -655,6 +661,16 @@ Write Execution Ledger
 
 ---
 
+## 15.1 二次 Review 的范围与依赖决策
+
+- 首期只开放只读客服与平台运行观测 Tool；Profile 仅为客服员工、平台运维、平台管理员。
+- 当前有效数据范围仅为本人、当前 business、当前 workspace；tenant 表示部署，不代表用户可切换的业务租户。
+- 首期以 Agent Config / Tool Snapshot 为能力来源。Skill Library 运行时加载未接通，Skill 依赖仅作推荐元数据，不参与最终授权。
+- 当前 Approval 状态机没有与 Tool Call / Run 的挂起和恢复门控集成；所有写操作及审批作为独立 P2 工程。
+- B-04 legacy Tool 绕过路径属于助手项目之外的 P0 安全修复；未关闭并通过契约测试前不得开放助手 Tool。
+- 资源级授权统一复用 Authorization Architecture 的 `resource_grants` 契约；不建设第二套授权表或通用 ABAC。
+- 管理审计写入 `audit_records`；Tool 执行事实写入 `tool_calls`；模型网关调用事实写入 `gateway_calls`。统一关联 conversation/run/trace ID，不合并成重复账本。
+
 # 16. 实施路线
 
 ## Phase 0：现有能力核验与安全整改（P0）
@@ -743,4 +759,5 @@ Write Execution Ledger
 - [总体产品与架构设计 V2](./nexusdesk-ai-assistant-v2.md)
 - [平台智能观测专项 V2](./platform-observability-v2.md)
 - [统一授权架构](../authorization/authorization-architecture.md)
+- [统一授权架构英文摘要](../authorization/authorization-architecture.en.md)
 - [Agent Execution Platform v2](../agent-execution-platform-v2.md)
