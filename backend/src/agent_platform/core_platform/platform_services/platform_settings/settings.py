@@ -500,6 +500,76 @@ class Settings(BaseSettings):
     monitor_notification_retention_days: int = Field(default=90, ge=1, le=3650)
     monitor_scan_retention_days: int = Field(default=7, ge=1, le=365)
     knowledge_parser_url: str | None = None
+    knowledge_mineru_api_token: SecretStr | None = None
+    knowledge_parser_mode: Literal["internal", "external"] | None = None
+    knowledge_internal_parser_formats: list[str] = Field(
+        default_factory=lambda: [".txt", ".md", ".pdf", ".docx", ".pptx", ".xlsx", ".csv"]
+    )
+    knowledge_external_parser_formats: list[str] = Field(
+        default_factory=lambda: [
+            ".pdf",
+            ".png",
+            ".jpg",
+            ".jpeg",
+            ".webp",
+            ".gif",
+            ".bmp",
+            ".tiff",
+            ".jp2",
+            ".doc",
+            ".docx",
+            ".ppt",
+            ".pptx",
+            ".xls",
+            ".xlsx",
+            ".rtf",
+            ".odt",
+            ".ods",
+            ".odp",
+            ".epub",
+            ".ofd",
+            ".html",
+            ".htm",
+            ".shtml",
+            ".mhtml",
+            ".mht",
+            ".csv",
+            ".tsv",
+        ]
+    )
+
+    @field_validator("knowledge_internal_parser_formats", "knowledge_external_parser_formats")
+    @classmethod
+    def normalize_parser_formats(cls, formats: list[str]) -> list[str]:
+        normalized = list(dict.fromkeys("." + item.strip().lower().lstrip(".") for item in formats))
+        if not normalized or any(
+            not item[1:].isascii() or not item[1:].isalnum() for item in normalized
+        ):
+            raise ValueError("Parser formats must be a non-empty list of file extensions")
+        return normalized
+
+    @model_validator(mode="after")
+    def validate_knowledge_parser(self) -> "Settings":
+        if set(self.knowledge_internal_parser_formats) - {
+            ".md",
+            ".csv",
+            ".docx",
+            ".xlsx",
+            ".pdf",
+            ".txt",
+            ".pptx",
+        }:
+            raise ValueError("Internal parser formats include an unsupported extension")
+        if (
+            self.knowledge_parser_mode == "external"
+            and not (self.knowledge_parser_url or "").strip()
+            and not self.knowledge_mineru_api_token
+        ):
+            raise ValueError(
+                "External parser mode requires AGENT_KNOWLEDGE_PARSER_URL or AGENT_KNOWLEDGE_MINERU_API_TOKEN"
+            )
+        return self
+
     # Knowledge vector store backend. pgvector keeps vectors in the same
     # PostgreSQL database as the documents, so retrieval joins visibility
     # filters and vectors in one transaction and needs no extra service;
@@ -687,7 +757,10 @@ class Settings(BaseSettings):
         # The Runner descriptor rejects relative paths before spawn; surface the
         # same rule at configuration time so a bad deployment cannot look healthy
         # while quietly registering no trusted target. Empty remains fail-closed.
-        if self.codex_cli_executable_path and not Path(self.codex_cli_executable_path).is_absolute():
+        if (
+            self.codex_cli_executable_path
+            and not Path(self.codex_cli_executable_path).is_absolute()
+        ):
             raise ValueError("codex_cli_executable_path must be absolute when set")
         return self
 

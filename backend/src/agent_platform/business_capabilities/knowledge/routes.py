@@ -1,11 +1,12 @@
 from datetime import date
+from pathlib import PurePath
 from typing import Literal
 from urllib.parse import quote
 from uuid import UUID
 
 from fastapi import APIRouter, Query, Request
 from fastapi.responses import Response
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from agent_platform.core_platform.platform_services.identity.access import Admin, Reader
 from agent_platform.core_platform.platform_services.persistence.store import (
@@ -15,7 +16,7 @@ from agent_platform.core_platform.platform_services.persistence.store import (
 )
 
 from .chunking import ChunkingPolicy
-from .parsers import LOCAL_FORMATS
+from .parsers import allowed_formats
 from .retrieval import LibrarySettings, SearchInput
 from .workspace import DraftInput
 
@@ -68,8 +69,12 @@ async def capabilities(request: Request, user: Reader):
     s = settings(request)
     backend = services(request).vector_index.backend
     return {
-        "local_formats": sorted(LOCAL_FORMATS),
-        "external_parser": bool(s.knowledge_parser_url),
+        "local_formats": sorted(s.knowledge_internal_parser_formats),
+        "allowed_formats": sorted(allowed_formats(s)),
+        "parser_mode": s.knowledge_parser_mode
+        or ("legacy" if s.knowledge_parser_url else "internal"),
+        "external_parser": s.knowledge_parser_mode == "external"
+        or (s.knowledge_parser_mode is None and bool(s.knowledge_parser_url)),
         "max_bytes": s.knowledge_upload_bytes,
         "max_extracted_chars": s.knowledge_extracted_chars,
         "max_document_chunks": 10000,
@@ -139,19 +144,38 @@ async def upload(
     folder: UUID | None = None,
     mode: Literal["manual", "automatic"] = "manual",
     kb: UUID | None = None,
-    strategy: Literal["hybrid", "fixed", "recursive"] | None = None,
+    strategy: Literal["hybrid", "fixed", "recursive", "llm_semantic"] | None = None,
+    llm_profile_id: UUID | None = None,
+    llm_profile_version: int | None = Query(None, ge=1),
     size: int = Query(800, ge=100, le=4000),
     overlap: int = Query(100, ge=0, le=500),
 ):
     if strategy and overlap >= size:
         raise DomainError("invalid_chunk_overlap", 422)
-    policy = ChunkingPolicy(strategy=strategy, size=size, overlap=overlap) if strategy else None
+    w = services(request).knowledge_workspace
+    if strategy == "llm_semantic":
+        if llm_profile_id is None or llm_profile_version is None:
+            raise DomainError("llm_chunking_profile_required", 422)
+        snapshot = await w.gateway.catalog.resolve(user.tenant, llm_profile_id, llm_profile_version)
+        if snapshot["spec"]["operation"] != "chat":
+            raise DomainError("llm_chunking_profile_required", 422)
+    policy = (
+        ChunkingPolicy(
+            strategy=strategy,
+            size=size,
+            overlap=overlap,
+            llm_profile_id=llm_profile_id,
+            llm_profile_version=llm_profile_version,
+        )
+        if strategy
+        else None
+    )
     content = bytearray()
     async for block in request.stream():
         content.extend(block)
         if len(content) > settings(request).knowledge_upload_bytes:
             raise DomainError("document_size_exceeded", 413)
-    return await services(request).knowledge_workspace.upload(
+    return await w.upload(
         user.tenant, user.actor, filename, bytes(content), folder, mode, kb, policy=policy
     )
 
@@ -276,6 +300,70 @@ async def delete_library(kid: UUID, request: Request, user: Admin) -> None:
     await services(request).knowledge_workspace.delete_library(user.tenant, user.actor, kid)
 
 
+class DocumentReprocess(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    policy: ChunkingPolicy
+
+
+@router.post("/libraries/{kid}/documents/{did}/reprocess", status_code=202)
+async def reprocess_library_document(
+    kid: UUID, did: UUID, body: DocumentReprocess, request: Request, user: Admin
+):
+    return await services(request).knowledge_workspace.start_reprocess(
+        user.tenant, user.actor, kid, did, body.policy
+    )
+
+
+@router.get("/libraries/{kid}/documents/{did}/markdown")
+async def library_document_markdown(
+    kid: UUID, did: UUID, request: Request, user: Reader, attachment: bool = False
+):
+    document = await services(request).knowledge_workspace.library_document_markdown(
+        user.tenant, kid, did
+    )
+    if not attachment:
+        return {"content": document["content"], "version": document["version"]}
+    stem = PurePath(document["filename"] or document["title"]).stem
+    return Response(
+        document["content"],
+        media_type="text/markdown",
+        headers={
+            "Content-Disposition": "attachment; filename*=UTF-8''" + quote(stem + ".md", safe="")
+        },
+    )
+
+
+class ChunkEdit(BaseModel):
+    content: str = Field(min_length=1, max_length=200000)
+
+
+@router.patch("/libraries/{kid}/chunks/{chunk_id}")
+async def edit_library_chunk(
+    kid: UUID, chunk_id: UUID, body: ChunkEdit, request: Request, user: Admin
+):
+    if not body.content.strip():
+        raise DomainError("document_has_no_text", 422)
+    return await services(request).knowledge_workspace.edit_library_chunk(
+        user.tenant, user.actor, kid, chunk_id, body.content
+    )
+
+
+@router.get("/libraries/{kid}/chunks")
+async def library_chunks(
+    kid: UUID,
+    request: Request,
+    user: Reader,
+    view: Literal["working", "published"] = "working",
+    document_id: UUID | None = None,
+    q: str = Query(default="", max_length=200),
+    limit: int = Query(default=20, ge=1, le=100),
+    offset: int = Query(default=0, ge=0),
+) -> dict:
+    return await services(request).knowledge_workspace.library_chunks(
+        user.tenant, kid, view, document_id, q, limit, offset
+    )
+
+
 @router.get("/libraries/{kid}/versions")
 async def library_versions(kid: UUID, request: Request, user: Reader):
     return await services(request).knowledge_workspace.library_versions(user.tenant, kid)
@@ -318,13 +406,17 @@ async def save_settings(kid: UUID, body: SettingsInput, request: Request, user: 
             raise DomainError("semantic_embedding_profile_required", 422)
     if body.settings.mode != "keyword" and not body.settings.embedding:
         raise DomainError("embedding_profile_required")
-    for ref, operation in [(body.settings.embedding, "embed"), (body.settings.rerank, "rerank")]:
+    for ref, operation in [(body.settings.rerank, "rerank")]:
         if ref:
             snapshot = await w.gateway.catalog.resolve(user.tenant, ref.id, ref.version)
             if snapshot["spec"]["operation"] != operation:
                 raise DomainError("invalid_knowledge_model_operation")
     async with w.engine.begin() as c:
         base = await w.base(c, user.tenant, kid, True)
+        selected = body.settings.embedding
+        expected = selected.model_dump(mode="json") if selected else None
+        if base["settings"].get("embedding") != expected:
+            raise DomainError("knowledge_embedding_locked", 409)
         if base["revision"] != body.revision:
             raise DomainError("knowledge_settings_conflict", 409)
         await execute(
@@ -333,6 +425,7 @@ async def save_settings(kid: UUID, body: SettingsInput, request: Request, user: 
             k=kid,
             s=body.settings.model_dump_json(),
         )
+        await w.request_draft_index(c, kid)
         await audit(c, user.tenant, user.actor, "knowledge.settings_changed", kid)
     return {"revision": body.revision + 1}
 

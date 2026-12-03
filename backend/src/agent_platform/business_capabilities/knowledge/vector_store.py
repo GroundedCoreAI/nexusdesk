@@ -1,5 +1,6 @@
 """Knowledge vector snapshots. PG remains the authority for document visibility."""
 
+import hashlib
 import json
 import logging
 from uuid import uuid4
@@ -253,66 +254,108 @@ class VectorIndex:
                 k=kid,
             )
         collection = None
+        owns_collection = False
+        draft_only = bool(task["config"].get("draft_only"))
+        draft = base["draft_vector_index"] or {}
+        chunk_fingerprint = hashlib.sha256(
+            "|".join(str(row["id"]) for row in rows).encode()
+        ).hexdigest()
         try:
             if settings.get("mode", "keyword") != "keyword":
                 if not settings.get("embedding"):
                     raise DomainError("embedding_profile_required")
                 profile = ProfileRef.model_validate(settings["embedding"])
-                collection = "knowledge_" + uuid4().hex
-                async with self.engine.begin() as c:
-                    await execute(
-                        c,
-                        """INSERT INTO knowledge_collection_cleanup(
-                            collection_name,tenant_id,business_id,workspace_id,delete_after
-                        ) VALUES(:n,:t,:business_id,:workspace_id,now()+interval '1 hour')""",
-                        n=collection,
-                        t=tenant,
-                        **resource_scope_values(),
-                    )
-                counts = {
-                    str(row["document_id"]): {"version": row["version"], "completed": 0, "total": 0}
-                    for row in rows
-                }
-                for row in rows:
-                    counts[str(row["document_id"])]["total"] += 1
-
-                async def report(batch):
-                    for row in batch:
-                        counts[str(row["document_id"])]["completed"] += 1
+                if (
+                    draft.get("revision") == revision
+                    and draft.get("backend") == self.backend.name
+                    and draft.get("chunk_fingerprint") == chunk_fingerprint
+                ):
+                    collection = draft["collection"]
+                    result = {"dimension": draft["dimension"]}
+                else:
+                    owns_collection = True
+                    collection = "knowledge_" + uuid4().hex
                     async with self.engine.begin() as c:
-                        await workspace.live_task(c, task)
                         await execute(
                             c,
-                            "UPDATE knowledge_tasks SET progress=CAST(:p AS jsonb),updated_at=now() WHERE id=:id",
-                            id=task["id"],
-                            p=json.dumps(
-                                {
-                                    "stage": "embedding",
-                                    "revision": revision,
-                                    "documents": counts,
-                                    "completed": sum(d["completed"] for d in counts.values()),
-                                    "total": len(rows),
-                                }
-                            ),
+                            """INSERT INTO knowledge_collection_cleanup(
+                                collection_name,tenant_id,business_id,workspace_id,delete_after
+                            ) VALUES(:n,:t,:business_id,:workspace_id,now()+interval '1 hour')""",
+                            n=collection,
+                            t=tenant,
+                            **resource_scope_values(),
                         )
+                    counts = {
+                        str(row["document_id"]): {
+                            "version": row["version"],
+                            "completed": 0,
+                            "total": 0,
+                        }
+                        for row in rows
+                    }
+                    for row in rows:
+                        counts[str(row["document_id"])]["total"] += 1
 
-                await report([])
-                result = await self.build(
-                    tenant,
-                    "knowledge-worker",
-                    kid,
-                    profile,
-                    rows,
-                    False,
-                    collection,
-                    progress=report,
-                )
-                collection = result["collection"]
+                    async def report(batch):
+                        for row in batch:
+                            counts[str(row["document_id"])]["completed"] += 1
+                        async with self.engine.begin() as c:
+                            await workspace.live_task(c, task)
+                            await execute(
+                                c,
+                                "UPDATE knowledge_tasks SET progress=CAST(:p AS jsonb),updated_at=now() WHERE id=:id",
+                                id=task["id"],
+                                p=json.dumps(
+                                    {
+                                        "stage": "embedding",
+                                        "revision": revision,
+                                        "documents": counts,
+                                        "completed": sum(d["completed"] for d in counts.values()),
+                                        "total": len(rows),
+                                    }
+                                ),
+                            )
+
+                    await report([])
+                    result = await self.build(
+                        tenant,
+                        "knowledge-worker",
+                        kid,
+                        profile,
+                        rows,
+                        False,
+                        collection,
+                        progress=report,
+                    )
+                    collection = result["collection"]
             async with self.engine.begin() as c:
                 await workspace.live_task(c, task)
                 current = await workspace.base(c, tenant, kid, True)
                 if current["revision"] != revision:
                     raise DomainError("knowledge_publication_conflict", 409)
+                if draft_only:
+                    metadata = (
+                        {
+                            "revision": revision,
+                            "backend": self.backend.name,
+                            "collection": collection,
+                            "dimension": result["dimension"],
+                            "chunk_fingerprint": chunk_fingerprint,
+                        }
+                        if collection
+                        else None
+                    )
+                    await execute(
+                        c,
+                        """
+                        UPDATE knowledge_bases SET draft_vector_index=CAST(:metadata AS jsonb)
+                        WHERE id=:k
+                    """,
+                        k=kid,
+                        metadata=json.dumps(metadata) if metadata else None,
+                    )
+                    await workspace.finish(c, task)
+                    return
                 old = await one(
                     c,
                     "SELECT collection_name,backend FROM knowledge_vector_indexes WHERE kb_id=:k",
@@ -374,7 +417,7 @@ class VectorIndex:
                     await execute(c, "DELETE FROM knowledge_vector_indexes WHERE kb_id=:k", k=kid)
                 await execute(
                     c,
-                    "UPDATE knowledge_bases SET published_settings=CAST(:s AS jsonb) WHERE id=:k",
+                    "UPDATE knowledge_bases SET published_settings=CAST(:s AS jsonb),draft_vector_index=NULL,draft_index_requested=false WHERE id=:k",
                     s=json.dumps(settings),
                     k=kid,
                 )
@@ -388,7 +431,7 @@ class VectorIndex:
                 )
                 await workspace.finish(c, task)
         except BaseException:
-            if collection:
+            if collection and owns_collection:
                 try:
                     await self.backend.drop(collection)
                 except DomainError:
@@ -421,6 +464,13 @@ class VectorIndex:
                       AND i.tenant_id=g.tenant_id
                       AND i.business_id=g.business_id
                       AND i.workspace_id=g.workspace_id
+                  )
+                  AND NOT EXISTS(
+                    SELECT 1 FROM knowledge_bases k
+                    WHERE k.tenant_id=g.tenant_id AND k.business_id=g.business_id
+                      AND k.workspace_id=g.workspace_id AND k.enabled
+                      AND k.draft_vector_index->>'collection'=g.collection_name
+                      AND (k.draft_vector_index->>'revision')::integer=k.revision
                   )
                 LIMIT 5""",
                 t=tenant,
