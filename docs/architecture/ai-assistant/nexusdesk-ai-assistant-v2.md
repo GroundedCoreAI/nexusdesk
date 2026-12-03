@@ -843,7 +843,7 @@ Agent Config 只引用 Profile ID 和版本，不保存独立模型密钥。
 
 详细设计见：
 
-`platform-observability.md`
+[platform-observability-v2.md](./platform-observability-v2.md)
 
 首期只接入现有平台观测能力：
 
