@@ -10,7 +10,6 @@ import {
   CheckSquareOutlined,
   CodeOutlined,
   CustomerServiceOutlined,
-  DeploymentUnitOutlined,
   DollarOutlined,
   DownOutlined,
   ExperimentOutlined,
@@ -222,7 +221,6 @@ export function getConsoleSections({ role, space, extensionGroups, labelFor }:
           children: [
             leaf('agents', <RobotOutlined />),
             planned('employee-teams', <TeamOutlined />, t('员工团队')),
-            planned('agent-releases', <DeploymentUnitOutlined />, t('发布与版本')),
           ],
         },
         {

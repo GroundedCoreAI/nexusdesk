@@ -5,11 +5,11 @@ import { CheckOutlined, DownOutlined, GlobalOutlined } from '@ant-design/icons';
 import { changeLanguage, locale, t, type Locale } from './index';
 import './language-selector.css';
 
-const languages: { key: Locale; name: string; description: string; mark: string }[] = [
-  { key: 'zh-CN', name: '简体中文', description: 'Simplified Chinese', mark: '简' },
-  { key: 'zh-TW', name: '繁體中文', description: 'Traditional Chinese', mark: '繁' },
-  { key: 'en', name: 'English', description: 'English', mark: 'EN' },
-  { key: 'hi', name: 'हिन्दी', description: 'Hindi', mark: 'हि' },
+const languages: { key: Locale; name: string }[] = [
+  { key: 'zh-CN', name: '简体中文' },
+  { key: 'zh-TW', name: '繁體中文' },
+  { key: 'en', name: 'English' },
+  { key: 'hi', name: 'हिन्दी' },
 ];
 
 export function LanguageSelector() {
@@ -31,8 +31,7 @@ export function LanguageSelector() {
       items: languages.map(language => ({
         key: language.key,
         label: <span className="language-option">
-          <span className="language-option-mark" aria-hidden>{language.mark}</span>
-          <span className="language-option-copy"><span lang={language.key}>{language.name}</span><small lang="en">{language.description}</small></span>
+          <span lang={language.key}>{language.name}</span>
           {language.key === current.key && <CheckOutlined className="language-option-check" aria-hidden />}
         </span>,
       })),
@@ -42,7 +41,6 @@ export function LanguageSelector() {
         button.current?.focus();
       },
     }}
-    popupRender={menu => <div className="language-menu"><div className="language-menu-heading">{t('界面语言')}</div>{menu}</div>}
   >
     <Button ref={button} type="text" className={`language-switch ${open ? 'is-open' : ''}`}
       aria-label={`${t('界面语言')}：${current.name}`} aria-haspopup="menu" aria-expanded={open}
