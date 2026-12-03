@@ -2,14 +2,108 @@
 
 | Item | Value |
 |---|---|
-| Review target | [Authorization Architecture](./authorization-architecture.md) (V1.0) |
-| Review date | 2026-12-03 |
-| Status | Reviewed — changes required before implementation |
+| Review target | [Authorization Architecture](./authorization-architecture.md) (V2.0) |
+| Original review | 2026-12-03 (V1.0) |
+| Re-review date | 2026-12-04 |
+| Status | Re-reviewed — design-level findings addressed; implementation gates remain |
 | Review scope | Architecture soundness, current-state feasibility, security, migration, documentation consistency |
 | Related documents | [AI Assistant architecture](../ai-assistant/nexusdesk-ai-assistant-v2.md), [AI Assistant permission and capability](../ai-assistant/assistant-permission-and-capability-v2.md), [AI Assistant architecture review](../ai-assistant/ai-assistant-architecture-review.md), [Agent Execution Platform v2](../agent-execution-platform-v2.md) |
 | Related code | `backend/src/agent_platform/core_platform/{identity,policy_harness,tool_gateway,platform_services}`, `backend/src/agent_platform/business_capabilities/{knowledge,agent_config}`, `backend/migrations/versions` |
 
-## 1. Executive summary
+## Re-review of V2.0 (2026-12-04)
+
+V2.0 restructures the authorization architecture into an English 703-line target baseline and aligns the AI Assistant, observability, Agent Execution Platform, and architecture index documents. The revision explicitly:
+
+- keeps IAM/RBAC and `ExecutionPolicy` as existing sources of truth;
+- adds a thin L2 exact-resource grant layer instead of a general ABAC engine;
+- defines L0–L3 and requires every layer to allow execution;
+- makes principal propagation and legacy-path closure mandatory Phase 0 work;
+- defers organization/department and document ACL until their data models exist;
+- defines session authorization baseline plus per-run effective snapshot;
+- defines audit, cache, failure, API trust, and break-glass behavior;
+- records ADR-021 (thin resource grants), ADR-022 (defer org/department), and ADR-023 (Knowledge owns document ACL).
+
+The V2.0 re-review confirms that the original design-level P0 findings are addressed at the architecture level, except the Collection ownership/mapping decision in AUTH-06, which remains open. The remaining items are implementation-readiness details and documentation consistency issues, not a reason to reject the target architecture.
+
+### Disposition of the original findings
+
+| ID | Original finding | V2.0 disposition |
+|---|---|---|
+| AUTH-01 | Conflict with AI Assistant V2 decision D4 | Resolved in design by ADR-021 and the aligned AI Assistant documents; residual documentation issue AUTH-16 |
+| AUTH-02 | User identity absent from tool execution | Addressed in design (§7.1, Phase 0); implementation pending |
+| AUTH-03 | Legacy execution paths bypass policy and ledger | Addressed in design (§7.3, Phase 0 P0); implementation pending |
+| AUTH-04 | No migration bridge from RBAC/ExecutionPolicy | Addressed in design (§6 mapping and shadow mode); mapping data pending |
+| AUTH-05 | Organization/department authorization not implementable | Resolved by explicit deferral (ADR-022) and rejection of unsupported subjects |
+| AUTH-06 | Document ACL and Collection semantics mismatch | Partially addressed: ownership and three Collection options are defined; the Collection mapping decision remains open |
+| AUTH-07 | RAG ACL filtering underspecified | Addressed in design (§9.5 pipeline); backend-specific filter contract and tests pending |
+| AUTH-08 | Authorization Context lifecycle incomplete | Resolved in design (§10 session baseline plus per-run snapshot) |
+| AUTH-09 | DISCOVER treated as a separately granted action | Resolved (§4.4 derives discovery from actionable permissions) |
+| AUTH-10 | Policy schema gaps | Closed by removing the generic policy tables; minimal grant schema is now AUTH-17 |
+| AUTH-11 | Audit duplication and cache/availability gaps | Resolved in design (§12 reuse of existing ledgers, explicit cache keys, fail-closed behavior) |
+| AUTH-12 | Phase ordering and management-UI dependency | Resolved (Phase 4 notes a minimal authenticated management API/CLI is required earlier) |
+| AUTH-13 | Break-glass, metric inference, and read-only verification | Resolved in design (§12.4, §7.2, Phase 3 metric controls) |
+| AUTH-14 | Authorization API trust boundary | Resolved (§13 internal contracts; no general-purpose public check endpoint) |
+| AUTH-15 | Documentation consistency and language requirements | Mostly resolved: English V2.0 baseline, index entry, V1 superseded notices, corrected V2 cross-references; residual AUTH-19/20/21 |
+
+### Remaining findings
+
+#### AUTH-16 — AI Assistant review D4 has not been marked superseded
+
+**Evidence:** `docs/architecture/ai-assistant/ai-assistant-architecture-review.md:179` still records D4 as "do not build an ABAC Policy Engine" without a note that ADR-021 now permits a thin L2 exact-resource grant.
+
+**Impact:** Readers can cite D4 against the new resource-grant layer and conclude that the approved design is being violated.
+
+**Recommendation:** Add a note to D4 and the decision-gate section of the review report: D4 continues to prohibit a general-purpose ABAC engine, while ADR-021 authorizes the thin exact-resource L2 layer. Link to `authorization-architecture.md`.
+
+#### AUTH-17 — The minimal L2 grant schema is not defined
+
+**Evidence:** V2.0 describes a thin resource-grant evaluator in §4.1, §6, and §7.2 but does not define a grant table/model. The previous `auth_policy` and `auth_policy_binding` tables were removed.
+
+**Impact:** Phase 1 will invent its own schema; missing uniqueness, effect, lifecycle, version, or audit fields can cause duplicate grants, stale decisions, or unclear rollback.
+
+**Recommendation:** Add a minimal `resource_grants` schema before Phase 1: tenant/deployment scope, subject type and ID, resource type and immutable ID, action, effect, lifecycle status, policy version, created/updated actor and timestamps, and a uniqueness constraint for active grants. Include the migration and rollback plan.
+
+#### AUTH-18 — Resource ID grammar does not match current Tool IDs
+
+**Evidence:** V2.0 §5.1 uses examples such as `tool:customer:ticket-query`, while the current Tool registry uses names such as `customer.ticket.query` and treats the registered name as the stable key.
+
+**Impact:** Grants may be written against IDs that do not match the runtime Tool name. A second naming scheme increases mapping errors and migration friction.
+
+**Recommendation:** Add an explicit mapping table using actual Tool IDs and define one normalization rule. For example, wrap the existing name as `tool:customer.ticket.query` if a type prefix is required, rather than introducing a parallel hyphenated identifier. Add a contract test that every granted Tool ID resolves through the Tool Registry.
+
+#### AUTH-19 — Modified Chinese documents do not satisfy the English documentation rule
+
+**Evidence:** `AGENTS.md` requires English for documents under `docs/`. The new authorization architecture is English, but the modified AI Assistant, observability, and overview documents remain Chinese-only.
+
+**Impact:** The repository has an inconsistent documentation-language policy. Future translations may drift from the reviewed baseline.
+
+**Recommendation:** Decide whether architecture documents are intentionally exempt. If not, add English versions or English summaries for the modified sections and record the exception explicitly in the documentation index.
+
+#### AUTH-20 — Broken review-baseline path in the architecture header
+
+**Evidence:** `authorization-architecture.md:8` references `docs/authorization-architecture-review`, which does not exist. The actual file is `docs/architecture/authorization/authorization-architecture-review.md`.
+
+**Impact:** Readers cannot follow the review reference from the baseline document.
+
+**Recommendation:** Replace the text with a relative Markdown link to `./authorization-architecture-review.md`.
+
+#### AUTH-21 — Overview wording still assigns authorization to policy
+
+**Evidence:** `docs/architecture/overview.md:80` says "policy 负责授权" after the new index row says authorization defines the unified boundary.
+
+**Impact:** The responsibility split between `authorization` and `policy_harness` remains ambiguous.
+
+**Recommendation:** Change the sentence to state that `authorization` defines the unified authorization boundary and `policy_harness` provides the existing `ExecutionPolicy` implementation.
+
+### Updated verdict
+
+V2.0 is **approved as the target authorization architecture**. The original design-level P0 findings are addressed at the architecture level; AUTH-06's Collection mapping decision remains open, and the remaining items are implementation-readiness and documentation fixes.
+
+Before Phase 1, resolve AUTH-17 (grant schema) and AUTH-18 (Tool ID mapping). Before publishing the baseline as settled, resolve AUTH-16, AUTH-19, AUTH-20, and AUTH-21. Do not claim implementation before the Phase 0 exit criteria are met.
+
+> **Historical record:** Sections 1–9 below preserve the original V1.0 review for traceability. Use the disposition table above for the current status. Section 10 has been updated to the V2.0 conclusion.
+
+## 1. Executive summary (original V1.0 review)
 
 The design is directionally sound. It separates policy decision from policy enforcement, keeps the LLM out of the authorization decision, defaults to deny, gives explicit deny precedence, filters knowledge before vector retrieval, and keeps the existing Multi-Agent Engine. Those are the right foundations for a reusable authorization center.
 
@@ -367,11 +461,11 @@ Documentation changes should be made in one coordinated commit or a small sequen
 - [ ] Discovery is rate-limited and does not leak unauthorized resource existence.
 - [ ] Shadow mode has 100% decision parity before enforcement.
 
-## 10. Conclusion
+## 10. Conclusion (updated for V2.0)
 
-The authorization architecture is a credible target design. Its principles, resource model, context concept, and enforcement points are appropriate for NexusDesk's direction. The current repository, however, cannot enforce the core promise without Phase 0 work.
+The authorization architecture is now a credible target design and is aligned with the existing platform's realistic sequencing. Its L0–L3 model, lazy context creation, Knowledge-owned document ACL, and Phase 0 security prerequisites address the original review's core concerns. The current repository, however, still cannot enforce the core promise without the Phase 0 and Phase 1 code work described in the baseline.
 
-**Review decision:** approve as a target architecture with changes, do not implement V1.0 as-is. Create ADR-021, resolve the AI Assistant D4 conflict, complete the Phase 0 prerequisites, and implement the Tool read-only slice in shadow mode before enabling enforcement.
+**Review decision:** approve V2.0 as the target architecture. Do not treat it as an implemented capability. Before Phase 1 enforcement, define the minimal L2 grant schema (AUTH-17) and the Tool resource ID mapping (AUTH-18). Before declaring the baseline settled, fix the residual documentation issues (AUTH-16, AUTH-19, AUTH-20, AUTH-21). Then execute Phase 0 and validate Phase 1 in shadow mode before enforcement.
 
 ## Appendix A — Key code evidence
 
