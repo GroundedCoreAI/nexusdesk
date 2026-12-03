@@ -38,8 +38,8 @@ agent_platform/
 | approval | 审批与待确认动作 | [模块源码](../../backend/src/agent_platform/business_capabilities/approval/) |
 | tool_gateway | 工具网关 | [详细规划](../../backend/src/agent_platform/core_platform/tool_gateway/README.md) |
 | policy | 策略与权限 | [详细规划](../../backend/src/agent_platform/core_platform/policy_harness/README.md) |
-| authorization | 平台统一授权架构 | [架构基线](authorization/authorization-architecture.md) |
-| ai_assistant | AI Assistant 总体与专项设计 | [总体设计](ai-assistant/nexusdesk-ai-assistant-v2.md) · [权限专项](ai-assistant/assistant-permission-and-capability-v2.md) · [平台智能观测](ai-assistant/platform-observability-v2.md) |
+| authorization | 平台统一授权架构 | [架构基线](authorization/authorization-architecture.md) · [English summary](authorization/authorization-architecture.en.md) |
+| ai_assistant | AI Assistant 总体与专项设计 | [总体设计](ai-assistant/nexusdesk-ai-assistant-v2.md) · [English summary](ai-assistant/nexusdesk-ai-assistant-v2.en.md) · [权限专项](ai-assistant/assistant-permission-and-capability-v2.md) · [English summary](ai-assistant/assistant-permission-and-capability-v2.en.md) · [平台智能观测](ai-assistant/platform-observability-v2.md) · [English summary](ai-assistant/platform-observability-v2.en.md) |
 | access_control | 员工账号与访问控制 | [使用说明](../guides/access-control.md) |
 | integrations | 共享集成服务 | [模块源码](../../backend/src/agent_platform/core_platform/platform_services/integrations/) |
 | tenant_isolation | 租户隔离与上下文 | [模块源码](../../backend/src/agent_platform/core_platform/platform_services/tenant_isolation/) |
