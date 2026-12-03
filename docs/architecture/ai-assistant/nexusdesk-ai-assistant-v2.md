@@ -9,8 +9,9 @@
 | 状态 | Proposed / 待人工评审 |
 | 日期 | 2026-11-29 |
 | 架构基线 | Agent Execution Platform v2 |
-| 配套文档 | assistant-permission-and-capability.md |
-| 配套文档 | platform-observability.md |
+| 配套文档 | [权限与能力治理](./assistant-permission-and-capability-v2.md) |
+| 配套文档 | [平台智能观测](./platform-observability-v2.md) |
+| 统一授权基线 | [Authorization Architecture](../authorization/authorization-architecture.md) |
 
 > 本文是 NexusDesk AI Assistant 的总体产品和架构设计基线。本文区分现有平台能力、首期复用能力和后续规划能力。任何尚未完成的运行时集成，不得因为已有管理页面、数据模型或扩展接口而被视为已经可用。
 
@@ -61,8 +62,9 @@ NexusDesk 正在逐步从传统企业 AI 应用平台向统一的企业 AI Agent
 | Agent Run | 独立关联 | 复用 runtime_runs |
 | Profile | 新建完整配置体系 | 复用 Agent 配置发布版本，增加轻量 UI 元数据 |
 | Skill | 首期直接绑定 Skill Center | 首期使用 Agent 配置与 Tool Snapshot，Skill 运行时单独立项 |
-| 权限 | RBAC + ABAC + Policy Engine | 现有 RBAC + ExecutionPolicy + PolicyProvider |
-| 数据范围 | 通用 Policy 决策 | Handler 使用 scope_predicate 强制过滤 |
+| 权限 | 新建通用 ABAC Policy Engine | 现有 IAM/RBAC + ExecutionPolicy；按统一授权架构逐步增加精确资源级 Grant |
+| 数据范围 | 通用 Policy 决策 | Handler 使用可信上下文中的 scope_predicate 强制过滤 |
+| 授权上下文 | 登录时预加载并长期复用 | 首次消息按需创建会话基线；每个 Run 建立有效授权快照 |
 | 审批 | 首期支持高风险审批 | 首期只读，审批门控延后 |
 | Engine | ReAct、Codex、Claude Code | 首期仅 ReAct，Codex 保持关闭，Claude Code 后续评估 |
 | 模型 | 独立模型配置 | 复用 Model Gateway 的 Profile 和版本快照 |
@@ -132,7 +134,7 @@ NexusDesk AI Assistant 是平台级统一助手。
 | Engine | 复用 Multiple Agent Provider |
 | Model | 复用 Model Gateway |
 | Memory | 复用 Memory/Summary |
-| Permission | 复用 IAM/RBAC/ExecutionPolicy |
+| Permission | 复用统一 Authorization Architecture：L0 IAM/RBAC、L1 ExecutionPolicy、可选 L2 Resource Grant、L3 Handler Data Scope |
 | Business Data | 由业务 Capability 提供 |
 | Observability | 逐步建立独立采集和查询能力 |
 
@@ -373,6 +375,8 @@ flowchart TB
     subgraph CORE["Core Platform"]
         IAM["Identity / RBAC"]
         POLICY["ExecutionPolicy / PolicyProvider"]
+        RESOURCE["Resource Grant Evaluator (when enabled)"]
+        AUTHCTX["Session Baseline / Per-Run Auth Snapshot"]
         TOOL["Tool Gateway / PlatformTools"]
         MODEL["Model Gateway"]
         MEMORY["Memory / Summary"]
@@ -390,6 +394,8 @@ flowchart TB
     PAGE --> ORCH
     CAP --> PROFILE
     PROFILE --> IAM
+    ORCH --> AUTHCTX
+    AUTHCTX --> RUN
     ORCH --> SESSION
     ORCH --> RUN
     SESSION --> MEMORY
@@ -401,6 +407,7 @@ flowchart TB
     ENGINE --> MODEL
     REACT --> TOOL
     TOOL --> POLICY
+    TOOL --> RESOURCE
     TOOL --> AUDIT
     TOOL --> CS
     TOOL --> OBS
@@ -415,9 +422,10 @@ flowchart TB
 负责：
 
 - 统一请求入口。
-- 用户身份上下文关联。
-- Profile 解析。
+- 关联由服务端认证得到的真实 Principal。
+- Profile 解析（Profile 仅作为能力约束，不授予权限）。
 - Agent 配置选择。
+- 在首次消息提交时请求创建 Session Authorization Baseline，并为每个 Run 获取 Per-Run Effective Authorization Snapshot。
 - Conversation 关联。
 - Run 创建和状态查询。
 - 结构化答案构建。
@@ -606,15 +614,20 @@ sequenceDiagram
     participant A as Agent
     participant P as PlatformTools
     participant POL as ExecutionPolicy
+    participant RG as Resource Grant (when enabled)
     participant H as ToolExecutionHarness
     participant T as ToolGateway
     participant C as Capability Handler
     participant DB as Data Store
 
     A->>P: Tool Call
-    P->>POL: Evaluate Permission
+    P->>POL: Evaluate capability/action
     POL-->>P: Allow / Deny
-    alt Allow
+    opt Resource grant enabled for this Tool
+        P->>RG: Check principal + resource + action
+        RG-->>P: Allow / Deny
+    end
+    alt All applicable checks allow
         P->>H: Execute
         H->>T: Validated Tool Request
         T->>C: Invoke Capability
@@ -630,9 +643,11 @@ sequenceDiagram
     end
 ```
 
-所有助手 Tool 必须走正常的 PlatformTools、ExecutionPolicy、ToolExecutionHarness 和执行账本链路。
+所有助手 Tool 必须走正常的 PlatformTools、ExecutionPolicy、ToolExecutionHarness 和执行账本链路；适用时还必须经过统一 Authorization 模块的 L2 Resource Grant 检查。
 
-禁止使用绕过 Policy、确认和审计的 legacy ToolGateway 兼容路径。
+真实用户 Principal 必须从认证入口传递到 Conversation、Run、Worker、ToolExecutionContext 和 PolicyContext。不得使用合成的 `runtime:<run_id>` 身份替代发起用户，也不得信任客户端或 LLM 提供的 user_id、role、business_id 或 workspace_id。
+
+禁止使用绕过 Policy、确认和审计的 legacy ToolGateway 兼容路径。该路径关闭及全执行入口契约测试属于独立 P0 安全整改。
 
 现有 legacy 路径必须在助手上线前由独立 P0 整改关闭或禁用，并增加契约测试。
 
@@ -658,12 +673,12 @@ sequenceDiagram
 
 总体原则：
 
-1. 登录时不阻塞主流程。
-2. 提供服务端能力发现接口。
-3. 请求前进行能力预判。
-4. Tool 执行时通过 ExecutionPolicy。
-5. Handler 强制执行数据范围过滤。
-6. Memory、页面上下文、Tool 输出均不可信。
+1. 登录和打开助手页面不创建 Authorization Context，也不阻塞主流程。
+2. 能力发现接口仅提供 UI 能力预览，不是授权凭证。
+3. 用户首次提交消息时，服务端创建 Session Authorization Baseline；每个 Run 创建或刷新 Per-Run Effective Authorization Snapshot。
+4. Tool 执行时同时遵循现有 RBAC、ExecutionPolicy、适用的 Resource Grant、Profile 约束和 Handler 数据范围。
+5. Handler 强制执行可信 business/workspace/user scope。
+6. Memory、页面上下文、Tool 输出均不可信，且不参与权限授予。
 7. 只读 Tool 和写 Tool 严格分离。
 8. 首期禁止写操作。
 9. 管理 API 独立执行 Admin 鉴权。
@@ -676,7 +691,7 @@ sequenceDiagram
 
 返回当前用户可用的 Profile、Tool、快捷入口和限制。
 
-接口应按需解析，使用短 TTL 缓存，并支持权限变化失效。
+接口应按需解析，使用短 TTL 缓存，并支持权限变化失效。它不得创建 Session Authorization Baseline，也不得返回可被当作 bearer credential 的授权上下文。缓存结果只用于界面展示；每次 Run/Tool 执行仍需在服务端重新验证权限。
 
 能力发现接口是 UI 能力展示依据，不替代执行时授权。
 
@@ -991,8 +1006,9 @@ Agent Config 只引用 Profile ID 和版本，不保存独立模型密钥。
 
 # 19. 参考文档
 
-- [权限与能力治理专项](./assistant-permission-and-capability.md)
-- [平台智能观测专项](./platform-observability.md)
+- [权限与能力治理专项 V2](./assistant-permission-and-capability-v2.md)
+- [平台智能观测专项 V2](./platform-observability-v2.md)
+- [统一授权架构](../authorization/authorization-architecture.md)
 - [Agent Execution Platform v2](../agent-execution-platform-v2.md)
 - [Architecture Overview](../overview.md)
 
