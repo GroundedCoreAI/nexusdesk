@@ -76,7 +76,7 @@
 
 Tool 授权资源 ID 必须由现有 Tool Registry 注册名确定，不得另造 hyphenated key。统一格式为 `tool:{registered_tool_name}`，例如现有注册名 `customer.ticket.query` 对应 `tool:customer.ticket.query`。授权执行时去除 `tool:` 前缀后必须能解析到同一个 Registry 项；新增契约测试验证每条 Tool Grant 都能解析。Tool 重命名必须作为授权数据迁移处理。
 
-L2 Grant 的唯一数据模型、字段、唯一索引、审计、迁移和回滚要求统一定义在 [Authorization Architecture §6.2](../authorization/authorization-architecture.md#62-minimal-l2-grant-model--required-before-phase-1)。本专项不再重复定义 Grant 表，也不允许 Assistant 自建 Grant 存储。
+L2 Grant 的唯一数据模型、字段、唯一索引、审计、迁移和回滚要求统一定义在 [Authorization Architecture §6.2](../authorization/authorization-architecture.md)。本专项不再重复定义 Grant 表，也不允许 Assistant 自建 Grant 存储。
 
 ## 3.2 有效执行条件
 
