@@ -10,6 +10,8 @@
 | 版本 | 2.0 |
 | 目标分支 | `integration` |
 | 实施策略 | 渐进式重构、向后兼容、安全设计先行 |
+| 授权架构 | [Authorization Architecture](authorization/authorization-architecture.md) |
+| AI Assistant 接入 | [AI Assistant 总体设计](ai-assistant/nexusdesk-ai-assistant-v2.md) |
 
 > 本文定义目标架构和渐进式实施方案，不表示文中描述的每个组件都已存在。每个实施阶段开始前，都必须针对目标提交重新核验现有实现细节。
 
@@ -166,7 +168,9 @@ flowchart TB
 
 ### 执行控制层
 
-负责 Engine 解析、能力与策略评估、Session 协调、Worker 集成以及 Execution 生命周期。决定运行哪个 Engine、哪些能力生效以及如何治理执行。
+负责 Engine 解析、Engine 技术能力评估、Session 协调、Worker 集成以及 Execution 生命周期。它将平台授权上下文作为可信输入并确保其跨 Run/Worker 传递，但不取代统一 Authorization 模块，也不把 Engine 能力解析等同于用户授权。
+
+用户身份、角色、资源授权和业务数据范围遵循 [Authorization Architecture](authorization/authorization-architecture.md)：现有 IAM/RBAC、ExecutionPolicy、适用的 Resource Grant，以及 Capability Handler 的数据范围过滤。最终资源访问授权必须在 Tool/Capability 服务端执行边界逐项校验。
 
 ### 执行契约
 
@@ -481,7 +485,9 @@ class EngineCapabilities(BaseModel):
 5. 持久化生效能力快照。
 6. 向 UI 暴露任务可用功能。
 
-**Capability 描述技术支持，Policy 决定平台是否允许。**
+**Capability 描述 Engine 技术支持，Execution Policy 决定平台是否允许该 Engine 能力生效。**
+
+注意：这里的 Engine Capability Policy 不等于用户对业务资源的最终授权。用户身份、Tool 资源授权和业务数据范围遵循统一 Authorization Architecture；不得仅凭 Effective Capability Snapshot、Agent Config、Session 或 Worker 上下文授予数据访问权。
 
 ---
 
@@ -493,7 +499,8 @@ Execution Orchestrator 是平台的执行控制中心，负责协调：
 
 - Run 生命周期
 - Engine / Protocol 解析
-- 能力与策略评估
+- Engine 技术能力与执行约束评估
+- 接收并传递可信 Principal / Authorization Context 引用（不自行创建权限）
 - Session 协调
 - Workspace 准备
 - Adapter 调用
@@ -508,20 +515,25 @@ Execution Orchestrator 是平台的执行控制中心，负责协调：
 ```mermaid
 sequenceDiagram
     participant API
+    participant Auth as Authorization
+    participant Repository
     participant Worker
     participant Orchestrator
     participant Resolver
     participant Policy
     participant Adapter
     participant Host
-    participant Repository
 
-    API->>Repository: 创建 Run
+    API->>Auth: 首次消息：解析 Principal / 创建 Session Baseline
+    Auth-->>API: Session Authorization Baseline
+    API->>Auth: 创建 Per-Run Effective Snapshot
+    Auth-->>API: Run Authorization Snapshot
+    API->>Repository: 持久化 Run + Principal/Auth 引用
     Worker->>Repository: 认领 Run + Lease
     Worker->>Orchestrator: 执行 Run
     Orchestrator->>Resolver: 解析 Engine / Protocol
     Resolver-->>Orchestrator: Adapter
-    Orchestrator->>Policy: 解析 Effective 能力
+    Orchestrator->>Policy: 解析 Engine Effective 能力
     Policy-->>Orchestrator: Effective 能力
     Orchestrator->>Adapter: 启动执行
     Adapter->>Host: 启动 / 连接
@@ -552,7 +564,24 @@ result = await orchestrator.execute(run_context)
 
 Worker 无需知道当前 Engine 是 React 还是 Codex、使用 CLI 还是 App-Server，也无需了解其内部推理循环。
 
-## 7.4 终态保护
+## 7.4 Authorization Context 与 Principal 传播
+
+Agent Execution Platform 负责在执行生命周期内可靠传递授权上下文，不负责另建一套 IAM 或替代统一 Authorization 模块。
+
+约束如下：
+
+1. **可信身份来源**：Principal 只能由 API/Gateway 从服务端认证上下文解析。不得信任客户端、Prompt、Memory、Tool 参数或 Engine 输出中的 user_id、role、business_id、workspace_id。
+2. **按需创建**：登录和打开助手页面不创建 Authorization Context。用户首次提交消息时创建 Session Authorization Baseline；每次 Run 创建或刷新 Per-Run Effective Authorization Snapshot。
+3. **持久化绑定**：Run 记录必须绑定 initiating user、tenant/deployment、business/workspace（适用时）、assistant/config version、conversation、run 和授权版本/引用。字段以实际 schema 评审为准。
+4. **Worker 继承而不扩权**：Worker 从持久化 Run 上下文恢复 Principal 和授权引用。Supervisor/Worker 只能继承 Run 的授权上限；子任务不能通过新的 Prompt、Runtime Provider 或工具列表扩大权限。
+5. **逐次资源校验**：Orchestrator 的 Engine Capability Resolution 只决定 Engine 技术能力和执行约束。每次 Tool/Capability 调用仍须在统一 Tool Gateway / Capability 服务端执行 RBAC、ExecutionPolicy、适用的 Resource Grant 和 Handler scope 检查。
+6. **Context ID 不是凭证**：授权上下文 ID 只作为服务端关联引用。每次访问都要验证调用者身份、上下文绑定、有效期和权限版本。
+7. **失效与失败关闭**：Principal 缺失、上下文过期、绑定不匹配或权限版本无法验证时，受保护的资源调用必须拒绝；不能回退为合成的 `runtime:<run_id>` 用户身份。
+8. **Runtime Provider 无权自行授权**：React、Codex CLI、App-Server 或其他 Provider 不得持有平台 IAM 决策权，也不得绕过 Tool Gateway 直接访问业务数据库。
+
+沙箱只负责文件、进程、网络、CPU、内存等执行隔离，不负责业务权限判断。未来如需短期签名执行凭证，应由平台授权边界签发，并绑定 Principal、Run、Audience、Scope 和 Expiry；凭证不能替代服务端逐次授权。
+
+## 7.5 终态保护
 
 已取消或超时的 Run 不得被迟到的成功结果覆盖。失去 Lease 的 Worker 不得提交有效的状态转换。通过 Repository 层条件更新实现这一点，并在可靠性阶段逐步引入 Lease Epoch / Fencing Token。
 
@@ -623,6 +652,8 @@ Start -> Ready -> Running
 - Task 级凭据。
 
 如果不可信用户可以提交代码执行任务，那么沙箱、租户隔离、凭据隔离和网络策略是该能力上线的阻断条件，而不是可选的未来增强项。
+
+沙箱隔离不等于业务授权：沙箱不能授予用户访问业务数据、Tool、Knowledge Document 或 Metric 的权限。运行时访问平台能力必须通过受控 Gateway，并遵循统一 Authorization Architecture。
 
 ---
 
@@ -1506,6 +1537,7 @@ NexusDesk 的目标是成为一个**可扩展的 Agent 执行平台**。
 5. **Runtime Host**——管理进程、运行时环境和隔离。
 6. **Workspace 与凭据基础设施**——治理文件、工作目录和凭据。
 7. **可观测性**——管理事件、用量、审计、日志和链路追踪。
+8. **Authorization Integration**——在 Run/Worker 生命周期内传播可信 Principal 与授权上下文引用；具体授权决策由统一 Authorization 模块和 Tool/Capability 执行边界完成。
 
 指导原则：
 
