@@ -30,7 +30,15 @@ The first phase is a read-only vertical slice:
 
 Finance, operations, ITSM, customer-service manager/team views, write operations, approval gating, global Skill runtime, and an independent Metrics/Logs/Traces stack are out of scope.
 
-Profiles are not IAM roles. The current IAM role set is fixed; Profile resolution must use server-side permissions and business/workspace context. A Profile allowlist can only reduce the user's effective permissions.
+Profiles are not IAM roles. Resolve them on the server using existing role permissions and business/workspace context:
+
+| Profile | Server-side eligibility | Scope restriction |
+|---|---|---|
+| Customer-service staff | Existing `operator`, `viewer`, or `admin` role with both `ticket.read` and `conversation.read` | Current business/workspace only; each Tool is still checked individually |
+| Platform operations | Existing role with `observability.read` | Platform runtime data only; no implied access to customer or ticket records |
+| Platform administrator | Existing `admin` role; management APIs separately require permissions such as `agent.manage` or `tool.manage` | Assistant chat remains read-only in phase one |
+
+A user may qualify for more than one Profile. The Capabilities API returns the actual Profile/Tool set for the current request context. The frontend must not infer it from role names. A Profile allowlist can only reduce the user's effective permissions.
 
 ## 3. Re-review decisions and constraints
 
