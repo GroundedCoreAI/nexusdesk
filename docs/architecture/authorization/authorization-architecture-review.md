@@ -5,7 +5,8 @@
 | Review target | [Authorization Architecture](./authorization-architecture.md) (V2.0) |
 | Original review | 2026-12-03 (V1.0) |
 | Re-review date | 2026-12-04 |
-| Status | Re-reviewed — design-level findings addressed; implementation gates remain |
+| Latest reviewed commit | `b7f8c62` |
+| Status | Re-reviewed after alignment commits — design approved; residual documentation/profile-scope items |
 | Review scope | Architecture soundness, current-state feasibility, security, migration, documentation consistency |
 | Related documents | [AI Assistant architecture](../ai-assistant/nexusdesk-ai-assistant-v2.md), [AI Assistant permission and capability](../ai-assistant/assistant-permission-and-capability-v2.md), [AI Assistant architecture review](../ai-assistant/ai-assistant-architecture-review.md), [Agent Execution Platform v2](../agent-execution-platform-v2.md) |
 | Related code | `backend/src/agent_platform/core_platform/{identity,policy_harness,tool_gateway,platform_services}`, `backend/src/agent_platform/business_capabilities/{knowledge,agent_config}`, `backend/migrations/versions` |
@@ -43,9 +44,65 @@ The V2.0 re-review confirms that the original design-level P0 findings are addre
 | AUTH-12 | Phase ordering and management-UI dependency | Resolved (Phase 4 notes a minimal authenticated management API/CLI is required earlier) |
 | AUTH-13 | Break-glass, metric inference, and read-only verification | Resolved in design (§12.4, §7.2, Phase 3 metric controls) |
 | AUTH-14 | Authorization API trust boundary | Resolved (§13 internal contracts; no general-purpose public check endpoint) |
-| AUTH-15 | Documentation consistency and language requirements | Mostly resolved: English V2.0 baseline, index entry, V1 superseded notices, corrected V2 cross-references; residual AUTH-19/20/21 |
+| AUTH-15 | Documentation consistency and language requirements | Mostly resolved: English summaries, index entry, V1 superseded notices, corrected links; residual AUTH-19/22/24 |
 
-### Remaining findings
+### Latest alignment commits (b7f8c62, 2026-12-04)
+
+Twelve commits after `7fef30e` add the minimal grant schema, canonical Tool ID mapping, Profile eligibility mapping, the D4 supersession note, English summaries, and overview fixes. Current status:
+
+| ID | Status after b7f8c62 | Resolution |
+|---|---|---|
+| AUTH-06 | Open (explicit) | Collection mapping remains an explicit open decision; it does not block the Tool-only slice |
+| AUTH-16 | Resolved | D4 note added to the AI Assistant review |
+| AUTH-17 | Resolved | `resource_grants` schema, indexes, migration, and rollback added in §6.2 |
+| AUTH-18 | Resolved | Tool ID mapping `tool:{registered_tool_name}` added in §5.1.1 |
+| AUTH-19 | Partially resolved | English summaries added; the language model and labels are still inconsistent (AUTH-22/24) |
+| AUTH-20 | Resolved | Review baseline path replaced with a relative link |
+| AUTH-21 | Resolved | Overview wording now separates authorization and policy_harness |
+
+### Remaining findings after the latest commits
+
+#### AUTH-22 — English authorization baseline is mislabeled as Chinese
+
+**Evidence:** The full `authorization-architecture.md` is English (no Chinese text), but `authorization-architecture.en.md:8` says "Full design: Chinese full baseline", and `overview.en.md` lists the full file as "Chinese full baseline". English documents such as `nexusdesk-ai-assistant-v2.en.md` and `agent-execution-platform-v2.en.md` also link to the `.en.md` summary instead of the full English baseline.
+
+**Impact:** Readers are told a Chinese full baseline exists when it does not. The English summary is redundant and can drift from the authoritative full document. Navigation is misleading.
+
+**Recommendation:** Treat the full `authorization-architecture.md` as the English authoritative baseline. Point English links directly to it, and either remove `authorization-architecture.en.md` or retitle it as a quick reference (not a translation) and correct every "Chinese full baseline" label. If a Chinese full version is intended, create it explicitly and update the labels.
+
+#### AUTH-23 — Baseline status is inconsistent
+
+**Evidence:** `authorization-architecture.md:5` says "Proposed target architecture"; `authorization-architecture.en.md:5` says "Approved target architecture"; ADR-021 says "Approved as the target architecture by the 2026-12-04 re-review"; this review records approval.
+
+**Impact:** Readers cannot tell whether the architecture is approved or still proposed. Implementation gates may be interpreted differently.
+
+**Recommendation:** Choose one status. If the architecture owner has approved the target, update the full baseline header to "Approved target architecture; implementation gated by Phase 0" and align ADR-021. If approval is still pending, revert the "Approved" wording in the summary, ADR, and review.
+
+#### AUTH-24 — English-summary policy conflicts with AGENTS.md
+
+**Evidence:** `overview.en.md` declares that "English summaries are the required English documentation entry points" and Chinese files are the synchronized working versions. `AGENTS.md` requires English for `docs/` and says Chinese versions are optional but must be synchronized when maintained.
+
+**Impact:** The repository now has two different documentation-language policies. The English files are summaries, not full equivalents of the Chinese documents.
+
+**Recommendation:** Update `AGENTS.md` to record the summary-based policy if that is the intended standard, or make the English files full equivalents. In either case, state that summaries are not authoritative and must be reviewed and synced with the full documents.
+
+#### AUTH-25 — Profile eligibility is broader than the Profile names imply
+
+**Evidence:** The new Profile mapping in `assistant-permission-and-capability-v2.md` requires `ticket.read` + `conversation.read` for customer-service and `observability.read` for platform-ops. `permissions.py:67-73` grants all three of these permissions to the `viewer` role as well as operator/admin. As a result, all three roles qualify for customer-service and platform-ops.
+
+**Impact:** A viewer can use the customer-service and platform-operations Profiles. If the product intent is that these Profiles are limited to specific staff, the current permission model does not enforce it.
+
+**Recommendation:** Confirm the intended eligibility. If all authenticated roles should use these Profiles, document that explicitly. If not, add dedicated Profile permissions or a role gate; do not rely on Profile names for least privilege.
+
+#### AUTH-26 — Resource ID grammar still has two shapes
+
+**Evidence:** `authorization-architecture.md` §5.1 says to use one grammar, `{type}:{namespace}:{name}`, while §5.1.1 defines Tool IDs as `tool:{registered_tool_name}` (for example, `tool:customer.ticket.query`). Knowledge and document examples use hyphenated names that do not match current UUID-based Knowledge IDs.
+
+**Impact:** Implementers may treat the examples as a second canonical grammar. The Tool special case is correct, but the document should say so explicitly.
+
+**Recommendation:** State that Tools use the `tool:{registered_tool_name}` special case, while other resource types follow their owning module's stable ID. Mark the Knowledge/document examples as illustrative and add a real-ID mapping where possible.
+
+### Remaining findings at 7fef30e (historical)
 
 #### AUTH-16 — AI Assistant review D4 has not been marked superseded
 
@@ -97,9 +154,9 @@ The V2.0 re-review confirms that the original design-level P0 findings are addre
 
 ### Updated verdict
 
-V2.0 is **approved as the target authorization architecture**. The original design-level P0 findings are addressed at the architecture level; AUTH-06's Collection mapping decision remains open, and the remaining items are implementation-readiness and documentation fixes.
+V2.0 remains **approved as the target authorization architecture**. The latest alignment commits resolve AUTH-16, 17, 18, 20, and 21 and partially resolve AUTH-19. AUTH-06's Collection mapping remains an explicit open decision and does not block the Tool-only slice.
 
-Before Phase 1, resolve AUTH-17 (grant schema) and AUTH-18 (Tool ID mapping). Before publishing the baseline as settled, resolve AUTH-16, AUTH-19, AUTH-20, and AUTH-21. Do not claim implementation before the Phase 0 exit criteria are met.
+Before declaring the baseline settled, resolve AUTH-22 (language labeling), AUTH-23 (baseline status), and AUTH-24 (documentation-language policy), and clarify AUTH-26 (resource ID grammar). Confirm AUTH-25 (Profile eligibility) before enabling the customer-service and platform-ops Profiles. Do not claim implementation before the Phase 0 exit criteria are met.
 
 > **Historical record:** Sections 1–9 below preserve the original V1.0 review for traceability. Use the disposition table above for the current status. Section 10 has been updated to the V2.0 conclusion.
 
@@ -463,9 +520,9 @@ Documentation changes should be made in one coordinated commit or a small sequen
 
 ## 10. Conclusion (updated for V2.0)
 
-The authorization architecture is now a credible target design and is aligned with the existing platform's realistic sequencing. Its L0–L3 model, lazy context creation, Knowledge-owned document ACL, and Phase 0 security prerequisites address the original review's core concerns. The current repository, however, still cannot enforce the core promise without the Phase 0 and Phase 1 code work described in the baseline.
+The authorization architecture is now a credible target design and is aligned with the existing platform's realistic sequencing. Its L0–L3 model, lazy context creation, Knowledge-owned document ACL, minimal `resource_grants` contract, and Phase 0 security prerequisites address the original review's core concerns. The latest commits also fix the Tool ID mapping, the D4 supersession note, the overview wording, and the broken review link.
 
-**Review decision:** approve V2.0 as the target architecture. Do not treat it as an implemented capability. Before Phase 1 enforcement, define the minimal L2 grant schema (AUTH-17) and the Tool resource ID mapping (AUTH-18). Before declaring the baseline settled, fix the residual documentation issues (AUTH-16, AUTH-19, AUTH-20, AUTH-21). Then execute Phase 0 and validate Phase 1 in shadow mode before enforcement.
+**Review decision:** approve V2.0 as the target architecture. Do not treat it as an implemented capability. Before declaring the baseline settled, resolve AUTH-22 (English baseline mislabeled as Chinese), AUTH-23 (inconsistent baseline status), and AUTH-24 (English-summary policy conflict), and clarify AUTH-26 (resource ID grammar). Confirm AUTH-25 (Profile eligibility) before enabling the customer-service and platform-ops Profiles. AUTH-06 (Collection mapping) remains open but does not block the Tool-only slice. Then execute Phase 0 and validate Phase 1 in shadow mode before enforcement.
 
 ## Appendix A — Key code evidence
 
@@ -484,3 +541,11 @@ The authorization architecture is now a credible target design and is aligned wi
 - `backend/migrations/versions/0019_knowledge_workspace.py:12-49` — KB/folder/document/version/chunk and KB↔document links; no Collection entity.
 - `backend/src/agent_platform/business_capabilities/agent_config/service.py:58-103` — Agent Config tool and KB snapshots.
 - `backend/src/agent_platform/core_platform/platform_services/events.py:28,117` — in-process and durable event buses; no Redis.
+
+### V2.0 document evidence
+
+- `docs/architecture/authorization/authorization-architecture.md:5` — full baseline status is still "Proposed target architecture".
+- `docs/architecture/authorization/authorization-architecture.en.md:5,8` — summary says "Approved target architecture" and labels the full English baseline as "Chinese full baseline".
+- `docs/architecture/overview.en.md` — declares English summaries as the required English entry points and lists the authorization full document as a Chinese baseline.
+- `docs/architecture/authorization/authorization-architecture.md` §5.1.1, §6.2 — canonical Tool ID mapping and minimal `resource_grants` schema.
+- `backend/src/agent_platform/core_platform/platform_services/identity/permissions.py:67-73` — the `viewer` role includes `conversation.read`, `ticket.read`, and `observability.read`.
