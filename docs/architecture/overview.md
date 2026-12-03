@@ -38,6 +38,8 @@ agent_platform/
 | approval | 审批与待确认动作 | [模块源码](../../backend/src/agent_platform/business_capabilities/approval/) |
 | tool_gateway | 工具网关 | [详细规划](../../backend/src/agent_platform/core_platform/tool_gateway/README.md) |
 | policy | 策略与权限 | [详细规划](../../backend/src/agent_platform/core_platform/policy_harness/README.md) |
+| authorization | 平台统一授权架构 | [架构基线](authorization/authorization-architecture.md) |
+| ai_assistant | AI Assistant 总体与专项设计 | [总体设计](ai-assistant/nexusdesk-ai-assistant-v2.md) · [权限专项](ai-assistant/assistant-permission-and-capability-v2.md) · [平台智能观测](ai-assistant/platform-observability-v2.md) |
 | access_control | 员工账号与访问控制 | [使用说明](../guides/access-control.md) |
 | integrations | 共享集成服务 | [模块源码](../../backend/src/agent_platform/core_platform/platform_services/integrations/) |
 | tenant_isolation | 租户隔离与上下文 | [模块源码](../../backend/src/agent_platform/core_platform/platform_services/tenant_isolation/) |
@@ -75,7 +77,7 @@ flowchart TD
     Config -. 发布证据 .-> Eval
 ```
 
-此图表示职责协作，不能理解为引擎应直接导入所有领域实现。模型及工具经组合入口注入，业务动作提案实现属于 customer_service。policy 提供授权决策，observability 消费各模块事实。评测执行时用模拟工具替换真实执行端口。
+此图表示职责协作，不能理解为引擎应直接导入所有领域实现。模型及工具经组合入口注入，业务动作提案实现属于 customer_service。authorization 统一定义身份、执行策略、资源授权和数据范围边界；policy_harness 提供现有 ExecutionPolicy 实现，observability 消费各模块事实。评测执行时用模拟工具替换真实执行端口。
 
 平台设置规划仅保留平台／租户／Agent 配置层级与继承规则、工单模式及停用流程。各模块继续拥有自身配置，policy 负责授权，customer_service 负责工单事实及业务执行；不另建通用配置发布中心。
 
