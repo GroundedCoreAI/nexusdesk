@@ -5,8 +5,8 @@
 | Document type | Platform authorization architecture baseline |
 | Version | 2.0 |
 | Status | Proposed target architecture; implementation is gated by Phase 0 |
-| Review baseline | `docs/authorization-architecture-review` |
-| Review date | 2026-12-03 |
+| Review baseline | [Authorization Architecture Review](./authorization-architecture-review.md) |
+| Review date | 2026-12-04 |
 | Scope | Existing IAM/RBAC, Tool resource authorization, Knowledge document ACL, handler data scope, AI execution context |
 | Related documents | [AI Assistant permission and capability](../ai-assistant/assistant-permission-and-capability-v2.md), [AI Assistant architecture](../ai-assistant/nexusdesk-ai-assistant-v2.md), [AI Assistant architecture review](../ai-assistant/ai-assistant-architecture-review.md), [Agent Execution Platform v2](../agent-execution-platform-v2.md) |
 
@@ -176,13 +176,32 @@ Use one grammar:
 Examples:
 
 ```text
-tool:customer:ticket-query
+tool:customer.ticket.query
 knowledge:customer:service-faq
 document:customer:service-faq-refund-policy
 metric:customer:ticket-unresolved
 ```
 
 The exact identifier should follow the owning module's existing stable ID where one exists. Do not encode mutable display names, database sequence values, or tenant IDs into IDs unless the owning module's contract requires it.
+
+### 5.1.1 Tool resource ID mapping
+
+The Tool Registry's registered Tool name is the canonical stable key. Do not invent a second hyphenated identifier grammar. When a type prefix is needed, construct the Authorization resource ID as:
+
+```text
+tool:{registered_tool_name}
+```
+
+For example:
+
+| Existing Tool Registry name | Authorization resource ID | Runtime resolution |
+|---|---|---|
+| `customer.ticket.query` | `tool:customer.ticket.query` | Remove the `tool:` type prefix and resolve the remaining name through the Tool Registry |
+| `{existing.registered.tool.name}` | `tool:{existing.registered.tool.name}` | Same deterministic prefix mapping; never translate dots to hyphens or rename the registered Tool |
+
+The mapping function must be centralized and reversible. A grant is invalid if its resource ID cannot resolve to an active Tool Registry entry. Add a contract test that iterates every active Tool grant, normalizes its ID, and asserts that the canonical Tool name resolves. Tool renames are authorization migrations: update grants and audit the change; do not silently alias or reinterpret old IDs.
+
+Other resource types must use the owning module's existing immutable identifier where available. The examples in this document are illustrative; they do not authorize creation of parallel resource IDs.
 
 ### 5.2 No standalone Resource Registry
 
@@ -216,7 +235,80 @@ Create a version-controlled mapping table:
 
 The actual permission-point names must be copied from the target branch's canonical definitions; this architecture document does not invent or rename them.
 
-### 6.2 Shadow mode and cutover
+### 6.2 Minimal L2 grant model — required before Phase 1
+
+The first implementation must use one focused table, `resource_grants`. This is a grant store, not a generic policy DSL or a second IAM model.
+
+| Field | Logical type | Required | Meaning |
+|---|---|---:|---|
+| `id` | UUID | Yes | Immutable grant record ID |
+| `tenant_id` | string | Yes | Deployment/tenant boundary; one deployment is one tenant in the current model |
+| `subject_type` | enum | Yes | `ROLE` or `USER` only in the initial phases |
+| `subject_id` | string | Yes | Existing role key or immutable user ID |
+| `resource_type` | string | Yes | Resource namespace, e.g. `TOOL` |
+| `resource_id` | string | Yes | Exact immutable resource ID; for Tools use `tool:{registered_tool_name}` |
+| `action` | string | Yes | Narrow action such as `INVOKE` |
+| `effect` | enum | Yes | `ALLOW` or `DENY`; matching DENY takes precedence |
+| `status` | enum | Yes | `ACTIVE`, `REVOKED`, `EXPIRED`, or `DISABLED` |
+| `policy_version` | integer | Yes | Monotonic version used for cache invalidation and decision traceability |
+| `reason` | text | No | Administrative justification |
+| `expires_at` | timestamp | No | Optional expiry; expired rows are not effective |
+| `created_by`, `updated_by` | string | Yes / nullable | Authenticated administrative actor IDs |
+| `created_at`, `updated_at` | timestamp | Yes | UTC audit timestamps |
+| `revoked_by`, `revoked_at` | string / timestamp | No | Revocation actor and time |
+
+Required integrity rules:
+
+- Check constraints restrict `subject_type`, `effect`, and `status` to the values above; reject ORGANIZATION and DEPARTMENT at the API boundary.
+- A partial unique index prevents duplicate active grants for the same `tenant_id + subject_type + subject_id + resource_type + resource_id + action + effect` where `status = 'ACTIVE'`. Including `effect` permits an explicit DENY and ALLOW to coexist; the evaluator always gives DENY precedence.
+- Index active lookup by tenant, subject, resource type/ID, action, and status. Never use wildcard resource IDs in the initial implementation.
+- Grant creation, update, disable, and revoke operations require an authenticated administrative actor and write to the existing management audit store (`audit_records`). Authorization decisions continue to be recorded through the existing execution ledger / focused decision record; do not create a duplicate general audit store.
+- A row with a missing, disabled, expired, or unresolvable resource is never effective.
+
+The following is a logical PostgreSQL shape. Final column types and naming must follow the repository's migration conventions and canonical ID types; this block is a design contract, not a migration already applied:
+
+```sql
+CREATE TABLE resource_grants (
+    id UUID PRIMARY KEY,
+    tenant_id VARCHAR(128) NOT NULL,
+    subject_type VARCHAR(16) NOT NULL CHECK (subject_type IN ('ROLE', 'USER')),
+    subject_id VARCHAR(128) NOT NULL,
+    resource_type VARCHAR(32) NOT NULL,
+    resource_id VARCHAR(255) NOT NULL,
+    action VARCHAR(64) NOT NULL,
+    effect VARCHAR(8) NOT NULL CHECK (effect IN ('ALLOW', 'DENY')),
+    status VARCHAR(16) NOT NULL CHECK (status IN ('ACTIVE', 'REVOKED', 'EXPIRED', 'DISABLED')),
+    policy_version INTEGER NOT NULL DEFAULT 1 CHECK (policy_version > 0),
+    reason TEXT NULL,
+    expires_at TIMESTAMPTZ NULL,
+    created_by VARCHAR(128) NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_by VARCHAR(128) NULL,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    revoked_by VARCHAR(128) NULL,
+    revoked_at TIMESTAMPTZ NULL
+);
+
+CREATE UNIQUE INDEX uq_resource_grants_active
+ON resource_grants (
+    tenant_id, subject_type, subject_id, resource_type, resource_id, action, effect
+)
+WHERE status = 'ACTIVE';
+
+CREATE INDEX ix_resource_grants_lookup
+ON resource_grants (
+    tenant_id, subject_type, subject_id, resource_type, resource_id, action, status
+);
+```
+
+Migration and rollback:
+
+1. Add the table and indexes through an Alembic migration; do not hand-edit the database. No existing IAM or ExecutionPolicy rows are migrated automatically until the permission mapping is reviewed.
+2. Deploy with resource-grant mode `off`; verify schema, audit writes, and read paths without affecting authorization outcomes.
+3. Populate only the explicitly approved read-only Tool slice, then run `shadow` and compare decisions before enabling `enforce`.
+4. Roll back enforcement by switching the feature flag to `off`; retain grant rows and audit history for diagnosis. A destructive downgrade that drops the table is allowed only before any production grant is written or after an approved export/retention procedure. Never roll back by reopening a legacy Tool bypass.
+
+### 6.3 Shadow mode and cutover
 
 Introduce a server-side configuration mode:
 
@@ -631,10 +723,10 @@ Only after a separate security review:
 
 | Item | Decision |
 |---|---|
-| Status | Proposed; requires architecture-owner approval before Phase 1 enforcement |
+| Status | Approved as the target architecture by the 2026-12-04 re-review; Phase 1 enforcement remains gated by implementation prerequisites |
 | Context | AI Assistant V2 review decision D4 prohibits a new ABAC Policy Engine. The authorization architecture review identifies a missing resource-level grant dimension but also confirms existing IAM/RBAC, ExecutionPolicy, PolicyProvider, and handler scope enforcement. |
 | Decision | Keep IAM/RBAC, ExecutionPolicy/PolicyProvider, and handler `scope_predicate` as the existing sources of truth for their responsibilities. Add a thin exact-resource grant evaluator as L2. Do not introduce a generic ABAC DSL, standalone policy engine, organization/department subjects, or duplicate handler data-scope logic in the initial phases. |
-| Consequence | This supersedes only the broad interpretation of the earlier D4 that would prohibit any additional resource-level authorization. D4 remains valid in prohibiting a new general-purpose ABAC Policy Engine. The AI Assistant permission and overall architecture V2 documents have been aligned to this L0–L3 model and reference this baseline. |
+| Consequence | This supersedes only the broad interpretation of the earlier D4 that would prohibit any additional resource-level authorization. D4 remains valid in prohibiting a new general-purpose ABAC Policy Engine. The AI Assistant permission and overall architecture V2 documents are aligned to this L0–L3 model and reference this baseline. The earlier AI Assistant D4 decision is explicitly superseded only to the extent that it was interpreted to prohibit all resource-level grants; its prohibition on a general-purpose ABAC engine remains in force. |
 | Migration | Map existing permission points; close bypass paths; propagate principal; run `off → shadow → enforce`; preserve a rollback flag. |
 | Rollback | Disable resource-grant enforcement and return to existing IAM/RBAC + ExecutionPolicy + handler scope checks. This rollback is permitted only after bypass paths are closed, so it does not restore an insecure direct execution route. |
 
@@ -653,6 +745,17 @@ Only after a separate security review:
 | Status | Proposed; confirm with Knowledge Center implementation owner |
 | Decision | Knowledge Center owns document ACL storage, inheritance, retrieval filtering, and revocation. The Authorization component provides a common decision contract and delegates to Knowledge. |
 | Rationale | Avoid two ACL sources of truth and keep document/chunk lifecycle with the owning module. |
+
+### 9.2.1 Collection mapping remains an explicit open decision
+
+The current Knowledge model does not contain a first-class business Collection entity. Until the Knowledge owner confirms whether Collection maps to a folder, a Knowledge Base, or a future independent entity:
+
+- Do not create Collection grants or expose Collection as an independently authorizable resource.
+- Do not silently map Collection IDs to folder IDs in the Authorization layer.
+- Keep the existing Knowledge Base / folder / Document model authoritative.
+- Record the selected mapping and migration behavior in an ADR before enabling Collection-level enforcement.
+
+This is the remaining AUTH-06 decision; it does not block the initial Tool-only authorization slice.
 
 ## 17. Terminology
 
