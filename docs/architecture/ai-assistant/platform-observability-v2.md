@@ -813,7 +813,7 @@ Trace 不应包含敏感业务字段。
 
 ---
 
-# 14.1 Authorization Context
+## 14.1 Authorization Context
 
 遵循按需创建原则：登录、打开助手页面或查询能力列表时，不创建授权上下文。用户首次提交消息后，由 AI Gateway 建立会话授权基线；每个 Run 创建或刷新有效授权快照。
 
@@ -823,7 +823,7 @@ Trace 不应包含敏感业务字段。
 
 ---
 
-### 14.2 Data-scope and trust requirements
+## 14.2 Data-scope and trust requirements
 
 1. 首期观测查询仅复用现有 PostgreSQL 聚合查询、Run/Worker/Lease、Model Gateway 和 Tool Ledger；不得宣称具有独立 Metrics/Logs/Traces 故障域。
 2. 每个观测 Handler 必须从服务端可信 Principal/Authorization Context 解析 deployment tenant、business 和 workspace 范围。当前 tenant 是部署边界，首期不支持组织/部门或跨 tenant 查询。
