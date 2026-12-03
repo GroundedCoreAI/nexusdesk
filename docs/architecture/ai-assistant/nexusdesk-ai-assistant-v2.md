@@ -6,8 +6,8 @@
 | 项目 | NexusDesk |
 | 文档类型 | 总体产品与技术架构设计 |
 | 版本 | 2.0 |
-| 状态 | Proposed / 待人工评审 |
-| 日期 | 2026-11-29 |
+| 状态 | Revised target design / implementation gated by Phase 0 |
+| 日期 | 2026-12-04 |
 | 架构基线 | Agent Execution Platform v2 |
 | 配套文档 | [权限与能力治理](./assistant-permission-and-capability-v2.md) |
 | 配套文档 | [平台智能观测](./platform-observability-v2.md) |
@@ -95,6 +95,22 @@ NexusDesk 正在逐步从传统企业 AI 应用平台向统一的企业 AI Agent
 - 独立 Prometheus / OpenTelemetry / Logs / Traces 技术栈。
 - Claude Code Engine。
 - 完整独立 Assistant 配置数据库体系。
+
+### 2.2 二次架构 Review 决策（2026-12-04）
+
+本设计以 2026-12-04 二次 Review 及统一授权架构为准，明确以下实施约束：
+
+1. **首期范围**：只做客服员工、平台运维、平台管理员三个 Profile 的只读垂直闭环。财务、运营、ITSM 和客服主管团队视图不纳入首期。
+2. **Skill**：当前全局 Skill Library 仍属于管理面，尚无可复用的运行时加载链路。首期使用 Agent Config 发布版本和 Tool Snapshot；Skill Resolver、运行时注入及 Profile 绑定单独立项，不把 Skill 依赖作为授权因子。
+3. **数据范围**：当前只承诺本人、当前 business、当前 workspace。tenant 是部署边界；不假设组织/部门模型、RLS 或跨租户切换。Handler 必须从可信服务端上下文构建范围谓词，并通过跨 business/workspace 契约测试证明。
+4. **审批和写操作**：首期全部只读。现有 Approval 状态机尚未与 Run/Tool Call 挂起、审批、恢复链路绑定；审批门控与写操作作为独立 P2/Phase 4 工程，不标记为现有可用能力。
+5. **Legacy Tool 路径**：绕过策略、确认和账本的兼容路径是独立 P0 安全问题，必须在助手首期开放前关闭，并用契约测试证明所有执行入口经过策略决策和执行账本。
+6. **观测依赖**：首期只消费现有 PostgreSQL 聚合查询和运行账本。这些数据与业务共享数据库故障域；Prometheus/OpenTelemetry/独立 Logs/Traces 是独立平台工程，不作为助手首期前置条件。
+7. **持久化复用**：复用 `runtime_conversations`、`conversation_messages`、`runtime_runs`、现有 Memory/Summary、Model Gateway 和 Tool Snapshot。Assistant Session 只能是引用现有 Conversation 的薄容器，不新增第二套消息和 Run 存储。
+8. **结构化答案**：数字、表格和指标块必须由服务端校验并直接透传 Tool 结果；LLM 只生成解释性文本，不能重写结构化数值。
+9. **信任边界**：工具结果、页面上下文、Memory、Skill 文本均为不可信数据；统一做字段白名单、脱敏、大小限制和安全渲染。
+
+以上约束不代表对应实现已经完成。进入各阶段前仍须完成需求生命周期五件套、接口/数据契约、测试方案、验收方案和回滚设计。
 
 ---
 
@@ -1039,8 +1055,11 @@ Agent Config 只引用 Profile ID 和版本，不保存独立模型密钥。
 # 19. 参考文档
 
 - [权限与能力治理专项 V2](./assistant-permission-and-capability-v2.md)
+- [权限与能力治理英文摘要](./assistant-permission-and-capability-v2.en.md)
 - [平台智能观测专项 V2](./platform-observability-v2.md)
+- [平台智能观测英文摘要](./platform-observability-v2.en.md)
 - [统一授权架构](../authorization/authorization-architecture.md)
+- [统一授权架构英文摘要](../authorization/authorization-architecture.en.md)
 - [Agent Execution Platform v2](../agent-execution-platform-v2.md)
 - [Architecture Overview](../overview.md)
 
