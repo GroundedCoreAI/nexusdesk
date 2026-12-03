@@ -1,1809 +1,703 @@
-# NexusDesk 统一权限架构设计（Authorization Architecture）
+# NexusDesk Authorization Architecture
 
-> **文档定位**：NexusDesk 平台统一权限体系架构设计基线  
-> **设计版本**：V1.0  
-> **适用范围**：NexusDesk Core、AI Assistant、Tool Center、Skill Center、Knowledge Center、Application、Metric Center  
-> **设计原则**：统一授权模型、按需权限计算、最小权限原则、运行时强制鉴权、与 Agent Runtime 解耦  
-> **当前实施范围**：以只读资源访问权限为主，预留写操作权限扩展能力。
+| Item | Value |
+|---|---|
+| Document type | Platform authorization architecture baseline |
+| Version | 2.0 |
+| Status | Proposed target architecture; implementation is gated by Phase 0 |
+| Review baseline | `docs/authorization-architecture-review` |
+| Review date | 2026-12-03 |
+| Scope | Existing IAM/RBAC, Tool resource authorization, Knowledge document ACL, handler data scope, AI execution context |
+| Related documents | [AI Assistant permission and capability](../ai-assistant/assistant-permission-and-capability-v2.md), [AI Assistant architecture](../ai-assistant/nexusdesk-ai-assistant-v2.md), [AI Assistant architecture review](../ai-assistant/ai-assistant-architecture-review.md), [Agent Execution Platform v2](../agent-execution-platform-v2.md) |
 
----
-
-# 一、设计背景
-
-## 1.1 项目背景
-
-随着 NexusDesk 从传统业务工作台逐步演进为 AI Agent 工作平台，原有权限体系已经无法完全满足 AI Assistant 的资源访问和执行安全需求。
-
-传统系统权限主要关注：
-
-- 用户可以访问哪些菜单和页面。
-- 用户属于哪些角色。
-- 用户可以执行哪些业务操作。
-- 用户可以访问哪些业务数据。
-
-但在 AI Assistant 场景中，权限控制对象进一步扩展。
-
-例如，用户进入 AI 客服助手并发起对话：
-
-> 帮我查询本周客服工单处理情况，并分析当前未解决工单数量较多的原因。
-
-LLM 在处理请求时，可能需要：
-
-1. 使用客服工单查询 Tool。
-2. 使用客服工单分析 Skill。
-3. 检索客服业务知识库。
-4. 查询客服业务统计指标。
-5. 读取相关业务数据。
-
-此时，仅仅知道用户属于客服角色是不够的。
-
-系统还必须知道：
-
-- 用户可以使用哪些 Tool。
-- 用户可以使用哪些 Skill。
-- 用户可以访问哪些知识库。
-- 用户可以检索知识库中的哪些 Collection 和 Document。
-- 用户可以访问哪些 Application 和 Tab。
-- 用户可以查询哪些 Metric。
-- 用户可以查询哪些组织、部门和业务范围的数据。
-
-此外，还需要确保 LLM 无法通过 Prompt Injection、错误规划或异常 Tool 调用绕过权限控制。
-
-因此，NexusDesk 需要从传统 RBAC 权限体系逐步演进为面向 AI Agent 的统一资源授权体系。
-
-## 1.2 设计目标
-
-本次权限体系重构主要解决以下问题：
-
-1. 建立统一的资源授权模型，支持不同业务模块的资源权限管理。
-2. 保留现有 RBAC 身份和角色体系，在其基础上扩展资源级权限。
-3. 支持 Tool、Skill、Knowledge、Application、Tab、Metric 等资源的统一授权。
-4. 支持知识库精确到 Document 级别的权限控制。
-5. 支持组织、部门、用户等不同维度的数据范围控制。
-6. 在 AI Assistant 发起对话时，按需创建 AI Authorization Context。
-7. 使 LLM 能够感知当前用户实际可以使用的资源。
-8. 在 Tool、RAG、Metric 等实际执行入口进行服务端强制鉴权。
-9. 不改变现有 Multi-Agent Engine 的执行模式。
-10. 为后续 Codex CLI、其他 Agent Runtime 和沙箱执行机制预留扩展能力。
-11. 当前优先实现只读权限，预留创建、修改、删除和审批等操作权限。
-
-## 1.3 非目标
-
-当前阶段不计划建设：
-
-- 独立部署的 Resource Registry 微服务。
-- 独立部署的 Authorization Context Service。
-- 完整的企业级动态策略管理平台。
-- AI 自动写入、修改、删除业务数据的能力。
-- 复杂的审批工作流。
-- 独立的沙箱权限管理系统。
-- 全量资源自动发现和复杂资源生命周期管理。
-
-以上能力可以根据后续业务规模和实际需求逐步扩展。
+> This document defines the target architecture and migration path. It does not claim that the described capabilities are already implemented. The current repository baseline must be re-verified before each implementation phase.
 
 ---
 
-# 二、总体架构设计
+## 1. Executive summary
 
-## 2.1 核心设计原则
+NexusDesk should evolve authorization incrementally. The platform already has identity, three fixed RBAC roles, 36 permission points, `require_permission()`, `ExecutionPolicy`, `PolicyProvider`, Tool Gateway, ToolExecutionHarness, execution ledgers, and handler-level business scope predicates.
 
-本次权限体系遵循以下原则。
+The target design therefore **does not introduce a general-purpose ABAC Policy Engine or replace the existing ExecutionPolicy**. It adds a thin resource-grant decision layer for resources that need explicit grants, while retaining the existing enforcement boundaries:
 
-### 原则一：保留 RBAC，扩展资源授权
+1. **Identity and RBAC** resolve the authenticated user and existing permission points.
+2. **ExecutionPolicy / PolicyProvider** decide whether the current runtime capability/action may execute.
+3. **Resource Authorization** decides whether the principal may access the specific Tool, Knowledge Base, Document, or other registered resource.
+4. **Capability handlers** enforce row-level data scope using trusted server-side predicates such as business/workspace scope.
 
-继续使用现有 RBAC 体系管理用户、角色和基础权限。
+The layers are cumulative. A grant at one layer never bypasses another layer.
 
-在此基础上增加资源级授权、数据范围授权和 Assistant 级约束。
+The first implementation slice is deliberately narrow: propagate the real user principal to the run and Tool execution path, close legacy bypasses, map existing permission points to Tool resource grants, and run the new resource decision in shadow mode before enforcement.
 
-不另起一套与现有用户、角色体系割裂的权限系统。
+Document ACL, organization/department grants, Metric authorization, Skill authorization, and Application/Tab authorization are later capabilities. They must not be represented as available until their owning runtime and enforcement points exist.
 
-### 原则二：统一授权语义，不建设重量级基础设施
+## 2. Goals and non-goals
 
-Tool、Skill、Knowledge、Application、Tab、Metric 等资源使用统一的资源标识和授权模型。
+### 2.1 Goals
 
-Resource Registry 作为 Authorization Module 内部的轻量资源索引，不单独部署微服务。
+- Preserve the existing IAM and RBAC source of truth.
+- Close the gap between a signed-in user and the identity used by Tool execution.
+- Add resource-level grants without replacing ExecutionPolicy or handler scope predicates.
+- Make all Tool execution paths pass through policy enforcement and the execution ledger.
+- Define a safe, phased path for Knowledge Center-owned document ACL and RAG filtering.
+- Bind authorization state to user, tenant, assistant, conversation, and run.
+- Create authorization context only when the user sends the first AI message.
+- Keep authorization independent of the Agent Runtime Provider and Multi-Agent Engine.
+- Keep the initial implementation read-only and avoid unnecessary infrastructure.
 
-各业务模块仍然负责自身资源的创建、更新、发布和生命周期管理。
+### 2.2 Non-goals
 
-### 原则三：LLM 感知权限，但不决定权限
+The first implementation does not include:
 
-LLM 可以根据当前授权资源进行任务规划、资源选择和 Tool 调用。
+- A generic ABAC policy language, policy DSL, or standalone policy engine.
+- A new IAM, role-management, or organization-management system.
+- Organization/department grants before those identity models exist.
+- A standalone Resource Registry or Authorization Context microservice.
+- A new Assistant/Profile configuration database parallel to Agent Config.
+- A Skill authorization runtime before the global Skill library is loaded by execution.
+- A Metric Center permission model before a Metric Catalog and controlled query service exist.
+- Write, delete, approval, shell, or high-risk operational actions.
+- A Redis, Kafka, Celery, or other new infrastructure dependency.
 
-但真正的权限判定必须由 NexusDesk 后端完成。
+## 3. Current implementation baseline and constraints
 
-不允许将权限判断交给 Prompt、LLM 或 Agent 自身实现。
+The following is the review-time repository baseline and must be rechecked against the target commit before implementation.
 
-### 原则四：按需创建权限上下文
-
-不在用户登录或进入 AI Assistant 页面时预加载 AI 权限。
-
-只有用户真正发起 AI 对话时，才创建 Authorization Context。
-
-后续对话复用上下文引用，并通过权限版本、缓存失效和运行时鉴权确保权限有效性。
-
-### 原则五：所有执行入口强制鉴权
-
-Tool Gateway、Knowledge Retrieval、Metric Query Service 等执行组件必须执行最终授权检查。
-
-不能因为 LLM 已经获取授权资源清单，就认为后续调用天然合法。
-
-### 原则六：权限体系与 Agent Runtime 解耦
-
-Authorization Context 作为 Agent Execution Context 的组成部分。
-
-不改变现有 Multi-Agent Engine。
-
-未来切换 ReAct、Codex CLI 或引入沙箱时，继续复用统一授权模型。
-
-### 原则七：最小权限原则
-
-用户只能访问当前用户、当前 Assistant 和当前 Session 共同允许的资源。
-
-资源依赖关系不代表权限继承关系。
-
----
-
-## 2.2 总体架构
-
-```text
-NexusDesk
-│
-├── Identity & RBAC
-│   ├── User
-│   ├── Role
-│   ├── Organization
-│   └── Department
-│
-├── Authorization Module
-│   │
-│   ├── Identity Resolver
-│   │
-│   ├── Role / Policy Resolver
-│   │
-│   ├── Resource Model
-│   │
-│   ├── Resource Permission
-│   │
-│   ├── Document ACL
-│   │
-│   ├── Data Scope Resolver
-│   │
-│   ├── Assistant Profile
-│   │
-│   ├── Authorization Context Manager
-│   │
-│   └── Runtime Policy Evaluator
-│
-├── AI Assistant Gateway
-│   │
-│   ├── Assistant Manager
-│   ├── Session Manager
-│   └── Conversation Manager
-│
-├── Agent Execution Platform
-│   │
-│   ├── Agent Execution Context
-│   │
-│   ├── Multi-Agent Engine
-│   ├── ReAct Runtime
-│   └── Runtime Provider
-│
-├── Resource Modules
-│   │
-│   ├── Tool Center
-│   ├── Skill Center
-│   ├── Knowledge Center
-│   ├── Application
-│   └── Metric Center
-│
-└── Runtime Enforcement
-    │
-    ├── Tool Gateway
-    ├── Skill Runtime
-    ├── Knowledge Retrieval
-    ├── Metric Query Service
-    └── Business Services
-```
-
-Authorization Module 是统一权限能力的逻辑边界，当前不要求独立部署。
-
----
-
-# 三、统一权限模型
-
-## 3.1 权限模型组成
-
-采用 RBAC + ABAC + Resource Policy 的组合。
-
-| 模型 | 职责 | 示例 |
+| Area | Current baseline | Architectural consequence |
 |---|---|---|
-| RBAC | 角色授权 | 客服人员拥有客服角色 |
-| ABAC | 属性条件授权 | 只能访问所属部门的数据 |
-| Resource Policy | 资源级授权 | 可以访问指定客服知识库 |
-| Execution Policy | 执行行为限制 | 只允许查询，不允许写入 |
+| Identity/RBAC | Three fixed roles: `admin`, `operator`, `viewer`; 36 permission points; role is stored on `enterprise_users`; no dynamic role/permission tables | Reuse existing roles and permission points. Do not design a dynamic role editor as a prerequisite. |
+| Route authorization | `require_permission()` exists; legacy role aliases remain in some routes | New paths should use canonical permission points; migration must inventory legacy checks. |
+| ExecutionPolicy | Hard-coded role/action matrix; `Decision` has effect/reason/version; `PolicyProvider` has no resource ID or tool arguments | Keep this as capability/action authorization. Do not silently redefine its contract as a general resource policy engine. |
+| Tool execution identity | Tool context currently uses synthetic `runtime:<run_id>`; policy path forces a synthetic `runtime` role | The authenticated principal must be persisted and propagated into Run, Worker, ToolExecutionContext, and PolicyContext. |
+| Tool execution paths | Normal application/agent path uses PlatformTools, ExecutionPolicy, ToolExecutionHarness and ledger; HTTP tools and legacy/base runtime paths may bypass parts of this chain | Close all bypasses before enforcing new authorization. |
+| Conversation ownership | Runtime conversation does not currently persist user/assistant ownership; RunRequest is minimal | Add durable ownership/binding before creating reusable authorization context. |
+| Tenant/data scope | Single deployment tenant; business/workspace scope is enforced by application predicates, not database RLS; workers can lose request-bound scope | Keep current semantics: tenant is deployment boundary; business/workspace are the practical data scopes. Make worker scope explicit and fail closed. |
+| Knowledge | KB, folder tree, document, version, chunk, and many-to-many KB/document links; no business Collection entity | Do not assume a Collection permission boundary exists. Map to the current folder model only after validating semantics, or defer it. |
+| Document ACL | No document ACL or owner/visibility/subject/effect fields | Knowledge ACL is a later Knowledge Center capability, not a prerequisite for Tool-only authorization. |
+| Vector stores | Current Milvus/pgvector filters do not represent document ACL | Do not claim document-level RAG isolation until vector filtering and PostgreSQL revalidation are implemented. |
+| Metric Center | No Metric Catalog or dedicated Metric Query Service | Defer Metric-specific authorization. Existing observability aggregates remain separately guarded. |
+| Application/Tab | Application entity exists; Tab is frontend-only | Do not grant Tab resources until a server-side resource contract exists. |
+| Skill | Global Skill library is not loaded by the runtime | Use Agent Config/tool snapshots for the initial assistant slice; do not expose Skill grants as executable capabilities yet. |
+| Cache/events | No Redis/Celery/Kafka/RabbitMQ baseline; in-process events and PostgreSQL mechanisms exist | Reuse PostgreSQL and existing event facilities. Do not require Redis for correctness. |
+| Audit | `audit_records`, `tool_calls`, and `gateway_calls` have separate responsibilities | Extend existing ledgers or add one focused decision record; do not create a fourth overlapping audit store. |
 
-概念上：
+Two existing configuration fields illustrate a general rule: a permission-like field that is not evaluated at the enforcement point is not a security control. Fields such as `knowledge_applications.access` or `SkillSafety.allowed_roles` must not be treated as effective authorization unless their runtime checks are implemented and tested.
+
+## 4. Authorization model
+
+### 4.1 Four cumulative layers
+
+| Layer | Responsibility | Existing/new owner | Example |
+|---|---|---|---|
+| L0 — Identity and RBAC | Resolve authenticated principal and existing permission points | Existing Identity / Access Control | User has `customer.ticket.read` |
+| L1 — Capability/action | Decide whether this execution may invoke a capability/action | Existing `ExecutionPolicy` / `PolicyProvider` | Current role may execute a read operation |
+| L2 — Resource grant | Decide whether this principal may access this particular resource | New thin Resource Authorization component inside the modular monolith | User/role has INVOKE grant on `tool:customer.ticket.query` |
+| L3 — Data scope | Restrict which rows/fields the handler may return | Existing capability handler and repository | Only current business/workspace tickets |
+
+L2 is not a replacement for L1 or L3. The handler remains the final authority for business data scope. The resource evaluator must not become a generic policy language or duplicate handler-specific predicates.
+
+### 4.2 Effective authorization
+
+A request is executable only when every applicable layer allows it:
 
 ```text
-Effective Permission
-    =
-User Permission
-    ∩ Assistant Policy
-    ∩ Session Constraint
-    ∩ Runtime Policy
+Authenticated Principal
+  AND Existing RBAC Permission
+  AND ExecutionPolicy Allows Capability/Action
+  AND Resource Grant Allows Resource/Action (when resource grants apply)
+  AND Assistant/Agent Config Allows Capability
+  AND Handler Data Scope Is Valid
+  AND Runtime Constraints Allow Execution
 ```
 
-其中：
+The following are restrictions, not sources of additional authority:
 
-- User Permission：用户通过角色、组织、部门和特殊授权获得的权限。
-- Assistant Policy：当前 AI Assistant 允许访问的资源范围。
-- Session Constraint：当前会话的额外执行限制。
-- Runtime Policy：当前执行请求的最终安全约束。
+- Agent Config / Assistant Profile capability allowlist.
+- Session and run constraints.
+- Runtime read-only mode, budget, and tool risk policy.
 
-需要注意：
+No assistant, session, worker, runtime provider, memory item, model output, or tool output can expand the user's permissions.
 
-用户通过多个角色获得的授权应支持合理的授权组合，不能简单地对角色权限取交集。
+### 4.3 Decision algorithm
 
-显式 DENY 优先于 ALLOW，未匹配授权规则时默认 DENY。
+The resource-grant decision is intentionally simple and deterministic:
 
-## 3.2 统一资源类型
+1. Resolve the principal from the authenticated server context. Missing or unauthenticated principal means DENY.
+2. Validate tenant, business, workspace, assistant, conversation, and run bindings.
+3. Verify that the resource exists, is active, and is owned by the expected module.
+4. Collect grants for the user's current role and any explicitly configured user-level exception.
+5. Apply matching explicit DENY before ALLOW.
+6. Require at least one applicable ALLOW. No match means DENY.
+7. Apply the Assistant/Agent Config allowlist and per-run constraints.
+8. Return the decision plus obligations/metadata needed by the handler; the handler still enforces data scope.
+9. On policy lookup or context validation failure, fail closed.
 
-首期统一支持以下资源类型：
+Initial subject types are **ROLE and USER only**. ORGANIZATION and DEPARTMENT are not accepted until the corresponding identity and membership models exist. Configuration APIs must reject unsupported subject types rather than storing ineffective grants.
 
-| Resource Type | 说明 | 示例 |
+Multiple current roles may contribute ALLOW grants. An applicable explicit DENY wins. User-level exceptions are exceptional, auditable grants/denials and must not become the normal administration path.
+
+### 4.4 Actions and discovery
+
+Do not require a separately granted `DISCOVER` permission for every resource. Discovery is derived from an actionable permission and the current Assistant/Agent Config allowlist.
+
+For example:
+
+- Tool discovery is derived from an effective `INVOKE` grant and the relevant RBAC permission.
+- Knowledge discovery is derived from `SEARCH` or `READ`.
+- Application access is derived from the corresponding server-enforced application permission.
+
+An explicit discover-only grant may be added later only for a demonstrated use case. Resource discovery must not reveal the existence or metadata of resources the caller cannot use.
+
+Initial actions are deliberately small:
+
+| Resource | Initial action | Notes |
 |---|---|---|
-| TOOL | AI 可调用工具 | 客服工单查询 |
-| SKILL | Agent 技能 | 客服工单分析 |
-| KNOWLEDGE_BASE | 知识库 | 客服 FAQ |
-| COLLECTION | 知识集合 | 客服内部规范 |
-| DOCUMENT | 知识库文档 | 退换货政策 |
-| APPLICATION | 业务应用 | 客服应用 |
-| TAB | 页面导航 | 客服统计 |
-| METRIC | 业务指标 | 未解决工单数量 |
+| Tool | `INVOKE` | Tool manifest separately declares access mode and side effects. |
+| Knowledge Base | `SEARCH` | Existing KB visibility and access checks remain authoritative. |
+| Document | `READ`, `SEARCH` | Later phase, owned by Knowledge Center. |
+| Metric | `QUERY` | Later phase after Metric Catalog/service exists. |
+| Skill | `USE` | Later phase after runtime loading exists. |
+| Application / Tab | `ACCESS` | Later phase after server-side resource enforcement exists. |
 
-未来可以扩展：
+Do not use broad wildcard resource grants in the initial implementation. Use exact immutable resource IDs. If patterns are introduced later, define a constrained grammar and require explicit review for broad namespaces.
 
-- API
-- DATASET
-- REPORT
-- WORKSPACE
-- FILE
-- COMPONENT
-- ACTION
+## 5. Resource identity and registration
 
-## 3.3 统一资源标识
+### 5.1 Stable resource IDs
 
-资源采用统一命名规则：
+Resource IDs are immutable machine identifiers. Display names and localized labels are separate fields.
+
+Use one grammar:
 
 ```text
-{resource_type}:{application}:{resource_name}
+{type}:{namespace}:{name}
 ```
 
-示例：
+Examples:
 
 ```text
-tool:customer.ticket.query
-
-skill:customer.ticket.analysis
-
-knowledge:customer.service.faq
-
-collection:customer.service.faq.common
-
-document:customer.service.faq.refund-policy
-
-app:customer-service
-
-tab:customer-service.statistics
-
-metric:customer.ticket.unresolved
+tool:customer:ticket-query
+knowledge:customer:service-faq
+document:customer:service-faq-refund-policy
+metric:customer:ticket-unresolved
 ```
 
-资源 ID 应保持稳定，不应直接依赖数据库自增 ID 或展示名称。
+The exact identifier should follow the owning module's existing stable ID where one exists. Do not encode mutable display names, database sequence values, or tenant IDs into IDs unless the owning module's contract requires it.
 
-资源标识主要用于跨模块识别和授权关联。
+### 5.2 No standalone Resource Registry
 
----
+Do not deploy a Resource Registry service. Prefer module adapters or database views as the source of resource metadata.
 
-# 四、资源管理机制
+A materialized `auth_resource` projection is optional, not a prerequisite. Create it only for resource types that need indexed grants or discovery. It should not duplicate business resource records and must include at least:
 
-## 4.1 设计原则
+- tenant/deployment scope where applicable;
+- resource type and immutable resource ID;
+- source module and source version;
+- active/disabled/deleted lifecycle state;
+- timestamps and reconciliation metadata.
 
-NexusDesk 当前规模不大，不建设独立 Resource Registry 服务。
+Do not register every Document individually by default. Knowledge Center owns document metadata and ACL; the Authorization component should query the Knowledge authorization adapter for document decisions.
 
-采用轻量资源索引机制，作为 Authorization Module 的内部能力。
+Resource lifecycle remains with the owning module. If a projection is used, synchronize it through existing in-process service calls initially; add an outbox/reconciliation mechanism only when reliability requirements justify it. Disabled, deleted, or missing resources must be denied at execution time.
 
-资源实际管理仍然归属于各业务模块：
+## 6. Migration from existing RBAC and ExecutionPolicy
 
-| 资源 | 资源管理模块 |
+### 6.1 Permission mapping
+
+Before writing new grants, inventory all 36 existing permission points and the five current ExecutionPolicy actions.
+
+Create a version-controlled mapping table:
+
+| Existing permission point | Resource type | Resource/action mapping | Enforcement point |
+|---|---|---|---|
+| Existing Tool-related permission | TOOL | Exact Tool resource + INVOKE | Tool Gateway |
+| Existing Knowledge permission | KNOWLEDGE_BASE / DOCUMENT | SEARCH / READ, only when supported | Knowledge Center |
+| Existing business permission | Business capability | Existing capability/action | ExecutionPolicy + handler |
+
+The actual permission-point names must be copied from the target branch's canonical definitions; this architecture document does not invent or rename them.
+
+### 6.2 Shadow mode and cutover
+
+Introduce a server-side configuration mode:
+
+- `off`: existing enforcement only; no new decision affects execution.
+- `shadow`: evaluate the new resource grant and record the result, but do not change the existing allow/deny result.
+- `enforce`: require both existing enforcement and the new resource grant.
+
+The default is `off` until Phase 0 prerequisites are complete. Shadow mode must compare decisions against the existing path and record differences.
+
+Cutover criteria:
+
+- Complete mapping for every permission point and relevant Tool.
+- 100% decision coverage for the intended Tool slice.
+- No unexplained allow/deny mismatches during the agreed observation period.
+- Negative tests pass for cross-user, cross-business/workspace, disabled resource, missing grant, revoked grant, and expired context.
+- A feature flag and rollback procedure are verified.
+
+Do not maintain two independent long-term policy sources. Existing RBAC/ExecutionPolicy remains authoritative for its current responsibilities; resource grants add only the missing resource-level dimension.
+
+## 7. Tool authorization and execution enforcement
+
+### 7.1 Principal propagation
+
+Persist and propagate the authenticated principal through:
+
+```text
+Authenticated Request
+  -> Conversation ownership
+  -> RunRequest / Run record
+  -> Worker execution context
+  -> ToolExecutionContext
+  -> PolicyContext
+  -> Capability Handler
+```
+
+The trusted context must include the user ID, current role(s)/permission snapshot or resolvable identity reference, tenant, business, workspace, assistant, conversation, run, and authorization context reference.
+
+Do not use `runtime:<run_id>` as the authorization principal. A runtime actor may remain as an execution/audit actor, but it must be linked to the initiating user and must not replace the user's permissions.
+
+The client and LLM must not be allowed to supply trusted user ID, roles, business/workspace scope, or authorization decisions.
+
+### 7.2 Tool manifest and read-only verification
+
+Every Tool intended for the initial assistant slice must declare a capability manifest with:
+
+- immutable Tool ID;
+- required existing permission point(s);
+- `access_mode` (READ_ONLY or WRITE);
+- data domains and scope requirements;
+- side effects and external network behavior;
+- input/output schema and sensitivity classification.
+
+A `READ_ONLY` label alone is not proof. Enforce read-only behavior using read-only database transactions/credentials where feasible, handler contract tests, and explicit side-effect review. A Tool with unknown side effects is not eligible for the read-only assistant allowlist.
+
+At execution, intersect the principal's existing permissions with the Tool's `required_permissions`, evaluate ExecutionPolicy, evaluate the resource grant when enabled, and then invoke the handler with trusted data scope.
+
+### 7.3 Close legacy bypasses — Phase 0 P0
+
+All Tool execution entry points must pass through the same policy and ledger boundary. This includes base runtime, HTTP tools, connection tests, workspace live tests, Skill tests, and any direct ToolGateway caller.
+
+Before enforcement:
+
+1. Disable or explicitly gate legacy direct execution paths.
+2. Route eligible execution through PlatformTools / ToolExecutionHarness.
+3. Ensure every execution writes the appropriate policy decision and execution ledger record.
+4. Add a contract test that enumerates execution entry points and proves policy + ledger coverage.
+5. Keep narrowly scoped administrative diagnostics separate and explicitly authenticated/audited.
+
+Adding authorization only to PlatformTools is insufficient while a direct ToolGateway path remains reachable.
+
+## 8. Data scope and business isolation
+
+### 8.1 Current scope model
+
+The current platform is single-deployment-tenant. Use these meanings consistently:
+
+- Tenant: deployment boundary.
+- Business: business entity within the deployment.
+- Workspace: workspace within a business.
+- User: authenticated account.
+- Role: existing fixed IAM role.
+
+The initial data scope is limited to the current user, current business, and current workspace according to each handler's existing contract. Do not imply that organization, department, team, or reporting-line scopes exist.
+
+### 8.2 Handler is the row-level enforcement point
+
+ExecutionPolicy and Resource Authorization may return a coarse allow/deny and trusted scope metadata. They do not replace handler predicates.
+
+Each business Capability Handler must derive scope from the trusted execution context and apply it to every query. User-provided filters may narrow the result but must never widen or overwrite the server-derived scope.
+
+Workers must carry an explicit scope. If a worker cannot resolve the required business/workspace scope, it must fail closed rather than silently fall back to tenant-only access.
+
+Add Tool Scope Contract Tests for every read Tool:
+
+- business ID is always applied where required;
+- workspace ID is always applied where required;
+- cross-business and cross-workspace requests are denied;
+- client/LLM parameters cannot override trusted scope;
+- result fields and row limits follow the Tool manifest.
+
+Do not claim database row-level security; it is not part of the current baseline.
+
+## 9. Knowledge Center and Document ACL
+
+### 9.1 Ownership boundary
+
+Knowledge Center owns:
+
+- document metadata and lifecycle;
+- document ACL storage;
+- folder/collection semantics;
+- chunk-to-document relationships;
+- retrieval filtering and vector projection.
+
+The Authorization component owns the common decision contract and may delegate document decisions to a Knowledge authorization adapter. Do not create a second document ACL store in the Authorization module.
+
+### 9.2 Collection semantics
+
+The current model has a folder tree and many-to-many KB/document links, not a business Collection entity.
+
+Before adding Collection authorization, choose and document one mapping:
+
+1. map Collection to the existing folder tree if folder semantics provide a stable access boundary; or
+2. introduce a real Collection entity in Knowledge Center with its own lifecycle and parent/child semantics; or
+3. defer Collection grants and authorize at KB and Document levels.
+
+Do not treat a many-to-many KB/document link as an authorization inheritance boundary without a clear ownership rule.
+
+### 9.3 Phased ACL subjects
+
+Document ACL is a later phase. Start with USER and ROLE subjects only. ORGANIZATION and DEPARTMENT are deferred until identity, membership, and synchronization models exist.
+
+A Knowledge-owned ACL record should minimally define:
+
+- document ID;
+- subject type and subject ID;
+- effect (ALLOW/DENY);
+- actions (READ/SEARCH);
+- lifecycle status;
+- created/updated actor and timestamps;
+- tenant/business scope where applicable.
+
+Use a uniqueness constraint appropriate to the chosen schema and prevent duplicate active bindings. Validate subject references before accepting a grant. Unsupported subject types must fail validation.
+
+### 9.4 Inheritance and explicit deny
+
+Define inheritance only after Collection semantics are settled. The safe default is:
+
+- parent authorization establishes the maximum boundary for descendants;
+- child-level ALLOW cannot override an explicit parent DENY;
+- explicit DENY at any applicable level wins;
+- absent child rule inherits the parent result;
+- no applicable ALLOW means DENY.
+
+The algorithm must be implemented and tested in Knowledge Center, not merely described in prompt instructions.
+
+### 9.5 RAG retrieval contract
+
+A safe retrieval pipeline must prevent unauthorized content from reaching the model:
+
+1. Resolve the authorized KB/document scope server-side.
+2. Push a compact, backend-supported authorization filter into the vector query. Do not fetch the whole corpus and filter only after retrieval.
+3. Over-fetch candidate chunks to compensate for post-filtering and preserve recall.
+4. Re-check each candidate's document ACL in PostgreSQL before content is returned to the model.
+5. Apply field/content redaction and result limits.
+6. Make ACL revocation effective in PostgreSQL immediately; update/delete vector projections asynchronously.
+7. Revalidate or remove revoked chunks from historical messages before those messages are sent to the model again.
+
+Do not rely on an unbounded document-ID `IN` clause. Define a compact scope key/filter contract per vector backend and test query plans and recall. If a backend cannot enforce the required pre-filter, do not expose that backend for document-ACL-protected content until a safe adapter exists.
+
+Re-embedding is not required merely because an ACL changes; ACL metadata/projections must be updated independently of embeddings.
+
+## 10. Authorization Context lifecycle
+
+### 10.1 Session baseline and per-run snapshot
+
+Use two related records:
+
+- **Session Authorization Baseline**: binds the conversation to its authenticated owner and assistant; records the identity/business context and policy version from which runs are evaluated.
+- **Per-Run Effective Authorization Snapshot**: immutable snapshot/reference used by a particular run and its workers, including the effective resource constraints and version identifiers.
+
+The session baseline is not a permanent permission grant. Each run receives a fresh effective snapshot. The snapshot is persisted in PostgreSQL or the durable run record so multiple workers and application instances can resolve it.
+
+### 10.2 Lazy creation
+
+Do not create authorization context during login or when opening the Assistant UI.
+
+Create the session baseline when the first user message is submitted:
+
+```text
+User Login -> Open Assistant UI (no authorization context)
+  -> First message
+  -> AI Gateway resolves authenticated principal
+  -> Validate conversation ownership / create conversation binding
+  -> Create session authorization baseline
+  -> Create per-run effective snapshot
+  -> Inject trusted Agent Execution Context
+  -> Start Agent Runtime
+```
+
+Subsequent messages reuse the session binding but create or refresh a per-run snapshot. This avoids loading permissions for users who never use the Assistant and prevents a stale session snapshot from becoming a long-lived credential.
+
+### 10.3 Binding and lifecycle rules
+
+Every context/snapshot must be bound to:
+
+- user;
+- deployment tenant;
+- business and workspace where applicable;
+- assistant / Agent Config version;
+- conversation;
+- run (for per-run snapshot);
+- policy/configuration version;
+- expiry and creation metadata.
+
+A context ID is an opaque reference, never a bearer credential. Every access must authenticate the caller and verify all bindings.
+
+Define and test:
+
+- resume after worker restart;
+- multiple tabs and concurrent runs;
+- session expiration and renewal;
+- role/permission changes;
+- Agent Config publication or disablement;
+- resource disablement and grant revocation;
+- document ACL revocation;
+- policy version change.
+
+Before each Tool call, revalidate when the relevant version has changed. If revalidation fails or the required context cannot be loaded, deny the call. Never continue using stale authorization merely because a context TTL has not expired.
+
+## 11. Agent Execution Platform and Runtime Provider compatibility
+
+Authorization is a platform concern, not an Agent Engine feature.
+
+The Agent Execution Platform injects the trusted principal and per-run authorization reference into the execution request. Runtime Providers must not implement their own competing authorization model.
+
+The existing Multi-Agent Engine remains responsible for orchestration. Supervisor and Worker executions inherit the run's upper authorization boundary, but each worker receives only the capabilities needed for its assigned task. A worker cannot obtain broader access by changing its prompt, runtime provider, or tool list.
+
+Codex CLI and future sandboxed providers must use the same platform-controlled resource gateways. A sandbox isolates processes, files, network, CPU, and memory; it does not decide business authorization. Direct database access from an untrusted runtime is prohibited.
+
+If cross-process or sandbox access later requires a credential, issue a short-lived signed execution credential with explicit audience, expiry, run, principal, and scope. The credential is a transport mechanism for an already-decided boundary, not a replacement for server-side authorization checks.
+
+## 12. Audit, cache, and operational behavior
+
+### 12.1 Audit mapping
+
+Reuse existing records according to their responsibility:
+
+| Event | Existing/target record |
 |---|---|
-| Tool | Tool Center |
-| Skill | Skill Center |
-| Knowledge Base | Knowledge Center |
-| Collection | Knowledge Center |
-| Document | Knowledge Center |
-| Application | Application Management |
-| Tab | Application / Navigation Management |
-| Metric | Metric Center |
+| Administrative role/permission changes | `audit_records` |
+| Tool invocation and execution outcome | `tool_calls` / Tool execution ledger |
+| Model gateway calls | `gateway_calls` |
+| Resource authorization decision | Extend the relevant execution ledger or add one focused `authorization_decision_records` table only if existing ledgers cannot represent it |
+| Knowledge ACL changes | Knowledge Center audit path, correlated to `audit_records` where appropriate |
 
-各模块在资源创建、发布或变更时，同步维护必要的资源索引和授权关联。
+A decision record should include principal, tenant/business/workspace, assistant, conversation/run, resource, action, ALLOW/DENY, reason code, matched grant IDs, policy/config version, latency, and cache-hit status. Do not log full document contents, secrets, or unnecessary business payloads.
 
-Authorization Module 不负责替代各业务模块的资源管理功能。
+Sample high-volume discovery events; always record denials and actual resource execution decisions according to the audit policy.
 
-## 4.2 Resource Registry 最小数据结构
+### 12.2 Cache
 
-建议使用统一资源索引表：
+Correctness must not depend on Redis. Start with PostgreSQL persistence and bounded in-process caching where safe.
 
-```sql
-CREATE TABLE auth_resource (
-    id BIGINT PRIMARY KEY,
+Cache keys must include at least tenant, user, role/permission version, assistant/config version, resource, action, scope hash, and policy version. Never share authorization cache entries across users or business/workspace scopes.
 
-    resource_id VARCHAR(200) NOT NULL UNIQUE,
+On grant, role, Agent Config, resource lifecycle, or document ACL changes, invalidate the relevant version/cache. If invalidation delivery is unavailable, execution-time version checks must still detect stale state.
 
-    resource_type VARCHAR(50) NOT NULL,
+### 12.3 Failure behavior and observability
 
-    resource_name VARCHAR(200),
+- Identity resolution failure: deny.
+- Context missing, expired, or binding mismatch: deny.
+- Policy/resource decision failure: deny for protected operations.
+- Handler cannot resolve required data scope: deny.
+- Audit persistence failure: follow an explicit policy; for protected Tool execution, fail closed if the required security ledger cannot be written.
+- Emit metrics for decision latency, allow/deny counts, shadow mismatches, cache hit rate, policy errors, and bypass-contract failures.
+- Alert on repeated authorization failures, broad grant changes, and break-glass use.
 
-    parent_resource_id VARCHAR(200),
+### 12.4 Break-glass
 
-    source_module VARCHAR(100),
+Provide a narrowly scoped administrative recovery path so a mistaken explicit DENY cannot permanently lock out all administrators. It must require strong authentication, time limit, reason, actor, affected resource, and immutable audit/alerting. Do not implement an unaudited superuser bypass.
 
-    status VARCHAR(30) NOT NULL,
+## 13. API and trust boundary
 
-    metadata JSON,
+The following are logical internal contracts, not a commitment to expose public endpoints.
 
-    created_at TIMESTAMP,
+- Context creation is called by the AI Gateway using authenticated server context.
+- Resource decision is called by trusted backend enforcement points.
+- Data scope is produced by the handler/tenant-isolation layer, not supplied by the LLM.
+- Browser and model-facing APIs must not expose a general-purpose policy check endpoint.
 
-    updated_at TIMESTAMP
-);
-```
+Every call must authenticate the service or user and validate context ownership. A stolen context ID must not enable resource enumeration or decision probing. Rate-limit discovery and return non-enumerating errors.
 
-字段说明：
+## 14. Implementation roadmap
 
-| 字段 | 说明 |
+### Phase 0 — P0 prerequisites (must complete first)
+
+- Inventory and document all Tool execution entry points.
+- Close or explicitly gate direct ToolGateway/legacy paths that bypass policy or ledger.
+- Add a contract test proving every reachable Tool execution path passes policy and writes the expected ledger.
+- Persist conversation ownership and bind assistant/conversation/run to the authenticated user.
+- Propagate the principal into Run, Worker, ToolExecutionContext, and PolicyContext.
+- Map the 36 permission points and current ExecutionPolicy actions to the intended Tool slice.
+- Define immutable Tool resource IDs and manifest requirements.
+- Add `authorization.mode = off | shadow | enforce` with safe defaults.
+- Decide and document that organization/department authorization is out of scope until the identity model exists.
+
+**Exit criteria:** no reachable Tool execution bypass; cross-user and cross-business/workspace context spoofing tests pass; principal propagation is durable across worker restart.
+
+### Phase 1 — Tool read-only authorization
+
+- Implement the thin resource-grant evaluator for exact Tool IDs.
+- Support ROLE grants and exceptional USER grants only.
+- Intersect existing principal permissions with Tool `required_permissions`.
+- Keep ExecutionPolicy as the capability/action decision.
+- Enforce through the single Tool execution path.
+- Reuse existing ledgers or add one focused decision record.
+- Run shadow mode, compare decisions, then enable enforcement by feature flag.
+- Add read-only manifest verification and Tool Scope Contract Tests.
+
+**Exit criteria:** complete permission mapping; no unexplained shadow mismatch during the agreed observation window; all negative tests pass; rollback flag verified.
+
+### Phase 2 — Knowledge ACL (USER/ROLE only)
+
+- Knowledge Center owns ACL schema and management API.
+- Resolve current folder/Collection semantics before implementing inheritance.
+- Implement USER/ROLE Document ACL.
+- Add vector pre-filter, over-fetch, PostgreSQL re-check, revocation propagation, and historical-message revalidation.
+- Keep document grants out of the generic Resource Registry unless a demonstrated indexing requirement exists.
+
+**Exit criteria:** unauthorized documents never reach the model; revocation takes effect in PostgreSQL immediately; vector projection lag is bounded and observable.
+
+### Phase 2b — Organization and department (separate prerequisite project)
+
+- Build organization, department, membership, and reporting-line data models.
+- Define synchronization, lifecycle, and authorization semantics.
+- Only then enable ORGANIZATION/DEPARTMENT ACL subjects and data scopes.
+- Reject those subjects before this phase.
+
+### Phase 3 — Additional resource types
+
+Enable each resource only after its runtime and enforcement contract exists:
+
+- Skill: after global Skill publish-to-runtime loading is implemented.
+- Metric: after Metric Catalog and controlled Metric Query Service exist; include dimension allowlists and minimum aggregation group size to reduce inference risk.
+- Application/Tab: after server-side Tab/resource identity and API enforcement exist.
+- Assistant/Profile: model as a thin view over Agent Config publish versions and UI metadata; do not create a parallel configuration system.
+
+### Phase 4 — Governance
+
+- Policy/ACL management UI (minimal authenticated management API/CLI is required earlier for seed/configuration).
+- Policy simulation and decision diff.
+- Break-glass workflow and alerting.
+- Audit search and anomaly detection.
+- Administrative bulk grant/revocation with impact preview.
+
+### Future — Write operations and sandbox credentials
+
+Only after a separate security review:
+
+- CREATE/UPDATE/DELETE/APPROVE.
+- Approval-bound execution suspend/resume and idempotency.
+- High-risk operation confirmation.
+- Short-lived signed sandbox execution credentials.
+
+## 15. Acceptance checklist
+
+### Identity and migration
+
+- [ ] Principal is resolved only from trusted server authentication.
+- [ ] Conversation, run, worker, and tool execution are bound to the same principal.
+- [ ] Existing 36 permission points and ExecutionPolicy actions have a reviewed mapping.
+- [ ] Shadow mode records decision and reason without changing existing behavior.
+- [ ] Enforcement cutover and rollback are feature-flagged.
+
+### Tool enforcement
+
+- [ ] Every Tool execution path passes policy enforcement and the execution ledger.
+- [ ] Legacy direct Gateway paths are disabled or explicitly gated.
+- [ ] A viewer cannot invoke a Tool whose required permission is not granted, even if it appears in an Agent Config snapshot.
+- [ ] Missing grant, explicit DENY, disabled resource, expired context, and cross-user context are denied.
+- [ ] Cross-business/workspace requests are denied.
+- [ ] Read-only manifest claims are backed by transaction controls and contract tests.
+
+### Context lifecycle
+
+- [ ] No authorization context is created at login or Assistant page open.
+- [ ] First message creates the session baseline and per-run snapshot.
+- [ ] Snapshots persist across worker restart and multiple application instances.
+- [ ] Multiple tabs/concurrent runs have defined behavior.
+- [ ] Role, policy, config, resource, and ACL changes trigger revalidation.
+- [ ] Context ID cannot be used as a bearer credential.
+
+### Knowledge and RAG (Phase 2)
+
+- [ ] Knowledge Center is the sole owner of document ACL.
+- [ ] Collection/folder semantics and inheritance are explicit.
+- [ ] ACL pre-filter is applied before vector retrieval.
+- [ ] PostgreSQL re-check happens before content reaches the model.
+- [ ] Over-fetch, revocation, vector projection updates, and historical message revalidation are tested.
+
+### Operations
+
+- [ ] Authorization failures fail closed and produce operational signals.
+- [ ] Audit records decision, reason, principal, resource, version, and correlation IDs.
+- [ ] Cache keys include user and business/workspace scope.
+- [ ] Break-glass access is time-limited, alerted, and audited.
+
+## 16. Architecture decision records
+
+### ADR-021 — Add resource-level authorization without replacing ExecutionPolicy
+
+| Item | Decision |
 |---|---|
-| resource_id | 全局唯一资源标识 |
-| resource_type | 资源类型 |
-| resource_name | 资源名称 |
-| parent_resource_id | 父级资源 ID |
-| source_module | 资源所属模块 |
-| status | 资源状态 |
-| metadata | 必要的资源扩展信息 |
+| Status | Proposed; requires architecture-owner approval before Phase 1 enforcement |
+| Context | AI Assistant V2 review decision D4 prohibits a new ABAC Policy Engine. The authorization architecture review identifies a missing resource-level grant dimension but also confirms existing IAM/RBAC, ExecutionPolicy, PolicyProvider, and handler scope enforcement. |
+| Decision | Keep IAM/RBAC, ExecutionPolicy/PolicyProvider, and handler `scope_predicate` as the existing sources of truth for their responsibilities. Add a thin exact-resource grant evaluator as L2. Do not introduce a generic ABAC DSL, standalone policy engine, organization/department subjects, or duplicate handler data-scope logic in the initial phases. |
+| Consequence | This supersedes only the broad interpretation of the earlier D4 that would prohibit any additional resource-level authorization. D4 remains valid in prohibiting a new general-purpose ABAC Policy Engine. The AI Assistant permission document must be updated to describe the L0–L3 model and point here. |
+| Migration | Map existing permission points; close bypass paths; propagate principal; run `off → shadow → enforce`; preserve a rollback flag. |
+| Rollback | Disable resource-grant enforcement and return to existing IAM/RBAC + ExecutionPolicy + handler scope checks. This rollback is permitted only after bypass paths are closed, so it does not restore an insecure direct execution route. |
 
-该表只保存授权所需的资源索引，不复制 Tool、Skill、Knowledge 等业务资源的完整信息。
+### ADR-022 — Defer organization and department authorization
 
-## 4.3 资源同步机制
-
-建议采用轻量同步方式：
-
-```text
-Tool Center
-    |
-    | Tool Created / Published
-    v
-Authorization Module
-    |
-    v
-auth_resource
-
-Knowledge Center
-    |
-    | Document Created / Updated
-    v
-Authorization Module
-    |
-    v
-auth_resource
-```
-
-首期不需要建设复杂的资源发现和自动扫描机制。
-
-如果当前系统已有统一事件机制，可以复用事件同步；否则先使用模块内服务调用。
-
-资源删除、禁用或下线时，需要同步更新资源状态，确保失效资源不能继续被发现和调用。
-
----
-
-# 五、用户、角色与授权管理
-
-## 5.1 授权主体
-
-授权主体统一支持：
-
-| Subject Type | 说明 |
+| Item | Decision |
 |---|---|
-| USER | 用户 |
-| ROLE | 角色 |
-| ORGANIZATION | 组织 |
-| DEPARTMENT | 部门 |
+| Status | Accepted as a target sequencing decision; implementation requires separate project |
+| Decision | Only ROLE and exceptional USER grants are supported initially. ORGANIZATION and DEPARTMENT are rejected until the organization/membership model and synchronization exist. |
+| Rationale | The current repository has no organization, department, membership, or reporting-line model. Storing unsupported grants would create false security expectations. |
 
-首期主要采用角色授权。
+### ADR-023 — Knowledge Center owns Document ACL
 
-用户级授权作为特殊授权能力，用于处理少量例外场景。
-
-组织和部门授权主要用于知识文档授权及数据范围控制。
-
-## 5.2 授权管理原则
-
-### 角色授权
-
-角色是主要的授权管理入口。
-
-例如：
-
-```text
-Role: CUSTOMER_SERVICE_AGENT
-    |
-    ├── Tool: ticket.query
-    ├── Tool: ticket.statistics
-    ├── Skill: ticket.analysis
-    ├── Knowledge: customer.faq
-    └── Metric: ticket.unresolved
-```
-
-用户通过角色获得对应资源权限。
-
-### 用户特殊授权
-
-对于少量特殊场景，允许直接针对用户授权。
-
-例如：
-
-- 某用户需要临时访问特定知识文档。
-- 某用户需要访问额外的统计指标。
-- 某用户需要获得特殊业务范围的数据查询权限。
-
-用户级授权不能取代角色授权，也不应成为日常主要管理方式。
-
-### 组织和部门授权
-
-支持通过组织或部门授权共享资源。
-
-例如：
-
-```text
-Organization: CUSTOMER_SERVICE
-    |
-    +── Department: AFTER_SALES
-    |       |
-    |       +── Document A
-    |
-    +── Department: COMPLAINT
-            |
-            +── Document B
-```
-
-用户通过所属组织或部门获得相应授权。
-
-## 5.3 权限合并规则
-
-建议采用以下规则：
-
-1. 用户有效身份必须通过认证。
-2. 租户和组织边界必须满足。
-3. 用户所有有效角色的 ALLOW 授权可以组合。
-4. 用户级、组织级、部门级授权可以参与授权决策。
-5. 显式 DENY 优先于 ALLOW。
-6. Assistant Profile 不允许扩大用户权限。
-7. Session 和 Runtime Policy 不允许扩大用户权限。
-8. 没有匹配授权时默认 DENY。
-
----
-
-# 六、权限策略设计
-
-## 6.1 Policy 模型
-
-统一策略模型建议包含：
-
-```yaml
-policy:
-  policy_id: "policy:customer.ticket.query"
-
-  name: "客服工单查询权限"
-
-  subject:
-    type: ROLE
-    id: "CUSTOMER_SERVICE_AGENT"
-
-  resource:
-    id: "tool:customer.ticket.query"
-    type: TOOL
-
-  effect: ALLOW
-
-  actions:
-    - DISCOVER
-    - INVOKE
-
-  conditions:
-    tenant_id: "current_tenant"
-    organization_scope: "CURRENT_ORGANIZATION"
-
-  enabled: true
-```
-
-## 6.2 Policy Effect
-
-统一支持：
-
-```text
-ALLOW
-DENY
-```
-
-显式拒绝优先。
-
-如果没有任何授权规则匹配，则拒绝访问。
-
-## 6.3 首期 Action 定义
-
-当前只实现只读相关 Action。
-
-| Action | 说明 | 实施状态 |
-|---|---|---|
-| DISCOVER | 发现资源 | 实现 |
-| ACCESS | 访问应用或页面 | 实现 |
-| READ | 读取资源 | 实现 |
-| SEARCH | 搜索知识内容 | 实现 |
-| QUERY | 查询业务数据和指标 | 实现 |
-| INVOKE | 调用只读 Tool | 实现 |
-| USE | 使用 Skill | 实现 |
-| CREATE | 创建资源或业务数据 | 预留 |
-| UPDATE | 修改资源或业务数据 | 预留 |
-| DELETE | 删除资源或业务数据 | 预留 |
-| APPROVE | 审批 | 预留 |
-
-未来扩展写操作时，只增加对应 Action 和执行策略，不需要重构整个权限模型。
-
-## 6.4 数据库建议
-
-核心策略表：
-
-```sql
-CREATE TABLE auth_policy (
-    id BIGINT PRIMARY KEY,
-
-    policy_code VARCHAR(200) NOT NULL UNIQUE,
-
-    policy_name VARCHAR(200) NOT NULL,
-
-    resource_id VARCHAR(200),
-
-    effect VARCHAR(20) NOT NULL,
-
-    actions JSON NOT NULL,
-
-    conditions JSON,
-
-    enabled BOOLEAN DEFAULT TRUE,
-
-    created_at TIMESTAMP,
-
-    updated_at TIMESTAMP
-);
-```
-
-授权主体关联表：
-
-```sql
-CREATE TABLE auth_policy_binding (
-    id BIGINT PRIMARY KEY,
-
-    subject_type VARCHAR(30) NOT NULL,
-
-    subject_id VARCHAR(200) NOT NULL,
-
-    policy_id BIGINT NOT NULL,
-
-    scope_type VARCHAR(30),
-
-    scope_id VARCHAR(200),
-
-    created_at TIMESTAMP
-);
-```
-
-数据范围规则应使用结构化字段进行表达和验证，不允许将未经验证的 SQL 条件直接传给数据库执行。
-
----
-
-# 七、Knowledge Center 文档级权限设计
-
-## 7.1 设计目标
-
-知识库权限必须支持精确到具体 Document 的访问控制。
-
-只控制 Knowledge Base 级别是不够的。
-
-同一个知识库可能包含：
-
-- 普通业务 FAQ。
-- 内部业务规范。
-- 客户隐私资料。
-- 部门内部文档。
-- 管理层专属文档。
-
-不同用户可能拥有不同文档访问权限。
-
-因此采用三级授权模型：
-
-```text
-Knowledge Base
-    |
-    +── Collection
-    |      |
-    |      +── Document A
-    |      +── Document B
-    |      +── Document C
-    |
-    +── Collection
-           |
-           +── Document D
-           +── Document E
-```
-
-## 7.2 授权层级
-
-| 层级 | 控制范围 |
+| Item | Decision |
 |---|---|
-| Knowledge Base | 是否可以访问知识库 |
-| Collection | 是否可以搜索知识集合 |
-| Document | 是否可以读取具体文档 |
+| Status | Proposed; confirm with Knowledge Center implementation owner |
+| Decision | Knowledge Center owns document ACL storage, inheritance, retrieval filtering, and revocation. The Authorization component provides a common decision contract and delegates to Knowledge. |
+| Rationale | Avoid two ACL sources of truth and keep document/chunk lifecycle with the owning module. |
 
-Document 是最终的数据访问控制单位。
+## 17. Terminology
 
-## 7.3 授权主体
-
-文档授权必须支持：
-
-- 用户直接授权。
-- 角色授权。
-- 组织授权。
-- 部门授权。
-
-示例：
-
-```yaml
-document_acl:
-  document_id: "document:customer.service.faq.refund-policy"
-
-  permissions:
-    - subject_type: ROLE
-      subject_id: CUSTOMER_SERVICE_AGENT
-      action: READ
-      effect: ALLOW
-
-    - subject_type: DEPARTMENT
-      subject_id: AFTER_SALES
-      action: READ
-      effect: ALLOW
-
-    - subject_type: USER
-      subject_id: user_001
-      action: READ
-      effect: DENY
-```
-
-用户最终是否能读取文档，需要结合所有有效授权规则计算。
-
-## 7.4 继承规则
-
-建议采用以下继承规则：
-
-1. Knowledge Base 定义默认访问边界。
-2. Collection 可以进一步缩小访问范围。
-3. Document 可以定义更细粒度的授权。
-4. 下级资源不能突破上级资源的拒绝边界。
-5. 显式 DENY 优先于 ALLOW。
-6. 没有匹配规则时默认 DENY。
-
-例如：
-
-```text
-Knowledge Base: customer.faq
-    ALLOW
-      |
-      +── Collection: common
-      |      ALLOW
-      |        |
-      |        +── Document A: ALLOW
-      |        +── Document B: DENY
-      |
-      +── Collection: internal
-             DENY
-               |
-               +── Document C: DENY
-```
-
-用户即使拥有 Document C 的直接授权，也不能绕过 Collection 的显式拒绝。
-
-## 7.5 RAG 检索安全
-
-RAG 必须在向量检索阶段执行 ACL 过滤。
-
-不允许采用先检索所有文档，再过滤无权限结果的方式。
-
-正确流程：
-
-```text
-User Query
-    |
-    v
-Authorization Module
-    |
-    v
-获取当前用户可访问的 Document 范围
-    |
-    v
-Knowledge Retrieval
-    |
-    v
-Vector Search + Document ACL Filter
-    |
-    v
-返回授权范围内的 Chunk
-    |
-    v
-Document Permission Revalidation
-    |
-    v
-LLM Context
-```
-
-## 7.6 Chunk 权限继承
-
-每个 Chunk 必须保留所属 Document 的标识和必要的授权元数据。
-
-示例：
-
-```json
-{
-  "chunk_id": "chunk_001",
-  "document_id": "document:customer.service.faq.refund-policy",
-  "knowledge_base_id": "knowledge:customer.service.faq",
-  "collection_id": "collection:customer.service.faq.common",
-  "content": "退换货处理规则..."
-}
-```
-
-所有 Chunk 自动继承所属 Document 的权限。
-
-权限变化时，必须立即影响相关 Chunk 的检索结果。
-
-不应该依赖重新生成 Embedding 才能使权限变化生效。
-
-## 7.7 文档权限缓存与失效
-
-文档 ACL 变化时，需要：
-
-- 更新文档权限版本。
-- 使相关授权缓存失效。
-- 使相关检索结果缓存失效。
-- 阻止旧权限下的文档内容继续进入 LLM Context。
-
-缓存必须考虑用户身份、租户、Assistant、权限版本等隔离因素。
-
----
-
-# 八、Assistant Profile 权限设计
-
-## 8.1 设计目标
-
-不同 AI Assistant 应该拥有不同的资源访问边界。
-
-例如：
-
-- AI 客服只能使用客服业务相关资源。
-- AI 财务只能使用财务业务相关资源。
-- AI 运营只能使用运营业务相关资源。
-- AI 运维只能使用运维相关资源。
-
-为此引入 Assistant Profile。
-
-Assistant Profile 是助手级别的资源约束模板，不是用户权限本身。
-
-## 8.2 Profile 示例
-
-```yaml
-assistant_profile:
-  id: "ai-customer-service"
-
-  name: "AI 客服"
-
-  resource_types:
-    - TOOL
-    - SKILL
-    - KNOWLEDGE_BASE
-    - COLLECTION
-    - DOCUMENT
-    - APPLICATION
-    - TAB
-    - METRIC
-
-  allowed_applications:
-    - "customer-service"
-
-  allowed_resource_patterns:
-    - "tool:customer.*"
-    - "skill:customer.*"
-    - "knowledge:customer.*"
-    - "metric:customer.*"
-
-  execution_policy:
-    access_mode: READ_ONLY
-
-  security:
-    default_effect: DENY
-    enforce_data_scope: true
-    enforce_runtime_authorization: true
-```
-
-以上配置中的资源范围仅表示 Assistant 的允许边界，不代表当前用户自动获得这些资源的权限。
-
-## 8.3 最终权限计算
-
-```text
-User Permission
-       |
-       v
-Assistant Profile
-       |
-       v
-Session Constraint
-       |
-       v
-Runtime Policy
-       |
-       v
-Effective Permission
-```
-
-例如：
-
-用户拥有：
-
-```text
-Tool A
-Tool B
-Tool C
-Skill A
-Knowledge A
-Knowledge B
-Metric A
-Metric B
-```
-
-AI 客服 Profile 允许：
-
-```text
-Tool A
-Tool B
-Skill A
-Knowledge A
-Metric A
-```
-
-最终 AI 客服只能使用：
-
-```text
-Tool A
-Tool B
-Skill A
-Knowledge A
-Metric A
-```
-
-即使用户在其他业务模块拥有 Tool C，也不能在 AI 客服助手中调用 Tool C。
-
----
-
-# 九、AI Authorization Context 设计
-
-## 9.1 设计目标
-
-AI Authorization Context 是当前 AI 对话任务的有效授权上下文。
-
-它负责向 Agent Runtime 提供当前用户、当前 Assistant、当前 Session 下的授权信息。
-
-它不是独立 Agent，也不是独立微服务。
-
-它是 Authorization Module 提供的一项能力，同时也是 Agent Execution Context 的一个组成部分。
-
-## 9.2 上下文结构
-
-建议采用：
-
-```json
-{
-  "context_id": "auth_ctx_001",
-
-  "principal": {
-    "user_id": "user_001",
-    "tenant_id": "tenant_001",
-    "organization_id": "org_001",
-    "department_ids": [
-      "dept_001"
-    ],
-    "roles": [
-      "CUSTOMER_SERVICE_AGENT"
-    ]
-  },
-
-  "assistant": {
-    "assistant_id": "ai-customer-service",
-    "profile_id": "customer-service"
-  },
-
-  "session": {
-    "session_id": "session_001"
-  },
-
-  "authorization": {
-    "policy_version": 12,
-    "resource_permissions": {},
-    "data_scope": {}
-  },
-
-  "execution_policy": {
-    "access_mode": "READ_ONLY"
-  },
-
-  "expires_at": "2026-12-03T22:00:00+08:00"
-}
-```
-
-以上是结构示例。
-
-实际权限明细可以采用按需加载方式，不要求全部写入上下文。
-
-## 9.3 权限上下文与 Agent Execution Context 的关系
-
-建议统一执行上下文：
-
-```text
-Agent Execution Context
-│
-├── Identity Context
-│   ├── User ID
-│   ├── Tenant ID
-│   ├── Organization ID
-│   └── Roles
-│
-├── Conversation Context
-│   ├── Session ID
-│   ├── Conversation History
-│   └── Current Message
-│
-├── Assistant Context
-│   ├── Assistant ID
-│   └── Assistant Profile
-│
-├── Authorization Context
-│   ├── Context ID
-│   ├── Policy Version
-│   ├── Resource Permissions
-│   └── Data Scope
-│
-└── Runtime Context
-    ├── Runtime Provider
-    ├── Execution ID
-    ├── Workspace
-    └── Execution State
-```
-
-现有 Multi-Agent Engine 继续负责 Agent 调度和执行。
-
-Authorization Context 由后端注入，不依赖具体 Agent Runtime。
-
-## 9.4 按需创建机制
-
-不在以下阶段创建权限上下文：
-
-- 用户登录。
-- 用户进入 AI Assistant 页面。
-- 用户浏览普通业务页面。
-
-只在用户首次发起 AI 对话时创建。
-
-具体流程：
-
-```text
-User Login
-    |
-    v
-正常加载 NexusDesk
-    |
-    v
-打开 AI Assistant
-    |
-    v
-不创建 Authorization Context
-    |
-    v
-User Sends Message
-    |
-    v
-AI Assistant Gateway
-    |
-    v
-获取当前登录用户身份
-    |
-    v
-创建 Authorization Context
-    |
-    v
-Agent Runtime
-```
-
-这样可以避免用户从未使用 AI 助手，却在系统中额外生成一份 AI 权限上下文。
-
-## 9.5 后续对话复用
-
-同一个 Session 的后续消息不需要重新计算全部权限。
-
-建议：
-
-1. 首次对话创建 Authorization Context。
-2. 后续对话复用 Context ID。
-3. 每次实际资源执行时校验权限版本和具体授权。
-4. 权限发生变化时，使旧上下文失效或重新计算。
-5. Session 结束或过期后释放上下文。
-
-上下文 TTL 应可配置，不能无限期有效。
-
-## 9.6 按需资源发现
-
-不建议每次初始化时将全部资源权限塞入 LLM Prompt。
-
-采用：
-
-**权限上下文预计算 + 按需资源发现 + 执行时最终鉴权。**
-
-例如：
-
-```text
-discover_resources(
-    resource_type = TOOL,
-    keyword = "customer ticket"
-)
-```
-
-后端只返回当前用户在当前 Assistant 下允许发现的 Tool。
-
-支持：
-
-```text
-TOOL
-SKILL
-KNOWLEDGE_BASE
-COLLECTION
-DOCUMENT
-METRIC
-APPLICATION
-TAB
-```
-
-资源发现结果可以用于 LLM 规划，但不能替代执行阶段的权限校验。
-
----
-
-# 十、AI 对话权限执行流程
-
-## 10.1 首次对话流程
-
-```mermaid
-sequenceDiagram
-    participant U as User
-    participant G as AI Gateway
-    participant A as Authorization Module
-    participant P as Policy Evaluator
-    participant L as LLM Runtime
-
-    U->>G: 首次发送消息
-    G->>A: 获取当前用户身份和 Assistant
-    A->>P: 计算用户和 Assistant 的有效授权
-    P-->>A: 返回权限摘要
-    A-->>G: 创建 Authorization Context
-    G->>L: 注入 Agent Execution Context
-    L-->>G: 开始任务规划
-    G-->>U: 返回处理结果
-```
-
-## 10.2 后续对话流程
-
-```mermaid
-sequenceDiagram
-    participant U as User
-    participant G as AI Gateway
-    participant A as Authorization Module
-    participant L as LLM Runtime
-    participant T as Tool Gateway
-
-    U->>G: 发送后续消息
-    G->>A: 获取并验证 Context ID
-    A-->>G: 返回有效上下文
-    G->>L: 复用 Agent Execution Context
-    L->>T: 调用 Tool
-    T->>A: 检查资源和操作权限
-    A-->>T: ALLOW / DENY
-    T-->>L: 执行结果
-    L-->>G: 返回结果
-    G-->>U: 对话响应
-```
-
-## 10.3 资源执行时鉴权
-
-所有资源执行必须进行服务端授权检查。
-
-| 执行模块 | 鉴权要求 |
+| Architecture term | Current repository concept |
 |---|---|
-| Tool Gateway | Tool 发现、调用权限 |
-| Skill Runtime | Skill 使用权限 |
-| Knowledge Retrieval | Knowledge Base、Collection、Document 权限 |
-| Metric Query Service | Metric、Dimension、Data Scope 权限 |
-| Application API | Application、Tab 和具体业务接口权限 |
+| Principal | Authenticated user plus trusted role/permission and business context |
+| Capability/action | Existing ExecutionPolicy operation and Tool capability |
+| Resource grant | New exact-resource USER/ROLE grant |
+| Data scope | Existing business/workspace handler predicate |
+| Session Authorization Baseline | Durable ownership and authorization-version reference for a conversation |
+| Per-Run Effective Snapshot | Persisted authorization constraints for one run and its workers |
+| Assistant Profile | Thin view over Agent Config publication plus UI metadata, not a parallel IAM role |
+| Collection | Not currently a first-class Knowledge entity; semantics must be decided before grants |
 
-即使 LLM 已经获得某个资源的访问信息，执行时仍然必须检查。
+---
 
-## 10.4 越权访问处理
+## 18. Final architecture position
 
-例如，当前用户只有客服权限，LLM 却尝试调用财务查询 Tool。
-
-执行流程：
+NexusDesk authorization should be implemented as a **layered extension of the current platform**, not as a wholesale replacement of its permission system.
 
 ```text
-LLM
- |
- | 请求财务 Tool
- v
-Tool Gateway
- |
- v
-Authorization Module
- |
- v
-检查 User + Assistant + Resource + Action
- |
- v
-DENY
- |
- v
-拒绝执行
- |
- v
-记录审计日志
+Authenticated Identity / Existing RBAC
+                 |
+                 v
+       Existing ExecutionPolicy
+                 |
+                 v
+      Thin Resource Grant Evaluator
+                 |
+                 v
+     Agent Config / Session Constraints
+                 |
+                 v
+     Capability Handler scope_predicate
+                 |
+                 v
+       Business Data / Knowledge Data
 ```
 
-统一错误结构：
-
-```json
-{
-  "success": false,
-  "error_code": "RESOURCE_ACCESS_DENIED",
-  "message": "当前助手没有访问该资源的权限"
-}
-```
-
-错误响应不应向 LLM 暴露无权限资源的敏感信息。
-
----
-
-# 十一、Multi-Agent Engine 和未来沙箱兼容设计
-
-## 11.1 不改变现有 Multi-Agent Engine
-
-Authorization Context 不作为独立 Agent，也不负责任务规划。
-
-它只提供授权信息和执行边界。
-
-现有 Multi-Agent Engine 继续负责：
-
-- Supervisor 调度。
-- Worker 管理。
-- 任务拆解。
-- Agent 执行。
-- 执行状态管理。
-
-权限模块负责：
-
-- 当前用户身份确认。
-- 资源授权。
-- 数据范围控制。
-- 执行时鉴权。
-
-## 11.2 Multi-Agent 权限传递
-
-Supervisor 和 Worker 使用同一任务的授权边界。
-
-但 Worker 不应自动获得 Supervisor 所有可能的权限。
-
-建议采用：
-
-```text
-Supervisor
-    |
-    +── Worker A
-    |      └── 仅使用工单查询权限
-    |
-    +── Worker B
-    |      └── 仅使用知识检索权限
-    |
-    +── Worker C
-           └── 仅使用指标查询权限
-```
-
-每个 Worker 的最终权限由以下因素决定：
-
-```text
-User Permission
-    +
-Assistant Profile
-    +
-Task Authorization Scope
-    +
-Worker Capability
-```
-
-Worker 的资源调用仍需经过统一 Runtime Enforcement。
-
-资源依赖关系不等于权限继承关系。
-
-## 11.3 沙箱兼容
-
-未来引入 Sandbox Runtime 时，权限模块不需要重构。
-
-沙箱主要负责执行环境隔离：
-
-- 文件系统隔离。
-- 进程隔离。
-- 网络访问限制。
-- CPU 和内存限制。
-- 执行环境安全。
-
-Authorization Module 负责业务资源授权。
-
-未来可以通过短时、受限的执行凭证传递授权边界：
-
-```json
-{
-  "execution_id": "exec_001",
-  "principal_id": "user_001",
-  "assistant_id": "ai-customer-service",
-  "authorization_context_id": "auth_ctx_001",
-  "policy_version": 12,
-  "expires_at": "2026-12-03T22:00:00+08:00"
-}
-```
-
-该结构仅表示服务端引用关系，不是直接授权凭证。
-
-如需要跨沙箱传递权限，必须由服务端签发经过签名、具备有效期和受众约束的执行凭证。
-
-沙箱中的 Agent 只能通过受控 Gateway 访问业务服务。
-
-不允许直接访问业务数据库或绕过 Tool Gateway。
-
----
-
-# 十二、首期只读权限设计
-
-## 12.1 当前实施范围
-
-首期只实现资源发现、读取、查询和只读 Tool 调用。
-
-不允许通过 AI Assistant 自动执行：
-
-- 创建业务数据。
-- 修改业务数据。
-- 删除业务数据。
-- 审批业务操作。
-
-## 12.2 各资源权限
-
-| 资源类型 | 首期支持权限 |
-|---|---|
-| Tool | DISCOVER、INVOKE |
-| Skill | DISCOVER、USE |
-| Knowledge Base | DISCOVER、SEARCH |
-| Collection | DISCOVER、SEARCH |
-| Document | READ、SEARCH |
-| Application | ACCESS |
-| Tab | ACCESS |
-| Metric | DISCOVER、QUERY |
-
-## 12.3 Tool 只读约束
-
-Tool 必须明确声明访问模式：
-
-```yaml
-tool:
-  id: "tool:customer.ticket.query"
-
-  access_mode: READ_ONLY
-
-  actions:
-    - DISCOVER
-    - INVOKE
-```
-
-不能根据 Tool 名称或 LLM 描述推断其是否只读。
-
-Tool Gateway 必须验证实际执行能力。
-
-## 12.4 数据范围权限
-
-只读不意味着没有数据安全风险。
-
-例如：
-
-- 用户可以查询全部部门的工单。
-- 用户只能查询所属部门的工单。
-- 用户只能查询自己负责的工单。
-
-这些都属于不同的数据范围权限。
-
-首期必须支持：
-
-- Tenant Scope。
-- Organization Scope。
-- Department Scope。
-- User Scope。
-- 必要的业务数据范围。
-
-数据范围由服务端计算和注入。
-
-LLM 可以提出查询条件，但不能扩大实际数据范围。
-
----
-
-# 十三、Application / Tab 权限设计
-
-页面权限与数据权限独立管理。
-
-资源层级：
-
-```text
-Application
-    |
-    +── Tab
-          |
-          +── Page
-                |
-                +── Component
-```
-
-首期优先接入 Application 和 Tab 权限。
-
-具体页面、组件权限可以复用现有权限体系，按业务需要扩展。
-
-特别注意：
-
-- 用户没有某个 Tab 权限，不代表一定没有底层 Metric 权限。
-- 用户有某个 Tab 权限，不代表拥有该页面全部数据的查询权限。
-- AI Assistant 查询指标必须独立校验 Metric 和 Data Scope。
-
----
-
-# 十四、Metric 查询权限设计
-
-## 14.1 Metric 权限维度
-
-Metric 查询权限不仅要判断能否查询某个指标，还需要控制：
-
-| 维度 | 示例 |
-|---|---|
-| Metric | 未解决工单数量 |
-| Dimension | 部门、工单类型、优先级 |
-| Time Range | 最近 30 天、年度数据 |
-| Aggregation | COUNT、SUM、AVG |
-| Data Scope | 当前部门、指定组织 |
-| Sensitive Fields | 客户手机号、身份信息 |
-| Export | 数据导出 |
-
-首期重点实现 Metric、Dimension、Time Range、Aggregation 和 Data Scope 权限。
-
-写操作、数据导出等能力后续再扩展。
-
-## 14.2 查询执行链路
-
-```text
-LLM
-  |
-  v
-选择 Metric 和查询条件
-  |
-  v
-Metric Query Service
-  |
-  v
-Authorization Module
-  |
-  | Metric / Dimension / Time Range / Data Scope
-  v
-Metric Handler
-  |
-  v
-Business Data Source
-  |
-  v
-Authorized Result
-```
-
-不允许 LLM 直接生成 SQL 访问业务数据库。
-
-业务查询通过受控 Metric Handler 执行。
-
----
-
-# 十五、Authorization API 设计
-
-## 15.1 创建权限上下文
-
-```http
-POST /api/v1/authorization/context
-```
-
-请求：
-
-```json
-{
-  "assistant_id": "ai-customer-service",
-  "session_id": "session_001"
-}
-```
-
-当前用户身份从服务端认证上下文获取，不信任客户端传入的 user_id。
-
-返回：
-
-```json
-{
-  "context_id": "auth_ctx_001",
-  "assistant_id": "ai-customer-service",
-  "session_id": "session_001",
-  "policy_version": 12,
-  "expires_at": "2026-12-03T22:00:00+08:00"
-}
-```
-
-## 15.2 获取授权资源
-
-```http
-POST /api/v1/authorization/resources/discover
-```
-
-请求：
-
-```json
-{
-  "context_id": "auth_ctx_001",
-  "resource_type": "TOOL",
-  "keyword": "customer ticket"
-}
-```
-
-只返回当前用户在当前 Assistant 下有权发现的资源。
-
-## 15.3 权限检查
-
-```http
-POST /api/v1/authorization/check
-```
-
-请求：
-
-```json
-{
-  "context_id": "auth_ctx_001",
-  "resource_id": "tool:customer.ticket.query",
-  "action": "INVOKE"
-}
-```
-
-返回：
-
-```json
-{
-  "decision": "ALLOW",
-  "reason_code": "ROLE_PERMISSION_GRANTED",
-  "policy_version": 12
-}
-```
-
-## 15.4 数据范围查询
-
-```http
-POST /api/v1/authorization/data-scope
-```
-
-请求：
-
-```json
-{
-  "context_id": "auth_ctx_001",
-  "resource_id": "metric:customer.ticket.unresolved",
-  "action": "QUERY"
-}
-```
-
-返回：
-
-```json
-{
-  "decision": "ALLOW",
-  "scope": {
-    "organization_ids": [
-      "org_001"
-    ],
-    "department_ids": [
-      "dept_001"
-    ]
-  }
-}
-```
-
-以上 API 是逻辑接口建议，实际可以根据现有服务边界合并，不要求全部独立部署。
-
-## 15.5 API 安全约束
-
-所有权限 API 必须满足：
-
-1. 当前用户身份来自服务端认证上下文。
-2. Context ID 不能被当成独立授权凭证。
-3. Context 必须绑定 User、Tenant、Assistant、Session。
-4. 跨用户访问 Context 必须拒绝。
-5. 运行时执行必须重新鉴权。
-6. 数据范围不能由客户端或 LLM 自行修改。
-7. 权限服务不可用时，敏感访问默认拒绝。
-
----
-
-# 十六、权限缓存和失效机制
-
-## 16.1 缓存策略
-
-Authorization Context 是短生命周期对象。
-
-建议：
-
-- Redis：已有 Redis 时复用，用于短期上下文和授权缓存。
-- PostgreSQL：持久化授权策略和授权关系。
-- 应用内缓存：可用于初期简单场景。
-- 消息机制：复用现有消息设施传播权限变更事件。
-
-不为了权限体系单独引入新的基础设施。
-
-## 16.2 权限版本
-
-每次权限策略发生变化时，应更新对应的策略版本。
-
-上下文保存创建时的 Policy Version。
-
-执行时发现版本不一致，需要重新验证权限或使旧上下文失效。
-
-## 16.3 权限变化处理
-
-```text
-Authorization Policy Changed
-        |
-        v
-Update Policy Version
-        |
-        v
-Publish Invalidation Event
-        |
-        +----> AI Gateway
-        |
-        +----> Tool Gateway
-        |
-        +----> Knowledge Service
-        |
-        +----> Metric Service
-```
-
-权限变更不能仅依赖缓存自然过期。
-
-对 Document ACL 变更，还必须同步失效相关的检索结果缓存。
-
----
-
-# 十七、权限审计设计
-
-所有重要授权行为都应该有审计记录。
-
-建议记录：
-
-| 字段 | 说明 |
-|---|---|
-| user_id | 当前用户 |
-| tenant_id | 租户 |
-| assistant_id | 当前 Assistant |
-| session_id | 当前 Session |
-| execution_id | 当前执行任务 |
-| resource_id | 资源标识 |
-| action | 请求操作 |
-| decision | ALLOW / DENY |
-| reason_code | 授权原因 |
-| policy_version | 策略版本 |
-| timestamp | 决策时间 |
-
-重点记录：
-
-- 权限上下文创建。
-- 资源发现。
-- Tool 调用。
-- Skill 使用。
-- Document 检索。
-- Metric 查询。
-- 越权访问拒绝。
-- 权限策略变更。
-- 文档 ACL 变更。
-
-审计日志不应记录不必要的敏感业务数据或完整知识文档内容。
-
----
-
-# 十八、实施路线
-
-采用分阶段实施方式，优先解决当前 AI Assistant 的只读访问安全问题。
-
-## Phase 1：统一授权基础能力
-
-目标：建立统一授权模型和运行时鉴权机制。
-
-主要任务：
-
-- 梳理现有 RBAC。
-- 梳理 ExecutionPolicy 和 PolicyProvider。
-- 定义统一 Resource ID。
-- 建立轻量 auth_resource。
-- 建立统一 Policy 模型。
-- 实现 Authorization Context。
-- 实现首次对话按需创建。
-- 实现上下文复用和版本验证。
-- Tool Gateway 强制鉴权。
-- 关闭 legacy Tool 绕过路径。
-
-## Phase 2：知识库与数据权限
-
-目标：确保 AI Assistant 只能读取授权范围内的数据。
-
-主要任务：
-
-- Knowledge Base 权限。
-- Collection 权限。
-- Document ACL。
-- 用户、角色、组织、部门授权。
-- Chunk 继承 Document 权限。
-- RAG 检索阶段 ACL 过滤。
-- Metric 查询权限。
-- Data Scope。
-- 敏感字段控制。
-
-## Phase 3：Assistant 与资源权限完善
-
-目标：实现不同业务助手之间的资源隔离。
-
-主要任务：
-
-- Assistant Profile。
-- Skill 权限。
-- Skill 依赖资源校验。
-- Application 权限。
-- Tab 权限。
-- Assistant 资源白名单。
-- Multi-Agent Worker 权限边界。
-- 权限变更和缓存失效。
-
-## Phase 4：权限管理和企业级治理
-
-目标：提升权限配置、审计和治理能力。
-
-主要任务：
-
-- 角色资源授权管理界面。
-- 用户特殊授权。
-- 组织、部门授权。
-- Document ACL 管理界面。
-- 权限模拟和调试。
-- 完整审计能力。
-- 动态 ABAC 策略。
-- 权限异常检测。
-
-## Phase 5：未来扩展
-
-根据业务需要扩展：
-
-- CREATE / UPDATE / DELETE。
-- APPROVE。
-- 高风险操作审批。
-- 沙箱执行凭证。
-- Capability-based Authorization。
-- 更复杂的多租户授权策略。
-
----
-
-# 十九、核心架构决策记录（ADR）
-
-| 编号 | 架构决策 | 结论 |
-|---|---|---|
-| ADR-001 | 是否保留 RBAC | 保留现有 RBAC |
-| ADR-002 | 是否引入 ABAC | 引入必要的属性授权 |
-| ADR-003 | 是否建设独立 Resource Registry | 不建设独立服务，采用轻量资源索引 |
-| ADR-004 | 是否支持 Document 级权限 | 必须支持 |
-| ADR-005 | 是否支持多种文档授权主体 | 支持用户、角色、组织、部门 |
-| ADR-006 | 是否独立部署 Authorization Context Service | 不需要 |
-| ADR-007 | 是否改变 Multi-Agent Engine | 不改变 |
-| ADR-008 | 是否兼容未来沙箱 | 通过受限执行凭证扩展 |
-| ADR-009 | 是否登录时预加载 AI 权限 | 不需要 |
-| ADR-010 | 是否进入 Assistant 页面时初始化权限 | 不需要 |
-| ADR-011 | 何时创建 Authorization Context | 首次发起对话时 |
-| ADR-012 | 后续对话是否重新计算全部权限 | 不需要，复用上下文并验证版本 |
-| ADR-013 | Tool 是否必须运行时鉴权 | 必须 |
-| ADR-014 | RAG 是否允许检索后过滤 | 不允许，必须在检索阶段过滤 |
-| ADR-015 | 首期是否支持写操作 | 不支持 |
-| ADR-016 | 是否预留写操作权限 | 预留 |
-| ADR-017 | 是否首期实现数据范围权限 | 必须 |
-| ADR-018 | 是否支持用户特殊授权 | 支持，作为例外授权 |
-| ADR-019 | 是否支持组织和部门授权 | 支持 |
-| ADR-020 | 是否要求 LLM 负责最终权限判断 | 不允许 |
-
----
-
-# 二十、最终架构总结
-
-NexusDesk 统一权限体系的核心定位：
-
-**以现有 RBAC 为身份和角色基础，以统一资源模型为授权对象，以 ABAC 和资源策略为授权规则，以 AI Authorization Context 为 Agent 权限上下文，以 Runtime Enforcement 为最终安全边界。**
-
-整体遵循以下架构关系：
-
-```text
-Identity & RBAC
-       |
-       v
-Unified Authorization Module
-       |
-       +── Resource Model
-       |
-       +── Policy Engine
-       |
-       +── Document ACL
-       |
-       +── Data Scope
-       |
-       +── Assistant Profile
-       |
-       v
-AI Authorization Context
-       |
-       v
-Agent Execution Context
-       |
-       v
-Multi-Agent Engine / Runtime Provider
-       |
-       v
-Runtime Enforcement
-       |
-       v
-Business Resources
-```
-
-最终需要坚持的原则：
-
-1. 用户权限以角色授权为主，支持少量用户级特殊授权。
-2. 知识库权限必须精确到 Document。
-3. 文档权限支持用户、角色、组织、部门四种授权主体。
-4. Resource Registry 采用轻量内部资源模型，不单独建设服务。
-5. Authorization Context 只在用户首次发起 AI 对话时创建。
-6. 后续对话复用上下文引用，通过版本校验和运行时鉴权保证安全。
-7. Authorization Context 与 Multi-Agent Engine 解耦。
-8. 未来引入沙箱不改变现有权限模型。
-9. 首期只实现只读资源权限和数据范围控制。
-10. Tool、RAG、Metric 等所有执行入口必须进行服务端最终鉴权。
-11. LLM 负责理解和选择授权资源，不负责决定用户是否有权限。
-12. 默认拒绝未授权访问，显式拒绝优先。
-
-这套设计既能够满足当前 NexusDesk AI Assistant 的权限需求，也不会为当前项目引入过多基础设施，同时为未来更多 AI 岗位、Agent Runtime 和沙箱执行能力提供统一的权限基础。
+The key implementation order is security-first:
+
+1. Close execution bypasses and propagate the real user identity.
+2. Map existing permissions and validate with shadow decisions.
+3. Enforce exact Tool resource grants for the read-only slice.
+4. Add Knowledge-owned Document ACL only after its retrieval contract is testable.
+5. Add other resource types only when their runtime and server-side enforcement points exist.
+
+The LLM may discover and select capabilities, but it never decides whether a user is authorized. The server remains the final enforcement authority at every execution boundary.
