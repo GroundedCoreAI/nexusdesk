@@ -49,8 +49,9 @@ Grant administration writes to the existing `audit_records`. Execution decisions
 
 The Tool Registry's registered name is the canonical stable key. A Tool resource ID is formed by prefixing that name with `tool:`:
 
-- Registry name: `customer.ticket.query`
-- Authorization resource ID: `tool:customer.ticket.query`
+- Current built-in Registry name: `ticket_lookup` → `tool:ticket_lookup`
+- Current built-in Registry name: `knowledge_search` → `tool:knowledge_search`
+- Dotted registered-name example from the review: `customer.ticket.query` → `tool:customer.ticket.query`
 
 The evaluator removes the type prefix and resolves the remaining name through the Tool Registry. Do not translate dots to hyphens, create a parallel identifier, or silently alias renamed Tools. Every active Tool grant must pass a contract test proving that its ID resolves to an active Registry entry.
 
