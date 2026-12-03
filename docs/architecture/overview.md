@@ -79,7 +79,7 @@ flowchart TD
 
 此图表示职责协作，不能理解为引擎应直接导入所有领域实现。模型及工具经组合入口注入，业务动作提案实现属于 customer_service。authorization 统一定义身份、执行策略、资源授权和数据范围边界；policy_harness 提供现有 ExecutionPolicy 实现，observability 消费各模块事实。评测执行时用模拟工具替换真实执行端口。
 
-平台设置规划仅保留平台／租户／Agent 配置层级与继承规则、工单模式及停用流程。各模块继续拥有自身配置，policy 负责授权，customer_service 负责工单事实及业务执行；不另建通用配置发布中心。
+平台设置规划仅保留平台／租户／Agent 配置层级与继承规则、工单模式及停用流程。各模块继续拥有自身配置；authorization 统一定义身份、能力/动作、资源授权和数据范围的授权边界，policy_harness 提供现有 ExecutionPolicy 实现，customer_service 负责工单事实及业务执行；不另建通用配置发布中心。
 
 ## 状态按领域区分
 
