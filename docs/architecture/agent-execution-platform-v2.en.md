@@ -1491,6 +1491,19 @@ Do not measure success only by the number of integrated Engines.
 
 ---
 
+## Authorization integration boundary
+
+The Agent Execution Platform carries trusted identity and authorization references; it does not become an authorization decision engine.
+
+- The authenticated user Principal is bound to the Conversation and persisted Run before dispatch.
+- Workers restore the Principal and the per-Run effective authorization snapshot from durable server-side state. They must not replace the user with a synthetic `runtime:<run_id>` identity for authorization.
+- Every Tool/Capability call is checked at the platform execution boundary using the current IAM/RBAC, ExecutionPolicy, applicable exact-resource grant, and handler-enforced business/workspace scope.
+- Runtime Providers (ReAct, Codex CLI, App-Server, or future engines) cannot mint, widen, or reinterpret authorization. They receive only the constrained execution request and return execution events/results.
+- The Sandbox isolates processes, files, network, and resources; it is not a substitute for business authorization.
+- A missing, expired, mismatched, or unverifiable authorization context fails closed. Context IDs are references, not bearer credentials.
+
+The shared authorization model and the minimal `resource_grants` contract are defined in the [Authorization Architecture](authorization/authorization-architecture.en.md). This document owns execution-context propagation and lifecycle integration only.
+
 # 23. Final Architecture Position
 
 NexusDesk is intended to become an **Extensible Agent Execution Platform**.
