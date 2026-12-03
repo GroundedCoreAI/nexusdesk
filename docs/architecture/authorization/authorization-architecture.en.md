@@ -41,7 +41,7 @@ Phase 1 must not invent its own schema. Use one focused `resource_grants` table:
 | `created_at`, `updated_at` | UTC timestamps |
 | Optional metadata | `reason`, `expires_at`, `revoked_by`, `revoked_at` |
 
-A partial unique index prevents duplicate active records for the same tenant, subject, resource, action, and effect. Including effect allows an ALLOW and explicit DENY to coexist; the evaluator always applies DENY precedence. Check constraints reject unsupported subjects. The complete logical PostgreSQL DDL, indexes, migration sequence, and rollback rules are in §6.2 of the full baseline.
+A partial unique index prevents duplicate active records for the same tenant, subject, resource, action, and effect. Including effect allows an ALLOW and explicit DENY to coexist; the evaluator always applies DENY precedence. Check constraints reject unsupported subjects. The complete logical PostgreSQL DDL, indexes, migration sequence, and rollback rules are in §6.2 of the full baseline. The evaluator checks `expires_at` on every decision, and grant administration transitions expired ACTIVE rows to `EXPIRED` before inserting a replacement so the partial-unique-index invariant is preserved.
 
 Grant administration writes to the existing `audit_records`. Execution decisions remain associated with the existing execution ledgers; do not create a duplicate general audit store.
 
