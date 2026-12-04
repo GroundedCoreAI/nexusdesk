@@ -10,8 +10,13 @@ interface ImportedDocument {
   libraries: { kb_id: string; enabled: boolean }[];
 }
 
+export interface ImportChunkingPolicy extends Omit<LibraryChunking, 'strategy'> {
+  strategy: LibraryChunking['strategy'] | 'llm_semantic';
+  llmProfile?: { id: string; version: number };
+}
+
 export async function importLibraryDocument(
-  libraryId: string, file: File, folder: string, policy: LibraryChunking,
+  libraryId: string, file: File, folder: string, policy: ImportChunkingPolicy,
   signal: AbortSignal, onUploaded: () => void,
 ) {
   const params = new URLSearchParams({
@@ -19,6 +24,10 @@ export async function importLibraryDocument(
     size: String(policy.size), overlap: String(policy.overlap),
   });
   if (folder) params.set('folder', folder);
+  if (policy.strategy === 'llm_semantic' && policy.llmProfile) {
+    params.set('llm_profile_id', policy.llmProfile.id);
+    params.set('llm_profile_version', String(policy.llmProfile.version));
+  }
   let id: string;
   let reused = false;
   try {
@@ -39,7 +48,7 @@ export async function importLibraryDocument(
         const result = await post<{ linked: unknown[] }>(knowledgeWorkspace + '/libraries/' + libraryId + '/documents', { document_ids: [id] });
         if (!result.linked.length) throw new Error('document_not_ready');
       }
-      return doc.total;
+      return { documentId: id, chunks: doc.total };
     }
     if (!['queued', 'running'].includes(doc.processing)) throw new Error(doc.error_code || doc.processing);
     await new Promise(resolve => window.setTimeout(resolve, 1500));

@@ -2,14 +2,19 @@ import { SearchField } from '../../shared/components/SearchField';
 import { StatusLabel } from '../../shared/components/StatusLabel';
 import { useState } from 'react';
 import { ApiOutlined, AppstoreOutlined, ArrowLeftOutlined, AuditOutlined, BookFilled, CalendarOutlined, ClockCircleOutlined, ClusterOutlined, EditOutlined, FileAddOutlined, FileTextOutlined, MoreOutlined, RobotOutlined, UploadOutlined } from '@ant-design/icons';
-import { Button, Dropdown, Modal,  Table, Tabs, Tag } from 'antd';
+import { Alert, Button, Dropdown, Modal, Space, Spin, Table, Tabs, Tag } from 'antd';
+import Markdown from 'react-markdown';
+import remarkGfm from 'remark-gfm';
 import { dateTime, t } from '../../i18n';
 import type { KnowledgeDraft } from './CreateKnowledgePage';
 import type { KnowledgeAnalytics, LibraryWorkspace } from './libraryData';
-import { post } from '../../shared/api/client';
+import { download, post } from '../../shared/api/client';
 import { useAccess, useAction, useResource } from '../../shared/components/ui';
 import { KnowledgeTrend } from './KnowledgeDashboard';
 import { KnowledgeSearch } from './KnowledgeSearch';
+import { KnowledgeDocumentReprocess } from './KnowledgeDocumentReprocess';
+import { KnowledgeEmbeddingSummary, KnowledgeIndexSettings } from './KnowledgeIndexSettings';
+import { KnowledgeLibraryChunks } from './KnowledgeLibraryChunks';
 import { knowledgeWorkspace } from './knowledgeOperations';
 import './knowledge-detail.css';
 
@@ -24,6 +29,25 @@ export interface LibraryDetail extends KnowledgeDraft {
   date: string;
 }
 
+const documentStrategies: Record<string, string> = {
+  hybrid: 'knowledgeDocumentChunks.hybrid', fixed: '固定长度分片', recursive: '按段落分片',
+  semantic: 'knowledgeDocumentChunks.semantic', llm_semantic: 'knowledgeLlmChunk.strategy',
+  delimiter: 'knowledgeDocumentChunks.delimiter', page: 'knowledgeDocumentChunks.page',
+  table: 'knowledgeDocumentChunks.table', faq: 'knowledgeDocumentChunks.faq',
+  whole: 'knowledgeDocumentChunks.whole',
+};
+
+function documentVectorization(row: LibraryWorkspace['documents'][number], keyword: boolean) {
+  if (keyword) return t('knowledgeIndex.keyword');
+  if (row.embedding_count_source === 'draft') return t('knowledgeDocumentChunks.draftReady');
+  if (row.embedding_count_source === 'published') return t('knowledgeDocumentChunks.embedded');
+  if (row.embedding_count_source === 'building') {
+    const count = row.embedded_chunk_count;
+    return t('构建中') + (count == null ? '' : ' · ' + count + '/' + row.chunk_count);
+  }
+  return t('未构建');
+}
+
 const tabs = ['概览', '文档管理', '分片管理', '索引配置', '关联应用', '权限管理', '版本历史', '处理任务', '操作日志'];
 function Metric({ icon, label, value }: { icon: React.ReactNode; label: string; value: string | number }) {
   return <div className="kl-metric"><span aria-hidden>{icon}</span><div><small>{t(label)}</small><strong>{value}</strong></div></div>;
@@ -34,11 +58,12 @@ export interface KnowledgeLibraryDetailProps {
   library: LibraryDetail;
   workspace: LibraryWorkspace;
   showDocuments?: boolean;
+  onSettingsSaved: (settings: LibraryWorkspace["settings"], revision: number) => void;
   onImport: () => void;
   onBack: () => void;
 }
 
-export function KnowledgeLibraryDetail({ library, workspace, showDocuments, onImport, onBack }: KnowledgeLibraryDetailProps) {
+export function KnowledgeLibraryDetail({ library, workspace, showDocuments, onImport, onBack, onSettingsSaved }: KnowledgeLibraryDetailProps) {
   const { admin } = useAccess();
   const action = useAction();
   const [publishing, setPublishing] = useState(false);
@@ -46,6 +71,25 @@ export function KnowledgeLibraryDetail({ library, workspace, showDocuments, onIm
   const [requestedTask, setRequestedTask] = useState<string>();
   const [tab, setTab] = useState(showDocuments ? 1 : 0);
   const [query, setQuery] = useState('');
+  const [documentPreview, setDocumentPreview] = useState<LibraryWorkspace['documents'][number]>();
+  const fileAction = useAction();
+  const [reprocess, setReprocess] = useState<LibraryWorkspace['documents'][number]>();
+  const markdownPath = (id: string) => knowledgeWorkspace + '/libraries/' + library.id + '/documents/' + id + '/markdown';
+  const markdown = useResource<{ content: string; version: number }>(
+    documentPreview ? markdownPath(documentPreview.document_id) : null,
+  );
+
+  function saveDocument(path: string) {
+    void fileAction.run(async () => {
+      const { blob, filename } = await download(path);
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = filename;
+      link.click();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    }, '');
+  }
   const analytics = useResource<KnowledgeAnalytics>(tab === 0 ? knowledgeWorkspace + '/analytics/overview?kb=' + library.id : null, 5000);
   const documents = workspace.documents.filter(row => row.enabled && row.document_enabled);
   const active = workspace.tasks.some(task => ['queued', 'running'].includes(task.status))
@@ -107,17 +151,51 @@ export function KnowledgeLibraryDetail({ library, workspace, showDocuments, onIm
           </ul></div>
         </div></section>
         <section className="kd-panel kl-facts"><header className="kp-toolbar"><h3><FileTextOutlined /> {t('基础信息')}</h3><Button type="link" icon={<EditOutlined />} disabled>{t('编辑')}</Button></header>
-          <dl>{facts.map(([label, value]) => <div key={label}><dt>{t(label)}</dt><dd title={value}>{value}</dd></div>)}</dl>
+          <dl><div><dt>{t('Embedding 模型')}</dt><dd><KnowledgeEmbeddingSummary workspace={workspace} /></dd></div>{facts.map(([label, value]) => <div key={label}><dt>{t(label)}</dt><dd title={value}>{value}</dd></div>)}</dl>
         </section>
       </div>
     </div> : tab === 1 ? <section className="kd-panel kl-section">
       <div className="kp-toolbar"><h3>{t('关联文档')}</h3><Button type="primary" icon={<UploadOutlined />} disabled={!admin} onClick={onImport}>{t('导入文档')}</Button></div>
       <SearchField className="kl-doc-search" allowClear placeholder={t('搜索文档名称')} value={query} onChange={event => setQuery(event.target.value)} />
-      <Table rowKey="document_id" pagination={false}
+      {fileAction.error && <Alert type="error" showIcon title={fileAction.error} />}
+      <Table rowKey="document_id" pagination={false} tableLayout="fixed" className="kl-doc-table"
         dataSource={documents.filter(row => row.title.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()))}
-        columns={[{ title: t('文档名称'), dataIndex: 'title' }, { title: t('分片数'), dataIndex: 'chunk_count' },
-          { title: t('状态'), render: (_, row) => <StatusLabel status={row.published_version != null ? 'published' : 'staged'}>{t(row.published_version != null ? '已发布' : '待发布')}</StatusLabel> }]} />
-    </section> : <section className="kd-panel kl-section"><h3>{t(tabs[tab])}</h3>
+        columns={[{ title: t('文档名称'), dataIndex: 'title' }, { title: t('分片数'), dataIndex: 'chunk_count', width: '8%' },
+          { title: t('分片策略'), width: '16%', render: (_, row) => {
+            const label = row.chunking_strategy && documentStrategies[row.chunking_strategy];
+            return label ? t(label) : '—';
+          } },
+          { title: t('knowledgeDocumentChunks.vectorState'), width: '15%',
+            render: (_, row) => documentVectorization(row, (workspace.settings?.mode ?? 'keyword') === 'keyword') },
+          { title: t('状态'), width: '11%', render: (_, row) => <StatusLabel status={row.published_version != null ? 'published' : 'staged'}>{t(row.published_version != null ? '已发布' : '待发布')}</StatusLabel> },
+          { title: t('操作'), width: '29%', render: (_, row) => <Space wrap size={4}>
+            {admin && <Button type="link" size="small" disabled={row.processing !== 'ready' || row.chunk_count === 0}
+              onClick={() => setReprocess(row)}>{t('编辑')}</Button>}
+            <Button type="link" size="small" onClick={() => setDocumentPreview(row)}>{t('knowledgeMarkdown.preview')}</Button>
+            <Button type="link" size="small" disabled={fileAction.busy} onClick={() => saveDocument(markdownPath(row.document_id) + '?attachment=true')}>{t('knowledgeMarkdown.download')}</Button>
+            <Button type="link" size="small" disabled={fileAction.busy || row.has_original === false} onClick={() => saveDocument(knowledgeWorkspace + '/documents/' + row.document_id + '/download')}>{t('knowledgeMarkdown.original')}</Button>
+          </Space> }]} />
+      {reprocess && <KnowledgeDocumentReprocess key={reprocess.document_id} workspace={workspace}
+        document={reprocess} onClose={() => setReprocess(undefined)} />}
+      <Modal open={Boolean(documentPreview)} title={documentPreview?.title} width={900}
+        onCancel={() => setDocumentPreview(undefined)}
+        footer={documentPreview ? <Button disabled={!markdown.data || fileAction.busy}
+          onClick={() => saveDocument(markdownPath(documentPreview.document_id) + '?attachment=true')}>{t('knowledgeMarkdown.download')}</Button> : null}>
+        {fileAction.error && <Alert type="error" showIcon title={fileAction.error} />}
+        {markdown.error ? <Alert type="error" showIcon title={markdown.error}
+          action={<Button onClick={markdown.refresh}>{t('重试')}</Button>} />
+          : markdown.data ? <div className="kl-markdown-preview">
+            <Markdown skipHtml remarkPlugins={[remarkGfm]}
+              components={{ img: ({ alt }) => alt ? <span>{alt}</span> : null }}>
+              {markdown.data.content}
+            </Markdown>
+          </div> : <Spin />}
+      </Modal>
+    </section> : tab === 2 ? <KnowledgeLibraryChunks key={library.id} libraryId={library.id}
+      documents={documents} onOpenDocument={title => { setQuery(title); setTab(1); }} />
+      : tab === 3 ? <section className="kd-panel kl-section"><h3>{t(tabs[tab])}</h3>
+        <KnowledgeIndexSettings workspace={workspace} onSaved={onSettingsSaved} />
+      </section> : <section className="kd-panel kl-section"><h3>{t(tabs[tab])}</h3>
       <Table rowKey={(_, index) => String(index)} pagination={false} dataSource={sections}
         columns={[{ title:t('名称'), render:(_,row) => row[0] }, { title:t('详情'), render:(_,row) => row[1] }, { title:t('更新记录'), render:(_,row) => row[2] ?? '—' }]} />
     </section>}

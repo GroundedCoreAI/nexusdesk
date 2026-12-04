@@ -25,7 +25,7 @@ from agent_platform.core_platform.platform_services.tenant_isolation.service imp
 )
 from agent_platform.extension_contracts import BusinessScope
 
-from .parsers import LOCAL_FORMATS, parse_file
+from .parsers import extract_pages, validate_file_format
 from .service import DocumentInput
 
 FORMATS = {
@@ -54,6 +54,7 @@ class ParsedPage(BaseModel):
     page_num: int = Field(ge=1)
     text: str = Field(max_length=200000)
     elements: list[dict] = Field(default_factory=list, max_length=10000)
+    source: dict | None = None
 
 
 class IngestionService:
@@ -74,10 +75,7 @@ class IngestionService:
             raise DomainError("unsupported_document_format", 415)
         if not content or len(content) > self.settings.knowledge_upload_bytes:
             raise DomainError("document_size_exceeded", 413)
-        # Same split as the workspace path: everything in LOCAL_FORMATS is parsed
-        # in-process, so gate on the local formats rather than on txt/md alone.
-        if extension not in LOCAL_FORMATS and not self.settings.knowledge_parser_url:
-            raise DomainError("parser_not_configured", 503)
+        validate_file_format(self.settings, filename)
         digest = hashlib.sha256(content).hexdigest()
         base_scope_sql, base_scope_params = resource_scope_clause(alias="k")
         job_scope_sql, job_scope_params = resource_scope_clause()
@@ -223,41 +221,10 @@ class IngestionService:
                         "knowledge/" + str(job["kb_id"]) + "/" + str(job["id"]) + "/original",
                         bytes(job["content"]),
                     )
-                if PurePath(job["filename"]).suffix.lower() in LOCAL_FORMATS:
-                    # Reuse the in-process parser instead of refusing formats the
-                    # workspace path already handles (xlsx/docx/pptx/pdf/csv).
-                    parsed = await asyncio.to_thread(
-                        parse_file, job["filename"], bytes(job["content"])
-                    )
-                    pages = [
-                        ParsedPage(
-                            page_num=item["page_num"],
-                            text=item["text"],
-                            elements=item.get("elements") or [],
-                        )
-                        for item in parsed
-                    ]
-                else:
-                    # Fixed deployment endpoint; parser owns format conversion and OCR.
-                    async with self.client.stream(
-                        "POST",
-                        job["config"]["parser_url"].rstrip("/") + "/parse",
-                        files={
-                            "file": (
-                                job["filename"],
-                                bytes(job["content"]),
-                                "application/octet-stream",
-                            )
-                        },
-                        timeout=60,
-                    ) as response:
-                        response.raise_for_status()
-                        body = bytearray()
-                        async for block in response.aiter_bytes():
-                            body.extend(block)
-                            if len(body) > self.settings.knowledge_upload_bytes:
-                                raise DomainError("parser_output_too_large")
-                    pages = [ParsedPage.model_validate(p) for p in json.loads(body)["pages"]]
+                parsed = await extract_pages(
+                    self.settings, self.client, job["filename"], bytes(job["content"])
+                )
+                pages = [ParsedPage.model_validate(page) for page in parsed]
                 if (
                     not pages
                     or len(pages) > 10000

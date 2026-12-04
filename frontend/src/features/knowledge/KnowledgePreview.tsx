@@ -321,6 +321,10 @@ export function KnowledgePreview({ section, onCreate, libraryId, importing, show
   libraryId?: string; importing?: boolean; showDocuments?: boolean; onImported: (id: string) => void;
   onLibrary?: (id: string, importing?: boolean) => void; onBack: () => void; onAnalytics?: () => void;
 }) {
+  const [savedSettings, setSavedSettings] = useState<{ id: string; settings: LibraryWorkspace['settings']; revision: number }>();
+  const saveSettings = (settings: LibraryWorkspace['settings'], revision: number) => {
+    if (libraryId) setSavedSettings({ id: libraryId, settings, revision });
+  };
   const detail = useResource<LibraryWorkspace>(libraryId ? '/knowledge-workspace/libraries/' + libraryId : null, 2500);
   if (libraryId && (!detail.data || detail.data.id !== libraryId)) {
     return <section className="kd-panel">{detail.error ? <>
@@ -330,10 +334,12 @@ export function KnowledgePreview({ section, onCreate, libraryId, importing, show
     </> : <Spin />}</section>;
   }
   if (libraryId && detail.data) {
-    const library = toLibrary(detail.data);
-    if (importing) return <KnowledgeImportPage key={libraryId} library={library} chunking={detail.data.settings?.chunking}
+    const workspace = savedSettings && savedSettings.id === libraryId && savedSettings.revision > detail.data.revision
+      ? { ...detail.data, ...savedSettings } : detail.data;
+    const library = toLibrary(workspace);
+    if (importing) return <KnowledgeImportPage key={libraryId} library={library} workspace={workspace} chunking={workspace.settings?.chunking} onSettingsSaved={saveSettings}
       onBack={() => onLibrary?.(libraryId)} onComplete={() => onImported(libraryId)} />;
-    return <KnowledgeLibraryDetail key={libraryId} library={library} workspace={detail.data} showDocuments={showDocuments}
+    return <KnowledgeLibraryDetail key={libraryId} library={library} workspace={workspace} showDocuments={showDocuments} onSettingsSaved={saveSettings}
       onImport={() => onLibrary?.(libraryId, true)} onBack={onBack} />;
   }
   switch (section) {

@@ -1,5 +1,6 @@
 import { dateTime } from '../../i18n';
 import type { LibraryDetail } from './KnowledgeLibraryDetail';
+import type { EmbeddingRef, RetrievalMode } from './KnowledgeIndexSettings';
 import type { LibraryChunking } from './CreateKnowledgePage';
 
 export interface LibraryRecord {
@@ -13,7 +14,8 @@ export interface LibraryRecord {
   chunk_count?: number;
   index_task_status?: string | null;
   spec: { description?: string; business?: string; category?: string };
-  settings: { chunking?: LibraryChunking };
+  settings: { chunking?: LibraryChunking; mode?: RetrievalMode; embedding?: EmbeddingRef | null };
+  published_settings?: LibraryRecord["settings"];
 }
 
 export interface LibraryWorkspace extends LibraryRecord {
@@ -26,6 +28,10 @@ export interface LibraryWorkspace extends LibraryRecord {
     processing: string;
     published_version: number | null;
     embedded_chunk_count: number | null;
+    embedding_count_source?: 'none' | 'building' | 'draft' | 'published';
+    chunking_strategy?: string | null;
+    document_chunking?: { strategy: string; size: number; overlap: number; llm_profile_id?: string | null; llm_profile_version?: number | null } | null;
+    has_original?: boolean;
   }[];
   tasks: { id: string; status: string; updated_at: string; error_code?: string }[];
   vector_ready: boolean;

@@ -44,8 +44,8 @@ export function KnowledgePage({ routeSection = 'manage', creating, importing, li
         onClick={() => onNavigate?.(section)}>{t(tabLabels[section])}</button>)}
       {(routeSection === 'applications' || routeSection === 'review') && <span className="kp-demo-label">{t('演示数据')}</span>}
     </div>
-    {creating && admin ? <CreateKnowledgePage onCancel={close} onCreate={async (draft, chunking) => {
-      const library = await post<{ id: string }>('/knowledge-bases', { ...draft, chunking });
+    {creating && admin ? <CreateKnowledgePage onCancel={close} onCreate={async (draft, chunking, mode, embedding) => {
+      const library = await post<{ id: string }>('/knowledge-bases', { ...draft, chunking, mode, embedding });
       onLibrary?.(library.id);
     }} /> : <KnowledgePreview key={libraryId ?? routeSection} section={routeSection} onCreate={onCreate} libraryId={libraryId} importing={importing} onLibrary={onLibrary} onBack={close} onAnalytics={() => onNavigate?.('analytics')}
       showDocuments={!!libraryId && importedLibrary === libraryId} onImported={id => {

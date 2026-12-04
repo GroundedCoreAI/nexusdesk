@@ -73,7 +73,15 @@ class KnowledgeService:
             )
 
     async def create_base(
-        self, tenant, actor, name, *, spec=None, chunking: ChunkingPolicy | None = None
+        self,
+        tenant,
+        actor,
+        name,
+        *,
+        spec=None,
+        chunking: ChunkingPolicy | None = None,
+        embedding: dict | None = None,
+        mode: str = "keyword",
     ):
         scope_values = resource_scope_values()
         async with self.engine.begin() as c:
@@ -86,7 +94,13 @@ class KnowledgeService:
                 **scope_values,
                 n=name,
                 spec=json.dumps(spec or {}),
-                settings=json.dumps({"chunking": chunking.model_dump()} if chunking else {}),
+                settings=json.dumps(
+                    {
+                        "mode": mode,
+                        "embedding": embedding,
+                        **({"chunking": chunking.model_dump(mode="json")} if chunking else {}),
+                    }
+                ),
             )
             await audit(c, tenant, actor, "knowledge_base.created", row["id"])
             return row

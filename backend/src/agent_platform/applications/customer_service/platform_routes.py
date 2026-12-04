@@ -83,6 +83,8 @@ class NameInput(Input):
 
 class KnowledgeBaseCreateInput(NameInput):
     chunking: ChunkingPolicy | None = None
+    embedding: ProfileRef | None = None
+    mode: Literal["keyword", "vector", "hybrid"] = "keyword"
     description: str = Field(default="", max_length=200)
     business: str = Field(default="", max_length=100)
     type: str = Field(default="", max_length=100)
@@ -1116,12 +1118,21 @@ async def bases(request: Request, user: Reader):
 
 @router.post("/knowledge-bases", status_code=201)
 async def create_base(body: KnowledgeBaseCreateInput, request: Request, user: Admin):
+    if (body.mode != "keyword") != (body.embedding is not None):
+        raise DomainError("embedding_profile_required", 422)
+    if body.embedding:
+        catalog = business(request).knowledge_workspace.gateway.catalog
+        snapshot = await catalog.resolve(user.tenant, body.embedding.id, body.embedding.version)
+        if snapshot["spec"]["operation"] != "embed":
+            raise DomainError("invalid_knowledge_model_operation", 422)
     return await business(request).knowledge.create_base(
         user.tenant,
         user.actor,
         body.name,
         spec={"description": body.description, "business": body.business, "category": body.type},
         chunking=body.chunking,
+        embedding=body.embedding.model_dump(mode="json") if body.embedding else None,
+        mode=body.mode,
     )
 
 
@@ -1171,7 +1182,12 @@ async def knowledge_pages(jid: UUID, request: Request, user: Reader):
 
 @router.post("/knowledge-bases/{kid}/vector-index")
 async def build_vector_index(kid: UUID, body: ProfileRef, request: Request, user: Admin):
-    return await business(request).vector_index.build(user.tenant, user.actor, kid, body)
+    groups = business(request)
+    async with groups.knowledge_workspace.engine.connect() as connection:
+        base = await groups.knowledge_workspace.base(connection, user.tenant, kid)
+    if base["settings"].get("embedding") != body.model_dump(mode="json"):
+        raise DomainError("knowledge_embedding_locked", 409)
+    return await groups.vector_index.build(user.tenant, user.actor, kid, body)
 
 
 @router.get("/knowledge-bases/{kid}/vector-search")

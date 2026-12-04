@@ -40,7 +40,7 @@ export function KnowledgeDocumentCenter() {
   const [busy, setBusy] = useState(false);
   const [feedback, setFeedback] = useState<{ error: boolean; lines: string[] }>();
   const folders = useResource<Folder[]>(root + '/folders');
-  const capabilities = useResource<{ local_formats: string[]; external_parser: boolean; max_bytes: number }>(root + '/capabilities');
+  const capabilities = useResource<{ allowed_formats?: string[]; local_formats?: string[]; max_bytes: number }>(root + '/capabilities');
   const params = new URLSearchParams({ q: query.trim(), offset: String((page - 1) * pageSize), limit: String(pageSize), include_deleted: 'false' });
   if (folder) params.set('folder', folder);
   if (reference !== 'all') params.set('referenced', String(reference === 'used'));
@@ -189,7 +189,7 @@ export function KnowledgeDocumentCenter() {
     <section className="kdoc-surface kdoc-files" aria-label={t('文档中心')}>
       <div className="kdoc-breadcrumb"><FolderOpenOutlined /> {folderName}</div>
       <input ref={uploadInput} type="file" multiple hidden disabled={!admin || busy}
-        accept={capabilities.data && !capabilities.data.external_parser ? capabilities.data.local_formats.map(extension => '.' + extension.replace(/^\./, '')).join(',') : undefined}
+        accept={(capabilities.data?.allowed_formats ?? capabilities.data?.local_formats)?.join(',')}
         onChange={event => {
           const chosen = Array.from(event.currentTarget.files ?? []);
           event.currentTarget.value = '';

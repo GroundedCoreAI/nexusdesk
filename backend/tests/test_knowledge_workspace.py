@@ -478,7 +478,16 @@ async def test_live_vector_publication_and_agent_retrieval(platform):
     client, services, settings = platform
     _, _, embedding = await setup(client, "embed")
     _, _, rerank = await setup(client, "rerank")
-    kid = (await client.post("/api/v1/knowledge-bases", json={"name": "Milvus live"})).json()["id"]
+    created = await client.post(
+        "/api/v1/knowledge-bases",
+        json={
+            "name": "Milvus live",
+            "mode": "hybrid",
+            "embedding": {"id": embedding["id"], "version": 1},
+        },
+    )
+    assert created.status_code == 201, created.text
+    kid = created.json()["id"]
     settings_response = await client.put(
         ROOT + f"/libraries/{kid}/settings",
         json={
@@ -544,3 +553,136 @@ async def test_live_vector_publication_and_agent_retrieval(platform):
     await services.groups.business.vector_index.request(
         "collections/drop", {"collectionName": index["collection_name"]}
     )
+
+
+@pytest.mark.asyncio
+@pytest.mark.postgres
+async def test_draft_index_builds_after_upload_and_chunk_edit_without_publishing(platform):
+    from test_model_gateway import setup
+
+    client, services, settings = platform
+    _, _, embedding = await setup(client, "embed")
+    created = await client.post(
+        "/api/v1/knowledge-bases",
+        json={
+            "name": "Draft index test",
+            "mode": "hybrid",
+            "embedding": {"id": embedding["id"], "version": 1},
+            "chunking": {"strategy": "recursive", "size": 250, "overlap": 0},
+        },
+    )
+    assert created.status_code == 201, created.text
+    kid = created.json()["id"]
+    immutable = await client.put(
+        ROOT + f"/libraries/{kid}/settings",
+        json={"revision": 1, "settings": {"mode": "keyword", "embedding": None}},
+    )
+    assert immutable.status_code == 409, immutable.text
+    defaults = await client.put(
+        ROOT + f"/libraries/{kid}/settings",
+        json={
+            "revision": 1,
+            "settings": {
+                "mode": "hybrid",
+                "embedding": {"id": embedding["id"], "version": 1},
+                "chunking": {"strategy": "hybrid", "size": 250, "overlap": 0},
+            },
+        },
+    )
+    assert defaults.status_code == 200, defaults.text
+    upload = await client.post(
+        ROOT + f"/uploads?filename=draft-index.md&kb={kid}",
+        content=b"Refunds are available for seven days after purchase.",
+    )
+    assert upload.status_code == 202, upload.text
+    w = services.groups.business.knowledge_workspace
+    await w.run_next(settings.tenant_id)
+    await w.run_next(settings.tenant_id)
+
+    async def document():
+        response = await client.get(ROOT + f"/libraries/{kid}")
+        assert response.status_code == 200, response.text
+        assert response.json()["documents"], [
+            row["error_code"] for row in (await client.get(ROOT + "/tasks")).json()
+        ]
+        return response.json()["documents"][0]
+
+    draft = await document()
+    assert draft["published_version"] is None
+    assert draft["embedding_count_source"] == "draft"
+    first_publish = await client.post(ROOT + f"/libraries/{kid}/publish")
+    assert first_publish.status_code == 202, first_publish.text
+    await w.run_next(settings.tenant_id)
+    assert (await document())["published_version"] == 1
+
+    listing = await client.get(ROOT + f"/libraries/{kid}/chunks")
+    chunk = listing.json()["items"][0]
+    path = ROOT + f"/libraries/{kid}/chunks/{chunk['id']}"
+    edit = await client.patch(path, json={"content": "Refunds are available for fifteen days."})
+    assert edit.status_code == 200, edit.text
+    assert (await client.patch(path, json={"content": "Stale edit"})).status_code == 409
+    await w.run_next(settings.tenant_id)
+    draft = await document()
+    assert draft["published_version"] == 1
+    assert draft["draft_version"] == 2
+    assert draft["embedding_count_source"] == "draft"
+    published = await client.get(ROOT + f"/libraries/{kid}/chunks?view=published")
+    assert "seven" in published.json()["items"][0]["content"]
+    working = await client.get(ROOT + f"/libraries/{kid}/chunks")
+    assert "fifteen" in working.json()["items"][0]["content"]
+
+    async def no_rebuild(*args, **kwargs):
+        raise AssertionError("Publishing a current draft must reuse its index")
+
+    w.vector.build = no_rebuild
+    second_publish = await client.post(ROOT + f"/libraries/{kid}/publish")
+    assert second_publish.status_code == 202, second_publish.text
+    await w.run_next(settings.tenant_id)
+    assert (await document())["published_version"] == 2
+
+    original_build = type(w.vector).build.__get__(w.vector)
+    w.vector.build = original_build
+    did = upload.json()["id"]
+    response = await client.post(
+        ROOT + f"/libraries/{kid}/documents/{did}/reprocess",
+        json={
+            "policy": {"strategy": "fixed", "size": 250, "overlap": 0},
+        },
+    )
+    assert response.status_code == 202, response.text
+    await w.run_next(settings.tenant_id)
+    await w.run_next(settings.tenant_id)
+    reprocessed = await document()
+    assert reprocessed["chunking_strategy"] == "fixed"
+    assert reprocessed["draft_version"] == 3
+    assert reprocessed["published_version"] == 2
+    assert reprocessed["embedding_count_source"] == "draft"
+
+
+@pytest.mark.asyncio
+@pytest.mark.postgres
+async def test_legacy_library_gets_default_embedding_without_changing_explicit_keyword_library(
+    platform,
+):
+    from sqlalchemy import text
+    from test_model_gateway import setup
+
+    client, services, _ = platform
+    _, _, profile = await setup(client, "embed")
+    explicit = (
+        await client.post("/api/v1/knowledge-bases", json={"name": "Keyword library"})
+    ).json()
+    legacy = (await client.post("/api/v1/knowledge-bases", json={"name": "Legacy library"})).json()
+    async with services.groups.runtime.engine.begin() as connection:
+        await connection.execute(
+            text("UPDATE knowledge_bases SET settings='{}' WHERE id=:k"),
+            {"k": UUID(legacy["id"])},
+        )
+    first = (await client.get(ROOT + f"/libraries/{legacy['id']}")).json()
+    second = (await client.get(ROOT + f"/libraries/{legacy['id']}")).json()
+    assert first["settings"]["embedding"] == {"id": profile["id"], "version": 1}
+    assert first["settings"]["mode"] == "hybrid"
+    assert first["revision"] == second["revision"]
+    assert not first["published_settings"].get("embedding")
+    keyword = (await client.get(ROOT + f"/libraries/{explicit['id']}")).json()
+    assert keyword["settings"]["embedding"] is None

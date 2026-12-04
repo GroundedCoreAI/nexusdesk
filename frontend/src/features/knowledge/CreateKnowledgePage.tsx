@@ -1,8 +1,9 @@
 import { useState } from 'react';
 import { ArrowLeftOutlined, ArrowRightOutlined, BookOutlined, CheckCircleFilled, CodeOutlined, FileTextOutlined, InfoCircleOutlined, QuestionCircleOutlined, SettingOutlined } from '@ant-design/icons';
-import { Alert, Button, Checkbox, Form, Input, InputNumber, Radio, Select, Steps } from 'antd';
-import { useAction } from '../../shared/components/ui';
+import { Alert, Button, Form, Input, InputNumber, Radio, Select, Steps } from 'antd';
+import { useAction, useResource } from '../../shared/components/ui';
 import { t } from '../../i18n';
+import { profileList, type EmbeddingRef, type RetrievalMode } from './KnowledgeIndexSettings';
 import './knowledge-create.css';
 
 export interface KnowledgeDraft {
@@ -20,7 +21,7 @@ export interface LibraryChunking {
 
 export interface CreateKnowledgePageProps {
   onCancel: () => void;
-  onCreate: (draft: KnowledgeDraft, chunking: LibraryChunking) => Promise<void>;
+  onCreate: (draft: KnowledgeDraft, chunking: LibraryChunking, mode: RetrievalMode, embedding: EmbeddingRef | null) => Promise<void>;
 }
 
 const steps = ['基础信息', '数据处理配置', '访问权限', '确认创建'];
@@ -37,11 +38,11 @@ const defaults = {
   business: '客户服务',
   description: '',
   type: types[0][0],
-  embedding: 'bge-large-zh-v1.5',
+  embedding: '',
   strategy: '智能分片（自动识别标题与段落）',
   size: 800,
   overlap: 100,
-  retrieval: ['向量检索', '关键词检索', '混合检索'],
+  retrieval: 'hybrid' as RetrievalMode,
   rerank: 'bge-reranker-v2-m3',
   indexing: '自动索引（导入后立即处理）',
   access: '当前业务',
@@ -52,11 +53,20 @@ export function CreateKnowledgePage({ onCancel, onCreate }: CreateKnowledgePageP
   const [step, setStep] = useState(0);
   const [form] = Form.useForm<typeof defaults>();
   const data: typeof defaults = form.getFieldsValue(true);
+  const retrieval = Form.useWatch('retrieval', form) ?? defaults.retrieval;
+  const profiles = useResource<{ items: { id: string; name: string; published_version: number | null }[] }>(profileList);
+  const embeddingOptions = (profiles.data?.items ?? []).flatMap(profile => profile.published_version == null ? [] : [{
+    value: profile.id + ':' + profile.published_version,
+    label: profile.name + ' · v' + profile.published_version,
+  }]);
 
   function processingFields() {
     return <div className="kw-grid">
       <div>
-        <Form.Item name="embedding" label={t('Embedding 模型')} rules={[{ required: true }]}><Select disabled options={options(['bge-large-zh-v1.5', 'bge-m3'])} /></Form.Item>
+        <Form.Item name="embedding" label={t('Embedding 模型')} rules={[{ required: retrieval !== 'keyword' }]}>
+          <Select disabled={retrieval === 'keyword'} loading={profiles.loading} options={embeddingOptions}
+            placeholder={t(retrieval === 'keyword' ? 'knowledgeIndex.keyword' : '向量化模型')} notFoundContent={t('knowledgeIndex.noProfiles')} />
+        </Form.Item>
         <Form.Item name="strategy" label={t('默认分片策略')} rules={[{ required: true }]}><Select options={options([defaults.strategy, '固定长度分片', '按段落分片'])} /></Form.Item>
         <Form.Item name="size" label={t('分片大小')} rules={[{ required: true }]}><InputNumber min={100} max={4000} precision={0} /></Form.Item>
         <Form.Item name="overlap" label={t('分片重叠')} dependencies={['size']} rules={[{ required: true }, ({ getFieldValue }) => ({
@@ -65,7 +75,14 @@ export function CreateKnowledgePage({ onCancel, onCreate }: CreateKnowledgePageP
         })]}><InputNumber min={0} max={500} precision={0} /></Form.Item>
       </div>
       <div>
-        <Form.Item name="retrieval" label={t('检索方式')}><Checkbox.Group disabled options={options(defaults.retrieval)} /></Form.Item>
+        <Form.Item name="retrieval" label={t('检索方式')}>
+          <Select options={[
+            { value: 'keyword', label: t('knowledgeIndex.keyword') }, { value: 'vector', label: t('向量检索') },
+            { value: 'hybrid', label: t('混合检索') },
+          ]} />
+        </Form.Item>
+        {profiles.error && <Alert type="error" showIcon title={profiles.error}
+          action={<Button onClick={profiles.refresh}>{t('重试')}</Button>} />}
         <Form.Item name="rerank" label={t('重排序模型')}><Select disabled allowClear options={options(['bge-reranker-v2-m3', 'bge-reranker-large'])} /></Form.Item>
         <Form.Item name="indexing" label={t('索引方式')}><Radio.Group disabled options={options([defaults.indexing, '手动索引（导入后由人工触发）'])} /></Form.Item>
       </div>
@@ -81,12 +98,13 @@ export function CreateKnowledgePage({ onCancel, onCreate }: CreateKnowledgePageP
       <Form form={form} className="kd-panel kw-form" initialValues={defaults} layout="horizontal"
         onFinish={() => {
           if (step < steps.length - 1) { setStep(step + 1); return; }
-          const { name, business, description, type, strategy, size, overlap } = form.getFieldsValue(true);
+          const { name, business, description, type, strategy, size, overlap, retrieval: mode, embedding } = form.getFieldsValue(true);
+          const [profileId, version] = embedding.split(':');
           void action.run(() => onCreate({ name: name.trim(), business, description: description.trim(), type }, {
             strategy: strategy === '固定长度分片' ? 'fixed' : strategy === '按段落分片' ? 'recursive' : 'hybrid',
             size,
             overlap,
-          }));
+          }, mode, mode === 'keyword' ? null : { id: profileId, version: Number(version) }));
         }}>
         {step === 0 && <>
           <section>
@@ -113,6 +131,7 @@ export function CreateKnowledgePage({ onCancel, onCreate }: CreateKnowledgePageP
         {step === 3 && <section><h3><CheckCircleFilled /> {t('确认创建')}</h3>
           <dl className="kw-summary">{[
             ['知识库名称', data.name], ['所属业务', t(data.business)], ['知识库描述', data.description], ['知识库类型', t(data.type)],
+            ['Embedding 模型', data.retrieval === 'keyword' ? t('knowledgeIndex.keyword') : embeddingOptions.find(option => option.value === data.embedding)?.label ?? '—'],
             ['默认分片策略', t(data.strategy)], ['分片大小', data.size],
             ['分片重叠', data.overlap],
           ].map(([label, value]) => <div key={label}><dt>{t(String(label))}</dt><dd>{value}</dd></div>)}</dl>

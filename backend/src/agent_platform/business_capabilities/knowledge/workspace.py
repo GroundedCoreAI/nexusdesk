@@ -1,7 +1,7 @@
 import asyncio
 import hashlib
 import json
-from pathlib import PurePath
+from typing import Literal
 from uuid import UUID, uuid4
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -27,7 +27,7 @@ from agent_platform.core_platform.platform_services.tenant_isolation.service imp
 from agent_platform.extension_contracts import BusinessScope
 
 from .chunking import ChunkingPolicy, chunk_pages
-from .parsers import LOCAL_FORMATS, parse_file
+from .parsers import extract_pages, validate_file_format
 from .service import tokens
 
 
@@ -493,24 +493,7 @@ class Workspace:
         filename = filename.replace("\\", "/").rsplit("/", 1)[-1]
         if not filename or len(filename) > 200:
             raise DomainError("invalid_document_filename")
-        suffix = PurePath(filename).suffix.lower()
-        external = {
-            ".png",
-            ".jpg",
-            ".jpeg",
-            ".doc",
-            ".ppt",
-            ".xls",
-            ".rtf",
-            ".odt",
-            ".ofd",
-            ".caj",
-            ".xps",
-        }
-        if suffix not in LOCAL_FORMATS | external:
-            raise DomainError("unsupported_document_format", 415)
-        if suffix not in LOCAL_FORMATS and not self.settings.knowledge_parser_url:
-            raise DomainError("parser_not_configured", 503)
+        validate_file_format(self.settings, filename)
         if not content or len(content) > self.settings.knowledge_upload_bytes:
             raise DomainError("document_size_exceeded", 413)
         if mode == "automatic" and not kid:
@@ -619,12 +602,9 @@ class Workspace:
 
     async def replace_file(self, tenant, actor, did, filename, content):
         filename = filename.replace("\\", "/").rsplit("/", 1)[-1]
-        if (
-            not filename
-            or len(filename) > 200
-            or PurePath(filename).suffix.lower() not in LOCAL_FORMATS
-        ):
+        if not filename or len(filename) > 200:
             raise DomainError("unsupported_document_format", 415)
+        validate_file_format(self.settings, filename)
         if not content or len(content) > self.settings.knowledge_upload_bytes:
             raise DomainError("document_size_exceeded", 413)
         digest = hashlib.sha256(content).hexdigest()
@@ -673,7 +653,7 @@ class Workspace:
             return {"id": did, "task_id": task["id"]}
 
     async def generate_chunks(self, tenant, did, pages, policy, connection=None, progress=None):
-        if policy.strategy != "semantic":
+        if policy.strategy not in {"semantic", "llm_semantic"}:
             loop = asyncio.get_running_loop()
             last_report = 0.0
 
@@ -689,7 +669,7 @@ class Workspace:
                     last_report = now
 
             return await asyncio.to_thread(chunk_pages, pages, policy, report if progress else None)
-        from .semantic import semantic_chunks
+        from .semantic import llm_semantic_chunks, semantic_chunks
 
         # The source and fixed model version are part of the cache identity.
         key = hashlib.sha256(
@@ -714,7 +694,8 @@ class Workspace:
             )
             if row:
                 return row["chunks"]
-            chunks = await semantic_chunks(pages, policy, self.gateway, tenant, progress=progress)
+            split = llm_semantic_chunks if policy.strategy == "llm_semantic" else semantic_chunks
+            chunks = await split(pages, policy, self.gateway, tenant, progress=progress)
             if len(chunks) > 10000:
                 raise DomainError("document_too_many_chunks", 413)
             await execute(
@@ -745,6 +726,76 @@ class Workspace:
             await audit(c, tenant, actor, "knowledge.preview_requested", did)
             return {"task_id": task["id"], "status": task["status"]}
 
+    async def start_reprocess(self, tenant, actor, kid, did, policy):
+        async with self.engine.begin() as c:
+            doc = await self.document(c, tenant, did, True)
+            await self.base(c, tenant, kid, True)
+            link = await one(
+                c,
+                """
+                SELECT COALESCE(draft_version,published_version) AS version
+                FROM knowledge_links WHERE kb_id=:k AND document_id=:d AND enabled
+            """,
+                k=kid,
+                d=did,
+            )
+            if (
+                not doc["enabled"]
+                or doc["processing"] != "ready"
+                or not link
+                or not link["version"]
+            ):
+                raise DomainError("document_not_ready", 409)
+            task = await self.enqueue(
+                c,
+                tenant,
+                "preview",
+                did,
+                {
+                    "revision": doc["current_version"],
+                    "policy": policy.model_dump(mode="json"),
+                    "reprocess": {
+                        "library_id": str(kid),
+                        "version": link["version"],
+                    },
+                },
+            )
+            await audit(c, tenant, actor, "knowledge.reprocess_requested", did, kb_id=str(kid))
+            return {"task_id": task["id"], "status": task["status"]}
+
+    async def save_reprocessed_document(self, c, tenant, doc, config, pages, policy, chunks):
+        kid = UUID(config["library_id"])
+        await self.base(c, tenant, kid, True)
+        link = await one(
+            c,
+            """
+            SELECT COALESCE(draft_version,published_version) AS version
+            FROM knowledge_links WHERE kb_id=:k AND document_id=:d AND enabled FOR UPDATE
+        """,
+            k=kid,
+            d=doc["id"],
+        )
+        if not link or link["version"] != config["version"]:
+            raise DomainError("document_version_conflict", 409)
+        new_version = await self.write_version(c, doc, pages, policy, chunks)
+        await execute(
+            c,
+            """
+            UPDATE knowledge_links SET draft_version=:v WHERE kb_id=:k AND document_id=:d
+        """,
+            k=kid,
+            d=doc["id"],
+            v=new_version,
+        )
+        await execute(
+            c,
+            """
+            UPDATE knowledge_bases SET revision=revision+1 WHERE id=:k
+        """,
+            k=kid,
+        )
+        await self.request_draft_index(c, kid)
+
     async def progress(self, task, stage, completed=None, total=None):
         async with self.engine.begin() as c:
             await self.live_task(c, task)
@@ -758,6 +809,7 @@ class Workspace:
     async def preview_task(self, tenant, task):
         did = task["resource_id"]
         revision = task["config"]["revision"]
+        reprocess = task["config"].get("reprocess")
         policy = ChunkingPolicy.model_validate(task["config"]["policy"])
         await self.progress(task, "chunking")
         async with self.engine.connect() as c:
@@ -769,17 +821,18 @@ class Workspace:
                     c,
                     "SELECT pages,content FROM knowledge_versions WHERE document_id=:d AND version=:v",
                     d=did,
-                    v=revision,
+                    v=reprocess["version"] if reprocess else revision,
                 )
             )
 
         async def report(stage, completed=None, total=None):
             await self.progress(task, stage, completed, total)
 
+        pages = version["pages"] or [{"page_num": 1, "text": version["content"]}]
         chunks = await self.generate_chunks(
             tenant,
             did,
-            version["pages"] or [{"page_num": 1, "text": version["content"]}],
+            pages,
             policy,
             progress=report,
         )
@@ -791,6 +844,12 @@ class Workspace:
             doc = await self.document(c, tenant, did, True)
             if doc["current_version"] != revision or doc["processing"] != "ready":
                 raise DomainError("document_version_conflict", 409)
+            if reprocess:
+                await self.save_reprocessed_document(
+                    c, tenant, doc, reprocess, pages, policy, chunks
+                )
+                await self.finish(c, task)
+                return
             await execute(
                 c,
                 "UPDATE knowledge_tasks SET result=CAST(:r AS jsonb) WHERE id=:id",
@@ -1003,6 +1062,7 @@ class Workspace:
                 await execute(
                     c, "UPDATE knowledge_bases SET revision=revision+1 WHERE id=:k", k=kid
                 )
+                await self.request_draft_index(c, kid)
             return {"linked": linked, "skipped": skipped}
 
     async def library_versions(self, tenant, kid):
@@ -1039,6 +1099,210 @@ class Workspace:
                 **scope_params,
             )
 
+    async def library_document_markdown(self, tenant: str, kid: UUID, did: UUID) -> dict:
+        scope_sql, scope_params = resource_scope_clause(alias="d")
+        async with self.engine.connect() as c:
+            await self.base(c, tenant, kid)
+            return required(
+                await one(
+                    c,
+                    """SELECT v.content,d.filename,d.title,v.version FROM knowledge_links l
+                    JOIN knowledge_documents d ON d.id=l.document_id
+                    JOIN knowledge_versions v ON v.document_id=d.id
+                        AND v.version=COALESCE(l.draft_version,l.published_version)
+                    WHERE l.kb_id=:k AND l.document_id=:d AND d.tenant_id=:t
+                      AND l.enabled AND d.enabled"""
+                    + scope_sql,
+                    k=kid,
+                    d=did,
+                    t=tenant,
+                    **scope_params,
+                ),
+                "document_markdown_unavailable",
+            )
+
+    async def request_draft_index(self, c, kid: UUID) -> None:
+        await execute(
+            c,
+            """UPDATE knowledge_bases SET draft_index_requested=true
+                WHERE id=:k AND settings->>'mode' IN ('vector','hybrid')
+                  AND EXISTS (
+                    SELECT 1 FROM knowledge_links l JOIN knowledge_documents d ON d.id=l.document_id
+                    WHERE l.kb_id=:k AND l.enabled AND d.enabled AND l.draft_version IS NOT NULL
+                  )""",
+            k=kid,
+        )
+
+    async def edit_library_chunk(
+        self, tenant: str, actor: str, kid: UUID, chunk_id: UUID, content: str
+    ) -> dict:
+        async with self.engine.begin() as c:
+            await self.base(c, tenant, kid)
+            target = await one(
+                c,
+                """SELECT ch.document_id,ch.version FROM knowledge_links l
+                   JOIN knowledge_chunks ch ON ch.document_id=l.document_id
+                     AND ch.version=COALESCE(l.draft_version,l.published_version)
+                   WHERE l.kb_id=:k AND l.enabled AND ch.id=:chunk AND ch.enabled""",
+                k=kid,
+                chunk=chunk_id,
+            )
+            if not target:
+                raise DomainError("knowledge_chunk_version_conflict", 409)
+            did, version = target["document_id"], target["version"]
+            doc = await self.document(c, tenant, did, True)
+            if doc["processing"] != "ready" or not doc["enabled"]:
+                raise DomainError("document_not_ready", 409)
+            await self.base(c, tenant, kid, True)
+            link = await one(
+                c,
+                """
+                SELECT COALESCE(draft_version,published_version) AS version
+                FROM knowledge_links WHERE kb_id=:k AND document_id=:d AND enabled FOR UPDATE
+            """,
+                k=kid,
+                d=did,
+            )
+            if not link or link["version"] != version:
+                raise DomainError("knowledge_chunk_version_conflict", 409)
+            stored = required(
+                await one(
+                    c,
+                    """
+                SELECT content,chunking,pages FROM knowledge_versions WHERE document_id=:d AND version=:v
+            """,
+                    d=did,
+                    v=version,
+                )
+            )
+            chunks = await many(
+                c,
+                """
+                SELECT id,content,source,enabled FROM knowledge_chunks
+                WHERE document_id=:d AND version=:v ORDER BY ordinal
+            """,
+                d=did,
+                v=version,
+            )
+            current = next(row for row in chunks if row["id"] == chunk_id)
+            if current["content"] == content:
+                return {"version": version}
+            current["content"] = content
+            pages = stored["pages"] or [{"page_num": 1, "text": stored["content"]}]
+            revision = await self.write_version(
+                c, doc, pages, ChunkingPolicy.model_validate(stored["chunking"]), chunks
+            )
+            await execute(
+                c,
+                """
+                UPDATE knowledge_links SET draft_version=:v WHERE kb_id=:k AND document_id=:d
+            """,
+                k=kid,
+                d=did,
+                v=revision,
+            )
+            await execute(c, "UPDATE knowledge_bases SET revision=revision+1 WHERE id=:k", k=kid)
+            await self.request_draft_index(c, kid)
+            await audit(c, tenant, actor, "knowledge.chunk_edited", chunk_id, kb_id=str(kid))
+            return {"version": revision}
+
+    async def library_chunks(
+        self,
+        tenant: str,
+        kid: UUID,
+        view: Literal["working", "published"],
+        document_id: UUID | None,
+        query: str,
+        limit: int,
+        offset: int,
+    ) -> dict:
+        scope_sql, scope_params = resource_scope_clause(alias="d")
+        # The working view uses the same linked version as the library summary.
+        rows = (
+            """
+            FROM knowledge_links l
+            JOIN knowledge_documents d ON d.id=l.document_id
+            JOIN knowledge_chunks ch ON ch.document_id=d.id AND ch.version=
+                CASE WHEN :published THEN l.published_version
+                ELSE COALESCE(l.draft_version,l.published_version) END
+            WHERE l.kb_id=:k AND d.tenant_id=:t AND l.enabled AND d.enabled AND ch.enabled
+              AND (CAST(:document AS uuid) IS NULL OR d.id=CAST(:document AS uuid))
+              AND (CAST(:query AS text)='' OR strpos(lower(ch.content),lower(:query))>0)
+        """
+            + scope_sql
+        )
+        params = {
+            "k": kid,
+            "t": tenant,
+            "published": view == "published",
+            "document": document_id,
+            "query": query.strip(),
+            **scope_params,
+        }
+        async with self.engine.connect() as c:
+            await self.base(c, tenant, kid)
+            total = await one(c, "SELECT count(*) AS total " + rows, **params)
+            items = await many(
+                c,
+                """SELECT ch.id,ch.ordinal,ch.content,ch.source,d.id AS document_id,
+                          d.title,ch.version,COALESCE(ch.version=l.published_version,false) AS published """
+                + rows
+                + " ORDER BY d.title,d.id,ch.ordinal,ch.id LIMIT :limit OFFSET :offset",
+                **params,
+                limit=limit,
+                offset=offset,
+            )
+        return {"items": items, "total": total["total"]}
+
+    async def assign_default_embedding(self, c, tenant: str, base: dict) -> dict:
+        # A missing field identifies legacy settings. A deliberate keyword-only
+        # choice has an explicit null, which must survive reads and imports.
+        if "embedding" in base["settings"]:
+            return base
+        profiles = await many(
+            c,
+            """SELECT id,published_version FROM gateway_profiles
+            WHERE tenant_id=:t AND enabled AND NOT archived
+              AND published_version IS NOT NULL AND spec->>'operation'='embed'
+            ORDER BY created_at,id LIMIT 200""",
+            t=tenant,
+        )
+        for profile in profiles:
+            try:
+                version = profile["published_version"]
+                catalog = self.gateway.catalog
+                snapshot = await catalog.resolve(tenant, profile["id"], version, c)
+                if snapshot["spec"]["operation"] != "embed" or not snapshot["routes"]:
+                    continue
+                route = snapshot["routes"][0]
+                if route["connection"]["protocol"] != "demo":
+                    await catalog.credential_for(
+                        tenant, route["connection_id"], route["connection"]
+                    )
+            except DomainError:
+                continue
+            settings = {
+                **base["settings"],
+                "mode": "hybrid"
+                if base["settings"].get("mode", "keyword") == "keyword"
+                else base["settings"]["mode"],
+                "embedding": {"id": str(profile["id"]), "version": version},
+            }
+            changed = await one(
+                c,
+                """UPDATE knowledge_bases SET settings=CAST(:settings AS jsonb),revision=revision+1
+                WHERE id=:k AND revision=:revision AND NOT (settings ? 'embedding')
+                RETURNING *""",
+                k=base["id"],
+                revision=base["revision"],
+                settings=json.dumps(settings),
+            )
+            if changed:
+                await self.request_draft_index(c, base["id"])
+                return await self.base(c, tenant, base["id"])
+            return await self.base(c, tenant, base["id"])
+        return base
+
     async def library(self, tenant, kid):
         base_scope_sql, base_scope_params = resource_scope_clause(alias="k")
         document_scope_sql, document_scope_params = resource_scope_clause(alias="d")
@@ -1050,14 +1314,18 @@ class Workspace:
             **base_scope_params,
             **document_scope_params,
         }
-        async with self.engine.connect() as c:
-            base = await self.base(c, tenant, kid)
+        async with self.engine.begin() as c:
+            base = await self.assign_default_embedding(c, tenant, await self.base(c, tenant, kid))
             documents = await many(
                 c,
                 """SELECT l.*,d.title,d.current_version,d.processing,d.enabled document_enabled,
-                (SELECT count(*) FROM knowledge_chunks ch WHERE ch.document_id=d.id AND ch.version=l.draft_version AND ch.enabled) chunk_count
+                d.original IS NOT NULL AS has_original,
+                v.chunking AS document_chunking,v.chunking->>'strategy' AS chunking_strategy,
+                (SELECT count(*) FROM knowledge_chunks ch WHERE ch.document_id=d.id AND ch.version=COALESCE(l.draft_version,l.published_version) AND ch.enabled) chunk_count
                  FROM knowledge_links l
                  JOIN knowledge_documents d ON d.id=l.document_id
+                 LEFT JOIN knowledge_versions v ON v.document_id=d.id
+                    AND v.version=COALESCE(l.draft_version,l.published_version)
                  JOIN knowledge_bases k ON k.id=l.kb_id
                  WHERE l.kb_id=:k AND k.tenant_id=:t"""
                 + base_scope_sql
@@ -1107,8 +1375,8 @@ class Workspace:
                     or base["settings"].get("mode", "keyword") == "keyword"
                 ):
                     continue
-                if active:
-                    progress = active["progress"] or {}
+                if active or base["draft_index_requested"]:
+                    progress = (active or {}).get("progress") or {}
                     item = progress.get("documents", {}).get(str(doc["document_id"]), {})
                     doc["embedding_count_source"] = "building"
                     if (
@@ -1116,8 +1384,13 @@ class Workspace:
                         and item.get("version") == doc["draft_version"]
                     ):
                         doc["embedded_chunk_count"] = min(item["completed"], doc["chunk_count"])
-                    elif active["status"] == "running" and not progress:
+                    elif active and active["status"] == "running" and not progress:
                         doc["embedded_chunk_count"] = None
+                elif (base["draft_vector_index"] or {}).get("revision") == base["revision"] and (
+                    base["draft_vector_index"] or {}
+                ).get("backend") == self.vector.backend.name:
+                    doc["embedded_chunk_count"] = doc["chunk_count"]
+                    doc["embedding_count_source"] = "draft"
                 elif (
                     readiness["vector_ready"]
                     and doc["published_version"] == doc["draft_version"]
@@ -1127,6 +1400,7 @@ class Workspace:
                 ):
                     doc["embedded_chunk_count"] = doc["chunk_count"]
                     doc["embedding_count_source"] = "published"
+            base.pop("draft_vector_index", None)
             return {**base, "documents": documents, "tasks": tasks, **readiness}
 
     async def publish(self, tenant, actor, kid, connection=None):
@@ -1298,8 +1572,8 @@ class Workspace:
         async with self.engine.begin() as c:
             pending = await many(
                 c,
-                """SELECT id,business_id,workspace_id FROM knowledge_bases k
-                WHERE tenant_id=:t AND index_requested
+                """SELECT id,business_id,workspace_id,draft_index_requested FROM knowledge_bases k
+                WHERE tenant_id=:t AND (index_requested OR draft_index_requested) AND enabled
                   AND NOT EXISTS(
                     SELECT 1 FROM knowledge_tasks j
                     WHERE j.resource_id=k.id AND j.kind='index'
@@ -1313,7 +1587,7 @@ class Workspace:
                     tenant,
                     "index",
                     base["id"],
-                    {},
+                    {"draft_only": base["draft_index_requested"]},
                     BusinessScope(
                         tenant_id=tenant,
                         business_id=base["business_id"],
@@ -1321,7 +1595,12 @@ class Workspace:
                     ),
                 )
                 await execute(
-                    c, "UPDATE knowledge_bases SET index_requested=false WHERE id=:k", k=base["id"]
+                    c,
+                    """UPDATE knowledge_bases SET draft_index_requested=false,
+                       index_requested=CASE WHEN :draft THEN index_requested ELSE false END
+                       WHERE id=:k""",
+                    k=base["id"],
+                    draft=base["draft_index_requested"],
                 )
             recovered = await many(
                 c,
@@ -1445,37 +1724,15 @@ class Workspace:
                 bytes(doc["original"]),
             )
         await self.progress(task, "parsing")
-        try:
-            pages = await asyncio.to_thread(
-                parse_file,
-                doc["filename"],
-                bytes(doc["original"]),
-                max_chars=self.settings.knowledge_extracted_chars,
-            )
-        except DomainError as exc:
-            if (
-                exc.code not in {"external_parser_required", "ocr_required"}
-                or not self.settings.knowledge_parser_url
-            ):
-                raise
-            from .ingestion import ParsedPage
+        from .ingestion import ParsedPage
 
-            async with self.client.stream(
-                "POST",
-                self.settings.knowledge_parser_url.rstrip("/") + "/parse",
-                files={"file": (doc["filename"], bytes(doc["original"]))},
-                timeout=90,
-            ) as response:
-                response.raise_for_status()
-                raw = bytearray()
-                async for block in response.aiter_bytes():
-                    raw.extend(block)
-                    if len(raw) > self.settings.knowledge_upload_bytes:
-                        raise DomainError("parser_output_too_large")
-            pages = [ParsedPage.model_validate(p).model_dump() for p in json.loads(raw)["pages"]]
-            if sorted(p["page_num"] for p in pages) != list(range(1, len(pages) + 1)):
-                raise DomainError("invalid_parser_page_numbers")
-            pages.sort(key=lambda p: p["page_num"])
+        parsed = await extract_pages(
+            self.settings, self.client, doc["filename"], bytes(doc["original"])
+        )
+        pages = [ParsedPage.model_validate(page).model_dump(exclude_none=True) for page in parsed]
+        if not pages or sorted(p["page_num"] for p in pages) != list(range(1, len(pages) + 1)):
+            raise DomainError("invalid_parser_page_numbers")
+        pages.sort(key=lambda p: p["page_num"])
         if (
             len(pages) > 10000
             or sum(len(p["text"]) for p in pages) > self.settings.knowledge_extracted_chars
@@ -1510,4 +1767,6 @@ class Workspace:
                 await execute(
                     c, "UPDATE knowledge_bases SET index_requested=true WHERE id=:k", k=kid
                 )
+            elif kid:
+                await self.request_draft_index(c, kid)
             await self.finish(c, task)
