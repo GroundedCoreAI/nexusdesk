@@ -176,7 +176,9 @@
 | D1 首期范围 | 是否接受首期只做“客服 + 平台观测”的只读闭环 | 接受；财务、运营、ITSM 移出首期 |
 | D2 会话模型 | 新建 Assistant Session/Message，还是复用 conversation/run | 复用；`assistant_session` 只做引用 `conversation_id` 的薄容器 |
 | D3 配置模型 | 新建七张 assistant 表，还是复用 Agent 配置与工具快照 | 复用优先；Profile = 发布版本 + UI 元数据 |
-| D4 权限语义 | 是否新建 ABAC Policy Engine | 不新建；`ExecutionPolicy + PolicyProvider` 做决策，handler 用 `scope_predicate` 执行范围过滤 |
+| D4 权限语义 | 是否新建 ABAC Policy Engine | 不新建通用 ABAC；`ExecutionPolicy + PolicyProvider` 做能力/动作决策，Handler 用 `scope_predicate` 执行数据范围过滤 |
+
+> **D4 后续决策说明（2026-12-04）：** D4 仍然禁止建设通用 ABAC Policy Engine、策略 DSL 或第二套 IAM。统一授权架构 ADR-021 已批准增加一个薄型、精确资源级 L2 Resource Grant 层；这不是通用 ABAC，也不替代现有 ExecutionPolicy。后续实施必须遵循 [Authorization Architecture](../authorization/authorization-architecture.md) 的 L0–L3 模型、最小 `resource_grants` 契约及 Phase 0/Phase 1 门禁。
 | D5 观测定位 | 观测是否作为助手 Phase 3 前置 | 独立平台工程；助手首期只消费现有 DB 聚合查询 |
 | D6 Skill 策略 | 首期是否引入 Skill 运行时 | 首期用 Agent 配置替代；Skill 运行时单独立项 |
 

@@ -25,6 +25,14 @@ agent_platform/
 
 ## Capability and platform-service index
 
+| Area | Architecture baseline |
+|---|---|
+| Authorization | [Unified Authorization Architecture](authorization/authorization-architecture.en.md) (English summary) · [Chinese full baseline](authorization/authorization-architecture.md) |
+| AI Assistant | [Overall architecture](ai-assistant/nexusdesk-ai-assistant-v2.en.md) · [Permission and capability](ai-assistant/assistant-permission-and-capability-v2.en.md) · [Platform observability](ai-assistant/platform-observability-v2.en.md) |
+| Agent Execution | [Agent Execution Platform v2](agent-execution-platform-v2.en.md) |
+
+The English summaries are the required English documentation entry points. The Chinese files remain synchronized working versions; when either language changes, update the corresponding summary in the same pull request.
+
 See the linked README files in the Chinese source document for the current detailed planning index. The planning documents cover current status, ownership, contracts, boundaries, constraints, UI, implementation stages, and acceptance criteria.
 
 The shared development and extension rules are documented in [Capability Development and Platform Extension Rules](../development/module-development.en.md). Operational documentation is available in the [Platform Guide](../guides/platform.md) and [Runtime](runtime.md). Current implementation status comes from the code and section 1 of each module README; early delivery and validation snapshots are kept in the [historical archive](../archive/README.en.md).

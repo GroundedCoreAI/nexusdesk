@@ -1,3 +1,6 @@
+> [!WARNING]
+> **本文件已被 V2.0 设计取代，不再作为实施基线。** 请使用 [总体产品与技术架构 V2.0](./nexusdesk-ai-assistant-v2.md)。授权模型、身份上下文生命周期和执行安全要求以 [统一 Authorization Architecture](../authorization/authorization-architecture.md) 为准。
+
 
 # NexusDesk AI Assistant 总体产品与技术架构设计
 

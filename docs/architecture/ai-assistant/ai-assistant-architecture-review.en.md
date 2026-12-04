@@ -176,7 +176,9 @@ Severity: **blocker** = the documented roadmap cannot enter the corresponding ph
 | D1 First-phase scope | Accept a read-only "customer service + platform observability" vertical slice? | Accept; move finance, operations and ITSM out of the first phase |
 | D2 Session model | New Assistant Session/Message tables, or reuse conversation/run? | Reuse; `assistant_session` is a thin container referencing `conversation_id` |
 | D3 Configuration model | Seven new assistant tables, or reuse Agent configuration and tool snapshots? | Reuse first; Profile = release version + UI metadata |
-| D4 Permission semantics | Build a new ABAC Policy Engine? | No; `ExecutionPolicy + PolicyProvider` decides, handlers enforce scope via `scope_predicate` |
+| D4 Permission semantics | Build a new ABAC Policy Engine? | No general-purpose ABAC engine. `ExecutionPolicy + PolicyProvider` decides capability/action access; handlers enforce data scope through `scope_predicate`. |
+
+> **D4 follow-up decision (2026-12-04):** D4 continues to prohibit a general-purpose ABAC Policy Engine, policy DSL, or second IAM system. Authorization Architecture ADR-021 approves a thin, exact-resource L2 Resource Grant layer. This is not generic ABAC and does not replace the existing ExecutionPolicy. Implementation must follow the [Authorization Architecture](../authorization/authorization-architecture.md), its L0–L3 model, the minimal `resource_grants` contract, and the Phase 0 / Phase 1 gates.
 | D5 Observability positioning | Is observability a prerequisite for Assistant Phase 3? | Separate platform program; the assistant's first phase consumes existing DB aggregates |
 | D6 Skill strategy | Introduce Skill runtime in the first phase? | Use Agent configuration instead; schedule Skill runtime as its own project |
 

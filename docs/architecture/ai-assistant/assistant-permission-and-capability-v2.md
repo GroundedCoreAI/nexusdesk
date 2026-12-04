@@ -6,9 +6,10 @@
 | 项目 | NexusDesk |
 | 文档类型 | 权限与能力治理专项 |
 | 版本 | 2.0 |
-| 状态 | Proposed / 待评审 |
-| 日期 | 2026-11-29 |
-| 上位文档 | [AI Assistant 总体设计](./nexusdesk-ai-assistant.md) |
+| 状态 | Revised target design / implementation gated by Phase 0 |
+| 日期 | 2026-12-04 |
+| 上位文档 | [AI Assistant 总体设计](./nexusdesk-ai-assistant-v2.md) |
+| 统一权限基线 | [Authorization Architecture](../authorization/authorization-architecture.md) |
 
 > 本文定义 NexusDesk AI Assistant 的身份上下文、Profile、能力发现、Tool 授权、业务数据范围和审计机制。设计优先复用现有 IAM、RBAC、ExecutionPolicy、PolicyProvider、Tool Gateway 和执行账本，不重复建设权限体系。
 
@@ -57,48 +58,47 @@
 
 # 3. 权限模型
 
-## 3.1 核心设计
+## 3.1 与平台统一授权架构的关系
 
-采用：
+本专项不再独立定义一套权限引擎，统一遵循 [Authorization Architecture](../authorization/authorization-architecture.md) 的 L0–L3 分层。AI Assistant 只定义助手侧的身份绑定、Profile 约束、能力发现和执行接入方式。
 
-**IAM/RBAC + Profile 能力白名单 + ExecutionPolicy + Handler 数据范围过滤。**
-
-不采用首期新建独立 ABAC Policy Engine 的方案。
-
-| 层次 | 职责 | 实现 |
+| 层次 | 职责 | 实现 / 责任边界 |
 |---|---|---|
-| Identity | 用户身份 | 现有 IAM |
-| RBAC | 角色和权限点 | 现有 Access Control |
-| Business Context | business/workspace | Tenant Isolation |
-| Profile | 助手岗位和交互能力 | Agent Config + UI Metadata |
-| Execution Policy | Tool 操作授权 | ExecutionPolicy / PolicyProvider |
-| Data Scope | 业务数据范围 | Capability Handler |
-| Tool Execution | 统一执行 | PlatformTools / ToolExecutionHarness |
-| Audit | 管理与执行审计 | audit_records / tool_calls / gateway_calls |
+| L0 — Identity / RBAC | 解析真实登录用户、现有角色和权限点 | 现有 IAM / Access Control |
+| L1 — Capability / Action | 判断当前能力和操作是否允许执行 | 现有 ExecutionPolicy / PolicyProvider |
+| L2 — Resource Grant | 对适用资源执行精确资源级授权 | 平台统一 Authorization 模块；按阶段启用，不由 Assistant 自行实现 |
+| Profile Constraint | 限制当前助手可展示、选择的能力 | Agent Config 发布版本 + UI Metadata；只能收窄权限 |
+| L3 — Data Scope | 限制具体业务数据行和字段 | Capability Handler / Repository 的可信 scope predicate |
 
-## 3.2 授权公式
+不建设通用 ABAC Policy Engine，不把 Profile 当成 IAM Role，也不把 Handler 的业务数据范围逻辑迁移到通用策略层。
 
-首期采用：
+## 3.2.1 Tool resource identity
+
+Tool 授权资源 ID 必须由现有 Tool Registry 注册名确定，不得另造 hyphenated key。统一格式为 `tool:{registered_tool_name}`，例如现有注册名 `customer.ticket.query` 对应 `tool:customer.ticket.query`。授权执行时去除 `tool:` 前缀后必须能解析到同一个 Registry 项；新增契约测试验证每条 Tool Grant 都能解析。Tool 重命名必须作为授权数据迁移处理。
+
+L2 Grant 的唯一数据模型、字段、唯一索引、审计、迁移和回滚要求统一定义在 [Authorization Architecture §6.2](../authorization/authorization-architecture.md)。本专项不再重复定义 Grant 表，也不允许 Assistant 自建 Grant 存储。
+
+## 3.2 有效执行条件
 
 ```text
 Can Execute Tool
     =
-    Identity Valid
-    AND RBAC Permission
-    AND Profile Capability Allowed
-    AND ExecutionPolicy Allows
-    AND Handler Data Scope Valid
+    Authenticated Principal
+    AND Existing RBAC Permission
+    AND ExecutionPolicy Allows Capability/Action
+    AND Resource Grant Allows Resource/Action (when enabled for this resource)
+    AND Assistant Profile / Agent Config Allows Tool
+    AND Handler Data Scope Is Valid
+    AND Runtime Constraints Allow Execution
 ```
 
 说明：
 
-- Profile 决定助手可以展示和选择哪些能力。
-- RBAC 决定用户具备哪些基础权限。
-- ExecutionPolicy 决定是否允许执行当前 Tool 操作。
-- Handler 决定用户能查询哪些具体数据。
-- Skill 依赖声明不参与最终授权判断。
-
-Skill 不能授予权限，也不能因为没有绑定 Skill 就拒绝一个本来合法的 Tool 请求。
+- Profile / Agent Config 是助手能力白名单，只能缩小用户可用能力，不能授予权限。
+- RBAC 与 ExecutionPolicy 继续承担现有职责。
+- Resource Grant 是统一授权架构中的可选 L2，不等于新建通用 ABAC 引擎；只有完成映射、Shadow 验证和安全评审后才启用。
+- Handler 使用可信上下文执行数据范围过滤；模型参数只能进一步缩小范围，不能覆盖服务端范围。
+- Skill 依赖只作为候选能力/指令元数据，不参与最终授权判断，也不授予权限。
 
 ---
 
@@ -167,6 +167,11 @@ Skill 不能授予权限，也不能因为没有绑定 Skill 就拒绝一个本�
 - Tool Gateway 从服务端上下文获取身份。
 - business/workspace 必须由可信上下文确定。
 - Execution Context 不作为长期授权凭据。
+- `user_id`、角色、权限、business/workspace 范围只能由服务端认证和上下文解析产生。
+- Agent、Worker、Runtime Provider 和 LLM 不得自行构造或扩大 Principal。
+- 会话授权基线在用户首次提交消息时按需建立；每次 Run 使用独立、可持久化的有效授权快照。
+- Context ID 只是服务端关联标识，不是 bearer token；每次执行仍需校验调用者身份、绑定关系和权限版本。
+
 
 ---
 
@@ -182,17 +187,15 @@ Skill 不能授予权限，也不能因为没有绑定 Skill 就拒绝一个本�
 
 Profile 不等于 IAM Role。
 
-当前 IAM 只有 admin、operator、viewer 三个固定角色。
+当前 IAM 只有 admin、operator、viewer 三个固定角色。首期服务端映射规则如下：
 
-Profile 映射必须结合现有角色、权限点和 business/workspace 上下文。
+| Profile | 角色/权限准入 | 数据范围 |
+|---|---|---|
+| customer-service | operator/viewer/admin 且同时具有 `ticket.read`、`conversation.read` | 当前 business/workspace；Tool 仍逐项授权 |
+| platform-ops | 具有 `observability.read` | 仅平台运行观测数据，不自动获得业务数据权限 |
+| platform-admin | admin；管理 API 还需检查 `agent.manage`、`tool.manage` 等权限点 | 首期聊天仍只读，不因 admin Profile 开放写操作 |
 
-不能简单写死：
-
-```text
-operator = customer-service
-```
-
-应通过服务端解析规则确定。
+一个用户可以满足多个 Profile；Capabilities API 返回当前上下文实际可用集合。不得仅根据角色名称在前端推断 Profile。
 
 ## 5.2 Profile 配置方式
 
@@ -242,15 +245,15 @@ profile:
 
 # 6. 登录和能力发现
 
-## 6.1 不将权限查询绑定登录主流程
+## 6.1 登录和打开助手页面不创建授权上下文
 
-原方案采用登录时预加载完整权限上下文。
+登录流程和打开助手页面均不创建 Session Authorization Baseline 或 Per-Run Authorization Snapshot，也不预加载完整授权上下文。
 
-考虑到当前没有成熟的助手能力发现端点，建议改为：
+能力发现 API 可以在助手页面打开时进行轻量、无副作用的查询，用于展示当前用户可用的 Profile、欢迎语和能力入口；该查询结果只是 UI 提示，不是授权凭证，也不能被 Run 或 Tool Gateway 直接信任。
 
-**登录完成后异步初始化 + 按需能力发现 + 短 TTL 缓存。**
+**只有用户提交第一条消息时，AI Gateway 才创建会话授权基线；每次新 Run 再创建或刷新 Per-Run Effective Authorization Snapshot。**
 
-助手初始化失败不影响用户登录。
+助手能力发现失败不影响用户登录和工作台。
 
 ## 6.2 Capabilities API
 
@@ -294,7 +297,9 @@ profile:
 }
 ```
 
-上述字段是建议契约，不是已存在 API。
+上述字段是建议契约，不是已存在 API。响应不得返回可被当作授权凭证的 Context ID、可伪造的角色声明或可直接执行的策略结果。
+
+该接口的职责是能力预览和 UI 渲染，不创建 Authorization Context。首次消息提交时由服务端创建 Context；每次 Tool 调用仍在真实执行边界重新鉴权。
 
 ## 6.3 缓存机制
 
@@ -311,18 +316,18 @@ profile:
 
 # 7. ExecutionPolicy 与 Tool 授权
 
-## 7.1 现有 Policy 复用
+## 7.1 分层授权与现有 Policy 复用
 
-使用：
+继续使用：
 
 - `ExecutionPolicy`
 - `PolicyProvider`
+- 现有 IAM / RBAC 权限点
+- Capability Handler 的 `scope_predicate`
 
-不新建独立 Policy Engine。
+统一资源授权架构可能为明确需要资源级授权的 Tool 增加 L2 Resource Grant。该能力必须由平台 Authorization 模块统一提供，不允许 Assistant 专项自行实现另一套 evaluator。初期先完成权限点映射和 Shadow Mode，再按统一授权架构的质量门禁启用。
 
-当前 ExecutionPolicy 是固定角色到操作的授权矩阵，不应将其描述成已经支持通用 ABAC。
-
-未来如需扩展，可以通过 PolicyProvider 增加策略能力，但应单独进行架构评审。
+当前 ExecutionPolicy 是固定角色到操作的授权矩阵，不应将其描述成已经支持通用 ABAC。不得引入通用 ABAC DSL、策略脚本或第二套 IAM。
 
 ## 7.2 Tool 执行流程
 
@@ -331,15 +336,20 @@ sequenceDiagram
     participant A as Agent
     participant P as PlatformTools
     participant POL as ExecutionPolicy
+    participant RG as Resource Grant (when enabled)
     participant H as ToolExecutionHarness
     participant T as ToolGateway
     participant C as Capability Handler
     participant DB as Database
 
     A->>P: Tool Request
-    P->>POL: Evaluate Tool Permission
+    P->>POL: Evaluate capability/action
     POL-->>P: Allow / Deny
-    alt Allow
+    opt Resource grant enabled for this Tool
+        P->>RG: Check principal + resource + action
+        RG-->>P: Allow / Deny
+    end
+    alt All applicable checks allow
         P->>H: Execute
         H->>T: Validated Request
         T->>C: Invoke Handler
@@ -365,12 +375,14 @@ sequenceDiagram
 
 整改要求：
 
-1. 关闭或显式禁用绕过策略和审计的路径。
-2. 所有执行入口统一经过 PlatformTools。
-3. 执行前完成 ExecutionPolicy 判断。
-4. 执行后写入 Tool Ledger。
-5. 增加契约测试。
-6. 验证无法通过兼容入口绕过授权。
+1. 关闭或显式禁用绕过策略、确认和审计的路径。
+2. 所有执行入口统一经过 PlatformTools / ToolExecutionHarness 的受控执行边界。
+3. 从已认证请求建立可信 Principal，并将其持久化、传播到 Conversation、Run、Worker、ToolExecutionContext 和 PolicyContext。
+4. 执行前完成现有 ExecutionPolicy 判断；适用时再执行 L2 Resource Grant 判断。
+5. Handler 从可信上下文解析 business/workspace scope，不能信任模型或客户端传入的范围。
+6. 执行后写入 Tool Ledger；拒绝决策也应按审计策略留痕。
+7. 增加覆盖所有可达执行入口的契约测试。
+8. 验证无法通过兼容入口、Worker 或 Runtime Provider 绕过授权。
 
 这是助手项目之外的独立安全整改，不应等到助手上线时才处理。
 
@@ -380,9 +392,9 @@ sequenceDiagram
 
 ## 8.1 设计原则
 
-Policy 负责粗粒度 Allow/Deny 和必要的范围提示。
+L1 ExecutionPolicy 负责现有能力/操作级 Allow/Deny；适用时 L2 Resource Grant 负责精确资源级 Allow/Deny。二者均不替代 L3 数据范围控制。
 
-具体数据过滤由业务 Capability Handler 完成。
+具体数据过滤由业务 Capability Handler 完成。Handler 必须使用从服务端可信上下文解析的 business/workspace/user 范围。
 
 不允许只在 Prompt 中告诉 LLM：
 
@@ -647,10 +659,23 @@ Write Execution Ledger
 
 ---
 
-# 16. 实施路线
+# 16. 二次 Review 的范围与依赖决策
+
+- 首期只开放只读客服与平台运行观测 Tool；Profile 仅为客服员工、平台运维、平台管理员。
+- 当前有效数据范围仅为本人、当前 business、当前 workspace；tenant 表示部署，不代表用户可切换的业务租户。
+- 首期以 Agent Config / Tool Snapshot 为能力来源。Skill Library 运行时加载未接通，Skill 依赖仅作推荐元数据，不参与最终授权。
+- 当前 Approval 状态机没有与 Tool Call / Run 的挂起和恢复门控集成；所有写操作及审批作为独立 P2 工程。
+- B-04 legacy Tool 绕过路径属于助手项目之外的 P0 安全修复；未关闭并通过契约测试前不得开放助手 Tool。
+- 资源级授权统一复用 Authorization Architecture 的 `resource_grants` 契约；不建设第二套授权表或通用 ABAC。
+- 管理审计写入 `audit_records`；Tool 执行事实写入 `tool_calls`；模型网关调用事实写入 `gateway_calls`。统一关联 conversation/run/trace ID，不合并成重复账本。
+
+# 17. 实施路线
 
 ## Phase 0：现有能力核验与安全整改（P0）
 
+- 盘点并关闭所有 Tool 执行绕过路径，增加统一执行入口契约测试。
+- 将真实 Principal 从认证入口传播并持久化到 Conversation、Run、Worker 和 ToolExecutionContext。
+- 定义 Session Authorization Baseline 与 Per-Run Effective Authorization Snapshot 的绑定和失效规则。
 - 核验 IAM 和 36 个权限点。
 - 核验三种现有角色。
 - 核验 business/workspace 上下文。
@@ -665,10 +690,11 @@ Write Execution Ledger
 
 ## Phase 1：只读权限闭环（P1）
 
-- 实现能力发现接口。
-- 实现 Profile Resolver。
-- 复用 Agent Config。
-- 实现 Tool 粗粒度授权。
+- 实现无副作用的能力发现接口和 Profile Resolver。
+- 复用 Agent Config 发布快照。
+- 映射现有 RBAC 权限点与 Tool resource/action。
+- 对明确需要资源级授权的 Tool 接入统一 L2 Resource Grant；先 Shadow，再按质量门禁 Enforce。
+- 继续由 ExecutionPolicy 执行现有能力/操作级判断。
 - 实现 Handler 数据范围过滤。
 - 实现 Tool 输出治理。
 - 实现基础审计和拒绝记录。
@@ -701,11 +727,15 @@ Write Execution Ledger
 
 ---
 
-# 17. 验收标准
+# 18. 验收标准
 
 - [ ] 复用现有 IAM/RBAC。
-- [ ] 不新建独立 ABAC Policy Engine。
+- [ ] 不新建独立 ABAC Policy Engine 或第二套 IAM。
 - [ ] 不把 Profile 当作 IAM Role。
+- [ ] Principal 从认证入口可信传播到 Run、Worker 和 Tool 执行上下文。
+- [ ] 登录/打开助手页面不创建 Authorization Context；首次消息创建会话基线。
+- [ ] Context ID 不作为 bearer credential；每个 Run/Tool 执行均重新校验。
+- [ ] Resource Grant（如启用）只由平台统一 Authorization 模块提供。
 - [ ] 实现 Capabilities API。
 - [ ] 首期只开放客服、平台运维和管理员三个 Profile。
 - [ ] 首期仅开放只读 Tool。
@@ -722,8 +752,10 @@ Write Execution Ledger
 
 ---
 
-# 18. 相关架构文档
+# 19. 相关架构文档
 
-- [总体产品与架构设计](./nexusdesk-ai-assistant.md)
-- [平台智能观测专项](./platform-observability.md)
+- [总体产品与架构设计 V2](./nexusdesk-ai-assistant-v2.md)
+- [平台智能观测专项 V2](./platform-observability-v2.md)
+- [统一授权架构](../authorization/authorization-architecture.md)
+- [统一授权架构英文摘要](../authorization/authorization-architecture.en.md)
 - [Agent Execution Platform v2](../agent-execution-platform-v2.md)
