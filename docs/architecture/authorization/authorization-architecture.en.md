@@ -1,4 +1,4 @@
-# NexusDesk Authorization Architecture — English Summary
+# NexusDesk Authorization Architecture — Quick Reference
 
 | Item | Value |
 |---|---|
@@ -6,7 +6,7 @@
 | Version | 2.0 |
 | Re-review | 2026-12-04 |
 | Status | Approved target architecture; implementation remains phase-gated |
-| Full design | [Chinese full baseline](./authorization-architecture.md) |
+| Authoritative design | [Full architecture baseline](./authorization-architecture.md) |
 | Review record | [Authorization Architecture Review](./authorization-architecture-review.md) |
 
 ## 1. Purpose and decision
@@ -32,7 +32,7 @@ Phase 1 must not invent its own schema. Use one focused `resource_grants` table:
 | `id` | Immutable UUID |
 | `tenant_id` | Deployment/tenant boundary |
 | `subject_type`, `subject_id` | `ROLE` or `USER`; existing role key or immutable user ID |
-| `resource_type`, `resource_id` | Exact resource namespace and immutable ID |
+| `resource_type`, `resource_id` | Resource namespace and stable, business-readable key; internal UUID remains a separate registry reference |
 | `action` | Narrow action such as `INVOKE` |
 | `effect` | `ALLOW` or `DENY`; DENY takes precedence |
 | `status` | `ACTIVE`, `REVOKED`, `EXPIRED`, `DISABLED` |
@@ -47,15 +47,27 @@ Grant administration writes to the existing `audit_records`. Execution decisions
 
 ## 3. Canonical Tool resource IDs
 
-The Tool Registry's registered name is the canonical stable key. A Tool resource ID is formed by prefixing that name with `tool:`:
+Use stable, business-readable Tool keys such as `tool:customer.ticket.lookup` and
+`tool:knowledge.search`. The `resource_type` and `resource_id` are stored separately.
+Resolve the complete key through an explicit exact mapping to the Tool Registry; do not
+split or transform strings to infer the Registry UUID. Keep the UUID as a separate
+internal reference for joins and integrity checks. Key changes require an audited
+authorization migration.
 
-- Current built-in Registry name: `ticket_lookup` → `tool:ticket_lookup`
-- Current built-in Registry name: `knowledge_search` → `tool:knowledge_search`
-- Dotted registered-name example from the review: `customer.ticket.query` → `tool:customer.ticket.query`
+Phase 1 grants cover reviewed query-only Tools for business data, knowledge search
+invocation, platform runtime data, and implemented alert queries. They do not grant
+write, execution, approval, or document-level content access. A knowledge search Tool
+grant authorizes invoking that Tool only; it does not constitute document ACL.
 
-The evaluator removes the type prefix and resolves the remaining name through the Tool Registry. Do not translate dots to hyphens, create a parallel identifier, or silently alias renamed Tools. Every active Tool grant must pass a contract test proving that its ID resolves to an active Registry entry.
+## 4. Shadow rollout
 
-## 4. Principal and execution boundary
+Use one representative internal usage cycle (target: five business days). If volume is
+low, exercise agreed scenarios and record the limitation. Any unexplained new allow,
+principal/scope mix-up, or execution bypass blocks enforcement. Explainable extra denies
+may be fixed or explicitly accepted by the authorization owner. Verify rollback to
+`off` before enabling enforcement for the reviewed slice.
+
+## 5. Principal and execution boundary
 
 The authenticated Principal must be durably propagated through:
 
@@ -67,7 +79,7 @@ ReAct, Codex CLI, App-Server, and future Runtime Providers do not make authoriza
 
 All Tool execution paths must pass through policy, confirmation requirements, and the execution ledger. The legacy direct Tool Gateway path is an independent P0 security defect and must be closed before the assistant Tool slice is enabled.
 
-## 5. Data scope and Knowledge ownership
+## 6. Data scope and Knowledge ownership
 
 The current tenant is a deployment boundary. The initial supported data scopes are the authenticated user, current business, and current workspace. Do not assume organization/department models, cross-tenant switching, or database RLS.
 
@@ -75,7 +87,7 @@ Handlers must derive scope from trusted server-side context. Model-generated fil
 
 Knowledge Center owns document ACL storage, inheritance, retrieval filtering, and revocation. The Authorization module provides the shared decision contract and delegates to Knowledge. Collection is not currently a first-class Knowledge entity: no Collection grants may be created until the Knowledge owner decides whether it maps to a folder, Knowledge Base, or a future entity. This open mapping does not block Tool-only authorization.
 
-## 6. Authorization Context lifecycle
+## 7. Authorization Context lifecycle
 
 Do not create an Authorization Context at login or when opening the Assistant UI.
 
@@ -86,7 +98,7 @@ Do not create an Authorization Context at login or when opening the Assistant UI
 
 A Context ID is a correlation reference, not a bearer token. Missing, expired, or mismatched context fails closed.
 
-## 7. Rollout and implementation gates
+## 8. Rollout and implementation gates
 
 Use `off → shadow → enforce`:
 
@@ -94,17 +106,17 @@ Use `off → shadow → enforce`:
 2. Deploy in `off` mode and verify schema and audit behavior.
 3. Populate only reviewed read-only Tool grants.
 4. Run shadow decisions and investigate every unexplained mismatch.
-5. Enable enforcement only after Phase 0 bypass closure, Principal propagation, Tool ID mapping, negative tests, and rollback verification.
+5. Enable enforcement only after Phase 0 bypass closure, Principal propagation, Tool key mapping, negative cases, and rollback verification. For the initial internal rollout, use one representative usage cycle (target five business days); if volume is low, exercise agreed scenarios and record the limitation. Any unexplained new allow, principal/scope mix-up, or bypass blocks enforcement.
 
 Rollback disables grant enforcement and retains grant/audit data. Never restore an insecure legacy execution path.
 
-## 8. Architecture decisions
+## 9. Architecture decisions
 
 - **ADR-021:** add thin exact-resource grants without replacing ExecutionPolicy. This supersedes only the broad reading of AI Assistant review D4 that would prohibit all resource-level grants; D4 still prohibits generic ABAC.
 - **ADR-022:** defer ORGANIZATION and DEPARTMENT subjects until identity and membership models exist.
 - **ADR-023:** Knowledge Center owns Document ACL.
 
-## 9. Related documents
+## 10. Related documents
 
 - [AI Assistant overall architecture](../ai-assistant/nexusdesk-ai-assistant-v2.en.md)
 - [AI Assistant permission and capability](../ai-assistant/assistant-permission-and-capability-v2.en.md)

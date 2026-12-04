@@ -6,7 +6,7 @@
 | Original review | 2026-12-03 (V1.0) |
 | Re-review date | 2026-12-04 |
 | Latest reviewed commit | `b7f8c62` |
-| Status | Re-reviewed after alignment commits — design approved; residual documentation/profile-scope items |
+| Status | Re-reviewed after alignment commits — design approved; implementation readiness reviewed 2026-12-04 |
 | Review scope | Architecture soundness, current-state feasibility, security, migration, documentation consistency |
 | Related documents | [AI Assistant architecture](../ai-assistant/nexusdesk-ai-assistant-v2.md), [AI Assistant permission and capability](../ai-assistant/assistant-permission-and-capability-v2.md), [AI Assistant architecture review](../ai-assistant/ai-assistant-architecture-review.md), [Agent Execution Platform v2](../agent-execution-platform-v2.md) |
 | Related code | `backend/src/agent_platform/core_platform/{identity,policy_harness,tool_gateway,platform_services}`, `backend/src/agent_platform/business_capabilities/{knowledge,agent_config}`, `backend/migrations/versions` |
@@ -55,52 +55,56 @@ Twelve commits after `7fef30e` add the minimal grant schema, canonical Tool ID m
 | AUTH-06 | Open (explicit) | Collection mapping remains an explicit open decision; it does not block the Tool-only slice |
 | AUTH-16 | Resolved | D4 note added to the AI Assistant review |
 | AUTH-17 | Resolved | `resource_grants` schema, indexes, migration, and rollback added in §6.2 |
-| AUTH-18 | Resolved | Tool ID mapping `tool:{registered_tool_name}` added in §5.1.1 |
+| AUTH-18 | Superseded by owner decision | §5.1.1 now defines reviewed business-readable Tool keys mapped explicitly to Registry entries |
 | AUTH-19 | Partially resolved | English summaries added; the language model and labels are still inconsistent (AUTH-22/24) |
 | AUTH-20 | Resolved | Review baseline path replaced with a relative link |
 | AUTH-21 | Resolved | Overview wording now separates authorization and policy_harness |
 
 ### Remaining findings after the latest commits
 
-#### AUTH-22 — English authorization baseline is mislabeled as Chinese
+> **Disposition update (2026-12-04):** The architecture owner approved the target baseline. All authenticated roles, including `viewer`, are intended to qualify for the documented Profiles when their permission checks pass. Tool authorization keys use stable, business-readable keys mapped explicitly to Registry entries; the Registry UUID is retained separately for internal joins. Phase 1 is limited to reviewed query-only Tools for business data, knowledge search invocation, platform runtime data, and implemented alert queries. It excludes every write, execution, approval, and document-level content permission. Shadow cutover uses one representative internal usage cycle (target five business days); low-volume runs may use agreed scenarios with the limitation recorded. Any unexplained new allow, principal/scope mix-up, or bypass blocks enforcement.
 
-**Evidence:** The full `authorization-architecture.md` is English (no Chinese text), but `authorization-architecture.en.md:8` says "Full design: Chinese full baseline", and `overview.en.md` lists the full file as "Chinese full baseline". English documents such as `nexusdesk-ai-assistant-v2.en.md` and `agent-execution-platform-v2.en.md` also link to the `.en.md` summary instead of the full English baseline.
+AUTH-22 navigation is corrected in the quick reference. AUTH-24 is partially resolved there; repository-wide language policy remains open. AUTH-23 is resolved by the owner approval and updated main baseline status. AUTH-25 is resolved by explicit Profile eligibility confirmation. AUTH-26 is resolved for the Tool-only first phase by the stable business-key mapping contract; non-Tool resource IDs remain owned by their modules. Collection mapping remains deferred and does not block this scope.
 
-**Impact:** Readers are told a Chinese full baseline exists when it does not. The English summary is redundant and can drift from the authoritative full document. Navigation is misleading.
+#### AUTH-22 — English authorization baseline is mislabeled as Chinese (resolved)
 
-**Recommendation:** Treat the full `authorization-architecture.md` as the English authoritative baseline. Point English links directly to it, and either remove `authorization-architecture.en.md` or retitle it as a quick reference (not a translation) and correct every "Chinese full baseline" label. If a Chinese full version is intended, create it explicitly and update the labels.
+**Historical evidence:** The full `authorization-architecture.md` is English. The former `.en.md` page incorrectly labeled it as a Chinese full baseline; the page is now titled Quick Reference and links to the authoritative full design. Architecture-wide navigation references may still need cleanup.
 
-#### AUTH-23 — Baseline status is inconsistent
+**Impact:** Before correction, readers could be misdirected and treat a summary as the authoritative design.
 
-**Evidence:** `authorization-architecture.md:5` says "Proposed target architecture"; `authorization-architecture.en.md:5` says "Approved target architecture"; ADR-021 says "Approved as the target architecture by the 2026-12-04 re-review"; this review records approval.
+**Resolution:** The full `authorization-architecture.md` is the English authoritative baseline; the `.en.md` page is explicitly a quick reference.
 
-**Impact:** Readers cannot tell whether the architecture is approved or still proposed. Implementation gates may be interpreted differently.
+#### AUTH-23 — Baseline status is inconsistent (resolved by owner)
 
-**Recommendation:** Choose one status. If the architecture owner has approved the target, update the full baseline header to "Approved target architecture; implementation gated by Phase 0" and align ADR-021. If approval is still pending, revert the "Approved" wording in the summary, ADR, and review.
+**Historical evidence:** Before owner confirmation, the full baseline said "Proposed target architecture" while the quick reference and ADR/review said "Approved".
 
-#### AUTH-24 — English-summary policy conflicts with AGENTS.md
+**Impact:** Readers could not tell whether the architecture was approved or still proposed.
+
+**Resolution:** The architecture owner approved the target baseline. The authoritative full baseline and quick reference now agree that implementation remains gated by Phase 0.
+
+#### AUTH-24 — English-summary policy conflicts with AGENTS.md (partially resolved)
 
 **Evidence:** `overview.en.md` declares that "English summaries are the required English documentation entry points" and Chinese files are the synchronized working versions. `AGENTS.md` requires English for `docs/` and says Chinese versions are optional but must be synchronized when maintained.
 
-**Impact:** The repository now has two different documentation-language policies. The English files are summaries, not full equivalents of the Chinese documents.
+**Impact:** The repository retains two different documentation-language policies; the quick reference is not a full equivalent of the authoritative design.
 
-**Recommendation:** Update `AGENTS.md` to record the summary-based policy if that is the intended standard, or make the English files full equivalents. In either case, state that summaries are not authoritative and must be reviewed and synced with the full documents.
+**Resolution:** The authorization `.en.md` page is now labeled as a quick reference and links to the authoritative full design. Repository-wide language policy remains outside this change and should be resolved separately.
 
-#### AUTH-25 — Profile eligibility is broader than the Profile names imply
+#### AUTH-25 — Profile eligibility is broader than the Profile names imply (resolved by owner)
 
-**Evidence:** The new Profile mapping in `assistant-permission-and-capability-v2.md` requires `ticket.read` + `conversation.read` for customer-service and `observability.read` for platform-ops. `permissions.py:67-73` grants all three of these permissions to the `viewer` role as well as operator/admin. As a result, all three roles qualify for customer-service and platform-ops.
+**Evidence:** The Profile mapping requires `ticket.read` + `conversation.read` for customer-service and `observability.read` for platform-ops. `permissions.py:67-73` grants these permissions to viewer as well as operator/admin.
 
-**Impact:** A viewer can use the customer-service and platform-operations Profiles. If the product intent is that these Profiles are limited to specific staff, the current permission model does not enforce it.
+**Impact:** Viewer qualifies for both Profiles, which is broader than their names may suggest but has now been confirmed as intended.
 
-**Recommendation:** Confirm the intended eligibility. If all authenticated roles should use these Profiles, document that explicitly. If not, add dedicated Profile permissions or a role gate; do not rely on Profile names for least privilege.
+**Resolution:** The architecture owner confirmed that all authenticated roles, including viewer, may qualify when documented permission checks pass.
 
-#### AUTH-26 — Resource ID grammar still has two shapes
+#### AUTH-26 — Resource ID grammar still has two shapes (resolved for Phase 1 Tools)
 
-**Evidence:** `authorization-architecture.md` §5.1 says to use one grammar, `{type}:{namespace}:{name}`, while §5.1.1 defines Tool IDs as `tool:{registered_tool_name}` (for example, `tool:customer.ticket.query`). Knowledge and document examples use hyphenated names that do not match current UUID-based Knowledge IDs.
+**Evidence:** The former §5.1 grammar and §5.1.1 Tool mapping allowed implementers to infer different encodings. The owner requested business-readable IDs without relying on UUIDs as the only visible identifier.
 
-**Impact:** Implementers may treat the examples as a second canonical grammar. The Tool special case is correct, but the document should say so explicitly.
+**Impact:** Multiple encodings could create ambiguous lookup and migration behavior.
 
-**Recommendation:** State that Tools use the `tool:{registered_tool_name}` special case, while other resource types follow their owning module's stable ID. Mark the Knowledge/document examples as illustrative and add a real-ID mapping where possible.
+**Resolution:** Tools now use explicit readable business keys, e.g. `tool:customer.ticket.lookup`, stored with `resource_type` separately and mapped exactly to a Registry entry. Registry UUID remains an internal reference. Non-Tool resource identifiers remain owned by their modules.
 
 ### Remaining findings at 7fef30e (historical)
 
@@ -516,13 +520,13 @@ Documentation changes should be made in one coordinated commit or a small sequen
 - [ ] Policy-service failure fails closed and alerts.
 - [ ] Audit includes decision, reason, policy version, and matched policies.
 - [ ] Discovery is rate-limited and does not leak unauthorized resource existence.
-- [ ] Shadow mode has 100% decision parity before enforcement.
+- [ ] Shadow mode covers the reviewed Tool slice and representative positive/negative scenarios; no unexplained new allow, principal/scope mix-up, or bypass remains before enforcement.
 
-## 10. Conclusion (updated for V2.0)
+## 10. Conclusion (updated for owner-approved V2.0 scope)
 
-The authorization architecture is now a credible target design and is aligned with the existing platform's realistic sequencing. Its L0–L3 model, lazy context creation, Knowledge-owned document ACL, minimal `resource_grants` contract, and Phase 0 security prerequisites address the original review's core concerns. The latest commits also fix the Tool ID mapping, the D4 supersession note, the overview wording, and the broken review link.
+The authorization architecture is an approved target design aligned with the platform's sequencing. Its L0–L3 model, lazy context creation, Knowledge-owned document ACL, minimal `resource_grants` contract, and Phase 0 security prerequisites address the original review's core concerns. The owner-approved initial authorization scope is query-only and excludes writes, execution, approvals, and document-level content permissions.
 
-**Review decision:** approve V2.0 as the target architecture. Do not treat it as an implemented capability. Before declaring the baseline settled, resolve AUTH-22 (English baseline mislabeled as Chinese), AUTH-23 (inconsistent baseline status), and AUTH-24 (English-summary policy conflict), and clarify AUTH-26 (resource ID grammar). Confirm AUTH-25 (Profile eligibility) before enabling the customer-service and platform-ops Profiles. AUTH-06 (Collection mapping) remains open but does not block the Tool-only slice. Then execute Phase 0 and validate Phase 1 in shadow mode before enforcement.
+**Review decision:** V2.0 is approved as the target architecture, not an implemented capability. AUTH-23 and AUTH-25 are resolved by owner confirmation; AUTH-26 is resolved for the Tool-only phase. AUTH-22 navigation is corrected in the quick reference; AUTH-24 is partially resolved there, while the repository-wide language policy remains open. AUTH-06 Collection mapping remains deferred and does not block query-only Tool authorization. Execute Phase 0, then validate the approved read-only slice in shadow mode before enforcement.
 
 ## Appendix A — Key code evidence
 
@@ -544,8 +548,8 @@ The authorization architecture is now a credible target design and is aligned wi
 
 ### V2.0 document evidence
 
-- `docs/architecture/authorization/authorization-architecture.md:5` — full baseline status is still "Proposed target architecture".
-- `docs/architecture/authorization/authorization-architecture.en.md:5,8` — summary says "Approved target architecture" and labels the full English baseline as "Chinese full baseline".
+- `docs/architecture/authorization/authorization-architecture.md:5` — approved target baseline with Phase 0 implementation gate.
+- `docs/architecture/authorization/authorization-architecture.en.md:5,8` — quick reference status and authoritative link.
 - `docs/architecture/overview.en.md` — declares English summaries as the required English entry points and lists the authorization full document as a Chinese baseline.
 - `docs/architecture/authorization/authorization-architecture.md` §5.1.1, §6.2 — canonical Tool ID mapping and minimal `resource_grants` schema.
 - `backend/src/agent_platform/core_platform/platform_services/identity/permissions.py:67-73` — the `viewer` role includes `conversation.read`, `ticket.read`, and `observability.read`.

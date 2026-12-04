@@ -4,10 +4,10 @@
 |---|---|
 | Document type | Platform authorization architecture baseline |
 | Version | 2.0 |
-| Status | Proposed target architecture; implementation is gated by Phase 0 |
+| Status | Approved target architecture; implementation is gated by Phase 0 |
 | Review baseline | [Authorization Architecture Review](./authorization-architecture-review.md) |
 | Review date | 2026-12-04 |
-| Scope | Existing IAM/RBAC, Tool resource authorization, Knowledge document ACL, handler data scope, AI execution context |
+| Scope | Existing IAM/RBAC, query-only Tool resource authorization, Knowledge document ACL (later phase), handler data scope, AI execution context |
 | Related documents | [AI Assistant permission and capability](../ai-assistant/assistant-permission-and-capability-v2.md), [AI Assistant architecture](../ai-assistant/nexusdesk-ai-assistant-v2.md), [AI Assistant architecture review](../ai-assistant/ai-assistant-architecture-review.md), [Agent Execution Platform v2](../agent-execution-platform-v2.md) |
 
 > This document defines the target architecture and migration path. It does not claim that the described capabilities are already implemented. The current repository baseline must be re-verified before each implementation phase.
@@ -27,7 +27,7 @@ The target design therefore **does not introduce a general-purpose ABAC Policy E
 
 The layers are cumulative. A grant at one layer never bypasses another layer.
 
-The first implementation slice is deliberately narrow: propagate the real user principal to the run and Tool execution path, close legacy bypasses, map existing permission points to Tool resource grants, and run the new resource decision in shadow mode before enforcement.
+The first implementation slice is deliberately narrow: propagate the real user principal to the run and Tool execution path, close legacy bypasses, map existing permission points to reviewed query-only Tool resource grants, and run the new resource decision in shadow mode before enforcement. It excludes all write, execution, approval, and document-level content permissions.
 
 Document ACL, organization/department grants, Metric authorization, Skill authorization, and Application/Tab authorization are later capabilities. They must not be represented as available until their owning runtime and enforcement points exist.
 
@@ -91,7 +91,7 @@ Two existing configuration fields illustrate a general rule: a permission-like f
 |---|---|---|---|
 | L0 — Identity and RBAC | Resolve authenticated principal and existing permission points | Existing Identity / Access Control | User has `customer.ticket.read` |
 | L1 — Capability/action | Decide whether this execution may invoke a capability/action | Existing `ExecutionPolicy` / `PolicyProvider` | Current role may execute a read operation |
-| L2 — Resource grant | Decide whether this principal may access this particular resource | New thin Resource Authorization component inside the modular monolith | User/role has INVOKE grant on `tool:customer.ticket.query` |
+| L2 — Resource grant | Decide whether this principal may access this particular resource | New thin Resource Authorization component inside the modular monolith | User/role has INVOKE grant on `tool:customer.ticket.lookup` |
 | L3 — Data scope | Restrict which rows/fields the handler may return | Existing capability handler and repository | Only current business/workspace tickets |
 
 L2 is not a replacement for L1 or L3. The handler remains the final authority for business data scope. The resource evaluator must not become a generic policy language or duplicate handler-specific predicates.
@@ -165,43 +165,38 @@ Do not use broad wildcard resource grants in the initial implementation. Use exa
 
 ### 5.1 Stable resource IDs
 
-Resource IDs are immutable machine identifiers. Display names and localized labels are separate fields.
+Resource IDs are immutable, business-readable machine identifiers. Display names and localized labels are separate fields. Store `resource_type` separately from `resource_id`; do not parse authorization semantics by splitting IDs on punctuation. Each owning module defines a canonical key and resolves it to its internal primary key. Internal UUIDs may be stored as separate references, but are not the only human-facing authorization identifier.
 
-Use one grammar:
+For Tools, use a lowercase ASCII key with a fixed `tool:` type prefix and dot-separated namespace segments. Segments must match `[a-z0-9_-]+`; dots are separators only, and colon is reserved for the type prefix. Resolve the complete key through an exact registry mapping. Do not URL-decode, translate punctuation, split and reconstruct names, or guess an internal UUID.
 
-```text
-{type}:{namespace}:{name}
-```
-
-Examples:
+Example:
 
 ```text
-tool:customer.ticket.query
-knowledge:customer:service-faq
-document:customer:service-faq-refund-policy
-metric:customer:ticket-unresolved
+tool:customer.ticket.lookup
 ```
 
-The exact identifier should follow the owning module's existing stable ID where one exists. Do not encode mutable display names, database sequence values, or tenant IDs into IDs unless the owning module's contract requires it.
+This key remains stable across display-name changes. Renaming a registered Tool key is an authorization migration and must update grants explicitly. The serialized resource reference is the pair `(resource_type, resource_id)`; if one string is required at an API or log boundary, use structured fields rather than ad hoc delimiter parsing.
+
+For non-Tool resources, use a similarly stable, module-owned business key. Avoid repeating the type prefix inside `resource_id` unless an external serialized identifier requires it. UUIDs can remain internal references.
 
 ### 5.1.1 Tool resource ID mapping
 
-The Tool Registry's registered Tool name is the canonical stable key. Do not invent a second hyphenated identifier grammar. When a type prefix is needed, construct the Authorization resource ID as:
+The Authorization Tool key is a reviewed, stable business key mapped explicitly to a Tool Registry entry. It is not derived by transforming the Registry name. Keep the Registry UUID as an internal reference for joins and integrity checks. Initial mappings are:
 
 ```text
-tool:{registered_tool_name}
+tool:{business_namespace}.{resource_name}
 ```
 
 For example:
 
-| Existing Tool Registry name | Authorization resource ID | Runtime resolution |
+| Tool Registry name | Authorization resource ID | Scope |
 |---|---|---|
-| `ticket_lookup` (current built-in) | `tool:ticket_lookup` | Remove the `tool:` type prefix and resolve the remaining name through the Tool Registry |
-| `knowledge_search` (current built-in) | `tool:knowledge_search` | Same deterministic prefix mapping |
-| `customer.ticket.query` (namespaced registered-name example from the review) | `tool:customer.ticket.query` | Preserve the dotted registered name exactly; do not translate dots to hyphens |
-| `{existing.registered.tool.name}` | `tool:{existing.registered.tool.name}` | Same deterministic prefix mapping; never translate dots to hyphens or rename the registered Tool |
+| `ticket_lookup` | `tool:customer.ticket.lookup` | Read-only ticket lookup; business/workspace scope remains enforced by the handler |
+| `knowledge_search` | `tool:knowledge.search` | Search invocation only; grants no document-level permission |
+| `sample_operations_status` | `tool:platform.operations.status.read` | Include only after confirming active registration, read-only behavior, and scope |
+| registered alert query Tool, if present | `tool:platform.alert.read` | Include only if implemented and read-only; do not pre-create a grant for planned Tools |
 
-The mapping function must be centralized and reversible. A grant is invalid if its resource ID cannot resolve to an active Tool Registry entry. Add a contract test that iterates every active Tool grant, normalizes its ID, and asserts that the canonical Tool name resolves. Tool renames are authorization migrations: update grants and audit the change; do not silently alias or reinterpret old IDs.
+The mapping must be centralized and explicit. A grant is invalid if its resource key does not resolve to exactly one active Tool Registry entry or the stored Registry UUID does not match. Add a contract check for every active grant. Tool key changes are authorization migrations: update grants and audit the change; do not silently alias or reinterpret old IDs.
 
 Other resource types must use the owning module's existing immutable identifier where available. The examples in this document are illustrative; they do not authorize creation of parallel resource IDs.
 
@@ -248,7 +243,7 @@ The first implementation must use one focused table, `resource_grants`. This is 
 | `subject_type` | enum | Yes | `ROLE` or `USER` only in the initial phases |
 | `subject_id` | string | Yes | Existing role key or immutable user ID |
 | `resource_type` | string | Yes | Resource namespace, e.g. `TOOL` |
-| `resource_id` | string | Yes | Exact immutable resource ID; for Tools use `tool:{registered_tool_name}` |
+| `resource_id` | string | Yes | Exact immutable, business-readable resource key; for Tools use the reviewed `tool:<namespace>.<name>` key |
 | `action` | string | Yes | Narrow action such as `INVOKE` |
 | `effect` | enum | Yes | `ALLOW` or `DENY`; matching DENY takes precedence |
 | `status` | enum | Yes | `ACTIVE`, `REVOKED`, `EXPIRED`, or `DISABLED` |
@@ -321,13 +316,13 @@ Introduce a server-side configuration mode:
 
 The default is `off` until Phase 0 prerequisites are complete. Shadow mode must compare decisions against the existing path and record differences.
 
-Cutover criteria:
+Cutover criteria, scaled to the initial internal rollout:
 
-- Complete mapping for every permission point and relevant Tool.
-- 100% decision coverage for the intended Tool slice.
-- No unexplained allow/deny mismatches during the agreed observation period.
-- Negative tests pass for cross-user, cross-business/workspace, disabled resource, missing grant, revoked grant, and expired context.
-- A feature flag and rollback procedure are verified.
+- All Tools in the approved read-only slice have an explicit mapping; unreviewed Tools receive no grant.
+- Every mapped Tool is exercised by representative positive and negative cases, including cross-user, cross-business/workspace, disabled Tool, missing/revoked/expired grant, and expired context.
+- Run shadow mode for one representative internal usage cycle (target: five business days). If volume is low, use the agreed representative scenarios and record that limitation instead of waiting for an arbitrary traffic threshold.
+- Investigate and document observed mismatches. Any unexplained new allow, principal/scope mix-up, or bypass blocks enforcement. Explainable extra denies may be fixed or explicitly accepted by the authorization owner.
+- Verify the feature flag and rollback to `off` before enabling enforcement for the approved slice.
 
 Do not maintain two independent long-term policy sources. Existing RBAC/ExecutionPolicy remains authoritative for its current responsibilities; resource grants add only the missing resource-level dimension.
 
@@ -631,11 +626,11 @@ Every call must authenticate the service or user and validate context ownership.
 - Add `authorization.mode = off | shadow | enforce` with safe defaults.
 - Decide and document that organization/department authorization is out of scope until the identity model exists.
 
-**Exit criteria:** no reachable Tool execution bypass; cross-user and cross-business/workspace context spoofing tests pass; principal propagation is durable across worker restart.
+**Exit criteria:** no reachable Tool execution bypass; cross-user and cross-business/workspace context spoofing checks pass; principal propagation is durable across worker restart. The initial scope covers reviewed query-only read access to business data, knowledge search invocation, platform runtime data, and implemented alert queries; no write, execution, approval, or document-level content authorization is included.
 
-### Phase 1 — Tool read-only authorization
+### Phase 1 — Query-only Tool authorization
 
-- Implement the thin resource-grant evaluator for exact Tool IDs.
+- Implement the thin resource-grant evaluator for exact, business-readable Tool resource keys.
 - Support ROLE grants and exceptional USER grants only.
 - Intersect existing principal permissions with Tool `required_permissions`.
 - Keep ExecutionPolicy as the capability/action decision.
@@ -643,8 +638,9 @@ Every call must authenticate the service or user and validate context ownership.
 - Reuse existing ledgers or add one focused decision record.
 - Run shadow mode, compare decisions, then enable enforcement by feature flag.
 - Add read-only manifest verification and Tool Scope Contract Tests.
+- Grant only reviewed query-only Tools covering business data, knowledge search invocation, platform runtime data, and implemented alert queries. Exclude all write, execution, approval, and document-level content access.
 
-**Exit criteria:** complete permission mapping; no unexplained shadow mismatch during the agreed observation window; all negative tests pass; rollback flag verified.
+**Exit criteria:** reviewed query-only Tool mapping is complete; no unexplained shadow mismatch remains; the representative internal usage cycle and negative cases pass; rollback flag verified.
 
 ### Phase 2 — Knowledge ACL (USER/ROLE only)
 
