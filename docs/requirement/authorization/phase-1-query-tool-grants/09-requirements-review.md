@@ -1,7 +1,7 @@
 # Phase 1 — Requirements Review
 
-> Status: Review findings; implementation and tests not started. Phase 1 depends on Phase 0 acceptance.
-> Created: 2026-12-04
+> Status: Reviewed; implementation and tests not started. Phase 1 depends on Phase 0 acceptance. Residual pre-implementation gates are recorded in §8.
+> Created: 2026-12-04; Reviewed: 2026-12-04 by 馥影.
 > Basis: Phase 1 suite (01, 02, 03, 04, 05, 08) and [authorization architecture](../../../architecture/authorization/authorization-architecture.md), §§4–7, 10, 12, 14–15; source checkout `e2683e7`.
 > Scope: requirement quality and implementation readiness. No code was changed and no tests were executed.
 
@@ -152,13 +152,15 @@ P1 = blocks implementation freeze or makes an acceptance criterion unverifiable.
 
 ## 5. Re-review checklist
 
-- [ ] All six P1 findings have revised document locations and named verification cases.
-- [ ] The reviewed allowlist appendix exists with approver, conditions and negative fixture.
-- [ ] Immutable snapshot fields and live revalidation fields are explicitly separated.
-- [ ] Grant administration denial and `audit_records` assertions have AC/IT coverage.
-- [ ] Shadow mismatch taxonomy and rollback paths have AC/IT/A coverage.
-- [ ] Cross-tenant grant denial and decision-record fields have AC/IT coverage.
-- [ ] 03 and 08 Files columns name the modules actually created.
+- [ ] All six P1 findings have revised document locations and named verification cases — RV-02 approval evidence remains pending (§8).
+- [ ] The reviewed allowlist appendix exists with conditions and a negative fixture; approver, effective date and mapping evidence are still pending (§8).
+- [x] Immutable snapshot fields and live revalidation fields are explicitly separated.
+- [x] Grant administration denial and `audit_records` assertions have AC/IT coverage.
+- [x] Shadow mismatch taxonomy and rollback paths have AC/IT/A coverage.
+- [x] Cross-tenant grant denial and decision-record fields have AC/IT coverage.
+- [x] 03 and 08 Files columns name the modules actually created.
+- [ ] RV-08 built-in key format and version field are aligned between 03, 02 and the 08 appendix.
+- [ ] NEW-01 L3 glossary matches architecture §4.1.
 
 ## 6. Notes
 
@@ -168,4 +170,23 @@ P1 = blocks implementation freeze or makes an acceptance criterion unverifiable.
 
 ## 7. Revision follow-up
 
-The planning documents were revised on 2026-12-04 to address the findings above: concrete FR contracts and reason codes, executable UT/IT/CM/A cases, the exact-key allowlist appendix and non-read fixture, immutable/live state boundary and tenant revision contract, admin trust boundary/audit coverage, shadow mismatch taxonomy, rollback paths, isolation coverage, module paths, built-in identity and configurable test expiry were added to `01`–`05` and `08`. The allowlist still requires final mapping evidence, approver and effective-date entries before seeding; this is an explicit pre-implementation gate, not test evidence. This file remains the original review record; a formal re-review against the checklist is still required before implementation freeze.
+The planning documents were revised on 2026-12-04 to address the findings above: concrete FR contracts and reason codes, executable UT/IT/CM/A cases, the exact-key allowlist appendix and non-read fixture, immutable/live state boundary and tenant revision contract, admin trust boundary/audit coverage, shadow mismatch taxonomy, rollback paths, isolation coverage, module paths, built-in identity and configurable test expiry were added to `01`–`05` and `08`. The allowlist still requires final mapping evidence, approver and effective-date entries before seeding; this is an explicit pre-implementation gate, not test evidence. A formal re-review was completed on 2026-12-04; the disposition and residual gates are recorded in §8.
+
+## 8. Review disposition and sign-off
+
+| Item | Record |
+|---|---|
+| Reviewer | 馥影 |
+| Review date | 2026-12-04 |
+| Review outcome | Reviewed; not approved for implementation freeze until the residual gates below and the Phase 0 gates are closed. |
+| P1 closure | RV-01, RV-03, RV-04, RV-05 and RV-06 are closed. RV-02 is structurally closed but approval evidence is pending. |
+| P2 closure | RV-07, RV-09 and RV-10 are closed. RV-08 is partially closed pending key/version alignment; NEW-01 is open. |
+
+Residual gates before implementation freeze:
+
+1. RV-02 — complete `08-implementation-breakdown.md:26-34` with exact Registry UUID/module evidence, subject/effect/condition, approver and effective date, and create or name the versioned `allowlist.yaml`. Rows marked pending/excluded cannot seed.
+2. RV-08 — align the built-in canonical key `tool:<stable_module_id>.<invocation_name>` in `03-technical-design.md:26` and `08-implementation-breakdown.md:40` with the internal IDs at `08:28-29`; add a version field to the appendix because AC-1 requires `RESOURCE_VERSION_MISMATCH` coverage.
+3. NEW-01 — `02-requirements.md:18` defines L3 as the ledger/side-effect boundary. Architecture §4.1 defines L3 as data scope. Correct the glossary.
+4. Phase 0 residual gates in `../phase-0-identity-enforcement/09-requirements-review.md:§8` remain prerequisites.
+
+Signature: 馥影, 2026-12-04.

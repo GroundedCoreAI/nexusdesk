@@ -1,7 +1,7 @@
 # Phase 0 — Requirements Review
 
-> Status: Review findings; implementation and tests not started.
-> Created: 2026-12-04
+> Status: Reviewed; implementation and tests not started. Residual pre-implementation gates are recorded in §8.
+> Created: 2026-12-04; Reviewed: 2026-12-04 by 馥影.
 > Basis: Phase 0 suite (01, 02, 03, 04, 05, 08) and [authorization architecture](../../../architecture/authorization/authorization-architecture.md), §§4–7, 10, 12, 14–15; source checkout `e2683e7`.
 > Scope: requirement quality and implementation readiness. No code was changed and no tests were executed.
 
@@ -139,12 +139,14 @@ P1 = blocks implementation freeze or makes an acceptance criterion unverifiable.
 
 ## 5. Re-review checklist
 
-- [ ] All six P1 findings have a revised document location and a named verification case.
-- [ ] No FR/UT/IT/A row is a verbatim copy of another row's expected value.
-- [ ] Entry-point inventory artifact exists and is referenced by T3 and CM-03.
-- [ ] Mode decision table exists and AC-5/IT-05/A5 reference its rows.
-- [ ] C2 cites a migration rollback case, not only a flag rollback.
-- [ ] Cross-tenant/cross-workspace denial and decision-record fields have AC and IT coverage.
+- [ ] All six P1 findings have a revised document location and a named verification case — RV-03 evidence rows remain pending (§8).
+- [x] No FR/UT/IT/A row is a verbatim copy of another row's expected value.
+- [x] Entry-point inventory artifact exists and is referenced by T3 and CM-03; exact evidence is still pending (§8).
+- [x] Mode decision table exists and AC-5/IT-05/A5 reference its rows; L3 label correction remains open as NEW-01 (§8).
+- [x] C2 cites a migration rollback case, not only a flag rollback.
+- [x] Cross-tenant/cross-workspace denial and decision-record fields have AC and IT coverage.
+- [ ] RV-03 inventory rows carry exact module:function evidence, a named reviewer and a final disposition.
+- [ ] NEW-01 L3 glossary and mode-table layer labels match architecture §4.1.
 
 ## 6. Notes
 
@@ -153,4 +155,22 @@ P1 = blocks implementation freeze or makes an acceptance criterion unverifiable.
 
 ## 7. Revision follow-up
 
-The planning documents were revised on 2026-12-04 to address the findings above: concrete FR contracts and reason codes, executable UT/IT/CM/A cases, the entry-point inventory appendix and contract check, the mode/readiness matrix, migration rollback paths, isolation/decision-record coverage, ownership evidence precedence, scope clarification and glossary were added to `01`–`05` and `08`. This file remains the original review record; a formal re-review against the checklist is still required before implementation freeze.
+The planning documents were revised on 2026-12-04 to address the findings above: concrete FR contracts and reason codes, executable UT/IT/CM/A cases, the entry-point inventory appendix and contract check, the mode/readiness matrix, migration rollback paths, isolation/decision-record coverage, ownership evidence precedence, scope clarification and glossary were added to `01`–`05` and `08`. A formal re-review was completed on 2026-12-04; the disposition and residual gates are recorded in §8.
+
+## 8. Review disposition and sign-off
+
+| Item | Record |
+|---|---|
+| Reviewer | 馥影 |
+| Review date | 2026-12-04 |
+| Review outcome | Reviewed; not approved for implementation freeze until the residual gates below are closed. |
+| P1 closure | RV-01, RV-02, RV-04, RV-05 and RV-06 are closed. RV-03 is structurally closed but not evidenced. |
+| P2 closure | RV-07 is covered by P0-IT-01 rather than a new CM case; RV-08 is closed; RV-09 is open only for the L3 definition below. |
+
+Residual gates before implementation freeze:
+
+1. RV-03 — complete `08-implementation-breakdown.md:22-35` with exact `module:function` evidence, a named reviewer per row and a final routed/gated/disabled disposition; rerun the inventory contract check on the target SHA.
+2. NEW-01 — `02-requirements.md:18` defines L3 as the ledger/side-effect boundary. Architecture §4.1 defines L3 as data scope. Correct the glossary and the mode table at `02-requirements.md:78-83`, which currently omits L3.
+3. RV-09 residual — the configurable expiry change is closed; no owner approval of a production duration is required while tests use a controlled fixture.
+
+Signature: 馥影, 2026-12-04.
