@@ -448,7 +448,7 @@ async def test_document_queue_deduplication_pages_and_cancel(platform):
         await client.post(
             f"/api/v1/knowledge-bases/{base['id']}/uploads?filename=file.caj", content=b"not text"
         )
-    ).status_code == 503
+    ).status_code == 415
 
 
 @pytest.mark.asyncio

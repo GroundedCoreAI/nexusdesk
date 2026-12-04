@@ -15,15 +15,16 @@ async def test_document_embedding_counts_follow_successful_batches(platform):
 
     client, services, settings = platform
     _, _, profile = await setup(client, "embed")
-    kid = (await client.post("/api/v1/knowledge-bases", json={"name": "progress"})).json()["id"]
-    response = await client.put(
-        ROOT + f"/libraries/{kid}/settings",
+    response = await client.post(
+        "/api/v1/knowledge-bases",
         json={
-            "revision": 1,
-            "settings": {"mode": "vector", "embedding": {"id": profile["id"], "version": 1}},
+            "name": "progress",
+            "mode": "vector",
+            "embedding": {"id": profile["id"], "version": 1},
         },
     )
-    assert response.status_code == 200
+    assert response.status_code == 201, response.text
+    kid = response.json()["id"]
     upload = await client.post(
         ROOT + f"/uploads?filename=progress.md&kb={kid}", content=("知识内容。" * 5000).encode()
     )
@@ -62,8 +63,10 @@ async def test_document_embedding_counts_follow_successful_batches(platform):
     backend.request = milvus
     index.backend = backend
     try:
-        await client.post(ROOT + f"/libraries/{kid}/publish")
-        assert (await document())["embedded_chunk_count"] == 0
+        await w.run_next(settings.tenant_id)
+        assert (await document())["embedding_count_source"] == "draft"
+        response = await client.post(ROOT + f"/libraries/{kid}/publish")
+        assert response.status_code == 202, response.text
         await w.run_next(settings.tenant_id)
         doc = await document()
         assert doc["embedded_chunk_count"] == doc["chunk_count"] > 16
@@ -76,8 +79,9 @@ async def test_document_embedding_counts_follow_successful_batches(platform):
         await client.post(ROOT + f"/libraries/{kid}/documents", json={"document_id": did})
         assert (await document())["embedded_chunk_count"] == 0
         batches, fail = 0, True
-        await client.post(ROOT + f"/libraries/{kid}/publish")
         await w.run_next(settings.tenant_id)
+        tasks = (await client.get(ROOT + "/tasks")).json()
+        assert any(task["error_code"] == "test_upsert_failed" for task in tasks), tasks
         doc = await document()
         assert doc["embedded_chunk_count"] == 0
         assert doc["published_version"] == 1
