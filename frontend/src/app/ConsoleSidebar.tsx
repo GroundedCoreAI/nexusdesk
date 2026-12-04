@@ -219,8 +219,8 @@ export function getConsoleSections({ role, space, extensionGroups, labelFor }:
           label: t('AI 员工'),
           icon: <RobotOutlined />,
           children: [
+            leaf('employee-teams', <TeamOutlined />),
             leaf('agents', <RobotOutlined />),
-            planned('employee-teams', <TeamOutlined />, t('员工团队')),
           ],
         },
         {
