@@ -161,6 +161,11 @@ class ToolGateway:
         return [tool.model_schema() for tool in self.specs.values()]
 
     async def execute(self, name: str, arguments: dict):
+        # Phase 0 has no reviewed HTTP resource with an enforced handler scope.
+        return {"ok": False, "error": "ENTRYPOINT_UNGATED"}
+
+    async def _send(self, name: str, arguments: dict):
+        """Transport implementation, retained for isolated transport verification."""
         tool = self.specs.get(name)
         if tool is None:
             return {"ok": False, "error": "tool_not_allowed"}

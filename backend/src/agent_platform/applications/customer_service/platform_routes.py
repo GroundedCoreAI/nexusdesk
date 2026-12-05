@@ -15,6 +15,12 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 
+from agent_platform.applications.customer_service.authorization import (
+    runtime_identity,
+    verify_conversation_access,
+    verify_handoff_access,
+    verify_runtime_owner,
+)
 from agent_platform.applications.security_audit import (
     CATEGORY_AGENT_SCOPE_NOT_FOUND,
     record_request_rejection,
@@ -705,6 +711,7 @@ async def enable_staff(
 async def conversation_transition(
     cid: UUID, body: ConversationTransition, request: Request, user: Operator
 ):
+    await verify_conversation_access(request, user, cid)
     return await business(request).conversations.transition(
         user.tenant,
         user.actor,
@@ -1005,6 +1012,7 @@ async def agent_conversations(
         page,
         page_size,
         scope=request.state.business_scope,
+        run_identity=runtime_identity(request, user),
     )
 
 
@@ -1247,11 +1255,13 @@ async def conversations(
         agent_id=str(agent_id) if agent_id else None,
         status=status,
         scope=request.state.business_scope,
+        run_identity=runtime_identity(request, user),
     )
 
 
 @router.post("/conversations", status_code=201)
 async def create_conversation(body: ConversationInput, request: Request, user: Operator):
+    identity = runtime_identity(request, user)
     return await business(request).conversations.create(
         user.tenant,
         user.actor,
@@ -1259,6 +1269,7 @@ async def create_conversation(body: ConversationInput, request: Request, user: O
         body.agent_id,
         source=body.source,
         scope=request.state.business_scope,
+        authorization_owner_id=identity.principal_id if identity else None,
     )
 
 
@@ -1266,8 +1277,13 @@ async def create_conversation(body: ConversationInput, request: Request, user: O
 async def conversation(
     cid: UUID, request: Request, user: Reader, after: Annotated[int, Query(ge=0)] = 0
 ):
+    await verify_conversation_access(request, user, cid)
     return await business(request).conversations.detail(
-        user.tenant, cid, after, scope=request.state.business_scope
+        user.tenant,
+        cid,
+        after,
+        scope=request.state.business_scope,
+        run_identity=runtime_identity(request, user),
     )
 
 
@@ -1279,8 +1295,14 @@ async def conversation_history(
     before: int | None = Query(default=None, ge=1),
     limit: int = Query(default=50, ge=1, le=200),
 ):
+    await verify_conversation_access(request, user, cid)
     return await business(request).conversations.history(
-        user.tenant, cid, before, limit, scope=request.state.business_scope
+        user.tenant,
+        cid,
+        before,
+        limit,
+        scope=request.state.business_scope,
+        run_identity=runtime_identity(request, user),
     )
 
 
@@ -1292,6 +1314,7 @@ async def routing_decisions(
     before: Annotated[str | None, Query(min_length=1)] = None,
     limit: Annotated[int, Query(ge=1, le=200)] = 50,
 ):
+    await verify_conversation_access(request, user, cid)
     return await business(request).customer.list_routing_decisions(
         user.tenant,
         cid,
@@ -1339,12 +1362,14 @@ async def routing_summary(
 
 @router.post("/conversations/{cid}/messages", status_code=202)
 async def message(cid: UUID, body: MessageInput, request: Request, user: Operator):
+    await verify_conversation_access(request, user, cid)
     result = await business(request).customer.send(
         user.tenant,
         user.actor,
         cid,
         body.content,
         scope=request.state.business_scope,
+        run_identity=runtime_identity(request, user),
     )
     if isinstance(result, dict):
         rejected = result.get("rejected")
@@ -1355,6 +1380,7 @@ async def message(cid: UUID, body: MessageInput, request: Request, user: Operato
 
 @router.post("/conversations/{cid}/human-replies")
 async def human_reply(cid: UUID, body: MessageInput, request: Request, user: Operator):
+    await verify_conversation_access(request, user, cid)
     return await business(request).conversations.human_reply(
         user.tenant,
         user.actor,
@@ -1367,6 +1393,7 @@ async def human_reply(cid: UUID, body: MessageInput, request: Request, user: Ope
 
 @router.post("/conversations/{cid}/handoffs")
 async def request_handoff(cid: UUID, body: HandoffInput, request: Request, user: Operator):
+    await verify_conversation_access(request, user, cid)
     return await business(request).handoffs.request(
         user.tenant,
         user.actor,
@@ -1378,11 +1405,16 @@ async def request_handoff(cid: UUID, body: HandoffInput, request: Request, user:
 
 @router.get("/handoffs")
 async def handoffs(request: Request, user: Reader):
-    return await business(request).handoffs.list(user.tenant, scope=request.state.business_scope)
+    return await business(request).handoffs.list(
+        user.tenant,
+        scope=request.state.business_scope,
+        run_identity=runtime_identity(request, user),
+    )
 
 
 @router.get("/handoffs/{hid}/context")
 async def handoff_context(hid: UUID, request: Request, user: Reader):
+    await verify_handoff_access(request, user, hid)
     return await business(request).handoffs.context(
         user.tenant,
         hid,
@@ -1392,6 +1424,7 @@ async def handoff_context(hid: UUID, request: Request, user: Reader):
 
 @router.post("/handoffs/{hid}/transition")
 async def transition(hid: UUID, body: HandoffTransition, request: Request, user: Operator):
+    await verify_handoff_access(request, user, hid)
     return await business(request).handoffs.transition(
         user.tenant,
         user.actor,
@@ -1612,6 +1645,12 @@ async def memory_alerts(
 
 @router.get("/observability/runs/{rid}/trace")
 async def unified_trace(rid: UUID, request: Request, user: Reader):
+    repository = request.app.state.runtime.repository
+    run = await repository.get(rid, user.tenant, request.state.business_scope)
+    if run is None:
+        raise DomainError("not_found", 404)
+    if run.get("authorization_owner_id") is not None:
+        await verify_runtime_owner(request, user.tenant, run)
     return await application(request).observability.trace(
         user.tenant, rid, scope=request.state.business_scope
     )
@@ -1625,7 +1664,11 @@ async def runs(
     page_size: Annotated[int, Query(ge=1, le=100)] = 10,
 ):
     return await application(request).observability.runs(
-        user.tenant, page, page_size, scope=request.state.business_scope
+        user.tenant,
+        page,
+        page_size,
+        scope=request.state.business_scope,
+        run_identity=runtime_identity(request, user),
     )
 
 

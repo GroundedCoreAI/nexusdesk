@@ -40,6 +40,14 @@ from agent_platform.core_platform.agent_runtime.schemas import (
     SnapshotWriteOutcome,
     SnapshotWriteResult,
 )
+from agent_platform.core_platform.authorization.bindings import (
+    RunBinding,
+    RunIdentity,
+    assistant_version,
+    check_owner,
+    restore_binding,
+)
+from agent_platform.core_platform.authorization.ledger import DecisionLedger
 from agent_platform.core_platform.platform_services.persistence.store import (
     DomainError,
     transaction,
@@ -80,11 +88,12 @@ def _denial_reason(
 
 
 class RunRepository:
-    def __init__(self, engine, hooks: RuntimePersistenceHooks):
+    def __init__(self, engine, hooks: RuntimePersistenceHooks, authorization_mode: str = "off"):
         # Required, not defaulted: Core cannot persist a conversation or dispatch
         # memory work by itself, so the composition root must supply an adapter.
         self.engine = engine
         self.hooks = hooks
+        self.authorization_ledger = DecisionLedger(engine, authorization_mode)
         # A separate post-rollback transaction (08 R-14): audit failure never
         # turns a denied write into an allowed one.
         self.denials = FencingDenialRecorder(engine)
@@ -139,6 +148,30 @@ class RunRepository:
             # transaction, so it fires exactly when the run becomes claimable.
             await conn.execute(text("SELECT pg_notify(:ch, '')"), {"ch": QUEUE_CHANNEL})
 
+    async def record_submission_denial(
+        self,
+        scope: BusinessScope,
+        principal_id: str | None,
+        reason_code: str,
+        correlation_id: UUID | None = None,
+    ) -> None:
+        if reason_code in {
+            "IDENTITY_MISMATCH",
+            "OWNER_UNRESOLVED",
+            "CONVERSATION_OWNER_MISMATCH",
+            "RUN_SCOPE_MISSING",
+        }:
+            await self.authorization_ledger.record(
+                principal_id=principal_id,
+                tenant_id=scope.tenant_id,
+                business_id=scope.business_id,
+                workspace_id=scope.workspace_id,
+                resource="runtime:conversation",
+                action="SUBMIT",
+                correlation_id=correlation_id or uuid4(),
+                reason_code=reason_code,
+            )
+
     async def submit(
         self,
         tenant,
@@ -149,30 +182,25 @@ class RunRepository:
         queue_timeout,
         connection=None,
         scope: BusinessScope | None = None,
+        *,
+        identity: RunIdentity | None = None,
     ):
         resolved_scope = persisted_scope(tenant, scope)
+        correlation_id = uuid4()
         try:
+            if identity and (
+                identity.tenant_id != resolved_scope.tenant_id
+                or identity.business_id != resolved_scope.business_id
+                or identity.workspace_id != resolved_scope.workspace_id
+            ):
+                raise DomainError("IDENTITY_MISMATCH", 403)
             async with transaction(self.engine, connection) as conn:
                 # Serialize only short admission transactions, across API replicas.
                 await conn.execute(text("SELECT pg_advisory_xact_lock(71432019)"))
-                counts = (
-                    (
-                        await conn.execute(
-                            text("""SELECT count(*) AS total,
-                    count(*) FILTER (WHERE tenant_id=:tenant) AS tenant_count
-                    FROM runtime_runs WHERE status IN ('queued','running')"""),
-                            {"tenant": tenant},
-                        )
-                    )
-                    .mappings()
-                    .one()
-                )
-                if counts["total"] >= capacity or counts["tenant_count"] >= tenant_capacity:
-                    raise CapacityError()
                 cid = await conn.scalar(
                     text("""INSERT INTO runtime_conversations
-                    (id,tenant_id,business_id,workspace_id,external_id)
-                    VALUES (:id,:tenant,:business,:workspace,:external)
+                    (id,tenant_id,business_id,workspace_id,external_id,authorization_owner_id)
+                    VALUES (:id,:tenant,:business,:workspace,:external,:principal)
                     ON CONFLICT(tenant_id,business_id,workspace_id,external_id)
                     DO NOTHING RETURNING id"""),
                     {
@@ -181,6 +209,7 @@ class RunRepository:
                         "business": resolved_scope.business_id,
                         "workspace": resolved_scope.workspace_id,
                         "external": request.conversation_id,
+                        "principal": identity.principal_id if identity else None,
                     },
                 )
                 if cid is None:
@@ -197,21 +226,54 @@ class RunRepository:
                             "external": request.conversation_id,
                         },
                     )
-                mode = await conn.scalar(
-                    text("SELECT mode FROM runtime_conversations WHERE id=:id FOR UPDATE"),
-                    {"id": cid},
+                conversation = (
+                    (
+                        await conn.execute(
+                            text("""SELECT mode,authorization_owner_id
+                        FROM runtime_conversations WHERE id=:id FOR UPDATE"""),
+                            {"id": cid},
+                        )
+                    )
+                    .mappings()
+                    .one()
                 )
-                if mode != "bot":
+                check_owner(identity, conversation["authorization_owner_id"])
+                if conversation["mode"] != "bot":
                     raise DomainError("conversation_not_in_bot_mode", 409)
-                run_id = uuid4()
+                counts = (
+                    (
+                        await conn.execute(
+                            text("""SELECT count(*) AS total,
+                    count(*) FILTER (WHERE tenant_id=:tenant) AS tenant_count
+                    FROM runtime_runs WHERE status IN ('queued','running')"""),
+                            {"tenant": tenant},
+                        )
+                    )
+                    .mappings()
+                    .one()
+                )
+                if counts["total"] >= capacity or counts["tenant_count"] >= tenant_capacity:
+                    raise CapacityError()
+                run_id = correlation_id
+                binding = (
+                    RunBinding(
+                        **identity.model_dump(),
+                        assistant_version=assistant_version(config),
+                        conversation_id=cid,
+                        run_id=run_id,
+                    ).model_dump_json()
+                    if identity
+                    else None
+                )
                 row = (
                     (
                         await conn.execute(
                             text("""INSERT INTO runtime_runs
-                    (id,conversation_id,tenant_id,business_id,workspace_id,input,config,status,queue_expires_at)
+                    (id,conversation_id,tenant_id,business_id,workspace_id,input,config,status,queue_expires_at,
+                     authorization_owner_id,authorization_binding)
                     VALUES (:id,:cid,:tenant,:business,:workspace,:input,
                     CAST(:config AS jsonb),'queued',
-                    now() + :seconds * interval '1 second') RETURNING *"""),
+                    now() + :seconds * interval '1 second',:principal,CAST(:binding AS jsonb)) RETURNING *"""),
                             {
                                 "id": run_id,
                                 "cid": cid,
@@ -221,6 +283,8 @@ class RunRepository:
                                 "input": request.message,
                                 "config": json.dumps(config),
                                 "seconds": queue_timeout,
+                                "principal": identity.principal_id if identity else None,
+                                "binding": binding,
                             },
                         )
                     )
@@ -230,6 +294,17 @@ class RunRepository:
                 await self.hooks.add_message(conn, cid, "user", request.message, run_id)
                 await self._event(conn, run_id, "run.queued", {})
                 return dict(row)
+        except DomainError as exc:
+            # An admission caller that supplied a connection records after its
+            # transaction has unwound, including with a one-connection pool.
+            if connection is None:
+                await self.record_submission_denial(
+                    resolved_scope,
+                    identity.principal_id if identity else None,
+                    exc.code,
+                    correlation_id,
+                )
+            raise
         except IntegrityError as exc:
             if "runtime_one_active_conversation" in str(exc.orig):
                 raise BusyError() from exc
@@ -319,7 +394,7 @@ class RunRepository:
                 (
                     await conn.execute(
                         text(
-                            "SELECT history,summary,customer_id FROM runtime_conversations WHERE id=:id"
+                            "SELECT history,summary,customer_id,authorization_owner_id FROM runtime_conversations WHERE id=:id"
                         ),
                         {"id": row["conversation_id"]},
                     )
@@ -335,6 +410,7 @@ class RunRepository:
                 "history": history["history"],
                 "summary": history["summary"],
                 "customer_id": history["customer_id"],
+                "conversation_authorization_owner_id": history["authorization_owner_id"],
             }
 
     async def takeover(self, owner, lease_seconds, tenant):
@@ -679,6 +755,7 @@ class RunRepository:
         lease_epoch: int | None = None,
         usage: dict | None = None,
         cleanup_confirmed: bool = True,
+        authorization_denied: bool = False,
     ):
         denial = None
         row = None
@@ -735,7 +812,8 @@ class RunRepository:
                         "cleanup_status": cleanup_status,
                     },
                 )
-                await self.hooks.on_finished(conn, row, status, error)
+                if not authorization_denied:
+                    await self.hooks.on_finished(conn, row, status, error)
                 if status == "completed":
                     for kind, data in await self.hooks.on_completed(
                         conn, row, cid, output, history, completion
@@ -1231,8 +1309,9 @@ class RunRepository:
             original = (
                 (
                     await conn.execute(
-                        text("""SELECT * FROM runtime_runs
-                        WHERE id=:id AND tenant_id=:tenant FOR UPDATE"""),
+                        text("""SELECT r.*,c.authorization_owner_id AS conversation_authorization_owner_id
+                        FROM runtime_runs r JOIN runtime_conversations c ON c.id=r.conversation_id
+                        WHERE r.id=:id AND r.tenant_id=:tenant FOR UPDATE OF r"""),
                         {"id": original_run_id, "tenant": tenant},
                     )
                 )
@@ -1266,16 +1345,30 @@ class RunRepository:
             if exists:
                 return None
             new_id = uuid4()
+            binding = None
+            if any(
+                original[key] is not None
+                for key in (
+                    "authorization_owner_id",
+                    "authorization_binding",
+                    "conversation_authorization_owner_id",
+                )
+            ):
+                restored = restore_binding(original)
+                if restored.principal_id != original["conversation_authorization_owner_id"]:
+                    raise DomainError("RUN_SCOPE_CONFLICT", 403)
+                binding = restored.model_copy(update={"run_id": new_id}).model_dump_json()
             row = (
                 (
                     await conn.execute(
                         text("""INSERT INTO runtime_runs
                         (id,conversation_id,tenant_id,business_id,workspace_id,input,
-                         config,status,queue_expires_at,retry_of_run_id,attempt_no)
+                         config,status,queue_expires_at,retry_of_run_id,attempt_no,
+                         authorization_owner_id,authorization_binding)
                         VALUES (:id,:conversation_id,:tenant,:business,:workspace,
                         :input,CAST(:config AS jsonb),'queued',
                         now()+:seconds * interval '1 second',:retry_of,
-                        :attempt_no) RETURNING *"""),
+                        :attempt_no,:principal,CAST(:binding AS jsonb)) RETURNING *"""),
                         {
                             "id": new_id,
                             "conversation_id": original["conversation_id"],
@@ -1287,6 +1380,8 @@ class RunRepository:
                             "seconds": queue_timeout_seconds,
                             "retry_of": original_run_id,
                             "attempt_no": int(original["attempt_no"]) + 1,
+                            "principal": original["authorization_owner_id"],
+                            "binding": binding,
                         },
                     )
                 )

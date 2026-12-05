@@ -24,9 +24,7 @@ from agent_platform.core_platform.platform_services.tenant_isolation.service imp
 )
 from agent_platform.core_platform.tool_gateway.egress import (
     ToolEgressPolicy,
-    ToolEgressTransport,
 )
-from agent_platform.core_platform.tool_gateway.service import HttpTool, ToolGateway
 from agent_platform.extension_contracts import BusinessScope
 
 from .models import (
@@ -791,59 +789,7 @@ WHERE c.tenant_id=:tenant
                 "executor_kind": row["executor_kind"],
                 "status": "configured",
             }
-        if row["auth_kind"] != AuthKind.NONE.value and not row["credential_id"]:
-            raise DomainError("service_application_credentials_not_configured", 409)
-        credential_headers: dict[str, str] = {}
-        if row["credential_id"]:
-            _, credential_headers = await self._decrypted_credential(row["id"], tenant)
-        response_schema = row["config"].get("response_schema")
-        tool = HttpTool(
-            name="connection_test",
-            description=f"Test connection {connection_key}",
-            url=row["endpoint"],
-            method=row["method"],
-            parameters={
-                "type": "object",
-                "additionalProperties": False,
-                "properties": {},
-            },
-            headers=row["public_headers"],
-            auth_kind=row["auth_kind"],
-            credential_id=row["credential_id"],
-            timeout_seconds=row["timeout_seconds"],
-            max_response_bytes=row["max_response_bytes"],
-            response_schema=response_schema if isinstance(response_schema, dict) else None,
-        )
-
-        async def resolver(_: HttpTool) -> dict[str, str]:
-            return credential_headers
-
-        owns_client = self.client is None
-        client = self.client
-        if client is None:
-            transport = ToolEgressTransport(
-                self.network_policy,
-                trust_env=False,
-                limits=httpx.Limits(max_connections=4),
-            )
-            client = httpx.AsyncClient(
-                transport=transport,
-                trust_env=False,
-                follow_redirects=False,
-            )
-        gateway = ToolGateway(
-            client,
-            [tool],
-            concurrency=1,
-            credential_resolver=resolver,
-            network_policy=self.network_policy,
-        )
-        try:
-            result = await gateway.execute("connection_test", {})
-        finally:
-            if owns_client:
-                await client.aclose()
-        return result
+        raise DomainError("ENTRYPOINT_UNGATED", 403)
 
     async def resolve(
         self,

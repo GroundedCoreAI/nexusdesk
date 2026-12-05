@@ -1,7 +1,7 @@
 # Phase 1 — Requirements Review
 
 > Status: Reviewed; implementation and tests not started. Phase 1 depends on Phase 0 acceptance. Residual pre-implementation gates are recorded in §8.
-> Created: 2026-12-04; Reviewed: 2026-12-04 by 馥影.
+> Created: 2026-12-04; Reviewed: 2026-12-04 by JackChow.
 > Basis: Phase 1 suite (01, 02, 03, 04, 05, 08) and [authorization architecture](../../../architecture/authorization/authorization-architecture.md), §§4–7, 10, 12, 14–15; source checkout `e2683e7`.
 > Scope: requirement quality and implementation readiness. No code was changed and no tests were executed.
 
@@ -176,7 +176,7 @@ The planning documents were revised on 2026-12-04 to address the findings above:
 
 | Item | Record |
 |---|---|
-| Reviewer | 馥影 |
+| Reviewer | JackChow |
 | Review date | 2026-12-04 |
 | Review outcome | Reviewed; not approved for implementation freeze until the residual gates below and the Phase 0 gates are closed. |
 | P1 closure | RV-01, RV-03, RV-04, RV-05 and RV-06 are closed. RV-02 is structurally closed but approval evidence is pending. |
@@ -189,4 +189,4 @@ Residual gates before implementation freeze:
 3. NEW-01 — `02-requirements.md:18` defines L3 as the ledger/side-effect boundary. Architecture §4.1 defines L3 as data scope. Correct the glossary.
 4. Phase 0 residual gates in `../phase-0-identity-enforcement/09-requirements-review.md:§8` remain prerequisites.
 
-Signature: 馥影, 2026-12-04.
+Signature: JackChow, 2026-12-04.

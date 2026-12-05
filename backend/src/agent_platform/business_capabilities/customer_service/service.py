@@ -31,6 +31,7 @@ from agent_platform.business_capabilities.customer_service.service_apps.runtime 
 )
 from agent_platform.business_capabilities.memory.events import enqueue_event_task
 from agent_platform.core_platform.agent_runtime.schemas import RunRequest
+from agent_platform.core_platform.authorization.bindings import RunIdentity, check_row_owner
 from agent_platform.core_platform.platform_services.persistence.store import (
     DomainError,
     audit,
@@ -140,6 +141,8 @@ class CustomerService:
         connection=None,
         scope: BusinessScope | None = None,
         application_context: ApplicationRuntimeContext | None = None,
+        *,
+        run_identity: RunIdentity | None = None,
     ):
         resolved = resolve_scope(tenant, scope)
         scope_sql, scope_params = scope_predicate(resolved)
@@ -158,6 +161,7 @@ class CustomerService:
                     **scope_params,
                 )
             )
+            check_row_owner(run_identity, conv)
             conversation_application_id = conv.get("application_id")
             conversation_application_version = conv.get("application_version")
             if application_context is None and (
@@ -235,6 +239,7 @@ class CustomerService:
                 actor,
                 resolved,
                 application_context,
+                run_identity,
             )
 
     async def _record_decision(self, conn, decision: RoutingDecision) -> bool:
@@ -256,6 +261,7 @@ class CustomerService:
         actor: str,
         resolved: BusinessScope,
         application_context: ApplicationRuntimeContext | None,
+        run_identity: RunIdentity | None,
     ) -> dict[str, object]:
         cid = conv["id"]
         if decision.action == "reject":
@@ -306,6 +312,7 @@ class CustomerService:
                 tenant,
                 actor,
                 application_context,
+                run_identity,
             )
         raise DomainError("routing_action_unhandled", 500)
 
@@ -318,6 +325,7 @@ class CustomerService:
         tenant: str,
         actor: str,
         application_context: ApplicationRuntimeContext | None,
+        run_identity: RunIdentity | None,
     ) -> dict[str, object]:
         snapshot = dict(self.snapshot)
         if application_context is not None:
@@ -341,6 +349,7 @@ class CustomerService:
                 workspace_id=conv["workspace_id"],
             ),
             connection=conn,
+            identity=run_identity,
         )
         if application_context is not None and self.application_runtime is not None:
             await self.application_runtime.record_trace(

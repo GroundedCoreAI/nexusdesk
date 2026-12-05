@@ -481,7 +481,7 @@ async def test_execution_harness_gates_effectful_writes_before_the_handler_runs(
 
 
 @pytest.mark.asyncio
-async def test_gated_write_is_reported_as_requires_confirmation_not_succeeded():
+async def test_unbound_platform_tool_never_invokes_a_write():
     """A write that never ran must not be audited or reported as a success."""
 
     ran: list[str] = []
@@ -535,12 +535,9 @@ async def test_gated_write_is_reported_as_requires_confirmation_not_succeeded():
 
     result = await tools.execute("write_thing", {})
 
-    assert result["execution_status"] == "requires_confirmation"
-    # Nothing ran, so the model must not be told it succeeded. Unlike a proposal
-    # (whose pending record does exist), a gated write reports ok=False plus a
-    # code the caller can act on.
+    assert result["execution_status"] == "failed"
     assert result["ok"] is False
-    assert result["error"] == "confirmation_required"
+    assert result["error"] == "LEDGER_WRITE_FAILED"
     # The contract status is consumed by the adapter, never leaked to the model.
     assert "_contract_status" not in result
     assert ran == []

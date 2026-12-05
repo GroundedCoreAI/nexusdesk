@@ -278,7 +278,10 @@ async def test_engine_emits_tool_event_payload_essentials():
         events.append((kind, data))
 
     async with httpx.AsyncClient(transport=httpx.MockTransport(http)) as client:
-        engine = RuntimeEngine(model, ToolGateway(client, [spec()]), Settings(_env_file=None))
+        gateway = ToolGateway(client, [spec()])
+        engine = RuntimeEngine(
+            model, SimpleNamespace(execute=gateway._send), Settings(_env_file=None)
+        )
         await engine.run("synthetic tool request", [], emit)
 
     tool_events = [(kind, data) for kind, data in events if kind.startswith("tool.")]

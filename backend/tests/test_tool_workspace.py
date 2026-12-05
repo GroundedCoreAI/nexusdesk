@@ -6,7 +6,7 @@ import pytest
 from test_platform_postgres import create_agent
 from test_platform_postgres import platform as _platform
 
-from agent_platform.core_platform.platform_services.persistence.store import DomainError, one
+from agent_platform.core_platform.platform_services.persistence.store import DomainError
 from agent_platform.core_platform.platform_services.secrets.vault import CredentialVault
 from agent_platform.core_platform.tool_gateway.service import HttpTool, ToolGateway
 
@@ -125,7 +125,7 @@ async def test_inheritance_publication_snapshots_and_live_disable(platform, tmp_
             [spec2],
             credential_resolver=lambda s: registry.credential_headers(settings.tenant_id, s),
         )
-        assert (await gateway.execute(row["name"], {"order_id": "A"}))["ok"]
+        assert (await gateway._send(row["name"], {"order_id": "A"}))["ok"]
     assert seen == ["Bearer fake-rotated-key"]
     assert (
         await client.patch(ROOT + f"/collections/{gid}", json={"revision": 2, "enabled": False})
@@ -235,14 +235,9 @@ async def test_permissions_validation_simulation_and_live_test(platform, tmp_pat
         response = await client.post(ROOT + f"/apis/{tid}/test", json=body)
         assert response.status_code == 200 and not response.json()["upstream_called"] and not seen
         response = await client.post(ROOT + f"/apis/{tid}/test", json={**body, "mode": "live"})
-        assert response.status_code == 200 and response.json()["ok"]
-        assert seen == ["Bearer fake-collection-key"]
-    async with services.groups.runtime.engine.connect() as c:
-        assert await one(
-            c,
-            "SELECT id FROM audit_records WHERE tenant_id=:t AND action='tool.live_test'",
-            t=settings.tenant_id,
-        )
+        assert response.status_code == 403
+        assert response.json()["detail"] == "ENTRYPOINT_UNGATED"
+        assert not seen
     assert (
         await client.patch(ROOT + f"/collections/{gid}", json={"revision": 1, "archived": True})
     ).status_code == 200
@@ -334,12 +329,11 @@ async def test_post_release_inherited_secret_and_confirmed_live_test(platform, t
             "arguments": {"items": [1, 2]},
             "mode": "live",
         }
-        assert (await client.post(ROOT + f"/apis/{tid}/test", json=test)).status_code == 422
+        assert (await client.post(ROOT + f"/apis/{tid}/test", json=test)).status_code == 403
         assert not seen
         response = await client.post(ROOT + f"/apis/{tid}/test", json={**test, "confirmed": True})
-        assert response.status_code == 200 and response.json()["ok"], response.text
-    assert len(seen) == 1 and seen[0].method == "POST"
-    assert json.loads(seen[0].content) == {"items": [1, 2]}
-    assert seen[0].headers["Authorization"] == "Bearer fake-collection-key"
+        assert response.status_code == 403
+        assert response.json()["detail"] == "ENTRYPOINT_UNGATED"
+    assert not seen
     versions = (await client.get(ROOT + f"/collections/{gid}/versions")).json()["items"]
     assert [v["spec"]["method"] for v in versions] == ["POST", "GET"]

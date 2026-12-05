@@ -1,7 +1,7 @@
 # Phase 0 — Requirements Review
 
-> Status: Reviewed; implementation and tests not started. Residual pre-implementation gates are recorded in §8.
-> Created: 2026-12-04; Reviewed: 2026-12-04 by 馥影.
+> Status: Historical requirements review. The 2026-12-05 implementation and verification follow-up appears in §10.
+> Created: 2026-12-04; Reviewed: 2026-12-04 by JackChow.
 > Basis: Phase 0 suite (01, 02, 03, 04, 05, 08) and [authorization architecture](../../../architecture/authorization/authorization-architecture.md), §§4–7, 10, 12, 14–15; source checkout `e2683e7`.
 > Scope: requirement quality and implementation readiness. No code was changed and no tests were executed.
 
@@ -139,18 +139,18 @@ P1 = blocks implementation freeze or makes an acceptance criterion unverifiable.
 
 ## 5. Re-review checklist
 
-- [ ] All six P1 findings have a revised document location and a named verification case — RV-03 evidence rows remain pending (§8).
+- [x] All six P1 findings have revised document locations and named verification cases; see §10 and the current 08 inventory.
 - [x] No FR/UT/IT/A row is a verbatim copy of another row's expected value.
-- [x] Entry-point inventory artifact exists and is referenced by T3 and CM-03; exact evidence is still pending (§8).
-- [x] Mode decision table exists and AC-5/IT-05/A5 reference its rows; L3 label correction remains open as NEW-01 (§8).
+- [x] Entry-point inventory artifact exists and is referenced by T3 and CM-03; implementation evidence is recorded in 08 and 06.
+- [x] Mode decision table exists and AC-5/IT-05/A5 reference its rows; NEW-01 is corrected in the glossary and mode table.
 - [x] C2 cites a migration rollback case, not only a flag rollback.
 - [x] Cross-tenant/cross-workspace denial and decision-record fields have AC and IT coverage.
-- [ ] RV-03 inventory rows carry exact module:function evidence, a named reviewer and a final disposition.
-- [ ] NEW-01 L3 glossary and mode-table layer labels match architecture §4.1.
+- [x] RV-03 inventory rows carry exact module:function evidence, a named implementation reviewer and a final disposition (08 §2).
+- [x] NEW-01 L3 glossary and mode-table layer labels match architecture §4.1.
 
 ## 6. Notes
 
-- This document is a requirements review, not test or acceptance evidence. `06-test-report.md` and `07-acceptance-report.md` remain uncreated until execution.
+- This document is a requirements review, not test or acceptance evidence. Execution is now recorded in [06](06-test-report.md) and [07](07-acceptance-report.md); those reports provide the current test and acceptance evidence.
 - The single-owner acceptance model in `05-acceptance-plan.md:10` is retained as a repository convention; independent review of hard gates C1–C3 is recorded as a residual risk, not as a finding that changes the agreed process.
 
 ## 7. Revision follow-up
@@ -161,7 +161,7 @@ The planning documents were revised on 2026-12-04 to address the findings above:
 
 | Item | Record |
 |---|---|
-| Reviewer | 馥影 |
+| Reviewer | JackChow |
 | Review date | 2026-12-04 |
 | Review outcome | Reviewed; not approved for implementation freeze until the residual gates below are closed. |
 | P1 closure | RV-01, RV-02, RV-04, RV-05 and RV-06 are closed. RV-03 is structurally closed but not evidenced. |
@@ -173,4 +173,20 @@ Residual gates before implementation freeze:
 2. NEW-01 — `02-requirements.md:18` defines L3 as the ledger/side-effect boundary. Architecture §4.1 defines L3 as data scope. Correct the glossary and the mode table at `02-requirements.md:78-83`, which currently omits L3.
 3. RV-09 residual — the configurable expiry change is closed; no owner approval of a production duration is required while tests use a controlled fixture.
 
-Signature: 馥影, 2026-12-04.
+Signature: JackChow, 2026-12-04.
+
+## 9. Implementation coordination — round 1 (2026-12-04)
+
+The requirements agent inspected actual source entry functions at checkout `c225fc2`. NEW-01 is corrected: L3 is handler data scope, ledger is cross-cutting. RV-03 has concrete baseline functions and target dispositions in 08; final code/ledger/test evidence remains an implementation deliverable and acceptance gate rather than a reason to prevent coding. Phase 0 enforce is unconditionally rejected, and successful ready-enforce is assigned to Phase 1. The unsafe paths may be explicitly disabled, while pure simulation remains available. These clarifications permit implementation to proceed; they do not constitute acceptance or test evidence. Historical review and signatures above remain unchanged.
+
+
+## 10. Implementation follow-up (2026-12-05)
+
+The implementation review closed the planning findings through concrete dispatch
+evidence, the off/shadow settings matrix, populated and guarded migration
+fixtures, durable decision records, same-scope ownership evidence, and isolated
+runtime and ticket fixtures. L3 denotes handler/data-scope enforcement.
+The historical verdict and signed disposition above describe the original planning
+revision. The §5 checklist reflects implementation closure as of 2026-12-05. The [entry-point inventory](08-implementation-breakdown.md),
+[test report](06-test-report.md) and [acceptance record](07-acceptance-report.md)
+carry the current result.

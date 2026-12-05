@@ -369,7 +369,7 @@ async def test_http_api_authorization_conflicts_cancel_and_sse(database):
             assert (await client.get(f"/api/v1/runs/{uuid4()}")).status_code == 404
 
 
-async def test_end_to_end_demo_uses_real_http_and_persistent_events(database, tmp_path):
+async def test_end_to_end_demo_blocks_http_and_persists_events(database, tmp_path):
     import json
     import threading
     from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -432,10 +432,10 @@ async def test_end_to_end_demo_uses_real_http_and_persistent_events(database, tm
                             break
                         await asyncio.sleep(0.05)
                 assert result["status"] == "completed", result
-                assert "shipped" in result["output"]
-                assert received == ["/orders?order_id=DEMO-001"]
+                assert "shipped" not in result["output"]
+                assert received == []
                 events = (await client.get(f"/api/v1/runs/{run_id}/events")).text
-                assert "tool.started" in events and "tool.completed" in events
+                assert "tool.started" not in events and "tool.completed" not in events
                 assert "run.completed" in events
     finally:
         await asyncio.to_thread(server.shutdown)

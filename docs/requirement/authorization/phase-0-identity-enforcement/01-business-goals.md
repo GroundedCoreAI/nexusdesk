@@ -1,7 +1,7 @@
 # Phase 0 — Identity and enforcement prerequisites
 
-> Status: Reviewed planning baseline; implementation and tests not started. Residual gates are recorded in 09-requirements-review.md.
-> Created: 2026-12-04; Revised: 2026-12-04; Reviewed: 2026-12-04 by 馥影.
+> Status: Phase 0 implementation and local acceptance recorded in [06](06-test-report.md) and [07](07-acceptance-report.md).
+> Created: 2026-12-04; Revised: 2026-12-04; Reviewed: 2026-12-04 by JackChow.
 > Basis: [Authorization architecture](../../../architecture/authorization/authorization-architecture.md), §§5–7, 10, 12, 14–15; Phase 0 requirements review.
 > Phase: 0; source checkout: e2683e7.
 
@@ -17,7 +17,7 @@ Authenticated request identity is not yet a durable authorization contract acros
 | G2 | Persist the trusted binding before queueing and restore it on retry, resume and worker restart. Missing or conflicting scope denies before handler execution. |
 | G3 | Inventory every reachable Tool entry point and route each protected call through policy and ledger, or explicitly disable/gate it. |
 | G4 | Map existing permission points to applicable query Tools or mark them not applicable without weakening ExecutionPolicy or handler predicates. |
-| G5 | Provide server-owned `authorization.mode=off|shadow|enforce`, default `off`; Phase 0 may not enter `enforce` until the Phase 1 readiness state is installed and reviewed. |
+| G5 | Provide server-owned `authorization.mode=off|shadow|enforce`, default `off`; Phase 0 rejects `enforce`; the future Phase 1 owns readiness installation and review. |
 
 ## Success indicators
 

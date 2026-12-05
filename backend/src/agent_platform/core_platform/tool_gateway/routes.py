@@ -9,14 +9,12 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from agent_platform.core_platform.platform_services.identity.access import Admin, Reader
 from agent_platform.core_platform.platform_services.persistence.store import (
     DomainError,
-    audit,
     many,
     one,
     required,
 )
 
 from .openapi import export_document, preview
-from .service import HttpTool, ToolGateway
 from .workspace import ApiInput, CollectionInput, StateInput
 
 
@@ -257,28 +255,4 @@ async def test(tid: UUID, body: TestInput, request: Request, user: Admin):
             ):
                 raise DomainError("invalid_output_schema", 422)
             return {"ok": True, "data": body.response, "simulation": True, "upstream_called": False}
-        if spec.method == "POST" and not body.confirmed:
-            raise DomainError("post_test_confirmation_required", 422)
-        await audit(c, user.tenant, user.actor, "tool.live_test", tid, method=spec.method)
-
-    async def credentials(current):
-        source = (
-            HttpTool.model_validate(group["spec"])
-            if row["workspace_managed"] and row["auth_mode"] == "inherit"
-            else current
-        )
-        return await w.registry.credential_headers(user.tenant, source)
-
-    gateway = ToolGateway(
-        w.client,
-        [spec],
-        credential_resolver=credentials,
-        network_policy=w.network_policy,
-    )
-    # Share the same process limit across all workbench tests.
-    gateway.limit = w.test_limit
-    return {
-        **await gateway.execute(spec.name, body.arguments),
-        "simulation": False,
-        "upstream_called": True,
-    }
+        raise DomainError("ENTRYPOINT_UNGATED", 403)
