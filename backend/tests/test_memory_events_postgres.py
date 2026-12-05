@@ -12,7 +12,7 @@ when the column is present.
 """
 
 import logging
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 from sqlalchemy import text
@@ -176,7 +176,9 @@ async def test_p3_ut_02_probe_text_when_profile_missing(platform):
     engine = services.repository.engine
     if not await has_embedding_column(engine):
         pytest.skip("profile-probing variant needs the embedding column present")
-    probed = await build_memory_store(engine, services.groups.runtime.gateway, store_settings(settings))
+    probed = await build_memory_store(
+        engine, services.groups.runtime.gateway, store_settings(settings)
+    )
     assert isinstance(probed, TsVectorStore)
     assert probed.available() == "text"
 
@@ -208,7 +210,9 @@ async def test_p3_dp_05_probe_text_with_warning_on_dimension_mismatch(platform, 
     if not await has_embedding_column(engine):
         pytest.skip("dimension probing needs the embedding column present")
     profile = await make_embed_profile(client, dimension=8)
-    with caplog.at_level(logging.WARNING, logger="agent_platform.business_capabilities.memory.store"):
+    with caplog.at_level(
+        logging.WARNING, logger="agent_platform.business_capabilities.memory.store"
+    ):
         probed = await build_memory_store(
             engine,
             services.groups.runtime.gateway,
@@ -265,7 +269,9 @@ async def test_p3_ut_03_vector_enabled_true_without_column_still_text(platform, 
     engine = services.repository.engine
     if await has_embedding_column(engine):
         pytest.skip("needs a database without the embedding column")
-    with caplog.at_level(logging.WARNING, logger="agent_platform.business_capabilities.memory.store"):
+    with caplog.at_level(
+        logging.WARNING, logger="agent_platform.business_capabilities.memory.store"
+    ):
         probed = await build_memory_store(
             engine,
             services.groups.runtime.gateway,
@@ -409,9 +415,7 @@ async def make_bound_ticket(client, services, settings, text="请创建维修工
     pytest.skip(CHANNEL_TICKET_GAP)
     agent, _ = await create_agent(client, ["propose_ticket"])
     channel = await make_channel(client, agent)
-    incoming = await ingest(
-        services, client, channel, "m-" + uuid4().hex[:8], "customer1", text
-    )
+    incoming = await ingest(services, client, channel, "m-" + uuid4().hex[:8], "customer1", text)
     final = await execute_next(services, settings)
     assert final["status"] == "completed", final
     detail = await conversation_detail(client, incoming["conversation_id"])
@@ -565,7 +569,19 @@ async def test_p3_it_03_customerless_ticket_produces_no_event(platform):
     assert final["status"] == "completed", final
     detail = (await client.get(f"/api/v1/conversations/{conv['id']}")).json()
     assert detail["customer_id"] is None
-    action = detail["actions"][0]
+    assert detail["actions"] == []
+    from agent_platform.business_capabilities.customer_service.service import TicketProposal
+
+    proposal = await services.groups.business.customer.propose(
+        settings.tenant_id,
+        UUID(conv["id"]),
+        final["id"],
+        TicketProposal(title="Repair", description="Synthetic support request"),
+    )
+    detail = (await client.get(f"/api/v1/conversations/{conv['id']}")).json()
+    action = next(
+        item for item in detail["actions"] if str(item["id"]) == str(proposal["action_id"])
+    )
     response = await client.post(f"/api/v1/actions/{action['id']}/decision", json={"approve": True})
     assert response.status_code == 200, response.text  # ticket flow unaffected
     assert response.json()["customer_id"] is None
@@ -805,13 +821,7 @@ async def seed_resolution_event(
 
 
 async def test_p3_it_06_memory_search_tool_end_to_end(platform):
-    """Mock (demo) model calls memory_search mid-run; the tool executes against
-    the startup-probed store and the hit feeds the final answer (AC-1/AC-4).
-
-    The demo model emits the tool call when the message contains "上次" and
-    uses the whole message as the query, so the seeded event content carries
-    that exact phrase (text mode needs lexical overlap, plan section 2).
-    """
+    """Phase 0 prevents unreviewed memory search from dispatching in a live run."""
     from test_platform_postgres import conversation, execute_next
 
     client, services, settings = platform
@@ -852,16 +862,15 @@ async def test_p3_it_06_memory_search_tool_end_to_end(platform):
     final = await execute_next(services, settings)
     assert final["status"] == "completed", final
 
-    # The tool executed and the event content flowed back into the answer.
     calls = await db_rows(
         engine,
         "SELECT * FROM tool_calls WHERE tenant_id=:t AND tool_name='memory_search'",
         t=tenant,
     )
-    assert len(calls) == 1 and calls[0]["status"] == "succeeded"
+    assert calls == []
     detail = (await client.get(f"/api/v1/conversations/{conv['id']}")).json()
     answers = [m["content"] for m in detail["messages"] if m["role"] == "assistant"]
-    assert any("更换主板" in answer for answer in answers), answers
+    assert answers and all("更换主板" not in answer for answer in answers), answers
 
 
 async def test_p3_it_07_dual_mode_retrieval_equivalence(platform):

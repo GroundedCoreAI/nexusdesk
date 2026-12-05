@@ -4,6 +4,7 @@ import asyncio
 import logging
 from contextlib import asynccontextmanager
 from typing import Any
+from uuid import uuid4
 
 from asyncpg import PostgresError
 from fastapi import FastAPI, Request
@@ -46,7 +47,10 @@ from agent_platform.core_platform.platform_services.tenant_isolation.context imp
     bind_scope,
     reset_scope,
 )
-from agent_platform.core_platform.platform_services.tenant_isolation.service import ScopeError
+from agent_platform.core_platform.platform_services.tenant_isolation.service import (
+    ScopeError,
+    persisted_scope,
+)
 from agent_platform.core_platform.tool_gateway.routes import router as tool_workspace_router
 from agent_platform.extension_contracts import BusinessScope
 
@@ -107,6 +111,41 @@ async def request_validation_handler(request: Request, exc: RequestValidationErr
     exception's parsed values and the request body never leave this function.
     """
     detail = _sanitized_validation_detail(exc)
+    authority_fields = {
+        "principal",
+        "principal_id",
+        "actor_id",
+        "user_id",
+        "tenant_id",
+        "business_id",
+        "workspace_id",
+        "scope",
+        "authorization_binding",
+        "authorization_mode",
+        "assistant_version",
+    }
+    if getattr(request.scope.get("route"), "name", None) == "start_run" and any(
+        entry["loc"][:1] == ["body"] and authority_fields.intersection(entry["loc"][1:])
+        for entry in detail
+    ):
+        principal = getattr(request.state, "principal", None)
+        if principal is not None:
+            scope = persisted_scope(principal.tenant, request.state.business_scope)
+            ledger = request.app.state.runtime.repository.authorization_ledger
+            try:
+                await ledger.record(
+                    principal_id=principal.user_id,
+                    tenant_id=scope.tenant_id,
+                    business_id=scope.business_id,
+                    workspace_id=scope.workspace_id,
+                    resource="runtime:conversation",
+                    action="SUBMIT",
+                    correlation_id=uuid4(),
+                    reason_code="IDENTITY_MISMATCH",
+                )
+            except DomainError as error:
+                return JSONResponse(status_code=error.status, content={"detail": error.code})
+        return JSONResponse(status_code=422, content={"detail": "IDENTITY_MISMATCH"})
     if is_audited_path(request.url.path):
         errors = [
             {"type": entry["type"], "loc": entry["loc"], "msg": entry["msg"]} for entry in detail

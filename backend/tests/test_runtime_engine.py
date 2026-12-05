@@ -1,6 +1,7 @@
 import asyncio
 import importlib
 import json
+from types import SimpleNamespace
 from uuid import UUID
 
 import httpx
@@ -46,6 +47,11 @@ def spec(name="lookup"):
             "additionalProperties": False,
         },
     )
+
+
+def transport_tools(client, specs, **kwargs):
+    gateway = ToolGateway(client, specs, **kwargs)
+    return SimpleNamespace(execute=gateway._send)
 
 
 def call(value="A", name="lookup", call_id="call_1"):
@@ -103,7 +109,7 @@ async def test_model_tool_observe_reply_and_history():
         events.append(kind)
 
     async with httpx.AsyncClient(transport=httpx.MockTransport(http)) as client:
-        engine = RuntimeEngine(model, ToolGateway(client, [spec()]), Settings())
+        engine = RuntimeEngine(model, transport_tools(client, [spec()]), Settings())
         answer, history, _ = await engine.run("查订单", [], emit)
     assert answer == "订单已发货"
     assert history[-1] == {"role": "assistant", "content": answer}
@@ -136,7 +142,7 @@ async def test_independent_tools_are_parallel_with_bounded_gateway():
     reply.tool_calls.append({"id": "call_2", "name": "lookup", "args": {"order_id": "B"}})
     model = SequenceModel(reply, AIMessage(content="done"))
     async with httpx.AsyncClient(transport=httpx.MockTransport(http)) as client:
-        engine = RuntimeEngine(model, ToolGateway(client, [spec()], concurrency=2), Settings())
+        engine = RuntimeEngine(model, transport_tools(client, [spec()], concurrency=2), Settings())
         await engine.run("parallel", [], ignore_event)
     assert active == 2
 
@@ -155,8 +161,8 @@ async def test_invalid_parameters_never_reach_http(args, expected):
 
     async with httpx.AsyncClient(transport=httpx.MockTransport(http)) as client:
         gateway = ToolGateway(client, [spec()])
-        assert (await gateway.execute("lookup", args))["error"] == expected
-        assert (await gateway.execute("unknown", {}))["error"] == "tool_not_allowed"
+        assert (await gateway._send("lookup", args))["error"] == expected
+        assert (await gateway._send("unknown", {}))["error"] == "tool_not_allowed"
 
 
 @pytest.mark.parametrize(
@@ -174,7 +180,7 @@ async def test_http_failures_are_sanitized(status, body, error):
 
     tool = spec().model_copy(update={"max_response_bytes": 128})
     async with httpx.AsyncClient(transport=httpx.MockTransport(http)) as client:
-        result = await ToolGateway(client, [tool]).execute("lookup", {"order_id": "A"})
+        result = await ToolGateway(client, [tool])._send("lookup", {"order_id": "A"})
     assert result["error"] == error
     assert "secret" not in str(result)
 
@@ -186,12 +192,10 @@ async def test_tool_timeout_and_cancellation():
 
     async with httpx.AsyncClient(transport=httpx.MockTransport(http)) as client:
         short = spec().model_copy(update={"timeout_seconds": 0.02})
-        assert (await ToolGateway(client, [short]).execute("lookup", {"order_id": "A"}))[
+        assert (await ToolGateway(client, [short])._send("lookup", {"order_id": "A"}))[
             "error"
         ] == "tool_timeout"
-        task = asyncio.create_task(
-            ToolGateway(client, [spec()]).execute("lookup", {"order_id": "A"})
-        )
+        task = asyncio.create_task(ToolGateway(client, [spec()])._send("lookup", {"order_id": "A"}))
         await asyncio.sleep(0)
         task.cancel()
         with pytest.raises(asyncio.CancelledError):
@@ -211,7 +215,7 @@ async def test_execution_guards(settings, replies, error):
         transport=httpx.MockTransport(lambda request: httpx.Response(200, json={}))
     ) as client:
         engine = RuntimeEngine(
-            SequenceModel(*replies), ToolGateway(client, [spec()]), Settings(**settings)
+            SequenceModel(*replies), transport_tools(client, [spec()]), Settings(**settings)
         )
         with pytest.raises(RuntimeFault, match=error):
             await engine.run("query", [], ignore_event)
@@ -226,7 +230,7 @@ async def test_tool_budget_rejected_before_execution():
 
     async with httpx.AsyncClient(transport=httpx.MockTransport(http)) as client:
         engine = RuntimeEngine(
-            SequenceModel(reply), ToolGateway(client, [spec()]), Settings(max_tool_calls=1)
+            SequenceModel(reply), transport_tools(client, [spec()]), Settings(max_tool_calls=1)
         )
         with pytest.raises(RuntimeFault, match="tool_call_limit"):
             await engine.run("query", [], ignore_event)

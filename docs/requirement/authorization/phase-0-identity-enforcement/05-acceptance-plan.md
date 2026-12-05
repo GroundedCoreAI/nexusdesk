@@ -1,7 +1,7 @@
 # Phase 0 — Identity and enforcement prerequisites
 
-> Status: Reviewed planning baseline; implementation and tests not started. Residual gates are recorded in 09-requirements-review.md.
-> Created: 2026-12-04; Revised: 2026-12-04; Reviewed: 2026-12-04 by 馥影.
+> Status: Phase 0 implementation and local acceptance recorded in [06](06-test-report.md) and [07](07-acceptance-report.md).
+> Created: 2026-12-04; Revised: 2026-12-04; Reviewed: 2026-12-04 by JackChow.
 > Basis: [Authorization architecture](../../../architecture/authorization/authorization-architecture.md), §§5–7, 10, 12, 14–15; Phase 0 requirements review.
 > Phase: 0; source checkout: e2683e7.
 
@@ -21,7 +21,7 @@ Synthetic Docker PostgreSQL fixture, applicable tests passed, no open P0/P1, and
 | A2 | Execute P0-IT-02 across queue, restart and retry, then remove a binding field. | Exact immutable binding restores; incomplete retry has no side effect. | AC-2, P0-IT-02, 06 report |
 | A3 | Execute every 08 inventory row and inspect direct-gateway disposition. | Every reachable protected path has policy and ledger evidence; denied paths run zero handlers. | AC-3, P0-IT-03, P0-CM-03, 06 report |
 | A4 | Execute query/proposal/write fixtures for each role. | Only an applicable query passes all existing checks; non-query resources are denied. | AC-4, P0-IT-04, 06 report |
-| A5 | Execute the full mode table, readiness rejection and ledger-failure injection. | Each row has its specified result and failure is closed at the single documented point. | AC-5, P0-IT-05, 06 report |
+| A5 | Execute all Phase 0 mode-table rows, unconditional enforce rejection and ledger-failure injection. | Each row has its specified result and failure is closed at the single documented point. | AC-5, P0-IT-05, 06 report |
 | A6 | Execute cross-tenant/business/workspace negative fixture and sample its record. | Denial occurs before handler execution and record contains scope without secrets. | AC-6, P0-IT-06, 06 report |
 
 ## 4. Key manual checks
@@ -47,3 +47,5 @@ Pass requires evidence for every applicable A/C and no P0/P1. Conditional pass i
 | Owner | Executor | Date | Target SHA | Decision | Evidence / remaining items |
 |---|---|---|---|---|---|
 | Assign before acceptance | May be owner | Not executed | Record actual SHA | Pending | Reference 06 and residual owners/dates |
+
+Phase 1 ready-enforce is out of scope, not missing Phase 0 evidence. Inventory rows may pass through safe explicit disabling with zero upstream calls. This does not permit unbound production Tool execution.

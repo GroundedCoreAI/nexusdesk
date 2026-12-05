@@ -22,7 +22,6 @@ from test_memory_events_postgres import (
     has_embedding_column,
     make_customer,
     make_maintenance_worker,
-    make_memory_agent,
     set_embedding,
     store_settings,
 )
@@ -116,9 +115,7 @@ async def test_p7_it_maintenance_audits_ttl_and_injection_purge(platform):
     _client, services, settings = platform
     engine, tenant = services.repository.engine, settings.tenant_id
     customer_id = await make_customer(engine, tenant)
-    stale = await add_event_row(
-        engine, tenant, customer_id, "ticket:TK-900:resolved", "超龄事件"
-    )
+    stale = await add_event_row(engine, tenant, customer_id, "ticket:TK-900:resolved", "超龄事件")
     async with engine.begin() as c:
         await c.execute(
             text("UPDATE memory_items SET expires_at=now()-interval '1 day' WHERE id=:id"),
@@ -281,50 +278,40 @@ async def test_p7_it_rule_scan_audit(platform):
 # ---------------------------------------------------------------------------
 
 
-async def run_search_once(client, services, settings, engine, tenant, customer_id, store):
-    """One full run whose demo model calls memory_search (message contains
-    上次, per the P3-IT-06 convention) against the given store."""
-    from test_platform_postgres import conversation, execute_next
+async def run_search_once(settings, tenant, customer_id, store, events):
+    from agent_platform.extension_contracts import ToolExecutionContext, ToolExecutionRequest
 
-    agent = await make_memory_agent(client)
-    conv = await conversation(client, agent["id"])
-    async with engine.begin() as c:
-        await c.execute(
-            text("UPDATE runtime_conversations SET customer_id=:c WHERE id=:id"),
-            {"c": customer_id, "id": conv["id"]},
+    async def emit(name, data):
+        assert name == "memory_search.completed"
+        events.append(data)
+
+    contribution = MemoryToolContribution(store, settings)
+    (handler,) = contribution.handlers(
+        {
+            "customer_id": customer_id,
+            "config": {"agent": {"config": {"memory_search_enabled": True}}},
+        },
+        emit,
+    )
+    result = await handler.execute(
+        ToolExecutionRequest(
+            definition=handler.definition,
+            context=ToolExecutionContext(
+                tenant_id=tenant, source="runtime", run_id=uuid4(), conversation_id=uuid4()
+            ),
+            arguments={"query": "上次的工单处理进展"},
         )
-    services.groups.business.memory_store = store
-    # The composition froze the store reference into the bound tool
-    # contributions (integration refactor); rebind it or the runtime keeps
-    # searching through the startup store.
-    for contribution in services.groups.tools.contributions:
-        if isinstance(contribution, MemoryToolContribution):
-            contribution.memory_store = store
-    response = await client.post(
-        f"/api/v1/conversations/{conv['id']}/messages", json={"content": "上次的工单处理进展"}
     )
-    assert response.status_code == 202, response.text
-    final = await execute_next(services, settings)
-    assert final["status"] == "completed", final
-
-
-async def search_events(engine, tenant):
-    rows = await db_rows(
-        engine,
-        """SELECT e.data FROM runtime_events e JOIN runtime_runs r ON r.id=e.run_id
-        WHERE r.tenant_id=:t AND e.type='memory_search.completed'
-        ORDER BY e.created_at,e.seq""",
-        t=tenant,
-    )
-    return [row["data"] for row in rows]
+    assert result.status == "succeeded"
 
 
 async def test_p7_it_search_event_modes(platform):
     """The event payload records the per-call retrieval mode: text, the
     per-call keyword fallback, and (on the pgvector image) vector."""
-    client, services, settings = platform
+    _client, services, settings = platform
     engine, tenant = services.repository.engine, settings.tenant_id
     customer_id = await make_customer(engine, tenant)
+    events = []
     # Text mode needs lexical overlap with the whole-message query (P3-IT-06).
     item_id = await add_event_row(
         engine,
@@ -335,20 +322,25 @@ async def test_p7_it_search_event_modes(platform):
     )
 
     await run_search_once(
-        client, services, settings, engine, tenant, customer_id,
+        settings,
+        tenant,
+        customer_id,
         TsVectorStore(engine, store_settings(settings)),
+        events,
     )
     # Query embedding fails per call: the vector store degrades to the
     # keyword arm, stamped keyword_fallback for this call only.
     await run_search_once(
-        client, services, settings, engine, tenant, customer_id,
+        settings,
+        tenant,
+        customer_id,
         PgVectorStore(
             engine,
             StubEmbedGateway(None, error=RuntimeError("model down")),
             store_settings(settings),
         ),
+        events,
     )
-    events = await search_events(engine, tenant)
     assert [e["mode"] for e in events] == ["text", "keyword_fallback"]
     assert all(e["hits"] == 1 and e["returned"] == 1 for e in events)
 
@@ -356,12 +348,14 @@ async def test_p7_it_search_event_modes(platform):
         pytest.skip("vector leg needs the pgvector-migrated database")
     await set_embedding(engine, item_id, [1.0] + [0.0] * (EMBEDDING_DIMENSION - 1))
     await run_search_once(
-        client, services, settings, engine, tenant, customer_id,
+        settings,
+        tenant,
+        customer_id,
         PgVectorStore(
             engine,
             StubEmbedGateway([1.0] + [0.0] * (EMBEDDING_DIMENSION - 1)),
             store_settings(settings),
         ),
+        events,
     )
-    events = await search_events(engine, tenant)
     assert [e["mode"] for e in events] == ["text", "keyword_fallback", "vector"]

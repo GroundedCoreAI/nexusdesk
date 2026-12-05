@@ -1,7 +1,7 @@
 # Authorization — phased requirement plans
 
-> Status: Phase 0/1 planning reviewed; implementation not started. Residual gates are recorded in each phase's 09-requirements-review.md.
-> Created: 2026-12-04; Revised: 2026-12-04; Reviewed: 2026-12-04 by 馥影.
+> Status: Phase 0 fully accepted by the owner on 2026-12-05. Phase 1 planning is reviewed. See the [Phase 0 test report](phase-0-identity-enforcement/06-test-report.md) and [signed acceptance report](phase-0-identity-enforcement/07-acceptance-report.md).
+> Created: 2026-12-04; Revised: 2026-12-04; Reviewed: 2026-12-04 by JackChow.
 > Basis: [Approved authorization architecture](../../architecture/authorization/authorization-architecture.md), checkout e2683e7, owner-confirmed query-only scope and both phase requirements reviews.
 
 ## Background

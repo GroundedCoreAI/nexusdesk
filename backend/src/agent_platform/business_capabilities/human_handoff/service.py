@@ -4,6 +4,7 @@ from agent_platform.business_capabilities.conversation.service import add_messag
 from agent_platform.business_capabilities.customer_service.service_apps.business_conversations import (
     BusinessConversationService,
 )
+from agent_platform.core_platform.authorization.bindings import RunIdentity
 from agent_platform.core_platform.platform_services.persistence.store import (
     DomainError,
     audit,
@@ -26,7 +27,9 @@ class HandoffService:
     def __init__(self, engine, repository):
         self.engine, self.repository = engine, repository
 
-    async def list(self, tenant, scope: BusinessScope | None = None):
+    async def list(
+        self, tenant, scope: BusinessScope | None = None, *, run_identity: RunIdentity | None = None
+    ):
         resolved = resolve_scope(tenant, scope)
         scope_sql, scope_params = scope_predicate(resolved, "h")
         async with self.engine.connect() as c:
@@ -37,9 +40,13 @@ class HandoffService:
                 WHERE h.tenant_id=:t AND """
                 + scope_sql
                 + """
+                AND ((v.authorization_owner_id IS NULL AND v.source <> 'playground')
+                    OR (v.authorization_owner_id=:bound_owner AND h.workspace_id=:bound_workspace))
                 ORDER BY h.created_at DESC LIMIT 100""",
                 t=tenant,
                 **scope_params,
+                bound_owner=run_identity.principal_id if run_identity else None,
+                bound_workspace=run_identity.workspace_id if run_identity else None,
             )
 
     async def context(self, tenant, hid, scope: BusinessScope | None = None):

@@ -9,6 +9,7 @@ from pydantic import SecretStr
 from sqlalchemy import text
 
 from agent_platform.applications.customer_service.main import create_app
+from agent_platform.business_capabilities.customer_service.service import TicketProposal
 from agent_platform.core_platform.platform_services.platform_settings.settings import Settings
 
 pytestmark = [pytest.mark.asyncio, pytest.mark.postgres]
@@ -417,7 +418,7 @@ async def test_agent_cannot_publish_unauthorized_knowledge(platform):
     ).status_code == 400
 
 
-async def test_runtime_uses_published_snapshot_and_retrieves_knowledge(platform):
+async def test_runtime_uses_published_snapshot_without_unreviewed_retrieval(platform):
     client, services, settings = platform
     kb = (await client.post("/api/v1/knowledge-bases", json={"name": "政策"})).json()
     await client.post(
@@ -437,9 +438,9 @@ async def test_runtime_uses_published_snapshot_and_retrieves_knowledge(platform)
     assert row["config"]["agent"]["config"]["system_prompt"] == "依据知识回答。"
     final = await execute_next(services, settings)
     assert final["status"] == "completed", final
-    assert "七天" in final["output"]
+    assert "七天" not in final["output"]
     events = await services.repository.events(rid, settings.tenant_id)
-    assert any(e["type"] == "knowledge.retrieved" for e in events)
+    assert not any(e["type"] == "knowledge.retrieved" for e in events)
     detail = (await client.get(f"/api/v1/conversations/{conv['id']}")).json()
     assert [m["role"] for m in detail["messages"]] == ["user", "assistant"]
 
@@ -455,7 +456,14 @@ async def test_ticket_proposal_confirm_is_idempotent(platform):
     assert final["status"] == "completed", final
     assert (await client.get("/api/v1/tickets")).json() == []
     detail = (await client.get(f"/api/v1/conversations/{conv['id']}")).json()
-    aid = detail["actions"][0]["id"]
+    assert detail["actions"] == []
+    proposal = await services.groups.business.customer.propose(
+        settings.tenant_id,
+        UUID(conv["id"]),
+        final["id"],
+        TicketProposal(title="Repair", description="Synthetic support request"),
+    )
+    aid = proposal["action_id"]
     replies = await asyncio.gather(
         *(client.post(f"/api/v1/actions/{aid}/decision", json={"approve": True}) for _ in range(4))
     )

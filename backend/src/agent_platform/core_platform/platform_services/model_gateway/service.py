@@ -91,9 +91,11 @@ class DemoModel:
                     }
                 ],
             )
-        return AIMessage(
-            content="[演示模式] Runtime 已收到消息。发送“查询演示”可验证 HTTP 工具链路。"
-        )
+        if "demo_order_lookup" in self.available:
+            return AIMessage(
+                content="[演示模式] Runtime 已收到消息。发送“查询演示”可验证 HTTP 工具链路。"
+            )
+        return AIMessage(content="[演示模式] Runtime 已收到消息。")
 
 
 class UnconfiguredModel:

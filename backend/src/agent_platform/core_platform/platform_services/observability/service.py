@@ -1,3 +1,4 @@
+from agent_platform.core_platform.authorization.bindings import RunIdentity
 from agent_platform.core_platform.platform_services.persistence.store import many, one, required
 from agent_platform.core_platform.platform_services.tenant_isolation.service import (
     resolve_scope,
@@ -151,9 +152,19 @@ class ObservabilityService:
             )
             return result
 
-    async def runs(self, tenant, page=1, page_size=10, scope=None):
+    async def runs(
+        self, tenant, page=1, page_size=10, scope=None, *, run_identity: RunIdentity | None = None
+    ):
         resolved = resolve_scope(tenant, scope)
         scope_sql, scope_params = scope_predicate(resolved, "r")
+        scope_sql += (
+            " AND (r.authorization_owner_id IS NULL OR "
+            "(r.authorization_owner_id=:bound_owner AND r.workspace_id=:bound_workspace))"
+        )
+        scope_params.update(
+            bound_owner=run_identity.principal_id if run_identity else None,
+            bound_workspace=run_identity.workspace_id if run_identity else None,
+        )
         async with self.engine.connect() as c:
             total = await one(
                 c,

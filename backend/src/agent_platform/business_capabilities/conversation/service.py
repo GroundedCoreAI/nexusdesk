@@ -5,6 +5,7 @@ from uuid import uuid4
 from agent_platform.business_capabilities.customer_service.service_apps.business_conversations import (
     BusinessConversationService,
 )
+from agent_platform.core_platform.authorization.bindings import RunIdentity, check_row_owner
 from agent_platform.core_platform.platform_services.integrations.channels.base import (
     CHANNEL_WORK_CHANNEL,
     chunk_text,
@@ -117,6 +118,8 @@ class ConversationService:
         agent_id: str | None = None,
         status: str = "all",
         scope: BusinessScope | None = None,
+        *,
+        run_identity: RunIdentity | None = None,
     ):
         resolved = resolve_scope(tenant, scope)
         scope_sql, scope_params = scope_predicate(resolved)
@@ -137,6 +140,14 @@ class ConversationService:
         if status and status != "all":
             where += " AND mode=:status"
             params["status"] = status
+        where += (
+            " AND ((authorization_owner_id IS NULL AND source <> 'playground') OR "
+            "(authorization_owner_id=:bound_owner AND workspace_id=:bound_workspace))"
+        )
+        params.update(
+            bound_owner=run_identity.principal_id if run_identity else None,
+            bound_workspace=run_identity.workspace_id if run_identity else None,
+        )
         async with self.engine.connect() as c:
             total = await one(
                 c,
@@ -164,9 +175,7 @@ class ConversationService:
     ):
         resolved = resolve_scope(tenant, scope)
         scope_sql, scope_params = scope_predicate(resolved)
-        where = (
-            "tenant_id=:t AND " + scope_sql + " AND COALESCE(source,'business') <> 'debug'"
-        )
+        where = "tenant_id=:t AND " + scope_sql + " AND COALESCE(source,'business') <> 'debug'"
         params = {
             "t": tenant,
             **scope_params,
@@ -226,6 +235,8 @@ class ConversationService:
         page=1,
         page_size=12,
         scope: BusinessScope | None = None,
+        *,
+        run_identity: RunIdentity | None = None,
     ):
         resolved = resolve_scope(tenant, scope)
         scope_sql, scope_params = scope_predicate(resolved)
@@ -244,6 +255,14 @@ class ConversationService:
             "q": q,
             "pattern": "%" + q + "%",
         }
+        where += (
+            " AND ((authorization_owner_id IS NULL AND source <> 'playground') OR "
+            "(authorization_owner_id=:bound_owner AND workspace_id=:bound_workspace))"
+        )
+        params.update(
+            bound_owner=run_identity.principal_id if run_identity else None,
+            bound_workspace=run_identity.workspace_id if run_identity else None,
+        )
         async with self.engine.connect() as c:
             required(
                 await one(
@@ -251,7 +270,9 @@ class ConversationService:
                     """SELECT id FROM agents
                     WHERE id=:aid AND tenant_id=:t AND """
                     + scope_sql,
-                    **{**params, "aid": aid},
+                    t=tenant,
+                    aid=aid,
+                    **scope_params,
                 ),
                 "agent_not_found",
             )
@@ -273,14 +294,23 @@ class ConversationService:
             )
             return {"items": items, "total": total["total"], "page": page, "page_size": page_size}
 
-    async def history(self, tenant, cid, before=None, limit=50, scope: BusinessScope | None = None):
+    async def history(
+        self,
+        tenant,
+        cid,
+        before=None,
+        limit=50,
+        scope: BusinessScope | None = None,
+        *,
+        run_identity: RunIdentity | None = None,
+    ):
         resolved = resolve_scope(tenant, scope)
         scope_sql, scope_params = scope_predicate(resolved)
         async with self.engine.connect() as c:
-            required(
+            conversation = required(
                 await one(
                     c,
-                    """SELECT id FROM runtime_conversations
+                    """SELECT authorization_owner_id,tenant_id,business_id,workspace_id FROM runtime_conversations
                     WHERE id=:id AND tenant_id=:t AND """
                     + scope_sql,
                     id=cid,
@@ -288,6 +318,8 @@ class ConversationService:
                     **scope_params,
                 )
             )
+            if conversation["authorization_owner_id"] is not None:
+                check_row_owner(run_identity, conversation)
             rows = await many(
                 c,
                 """SELECT * FROM conversation_messages WHERE conversation_id=:id
@@ -311,6 +343,7 @@ class ConversationService:
         application_id=None,
         application_version=None,
         agent_version=None,
+        authorization_owner_id: str | None = None,
     ):
         query_scope = resolve_scope(tenant, scope)
         resolved = persisted_scope(tenant, scope)
@@ -378,11 +411,11 @@ class ConversationService:
                 c,
                 """INSERT INTO runtime_conversations(
                     id,tenant_id,business_id,workspace_id,external_id,agent_id,agent_version,
-                    application_id,application_version,source,customer_id
+                    application_id,application_version,source,customer_id,authorization_owner_id
                 )
                 VALUES(
                     :id,:t,:business,:workspace,:external,:aid,:agent_version,
-                    :application_id,:application_version,:source,:customer
+                    :application_id,:application_version,:source,:customer,:authorization_owner_id
                 )
                 ON CONFLICT(tenant_id,business_id,workspace_id,external_id)
                 DO NOTHING RETURNING *""",
@@ -397,13 +430,23 @@ class ConversationService:
                 application_version=application_version,
                 source=source,
                 customer=customer_id,
+                authorization_owner_id=authorization_owner_id,
             )
             if not row:
                 raise DomainError("conversation_exists", 409)
             await audit(c, tenant, actor, "conversation.created", row["id"])
+            row.pop("authorization_owner_id", None)
             return row
 
-    async def detail(self, tenant, cid, after=0, scope: BusinessScope | None = None):
+    async def detail(
+        self,
+        tenant,
+        cid,
+        after=0,
+        scope: BusinessScope | None = None,
+        *,
+        run_identity: RunIdentity | None = None,
+    ):
         resolved = resolve_scope(tenant, scope)
         scope_sql, scope_params = scope_predicate(resolved)
         async with self.engine.connect() as c:
@@ -418,6 +461,9 @@ class ConversationService:
                     **scope_params,
                 )
             )
+            if row["authorization_owner_id"] is not None:
+                check_row_owner(run_identity, row)
+            row.pop("authorization_owner_id")
             row["messages"] = await many(
                 c,
                 (
@@ -598,4 +644,5 @@ class ConversationService:
                 ),
             )
             await audit(c, tenant, actor, "conversation." + operation, cid)
+            updated.pop("authorization_owner_id", None)
             return updated

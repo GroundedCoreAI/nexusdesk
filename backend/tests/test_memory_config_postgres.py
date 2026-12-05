@@ -25,6 +25,7 @@ from test_memory_customers_postgres import (
 )
 from test_memory_events_postgres import items_by_key, run_event_tasks
 from test_memory_postgres import RecordingGateway, audit_records
+from test_memory_search_tool import execute_memory_handler, memory_contribution
 from test_platform_postgres import create_agent, execute_next
 from test_platform_postgres import platform as _platform
 
@@ -133,7 +134,7 @@ async def test_p5_it_01_master_switch_off_disables_injection_and_extract(platfor
     # a direct/hallucinated call is refused (AC-2).
     tools = tools_for(settings, _SearchStore(), {"memory_enabled": False})
     assert "memory_search" not in tool_names(tools)
-    refused = await tools._execute("memory_search", {"query": "x"})
+    refused = await execute_memory_handler(tools, {"query": "x"})
     assert refused == {"ok": False, "error": "memory_search_unavailable"}
 
 
@@ -283,14 +284,15 @@ async def test_p5_it_06_search_limit_clamps_and_switch_unregisters(platform):
     store = _SearchStore()
     # search_limit=2 clamps the model-supplied limit=10 down to 2.
     tools = tools_for(settings, store, {"memory_search_limit": 2})
-    assert "memory_search" in tool_names(tools)
-    result = await tools._execute("memory_search", {"query": "退货", "limit": 10})
+    assert memory_contribution(tools).visible(tools.row)
+    assert "memory_search" not in tool_names(tools)
+    result = await execute_memory_handler(tools, {"query": "退货", "limit": 10})
     assert result["ok"] is True and len(result["data"]) == 2
     assert store.limits[-1] == 2
     # search_enabled=false: not registered, and a direct call is refused.
     off = tools_for(settings, store, {"memory_search_enabled": False})
     assert "memory_search" not in tool_names(off)
-    refused = await off._execute("memory_search", {"query": "x"})
+    refused = await execute_memory_handler(off, {"query": "x"})
     assert refused == {"ok": False, "error": "memory_search_unavailable"}
 
 

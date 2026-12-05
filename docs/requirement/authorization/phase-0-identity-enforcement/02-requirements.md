@@ -1,7 +1,7 @@
 # Phase 0 — Identity and enforcement prerequisites
 
-> Status: Reviewed planning baseline; implementation and tests not started. Residual gates are recorded in 09-requirements-review.md.
-> Created: 2026-12-04; Revised: 2026-12-04; Reviewed: 2026-12-04 by 馥影.
+> Status: Phase 0 implementation and local acceptance recorded in [06](06-test-report.md) and [07](07-acceptance-report.md).
+> Created: 2026-12-04; Revised: 2026-12-04; Reviewed: 2026-12-04 by JackChow.
 > Basis: [Authorization architecture](../../../architecture/authorization/authorization-architecture.md), §§5–7, 10, 12, 14–15; Phase 0 requirements review.
 > Phase: 0; source checkout: e2683e7.
 
@@ -15,7 +15,7 @@
 
 ## Glossary
 
-- **L0–L3**: architecture enforcement layers: identity/scope binding, existing policy, resource/grant decision, and ledger/side-effect boundary.
+- **L0–L3**: architecture enforcement layers: L0 authenticated identity/IAM/RBAC; L1 existing capability/action policy; L2 resource grant; L3 handler-enforced business/workspace data scope. The ledger is a cross-cutting control, not L3.
 - **ExecutionPolicy**: the existing server-side policy predicate evaluated before a Tool handler.
 - **Profile**: the existing role/profile allowlist; it is necessary but never sufficient for a grant decision.
 - **INVOKE**: the internal action for executing an approved read query; it does not authorize operational execution.
@@ -69,20 +69,24 @@
 |---|---|
 | Trigger | Server startup and operator configuration reload. |
 | Input | Server-owned mode value; client/model input cannot set it. |
-| Output | `off` is the default; only `off`, `shadow` and `enforce` are valid. Invalid values fail startup at settings validation. `enforce` is rejected at the readiness gate until Phase 1 migration, reviewed seed and acceptance state are present. `shadow` records comparison only and does not widen access. |
+| Output | `off` is the default; only `off`, `shadow` and `enforce` are valid. Invalid values fail startup at settings validation. Phase 0 always rejects `enforce` with `ENFORCE_NOT_READY`; no client or configuration boolean can simulate Phase 1 readiness. Phase 1 will implement migration, reviewed seed and acceptance readiness checks. `shadow` records comparison only and does not widen access. |
 | Failure | Mode changes never disable L0/L1 or ledger protections. A ledger failure on a protected decision returns `LEDGER_WRITE_FAILED` and fails closed. |
 | Trace | US-5, G5 |
 
 ## Mode/readiness decision table
 
-| Mode / state | L0 identity or scope failure | L1 policy failure | L2 resource failure | Ledger failure | Result |
-|---|---|---|---|---|---|
-| `off` | deny | deny | existing Phase 0 denial; no new grant allow | deny | Existing protections remain; L2 grant evaluation is not enabled |
-| `shadow` | deny | deny | record would-be decision; preserve existing outcome | deny protected execution | No new allow; mismatch is classified |
-| `enforce`, not ready | deny | deny | reject mode at server readiness gate | deny | Startup/reload fails with `ENFORCE_NOT_READY` |
-| `enforce`, ready | deny | deny | deny/allow according to all checks | deny | Only a fully authorized query reaches its handler |
+| Mode / state | L0 identity failure | L1 policy failure | L2 grant | L3 scope failure | Ledger failure | Result |
+|---|---|---|---|---|---|---|
+| `off` | deny | deny | not installed in Phase 0 | deny | deny | Existing protections and query-only boundary remain |
+| `shadow` | deny | deny | no evaluator yet; record unavailable, never fabricate comparison | deny | deny | Same protected execution result as off |
+| `enforce` in Phase 0 | not reached | not reached | unavailable | not reached | not reached | Server settings/readiness validation rejects ENFORCE_NOT_READY |
+| `enforce` ready in Phase 1 | deny | deny | allow only with applicable grant | deny | deny | Future Phase 1 contract; not a Phase 0 execution case |
 
-Readiness means: Phase 0 acceptance is recorded for the target SHA; Phase 1 migration is applied; the reviewed allowlist/seed artifact is present; and the Phase 1 readiness marker has passed its own acceptance checks. Phase 1 owns the transition and must not set the marker before those conditions hold.
+Phase 0 tests must prove enforce cannot be enabled. A successful ready-enforce test belongs to Phase 1 and is explicitly not applicable here. Phase 1 owns readiness persistence and transition; no Phase 0 implementation may add a ready=True shortcut.
+
+## Protected execution and compatibility boundary
+
+All production Tool dispatch paths are subject to identity, existing policy, query-only and ledger checks regardless of mode. Existing channel/service callers lacking a trusted initiating user may continue non-Tool work only if existing service authorization permits it; they cannot acquire a synthetic runtime-user identity to execute Tools. Do not infer identity from model/client parameters or auto-claim old conversations. Trusted internal services must supply a server-resolved binding or protected dispatch denies. Pure schema/simulation checks with no network, data retrieval or handler execution remain available and are explicitly classified as non-executing inventory rows. Disabling an unsafe legacy/live path is an accepted Phase 0 outcome; record its user-visible reason and follow-up scope.
 
 ## Configuration
 
@@ -100,5 +104,5 @@ Tenant/business/workspace isolation, parameterized SQL, immutable run bindings a
 | AC-2 | Queue a bound run, restart/retry it, then remove one required binding field and attempt a tenant-only fallback. | Exact binding is restored; missing/conflicting binding denies and produces no side effect. | FR-2 |
 | AC-3 | Invoke every row in the inventory once through allow and deny fixtures, including direct gateway. | All reachable protected paths have policy/ledger evidence; denied paths execute zero handlers; direct gateway is disabled or gated. | FR-3 |
 | AC-4 | Compare viewer/operator/admin with query, proposal and write manifests. | Only an approved query with existing permissions reaches the handler; proposal/write/approval is denied with a named reason. | FR-4 |
-| AC-5 | Start with each mode, invalid value, not-ready enforce, ready enforce and injected ledger failure. | Results match every applicable row in the mode table; invalid/not-ready values fail at the single settings/readiness point; ledger failure fails closed. | FR-5 |
+| AC-5 | Start with each mode, invalid value, enforce rejection and injected ledger failure in off/shadow. | Results match every applicable row in the mode table; invalid/not-ready values fail at the single settings/readiness point; ledger failure fails closed. | FR-5 |
 | AC-6 | Use identical requests from tenant/workspace A and B with ownership and scope fixtures crossed. | Cross-tenant/business/workspace access denies before handler execution; decision record contains the attempted scope and no secret. | FR-1, FR-3 |

@@ -21,6 +21,7 @@ class Settings(BaseSettings):
     app_name: str = "nexusdesk"
     quickstart_mode: bool = False
     environment: str = "development"
+    authorization_mode: Literal["off", "shadow", "enforce"] = "off"
     database_url: SecretStr = SecretStr(
         "postgresql+asyncpg://agent:agent_dev@127.0.0.1:5432/agent_platform"
     )
@@ -635,6 +636,13 @@ class Settings(BaseSettings):
         # field's ``None`` default instead of failing UUID validation at startup.
         if isinstance(value, str) and not value.strip():
             return None
+        return value
+
+    @field_validator("authorization_mode")
+    @classmethod
+    def validate_authorization_mode(cls, value: str) -> str:
+        if value == "enforce":
+            raise ValueError("ENFORCE_NOT_READY")
         return value
 
     @model_validator(mode="after")

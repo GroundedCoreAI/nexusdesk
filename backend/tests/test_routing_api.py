@@ -1,6 +1,7 @@
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from typing import Any
+from unittest.mock import AsyncMock
 from uuid import UUID
 
 import pytest
@@ -9,6 +10,7 @@ from fastapi.responses import JSONResponse
 from fastapi.testclient import TestClient
 
 from agent_platform.applications.customer_service.platform_routes import router
+from agent_platform.core_platform.authorization.bindings import RunIdentity
 from agent_platform.core_platform.platform_services.identity.access import Principal, principal
 from agent_platform.core_platform.platform_services.persistence.store import DomainError
 from agent_platform.extension_contracts import BusinessScope
@@ -77,6 +79,7 @@ class FakeCustomer:
         content: str,
         *,
         scope: BusinessScope,
+        run_identity: RunIdentity | None = None,
     ) -> dict[str, Any]:
         self.send_calls.append(
             {
@@ -88,6 +91,15 @@ class FakeCustomer:
             }
         )
         return self.send_result
+
+
+@pytest.fixture(autouse=True)
+def isolate_conversation_authorization(monkeypatch):
+    # These tests exercise routing contracts; ownership uses PostgreSQL in Phase 0 tests.
+    monkeypatch.setattr(
+        "agent_platform.applications.customer_service.platform_routes.verify_conversation_access",
+        AsyncMock(),
+    )
 
 
 def _client(

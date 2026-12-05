@@ -11,6 +11,8 @@ from agent_platform.core_platform.agent_execution.orchestration.execution_contex
 )
 from agent_platform.core_platform.agent_runtime.notify import QUEUE_CHANNEL
 from agent_platform.core_platform.agent_runtime.schemas import RuntimeFault
+from agent_platform.core_platform.authorization.bindings import restore_binding
+from agent_platform.core_platform.platform_services.persistence.store import DomainError
 from agent_platform.core_platform.platform_services.tenant_isolation.context import (
     bind_scope,
     reset_scope,
@@ -173,7 +175,36 @@ class RuntimeWorker:
         orchestrator_enabled = self.settings.execution_orchestrator_enabled
         execution = None
         watcher = None
+        authorization_denied = False
         try:
+            if any(
+                row.get(key) is not None
+                for key in (
+                    "authorization_binding",
+                    "authorization_owner_id",
+                    "conversation_authorization_owner_id",
+                )
+            ):
+                try:
+                    binding = restore_binding(row)
+                    if binding.principal_id != row.get("conversation_authorization_owner_id"):
+                        raise DomainError("RUN_SCOPE_CONFLICT", 403)
+                except DomainError as exc:
+                    authorization_denied = True
+                    try:
+                        await self.repository.authorization_ledger.record(
+                            principal_id=row.get("authorization_owner_id"),
+                            tenant_id=row["tenant_id"],
+                            business_id=row.get("business_id"),
+                            workspace_id=row.get("workspace_id"),
+                            resource="runtime:run",
+                            action="RESTORE",
+                            correlation_id=row["id"],
+                            reason_code=exc.code,
+                        )
+                    except DomainError as ledger_error:
+                        raise RuntimeFault(ledger_error.code) from None
+                    raise RuntimeFault(exc.code) from None
             if row["config"]["fingerprint"] != self.fingerprint:
                 raise RuntimeFault("configuration_changed")
             enforce_execution_rollout(
@@ -285,7 +316,12 @@ class RuntimeWorker:
             if orchestrator_enabled:
                 self._log_orchestrator_terminal(row, "failed", started_at)
             await self.repository.finish(
-                row["id"], self.owner, "failed", error=exc.code, **epoch_kwargs
+                row["id"],
+                self.owner,
+                "failed",
+                error=exc.code,
+                **({"authorization_denied": True} if authorization_denied else {}),
+                **epoch_kwargs,
             )
         except TimeoutError:
             cleanup_confirmed = True

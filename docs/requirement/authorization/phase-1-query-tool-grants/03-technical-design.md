@@ -1,7 +1,7 @@
 # Phase 1 — Query-only Tool grants
 
 > Status: Reviewed planning baseline; implementation and tests not started. Residual gates are recorded in 09-requirements-review.md.
-> Created: 2026-12-04; Revised: 2026-12-04; Reviewed: 2026-12-04 by 馥影.
+> Created: 2026-12-04; Revised: 2026-12-04; Reviewed: 2026-12-04 by JackChow.
 > Basis: [Authorization architecture](../../../architecture/authorization/authorization-architecture.md), §§5–7, 10, 12, 14–15; Phase 1 requirements review.
 > Phase: 1; source checkout: e2683e7.
 
@@ -21,7 +21,7 @@ Paths are relative to repository root; proposed modules are separated from exist
 
 ## Data model, revision and migrations
 
-Observed latest migration is `0081_knowledge_center`. Proposed Phase 0 `0082_authorization_bindings` and Phase 1 `0083_authorization_grants` follow it; recheck and reallocate before coding.
+Integration synchronization (2026-12-05): `0082_knowledge_draft_index` is now the existing head. Phase 0 uses `0083_authorization_bindings` after it. Phase 1 tentatively uses `0084_authorization_grants`; recheck the graph before Phase 1 implementation.
 
 Use baseline `resource_grants` columns, active partial unique index including effect, tenant lookup index and lifecycle checks. Database-backed Tools use Registry UUID; built-in Tools use the canonical key `tool:<stable_module_id>.<invocation_name>` plus a separate immutable `tool_version`. A version change does not silently follow an existing grant: it creates a new reviewed mapping/version and requires explicit migration of grants.
 

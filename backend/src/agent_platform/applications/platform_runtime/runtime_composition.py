@@ -441,6 +441,7 @@ def _runtime_fingerprint_exclude_fields() -> set[str]:
         "model_api_key",
         "embedded_worker",
         "worker_concurrency",
+        "authorization_mode",
         "database_pool_size",
         "execution_orchestrator_enabled",
         "execution_phase3_enabled",
@@ -1372,9 +1373,11 @@ async def runtime_services(
                 settings.tool_concurrency,
                 network_policy=tool_policy,
             )
-            model = build_model(settings, tools.schemas)
+            model = build_model(settings, [])
             runtime = RuntimeEngine(model, tools, settings)
-            repository = RunRepository(engine, BusinessRuntimePersistenceHooks())
+            repository = RunRepository(
+                engine, BusinessRuntimePersistenceHooks(), settings.authorization_mode
+            )
             platform = PlatformServices(
                 engine,
                 repository,

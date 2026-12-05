@@ -244,9 +244,6 @@ class RuntimeFactory:
                 HttpTool.model_validate(spec) for spec in application_http_tool_specs(application)
             ]
             allowed = authorized_tool_names(application)
-            # Application skill tools are authorised by the snapshot itself; they
-            # have no registered_tools row for the policy registry to find.
-            skill_tools = frozenset(spec.name for spec in specs)
 
             async def credential_resolver(spec):
                 return await self.application_runtime.credential_headers(
@@ -263,7 +260,6 @@ class RuntimeFactory:
             # application-scoped.
             specs = [HttpTool.model_validate(s["spec"]) for s in snapshot["tools"]]
             allowed = snapshot["config"]["tool_names"]
-            skill_tools = frozenset()
 
             async def credential_resolver(spec):
                 return await self.bindings.tools.credential_headers(
@@ -292,7 +288,6 @@ class RuntimeFactory:
             allowed,
             knowledge_base_ids,
             emit,
-            skill_tools=skill_tools,
         )
         return RuntimeEngine(
             self.bound_model(snapshot, tools.schemas, row["id"]),

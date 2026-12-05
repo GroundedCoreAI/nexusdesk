@@ -94,7 +94,7 @@ async def test_tool_secret_lifecycle_and_pinned_execution(platform, tmp_path):
                 [spec],
                 credential_resolver=lambda s: registry.credential_headers(settings.tenant_id, s),
             )
-            assert (await gateway.execute(spec.name, {}))["ok"]
+            assert (await gateway._send(spec.name, {}))["ok"]
             assert secret not in json.dumps(gateway.schemas)
     assert captured[0]["authorization"] == secret
     assert captured[0]["x-api-key"] == "fake-second-key"
@@ -164,7 +164,7 @@ async def test_tool_secret_validation_binding_and_missing_key(platform, tmp_path
             [spec],
             credential_resolver=lambda s: registry.credential_headers(settings.tenant_id, s),
         )
-        assert (await gateway.execute(spec.name, {}))["error"] == "tool_credential_key_unavailable"
+        assert (await gateway._send(spec.name, {}))["error"] == "tool_credential_key_unavailable"
     replaced = await client.put(f"/api/v1/tools/{tid}", json={**body, "revision": 1})
     assert replaced.status_code == 503 and not key.exists()
     assert secret not in replaced.text

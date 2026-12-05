@@ -10,6 +10,7 @@ from fastapi.responses import StreamingResponse
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 
+from agent_platform.applications.customer_service.authorization import verify_runtime_owner
 from agent_platform.core_platform.agent_execution.events.replay import (
     resolve_cursor,
     retention_gap,
@@ -71,6 +72,7 @@ async def ready(request: Request):
         async with request.app.state.runtime.repository.engine.connect() as conn:
             await conn.execute(text("SELECT id FROM agents LIMIT 0"))
             await conn.execute(text("SELECT id FROM gateway_profiles LIMIT 0"))
+            await conn.execute(text("SELECT id FROM authorization_decision_records LIMIT 0"))
     except (SQLAlchemyError, PostgresError, OSError, TimeoutError):
         raise HTTPException(503, "database_unavailable_or_not_migrated") from None
     return {"status": "ready", "model_backend": request.app.state.settings.model_backend}
@@ -86,7 +88,9 @@ async def start_run(body: RunRequest, request: Request, tenant: Annotated[str, D
     services = request.app.state.runtime
     scope = request.state.business_scope
     try:
-        return await services.admission.submit(tenant, body, scope)
+        return await services.admission.submit(
+            tenant, body, scope, principal=getattr(request.state, "principal", None)
+        )
     except BusyError:
         raise HTTPException(409, "conversation_busy") from None
     except CapacityError:
@@ -102,6 +106,7 @@ async def get_run(run_id: UUID, request: Request, tenant: Annotated[str, Depends
     )
     if row is None:
         raise HTTPException(404, "run_not_found")
+    await verify_runtime_owner(request, tenant, row)
     return row
 
 
@@ -111,9 +116,12 @@ async def get_run(run_id: UUID, request: Request, tenant: Annotated[str, Depends
     dependencies=[Depends(require("admin", "operator"))],
 )
 async def cancel_run(run_id: UUID, request: Request, tenant: Annotated[str, Depends(authorize)]):
-    row = await request.app.state.runtime.repository.cancel(
-        run_id, tenant, request.state.business_scope
-    )
+    repository = request.app.state.runtime.repository
+    existing = await repository.get(run_id, tenant, request.state.business_scope)
+    if existing is None:
+        raise HTTPException(404, "run_not_found")
+    await verify_runtime_owner(request, tenant, existing)
+    row = await repository.cancel(run_id, tenant, request.state.business_scope)
     if row is None:
         raise HTTPException(404, "run_not_found")
     return row
@@ -136,6 +144,7 @@ async def stream_events(
     run_row = await repository.get(run_id, tenant, scope)
     if run_row is None:
         raise HTTPException(404, "run_not_found")
+    await verify_runtime_owner(request, tenant, run_row)
     floor = int(run_row.get("event_retention_floor_seq") or 0)
     if retention_gap(cursor_after, floor):
         # Explicit gap, never a silent earliest-available reset (FR-13/R-10).

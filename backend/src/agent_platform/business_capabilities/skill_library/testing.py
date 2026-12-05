@@ -14,7 +14,6 @@ from agent_platform.core_platform.platform_services.model_gateway.contracts impo
     Message,
 )
 from agent_platform.core_platform.platform_services.persistence.store import DomainError
-from agent_platform.core_platform.tool_gateway.service import HttpTool, ToolGateway
 
 from .models import SkillDefinition, validate_output
 
@@ -253,80 +252,11 @@ class SkillTestExecutor:
         payload: dict[str, Any],
         scenario: str,
     ) -> TestOutcome:
-        if not self.settings.skill_live_tool_tests_enabled:
-            return TestOutcome(
-                "blocked",
-                "live",
-                diagnostics={"policy": "live_tool_tests_disabled"},
-                reason_code="skill_live_tool_tests_disabled",
-            )
-        names = definition.dependencies.tool_names
-        if not names:
-            return TestOutcome(
-                "error",
-                "live",
-                diagnostics={"dependency": "tool"},
-                reason_code="tool_unavailable",
-            )
-        try:
-            rows = await self.tools.resolve(tenant, names)
-        except DomainError as exc:
-            return TestOutcome(
-                "error",
-                "live",
-                diagnostics={"dependency": "tool"},
-                reason_code=exc.code,
-            )
-        specs = [HttpTool.model_validate(row["spec"]) for row in rows]
-        read_specs = [spec for spec in specs if spec.effect == "read"]
-        if not read_specs:
-            return TestOutcome(
-                "error",
-                "live",
-                diagnostics={"dependency": "read_tool"},
-                reason_code="read_tool_required",
-            )
-        gateway = ToolGateway(
-            self.workspace.client,
-            read_specs,
-            concurrency=max(1, min(8, self.settings.tool_concurrency)),
-            credential_resolver=lambda spec: self.tools.credential_headers(tenant, spec),
-            network_policy=self.workspace.network_policy,
-        )
-        result = await gateway.execute(read_specs[0].name, payload)
-        if not result.get("ok"):
-            error = str(result.get("error", "tool_execution_error"))
-            status: TestStatus = (
-                "failed" if error in {"invalid_arguments", "invalid_output_schema"} else "error"
-            )
-            return TestOutcome(
-                status,
-                "live",
-                diagnostics={"tool": read_specs[0].name, "error": error[:100]},
-                reason_code=error[:200],
-            )
-        value = result.get("data")
-        contract_value: Any = value
-        if definition.output.format == "text" and not isinstance(value, str):
-            contract_value = json.dumps(value, ensure_ascii=False, sort_keys=True)
-        try:
-            validate_output(definition, contract_value)
-        except ValueError:
-            return TestOutcome(
-                "failed",
-                "live",
-                diagnostics={"output_schema_valid": False, "tool": read_specs[0].name},
-                reason_code="output_schema_invalid",
-            )
         return TestOutcome(
-            "passed",
+            "blocked",
             "live",
-            output=value,
-            diagnostics={
-                "tool": read_specs[0].name,
-                "output_schema_valid": True,
-                "scenario_present": bool(scenario.strip()),
-            },
+            diagnostics={"policy": "authorization_phase_0"},
+            reason_code="ENTRYPOINT_UNGATED",
         )
 
     @staticmethod

@@ -1,11 +1,13 @@
 import asyncio
-import hashlib
-import json
 import time
-from uuid import NAMESPACE_URL, UUID, uuid4, uuid5
+from uuid import UUID, uuid4
 
 from pydantic import ValidationError
 
+from agent_platform.core_platform.authorization.bindings import RunBinding, restore_binding
+from agent_platform.core_platform.authorization.ledger import DecisionLedger
+from agent_platform.core_platform.authorization.resources import QUERY_RESOURCES
+from agent_platform.core_platform.platform_services.identity.permissions import permissions_for
 from agent_platform.core_platform.platform_services.persistence.store import DomainError
 from agent_platform.core_platform.tool_gateway.harness import ToolExecutionHarness
 from agent_platform.extension_contracts import (
@@ -24,17 +26,15 @@ __all__ = ["PlatformTools"]
 
 
 class PlatformTools:
-    def __init__(
-        self, http, bindings: RuntimeBindings, row, allowed, kb_ids, emit, skill_tools=frozenset()
-    ):
+    def __init__(self, http, bindings: RuntimeBindings, row, allowed, kb_ids, emit):
         self.http, self.row = http, row
         self.bindings = bindings
         self.allowed, self.kb_ids, self.emit = allowed, [UUID(k) for k in kb_ids], emit
-        # Tool names an application snapshot authorises directly (its skills);
-        # they are not registered tools, so policy must not demand a registry row.
-        self.skill_tools = frozenset(skill_tools)
         self.extensions = bindings.extensions
         self.harness = ToolExecutionHarness()
+        self.authorization_ledger = DecisionLedger(
+            bindings.engine, getattr(bindings.settings, "authorization_mode", "off")
+        )
         # Contributions arrive from the composition root; Core has no default that
         # would require importing a business capability.
         contributions = bindings.tool_contributions or ()
@@ -74,8 +74,6 @@ class PlatformTools:
         handler = self.handlers.resolve(name)
         if handler is not None:
             return handler.definition.risk
-        if name in self.http.specs:
-            return self.http.specs[name].effect
         return "read"
 
     def _capability_enabled(self, name):
@@ -90,56 +88,36 @@ class PlatformTools:
             return True
         return self.extensions.is_enabled(capability)
 
-    def _execution_context(self):
+    @staticmethod
+    def _execution_context(binding: RunBinding) -> ToolExecutionContext:
         return ToolExecutionContext(
-            tenant_id=self.row["tenant_id"],
-            run_id=UUID(str(self.row["id"])),
-            conversation_id=UUID(str(self.row["conversation_id"])),
-            actor_id=f"runtime:{self.row['id']}",
+            tenant_id=binding.tenant_id,
+            run_id=binding.run_id,
+            conversation_id=binding.conversation_id,
+            actor_id=binding.principal_id,
             source="runtime",
-            business_id=self.row.get("business_id"),
-            workspace_id=self.row.get("workspace_id"),
+            business_id=binding.business_id,
+            workspace_id=binding.workspace_id,
         )
-
-    def _idempotency_key(self, name, args):
-        if self._risk(name) not in {"write", "irreversible"}:
-            return None
-        payload = json.dumps(
-            {"run_id": str(self.row["id"]), "tool": name, "arguments": args},
-            sort_keys=True,
-            ensure_ascii=False,
-            default=str,
-            separators=(",", ":"),
-        )
-        return "runtime:" + str(self.row["id"]) + ":" + hashlib.sha256(payload.encode()).hexdigest()
-
-    def _operation_id(self, name, args):
-        key = self._idempotency_key(name, args)
-        return uuid5(NAMESPACE_URL, key) if key else uuid4()
 
     @property
     def schemas(self):
-        schemas = [
+        if self.row.get("authorization_binding") is None:
+            return []
+        return [
             definition.model_schema()
             for definition in self.handlers.definitions(self.allowed)
-            if self._capability_enabled(definition.name)
+            if definition.risk == "read"
+            and (definition.capability, definition.name) in QUERY_RESOURCES
+            and self._capability_enabled(definition.name)
             and definition.name in self._visible_tool_names
         ]
-        return self.http.schemas + schemas
 
     async def execute(self, name, args):
-        idempotency_key = self._idempotency_key(name, args)
-        if idempotency_key and self.bindings.replay is not None:
-            cached = await self.bindings.replay.get(idempotency_key)
-            if cached is not None:
-                return cached
-        call_id, started, result = (
-            self._operation_id(name, args),
-            time.monotonic(),
-            None,
-        )
+        call_id, started = uuid4(), time.monotonic()
         effect = self._risk(name)
-        adapter = "builtin" if self.handlers.resolve(name) is not None else "http"
+        handler = self.handlers.resolve(name)
+        adapter = "http" if isinstance(handler, HttpToolHandler) else "builtin"
         version = next(
             (
                 s.get("version")
@@ -150,10 +128,7 @@ class PlatformTools:
         )
         status, error = "failed", None
         try:
-            result = await self._execute(name, args)
-            # The harness reports the authoritative contract status out-of-band so
-            # a gated write is not recorded as "succeeded". Popped here so it never
-            # reaches the model as part of the tool result.
+            result = await self._execute(name, args, call_id)
             contract_status = result.pop("_contract_status", None)
             # A proposal handler records a pending intent, so "ok" is true: the
             # proposal exists. A write gated *before* execution did nothing, and
@@ -182,14 +157,6 @@ class PlatformTools:
                 "effect": effect,
                 "tool_version": version,
             }
-            if idempotency_key and payload.get("ok") and self.bindings.replay is not None:
-                row = self.row if isinstance(self.row, dict) else {}
-                await self.bindings.replay.put(
-                    idempotency_key,
-                    payload,
-                    owner=row.get("owner"),
-                    lease_epoch=row.get("lease_epoch"),
-                )
             return payload
         except asyncio.CancelledError:
             status, error = "cancelled", "tool_cancelled"
@@ -201,7 +168,7 @@ class PlatformTools:
                         id=call_id,
                         tenant_id=self.row["tenant_id"],
                         run_id=self.row["id"],
-                        tool_name=name,
+                        tool_name=name if handler is not None else "tool:unmapped",
                         tool_version=version,
                         adapter_type=adapter,
                         effect=effect,
@@ -211,45 +178,80 @@ class PlatformTools:
                     )
                 )
 
-    async def _execute(self, name, args):
+    async def _execute(self, name, args, call_id):
+        handler = self.handlers.resolve(name)
+        definition = handler.definition if handler is not None else None
+        resource = QUERY_RESOURCES.get((definition.capability, name)) if definition else None
+        policy_version = "authorization-phase-0"
+        binding = None
         try:
-            if not self._capability_enabled(name):
-                raise DomainError("capability_disabled", 409)
-            policy = self.bindings.policy
-            if hasattr(policy, "evaluate_tool"):
-                # Only application runs carry skill tools; an empty exemption
-                # set keeps duck-typed policies on their existing signature.
-                exempt = {"registry_exempt": self.skill_tools} if self.skill_tools else {}
-                decision = await policy.evaluate_tool(
-                    self._execution_context(),
-                    name,
-                    self.allowed,
-                    self._risk(name),
-                    **exempt,
-                )
-                if not decision.allowed:
-                    raise DomainError("tool_not_allowed", 403)
-            else:
-                await policy.check(self.row["tenant_id"], name, self.allowed)
-                decision = PolicyDecision(
-                    effect="allow",
-                    reason_code="legacy_compat",
-                    risk=self._risk(name),
-                )
-            handler = self.handlers.resolve(name)
-            if handler is not None:
-                request = ToolExecutionRequest(
-                    definition=handler.definition,
-                    context=self._execution_context(),
-                    arguments=args,
-                    idempotency_key=self._idempotency_key(name, args),
-                )
-                return self._legacy_result(await self.harness.execute(handler, request, decision))
-            return await self.http.execute(name, args)
+            binding = restore_binding(self.row)
+            if binding.principal_id != self.row.get("conversation_authorization_owner_id"):
+                raise DomainError("RUN_SCOPE_CONFLICT", 403)
+            if definition is not None and definition.risk != "read":
+                raise DomainError("RESOURCE_NOT_QUERY_ONLY", 403)
+            if (
+                resource is None
+                or name not in self._visible_tool_names
+                or not self._capability_enabled(name)
+            ):
+                raise DomainError("RESOURCE_UNAVAILABLE", 403)
+            if not (definition.required_permissions | {resource.permission}).issubset(
+                permissions_for(binding.role)
+            ):
+                raise DomainError("MISSING_PERMISSION", 403)
+            context = self._execution_context(binding)
+            decision = await self._query_policy(context, name)
+            policy_version = decision.policy_version
+            if not decision.allowed or decision.confirmation.required:
+                raise DomainError("POLICY_DENY", 403)
+        except DomainError as exc:
+            reason = exc.code
+        else:
+            reason = "AUTHORIZED"
+        try:
+            await self.authorization_ledger.record(
+                principal_id=binding.principal_id
+                if binding
+                else self.row.get("authorization_owner_id"),
+                tenant_id=self.row["tenant_id"],
+                business_id=self.row.get("business_id"),
+                workspace_id=self.row.get("workspace_id"),
+                resource=resource.resource_id if resource else "tool:unmapped",
+                correlation_id=call_id,
+                reason_code=reason,
+                policy_version=policy_version,
+                allowed=reason == "AUTHORIZED",
+            )
+            if reason != "AUTHORIZED":
+                return {"ok": False, "error": reason}
+            request = ToolExecutionRequest(definition=definition, context=context, arguments=args)
+            try:
+                result = await self.harness.execute(handler, request, decision)
+            except DomainError as exc:
+                if exc.status in {403, 404}:
+                    await self.authorization_ledger.record(
+                        principal_id=binding.principal_id,
+                        tenant_id=binding.tenant_id,
+                        business_id=binding.business_id,
+                        workspace_id=binding.workspace_id,
+                        resource=resource.resource_id,
+                        correlation_id=call_id,
+                        reason_code="RESOURCE_SCOPE_DENIED",
+                        policy_version=policy_version,
+                    )
+                raise
+            return self._legacy_result(result)
         except ValidationError:
             return {"ok": False, "error": "invalid_arguments"}
         except DomainError as exc:
             return {"ok": False, "error": exc.code}
+
+    async def _query_policy(self, context: ToolExecutionContext, name: str) -> PolicyDecision:
+        try:
+            return await self.bindings.policy.evaluate_tool(context, name, self.allowed, "read")
+        except Exception:  # noqa: BLE001 - fail closed for policy dependency errors
+            raise DomainError("POLICY_DENY", 403) from None
 
     def _legacy_result(self, result: ToolExecutionResult):
         payload = {"ok": result.status != "failed"}
