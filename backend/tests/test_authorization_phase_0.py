@@ -539,6 +539,8 @@ async def test_http_authenticated_binding_and_spoof_rejection(platform):
             {"run": run},
         )
     assert binding["principal_id"] == alice["member"]["id"]
+    assert binding["authorization_revision"] >= 0
+    assert binding["authorized_at"] is not None
     assert (await services.worker.runtime.base_runtime.tools.execute("test_query", {}))[
         "error"
     ] == ("ENTRYPOINT_UNGATED")

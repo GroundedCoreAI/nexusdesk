@@ -1,6 +1,7 @@
 import asyncio
 import json
 from collections.abc import Mapping
+from datetime import UTC, datetime
 from uuid import UUID, uuid4
 
 from sqlalchemy import text
@@ -264,12 +265,25 @@ class RunRepository:
                 if counts["total"] >= capacity or counts["tenant_count"] >= tenant_capacity:
                     raise CapacityError()
                 run_id = correlation_id
+                observed_revision = None
+                if identity:
+                    observed_revision = (
+                        await conn.scalar(
+                            text(
+                                "SELECT revision FROM tenant_authorization_revisions WHERE tenant_id=:tenant"
+                            ),
+                            {"tenant": tenant},
+                        )
+                        or 0
+                    )
                 binding = (
                     RunBinding(
                         **identity.model_dump(),
                         assistant_version=assistant_version(config),
                         conversation_id=cid,
                         run_id=run_id,
+                        authorization_revision=observed_revision,
+                        authorized_at=datetime.now(UTC),
                     ).model_dump_json()
                     if identity
                     else None

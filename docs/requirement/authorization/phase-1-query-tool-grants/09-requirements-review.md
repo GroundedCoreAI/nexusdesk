@@ -190,3 +190,13 @@ Residual gates before implementation freeze:
 4. Phase 0 residual gates in `../phase-0-identity-enforcement/09-requirements-review.md:§8` remain prerequisites.
 
 Signature: JackChow, 2026-12-04.
+
+## 9. Development kickoff (2026-12-05)
+
+Phase 0 merged to integration at `2ada9dd` via PR #207. The dependency has a
+local acceptance record and a successful PR CI run. Phase 1 starts from that
+integration commit with `0083_authorization_bindings` as the migration head.
+
+NEW-01 is corrected in the requirements glossary. The [proposed seed
+manifest](allowlist.yaml) and the [implementation breakdown](08-implementation-breakdown.md)
+record the Phase 0 ticket mapping and proposed version. JackChow approved the ticket row effective 2026-12-05, closing the RV-02 approval gate for that row. No pending row is eligible for seed.

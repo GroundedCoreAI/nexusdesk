@@ -1,0 +1,15 @@
+schema_version: 1
+resources:
+  - key: tool:customer.ticket.lookup
+    tool_version: "v1"
+    capability: customer-service
+    invocation_name: ticket_lookup
+    binding: builtin:customer_service.ticket_lookup
+    required_iam_permission: ticket.read
+    scope: tenant_business_workspace_conversation
+    action: INVOKE
+    effect: ALLOW
+    roles: [viewer, operator]
+    review_status: approved
+    approved_by: JackChow
+    effective_date: 2026-12-05

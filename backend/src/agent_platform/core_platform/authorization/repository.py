@@ -1,0 +1,394 @@
+"""Persist scoped query grants and read their live, deterministic outcome."""
+
+from dataclasses import dataclass
+from datetime import datetime
+from typing import Literal
+from uuid import UUID, uuid4
+
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
+
+from agent_platform.core_platform.authorization.bindings import RunBinding
+from agent_platform.core_platform.authorization.resources import resolve_query_resource
+from agent_platform.core_platform.platform_services.identity.access import Principal
+from agent_platform.core_platform.platform_services.identity.permissions import ROLE_NAMES
+from agent_platform.core_platform.platform_services.persistence.store import DomainError, audit
+from agent_platform.core_platform.platform_services.tenant_isolation.service import persisted_scope
+from agent_platform.extension_contracts import BusinessScope
+
+
+class GrantInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    subject_type: Literal["ROLE", "USER"]
+    subject_id: str = Field(min_length=1, max_length=128)
+    resource_id: str = Field(min_length=1, max_length=255)
+    resource_version: str = Field(min_length=1, max_length=64)
+    effect: Literal["ALLOW", "DENY"]
+    reason: str = Field(pattern=r"^[A-Z][A-Z0-9_]{0,127}$")
+    effective_at: datetime
+    expires_at: datetime | None = None
+
+    @model_validator(mode="after")
+    def validate_times(self) -> "GrantInput":
+        if self.effective_at.utcoffset() is None or (
+            self.expires_at is not None
+            and (self.expires_at.utcoffset() is None or self.expires_at <= self.effective_at)
+        ):
+            raise ValueError("INVALID_GRANT_PERIOD")
+        return self
+
+
+@dataclass(frozen=True, slots=True)
+class GrantDecision:
+    role: str | None
+    revision: int
+    matched_grant_ids: tuple[UUID, ...]
+    allowed: bool
+    scope: tuple[str, str, str, str] | None = None
+    resource_enabled: bool = True
+
+
+class GrantRepository:
+    def __init__(self, engine: AsyncEngine):
+        self.engine = engine
+
+    @staticmethod
+    async def _role(connection: AsyncConnection, tenant: str, user_id: str) -> str | None:
+        try:
+            identifier = UUID(user_id)
+        except ValueError:
+            return None
+        return await connection.scalar(
+            text(
+                "SELECT role FROM enterprise_users WHERE tenant_id=:tenant AND id=:id AND enabled"
+            ),
+            {"tenant": tenant, "id": identifier},
+        )
+
+    async def create(
+        self, scope: BusinessScope, actor: Principal | None, grant: GrantInput
+    ) -> UUID:
+        return (await self.create_many(scope, actor, (grant,)))[0]
+
+    async def create_many(
+        self, scope: BusinessScope, actor: Principal | None, grants: tuple[GrantInput, ...]
+    ) -> list[UUID]:
+        scope = persisted_scope(scope.tenant_id, scope)
+        async with self.engine.begin() as connection:
+            ids: list[UUID] = []
+            error = None
+            try:
+                await self._require_admin(connection, scope, actor)
+                for grant in grants:
+                    resolve_query_resource(grant.resource_id, grant.resource_version)
+                    if grant.subject_type == "ROLE":
+                        valid = grant.subject_id in ROLE_NAMES
+                    else:
+                        valid = bool(
+                            await self._role(connection, scope.tenant_id, grant.subject_id)
+                        )
+                    if not valid:
+                        raise DomainError("INVALID_GRANT_SUBJECT", 400)
+            except DomainError as exc:
+                error = exc
+            else:
+                for grant in grants:
+                    ids.append(await self._insert(connection, scope, actor.user_id, grant))
+            for grant in grants:
+                await audit(
+                    connection,
+                    scope.tenant_id,
+                    f"enterprise:{actor.user_id}" if actor and actor.user_id else "anonymous",
+                    "authorization.grant.create",
+                    grant.resource_id,
+                    business_id=scope.business_id,
+                    workspace_id=scope.workspace_id,
+                    subject_type=grant.subject_type,
+                    subject_id=grant.subject_id,
+                    resource_version=grant.resource_version,
+                    grant_action="INVOKE",
+                    effect=grant.effect,
+                    reason=grant.reason,
+                    outcome=error.code if error else "accepted",
+                )
+        if error:
+            raise error
+        return ids
+
+    async def _require_admin(
+        self, connection: AsyncConnection, scope: BusinessScope, actor: Principal | None
+    ) -> None:
+        if (
+            actor is None
+            or not actor.user_id
+            or actor.auth_source not in {"local", "sso"}
+            or actor.tenant != scope.tenant_id
+            or actor.business_id not in (None, scope.business_id)
+            or actor.workspace_id not in (None, scope.workspace_id)
+            or await self._role(connection, scope.tenant_id, actor.user_id) != "admin"
+        ):
+            raise DomainError("ADMIN_REQUIRED", 403)
+
+    @staticmethod
+    async def _insert(
+        connection: AsyncConnection, scope: BusinessScope, actor_id: str, grant: GrantInput
+    ) -> UUID:
+        params = {**scope.model_dump(), **grant.model_dump(), "actor": actor_id, "id": uuid4()}
+        await connection.execute(
+            text("""INSERT INTO tenant_authorization_revisions(tenant_id) VALUES (:tenant_id)
+            ON CONFLICT DO NOTHING"""),
+            params,
+        )
+        revision = await connection.scalar(
+            text("""SELECT revision FROM tenant_authorization_revisions
+            WHERE tenant_id=:tenant_id FOR UPDATE"""),
+            params,
+        )
+        match = """tenant_id=:tenant_id AND business_id=:business_id AND workspace_id=:workspace_id
+            AND subject_type=:subject_type AND subject_id=:subject_id AND resource_type='TOOL'
+            AND resource_id=:resource_id AND resource_version=:resource_version
+            AND action='INVOKE' AND effect=:effect AND status='ACTIVE'"""
+        await connection.execute(
+            text(f"""UPDATE resource_grants SET status='EXPIRED', updated_by=:actor, updated_at=now(),
+            policy_version=:revision WHERE {match} AND expires_at<=now()"""),
+            {**params, "revision": revision + 1},
+        )
+        existing = await connection.scalar(
+            text(f"SELECT id FROM resource_grants WHERE {match}"), params
+        )
+        if existing is not None:
+            return existing
+        inserted = await connection.scalar(
+            text("""INSERT INTO resource_grants(
+                id,tenant_id,business_id,workspace_id,subject_type,subject_id,resource_id,
+                resource_version,effect,policy_version,reason,effective_at,expires_at,created_by,updated_by
+            ) VALUES (:id,:tenant_id,:business_id,:workspace_id,:subject_type,:subject_id,:resource_id,
+                :resource_version,:effect,:revision,:reason,:effective_at,:expires_at,:actor,:actor)
+            RETURNING id"""),
+            {**params, "revision": revision + 1},
+        )
+        await connection.execute(
+            text("""UPDATE tenant_authorization_revisions SET revision=revision+1
+            WHERE tenant_id=:tenant_id"""),
+            params,
+        )
+        return inserted
+
+    async def evaluate(self, binding: RunBinding, key: str, version: str) -> GrantDecision:
+        resolve_query_resource(key, version)
+        try:
+            principal = UUID(binding.principal_id)
+        except ValueError:
+            return GrantDecision(None, 0, (), False)
+        async with self.engine.connect() as connection:
+            rows = (
+                (
+                    await connection.execute(
+                        text("""SELECT u.id AS principal, u.tenant_id, u.role, coalesce(r.revision,0) AS revision,
+                      coalesce(r.ticket_lookup_enabled,true) AS resource_enabled,
+                      g.id, g.effect, g.business_id, g.workspace_id
+                    FROM enterprise_users u
+                    LEFT JOIN tenant_authorization_revisions r ON r.tenant_id=u.tenant_id
+                    LEFT JOIN resource_grants g ON g.tenant_id=u.tenant_id
+                      AND g.business_id=:business AND g.workspace_id=:workspace
+                      AND g.resource_type='TOOL' AND g.resource_id=:key AND g.resource_version=:version
+                      AND g.action='INVOKE' AND g.status='ACTIVE' AND g.effective_at<=now()
+                      AND (g.expires_at IS NULL OR g.expires_at>now())
+                      AND ((g.subject_type='USER' AND g.subject_id=CAST(u.id AS text))
+                        OR (g.subject_type='ROLE' AND g.subject_id=u.role))
+                    WHERE u.id=:principal AND u.tenant_id=:tenant AND u.enabled
+                    ORDER BY g.id"""),
+                        {
+                            "tenant": binding.tenant_id,
+                            "business": binding.business_id,
+                            "workspace": binding.workspace_id,
+                            "principal": principal,
+                            "key": key,
+                            "version": version,
+                        },
+                    )
+                )
+                .mappings()
+                .all()
+            )
+        if not rows:
+            return GrantDecision(None, 0, (), False)
+        effects = {row["effect"] for row in rows}
+        return GrantDecision(
+            rows[0]["role"],
+            rows[0]["revision"],
+            tuple(row["id"] for row in rows if row["id"] is not None),
+            "ALLOW" in effects and "DENY" not in effects,
+            (
+                str(rows[0]["principal"]),
+                rows[0]["tenant_id"],
+                rows[0]["business_id"] or binding.business_id,
+                rows[0]["workspace_id"] or binding.workspace_id,
+            ),
+            rows[0]["resource_enabled"],
+        )
+
+    async def revoke(self, scope: BusinessScope, actor: Principal | None, grant_id: UUID) -> None:
+        scope = persisted_scope(scope.tenant_id, scope)
+        async with self.engine.begin() as connection:
+            error = None
+            details = {
+                "subject_type": None,
+                "subject_id": None,
+                "resource_version": None,
+                "effect": None,
+            }
+            try:
+                await self._require_admin(connection, scope, actor)
+                params = {**scope.model_dump(), "actor": actor.user_id, "id": grant_id}
+                revision = await connection.scalar(
+                    text("""SELECT revision FROM tenant_authorization_revisions
+                    WHERE tenant_id=:tenant_id FOR UPDATE"""),
+                    params,
+                )
+                row = (
+                    (
+                        await connection.execute(
+                            text("""SELECT subject_type,subject_id,resource_id,resource_version,effect,
+                        status FROM resource_grants WHERE id=:id AND tenant_id=:tenant_id
+                        AND business_id=:business_id AND workspace_id=:workspace_id"""),
+                            params,
+                        )
+                    )
+                    .mappings()
+                    .one_or_none()
+                )
+                if row is None:
+                    raise DomainError("GRANT_NOT_FOUND", 404)
+                details = dict(row)
+                if row["status"] == "ACTIVE":
+                    await connection.execute(
+                        text("""UPDATE resource_grants SET status='REVOKED', revoked_at=now(),
+                        updated_at=now(), revoked_by=:actor, updated_by=:actor,
+                        policy_version=:revision WHERE id=:id"""),
+                        {**params, "revision": revision + 1},
+                    )
+                    await connection.execute(
+                        text("""UPDATE tenant_authorization_revisions SET revision=revision+1
+                        WHERE tenant_id=:tenant_id"""),
+                        params,
+                    )
+            except DomainError as exc:
+                error = exc
+            await audit(
+                connection,
+                scope.tenant_id,
+                f"enterprise:{actor.user_id}" if actor and actor.user_id else "anonymous",
+                "authorization.grant.revoke",
+                details.get("resource_id", str(grant_id)),
+                grant_id=str(grant_id),
+                business_id=scope.business_id,
+                workspace_id=scope.workspace_id,
+                grant_action="INVOKE",
+                reason="ADMIN_REVOKE",
+                outcome=error.code if error else "accepted",
+                **details,
+            )
+        if error:
+            raise error
+
+    async def is_ready(self, tenant: str, readiness_id: UUID | None) -> bool:
+        if readiness_id is None:
+            return False
+        async with self.engine.connect() as connection:
+            return bool(
+                await connection.scalar(
+                    text("""SELECT EXISTS (SELECT 1 FROM tenant_authorization_revisions
+                WHERE tenant_id=:tenant AND readiness_id=:id)"""),
+                    {"tenant": tenant, "id": readiness_id},
+                )
+            )
+
+    async def change_readiness(
+        self, scope: BusinessScope, actor: Principal | None, readiness_id: UUID | None
+    ) -> None:
+        async with self.engine.begin() as connection:
+            error = None
+            try:
+                await self._require_admin(connection, scope, actor)
+                if readiness_id is not None:
+                    await connection.execute(
+                        text("""SELECT revision FROM tenant_authorization_revisions
+                        WHERE tenant_id=:tenant FOR UPDATE"""),
+                        {"tenant": scope.tenant_id},
+                    )
+                    count = await connection.scalar(
+                        text("""SELECT count(DISTINCT subject_id) FROM resource_grants
+                        WHERE tenant_id=:tenant AND business_id=:business AND workspace_id=:workspace
+                        AND resource_id='tool:customer.ticket.lookup' AND resource_version='v1'
+                        AND subject_type='ROLE' AND subject_id IN ('viewer','operator')
+                        AND effect='ALLOW' AND status='ACTIVE' AND effective_at<=now()
+                        AND (expires_at IS NULL OR expires_at>now())"""),
+                        {
+                            "tenant": scope.tenant_id,
+                            "business": scope.business_id,
+                            "workspace": scope.workspace_id,
+                        },
+                    )
+                    if count != 2:
+                        raise DomainError("ENFORCE_NOT_READY", 409)
+                await connection.execute(
+                    text("""INSERT INTO tenant_authorization_revisions
+                    (tenant_id,revision,readiness_id,prepared_by,prepared_at)
+                    VALUES (:tenant,1,:id,:actor,CASE WHEN CAST(:id AS uuid) IS NULL THEN NULL ELSE now() END)
+                    ON CONFLICT (tenant_id) DO UPDATE SET
+                    revision=tenant_authorization_revisions.revision+1,
+                    readiness_id=excluded.readiness_id,prepared_by=excluded.prepared_by,
+                    prepared_at=excluded.prepared_at"""),
+                    {
+                        "tenant": scope.tenant_id,
+                        "id": readiness_id,
+                        "actor": UUID(actor.user_id) if readiness_id is not None else None,
+                    },
+                )
+            except DomainError as exc:
+                error = exc
+            await audit(
+                connection,
+                scope.tenant_id,
+                f"enterprise:{actor.user_id}" if actor and actor.user_id else "anonymous",
+                "authorization.readiness.prepare"
+                if readiness_id
+                else "authorization.readiness.clear",
+                "authorization:phase-1",
+                outcome=error.code if error else "accepted",
+                readiness_id=readiness_id,
+            )
+        if error:
+            raise error
+
+    async def set_ticket_query_enabled(
+        self, scope: BusinessScope, actor: Principal | None, enabled: bool
+    ) -> None:
+        async with self.engine.begin() as connection:
+            error = None
+            try:
+                await self._require_admin(connection, scope, actor)
+                await connection.execute(
+                    text("""INSERT INTO tenant_authorization_revisions
+                    (tenant_id,revision,ticket_lookup_enabled) VALUES (:tenant,1,:enabled)
+                    ON CONFLICT (tenant_id) DO UPDATE SET ticket_lookup_enabled=:enabled,
+                    revision=tenant_authorization_revisions.revision+1
+                    WHERE tenant_authorization_revisions.ticket_lookup_enabled IS DISTINCT FROM :enabled"""),
+                    {"tenant": scope.tenant_id, "enabled": enabled},
+                )
+            except DomainError as exc:
+                error = exc
+            await audit(
+                connection,
+                scope.tenant_id,
+                f"enterprise:{actor.user_id}" if actor and actor.user_id else "anonymous",
+                "authorization.resource.configure",
+                "tool:customer.ticket.lookup",
+                outcome=error.code if error else "accepted",
+                enabled=enabled,
+            )
+        if error:
+            raise error

@@ -1,6 +1,7 @@
 # Phase 1 — Query-only Tool grants
 
-> Status: Reviewed planning baseline; implementation and tests not started. Residual gates are recorded in 09-requirements-review.md.
+> Status: Accepted candidate; owner signed full acceptance on 2026-12-05. See [06](06-test-report.md) and [07](07-acceptance-report.md) for evidence and decision.
+> Updated: 2026-12-05.
 > Created: 2026-12-04; Revised: 2026-12-04; Reviewed: 2026-12-04 by JackChow.
 > Basis: [Authorization architecture](../../../architecture/authorization/authorization-architecture.md), §§5–7, 10, 12, 14–15; Phase 1 requirements review.
 > Phase: 1; source checkout: e2683e7.
@@ -15,7 +16,7 @@
 
 ## Glossary and state boundary
 
-- **L0–L3**: identity/scope, existing policy, resource/grant decision and ledger/side-effect boundary.
+- **L0–L3**: identity/scope, existing policy, resource/grant decision and handler data scope. The decision ledger is cross-cutting.
 - **ExecutionPolicy/Profile**: existing server-side policy and Profile allowlist; neither alone is a grant.
 - **INVOKE**: the action for an approved read query, not operational execution.
 - **Immutable run fields**: principal ID, tenant/business/workspace IDs, assistant version, conversation ID and run ID captured at binding/first message; they are never replaced by another run.

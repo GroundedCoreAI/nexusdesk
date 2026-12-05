@@ -29,6 +29,7 @@ class DecisionLedger:
         policy_version: str = "authorization-phase-0",
         allowed: bool = False,
         action: str = "INVOKE",
+        grant_comparison: dict | None = None,
     ) -> None:
         payload = {
             "principal_id": principal_id,
@@ -45,6 +46,8 @@ class DecisionLedger:
             "mode": self.mode,
             "grant_evaluation": "unavailable" if self.mode == "shadow" else "off",
         }
+        if grant_comparison is not None:
+            payload.update(grant_comparison)
         if self.engine is None:
             raise DomainError("LEDGER_WRITE_FAILED", 503)
         try:
