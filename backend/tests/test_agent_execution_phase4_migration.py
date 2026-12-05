@@ -311,11 +311,11 @@ def test_0059_chain_fk_semantics_and_reacts_across_upgrade(migration_database):
     head = ScriptDirectory.from_config(Config(str(BACKEND / "alembic.ini"))).get_heads()[0]
     assert query(url, "SELECT version_num FROM alembic_version")[0][0] == head
     assert _tables(url) >= {"execution_workdirs", "runtime_host_processes"}
-    # Phase 4's 0059 migration itself is additive. Later Phase 6 migrations
-    # (0070) extend runtime_runs, so the head schema must be exactly the
-    # pre-0059 columns plus that reviewed additive set -- never a rewrite or a
-    # dropped legacy column.
-    phase6_runtime_columns = {
+    # Keep the pre-0059 columns and allow only the reviewed additions from
+    # execution fencing (0070) and authorization bindings (0083).
+    additive_runtime_columns = {
+        "authorization_owner_id",
+        "authorization_binding",
         "lease_epoch",
         "cancel_requested_at",
         "cancel_confirmed_at",
@@ -328,7 +328,7 @@ def test_0059_chain_fk_semantics_and_reacts_across_upgrade(migration_database):
     }
     columns_at_head = _runtime_columns(url)
     assert set(columns_before) <= set(columns_at_head)
-    assert set(columns_at_head) - set(columns_before) == phase6_runtime_columns
+    assert set(columns_at_head) - set(columns_before) == additive_runtime_columns
 
     workdir_columns = _columns(url, "execution_workdirs")
     assert set(workdir_columns) == {

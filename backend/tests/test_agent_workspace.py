@@ -50,6 +50,11 @@ async def test_catalog_real_pagination_filters_and_legacy(platform):
 
 async def test_agent_records_sources_and_full_history(platform):
     client, runtime, _settings = platform
+    from test_access_control import activate, invite
+
+    member = await invite(client, "playground-owner", "operator")
+    _, owner_headers = await activate(client, "playground-owner", member["temporary_password"])
+
     agent, _ = await create_agent(client)
     other, _ = await create_agent(client)
     rows = []
@@ -60,19 +65,22 @@ async def test_agent_records_sources_and_full_history(platform):
     ]:
         response = await client.post(
             "/api/v1/conversations",
+            headers=owner_headers if source == "playground" else None,
             json={"external_id": str(uuid4()), "agent_id": aid, "source": source},
         )
         assert response.status_code == 201, response.text
         rows.append(response.json())
     endpoint = f"/api/v1/agents/{agent['id']}/conversations"
-    result = (await client.get(endpoint + "?page_size=1")).json()
+    result = (await client.get(endpoint + "?page_size=1", headers=owner_headers)).json()
     assert result["total"] == 2 and len(result["items"]) == 1
-    result = (await client.get(endpoint + "?source=playground")).json()
+    result = (await client.get(endpoint + "?source=playground", headers=owner_headers)).json()
     assert [x["id"] for x in result["items"]] == [rows[1]["id"]]
-    assert (await client.get(endpoint + "?source=business")).json()["items"][0]["id"] == rows[0][
-        "id"
-    ]
-    assert (await client.get(endpoint, params={"q": rows[1]["external_id"]})).json()["total"] == 1
+    assert (await client.get(endpoint + "?source=business", headers=owner_headers)).json()["items"][
+        0
+    ]["id"] == rows[0]["id"]
+    assert (
+        await client.get(endpoint, params={"q": rows[1]["external_id"]}, headers=owner_headers)
+    ).json()["total"] == 1
     cid = rows[1]["id"]
     async with runtime.repository.engine.begin() as c:
         await c.execute(
@@ -84,7 +92,9 @@ async def test_agent_records_sources_and_full_history(platform):
     before = None
     while True:
         response = await client.get(
-            f"/api/v1/conversations/{cid}/history", params={"before": before} if before else {}
+            f"/api/v1/conversations/{cid}/history",
+            params={"before": before} if before else {},
+            headers=owner_headers,
         )
         assert response.status_code == 200, response.text
         data = response.json()

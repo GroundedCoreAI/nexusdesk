@@ -7,7 +7,7 @@ Runs only with TEST_DATABASE_URL (CI Backend job); skipped locally.
 import asyncio
 import json
 import logging
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
@@ -388,8 +388,7 @@ async def test_p2_it_01_returning_channel_customer_accumulates_memory(platform):
     agent, _ = await create_agent(client)
     channel = await make_channel(client, agent)
     first = await ingest(
-        services,
-        client, channel, "m1", "customer1", "我叫张三，电话 13800001111，以后用英文回复我"
+        services, client, channel, "m1", "customer1", "我叫张三，电话 13800001111，以后用英文回复我"
     )
     final = await execute_next(services, settings)
     assert final["status"] == "completed", final
@@ -490,21 +489,30 @@ async def test_p2_it_03_resolution_failure_never_blocks_conversation(platform, c
 
 async def test_p2_it_04_playground_and_example_agents_stay_out_of_memory(platform):
     client, services, settings = platform
+    from test_access_control import activate, invite
+
+    member = await invite(client, "playground-owner", "operator")
+    _, owner_headers = await activate(client, "playground-owner", member["temporary_password"])
+
     engine, tenant = services.repository.engine, settings.tenant_id
     agent, _ = await create_agent(client)
     response = await client.post(
         "/api/v1/conversations",
+        headers=owner_headers,
         json={"external_id": str(uuid4()), "agent_id": agent["id"], "source": "playground"},
     )
     assert response.status_code == 201, response.text
     conv = response.json()
     await client.post(
         f"/api/v1/conversations/{conv['id']}/messages",
+        headers=owner_headers,
         json={"content": "我叫李四，电话 13900002222"},
     )
     final = await execute_next(services, settings)
     assert final["status"] == "completed", final
-    assert (await conversation_detail(client, conv["id"]))["customer_id"] is None
+    detail = await client.get(f"/api/v1/conversations/{conv['id']}", headers=owner_headers)
+    assert detail.status_code == 200, detail.text
+    assert detail.json()["customer_id"] is None
     # Example agent reached through a channel: no identity, no tasks either.
     example, body = await create_agent(client)
     body["is_example"] = True
@@ -761,7 +769,19 @@ async def test_p2_it_12_ticket_without_customer_stays_null(platform):
     assert final["status"] == "completed", final
     detail = await conversation_detail(client, conv["id"])
     assert detail["customer_id"] is None
-    action = detail["actions"][0]
+    assert detail["actions"] == []
+    from agent_platform.business_capabilities.customer_service.service import TicketProposal
+
+    proposal = await services.groups.business.customer.propose(
+        settings.tenant_id,
+        UUID(conv["id"]),
+        final["id"],
+        TicketProposal(title="Repair", description="Synthetic support request"),
+    )
+    detail = (await client.get(f"/api/v1/conversations/{conv['id']}")).json()
+    action = next(
+        item for item in detail["actions"] if str(item["id"]) == str(proposal["action_id"])
+    )
     assert action["payload"]["customer_id"] is None
     response = await client.post(f"/api/v1/actions/{action['id']}/decision", json={"approve": True})
     assert response.status_code == 200, response.text
@@ -1083,8 +1103,7 @@ async def test_p2_exec_it17_extract_customer_injection_and_original_row_off_on(
     agent, _ = await create_agent(client)
     channel = await make_channel(client, agent)
     incoming = await ingest(
-        services,
-        client, channel, "dual-path-1", "dual-customer", "我叫双路径，请用中文回复"
+        services, client, channel, "dual-path-1", "dual-customer", "我叫双路径，请用中文回复"
     )
     final = await p2_execute_next(services, settings)
     assert final["status"] == "completed", final
@@ -1099,7 +1118,9 @@ async def test_p2_exec_it17_extract_customer_injection_and_original_row_off_on(
     assert {item["key"] for item in items} == {"name", "language"}
     assert all(item["tenant_id"] == tenant for item in items)
 
-    again = await ingest(services, client, channel, "dual-path-2", "dual-customer", "继续用中文回复")
+    again = await ingest(
+        services, client, channel, "dual-path-2", "dual-customer", "继续用中文回复"
+    )
     assert again["conversation_id"] == incoming["conversation_id"]
     claimed = await services.repository.claim(services.worker.owner, 30, tenant)
     injection = await services.worker._customer_memory(claimed)

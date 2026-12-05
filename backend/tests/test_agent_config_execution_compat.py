@@ -32,9 +32,6 @@ from agent_platform.core_platform.agent_execution.orchestration.execution_contex
 )
 from agent_platform.core_platform.agent_runtime.engine import RuntimeEngine
 from agent_platform.core_platform.agent_runtime.worker import RuntimeWorker
-from agent_platform.core_platform.platform_services.integrations.business_tools.platform_tools import (
-    PlatformTools,
-)
 from agent_platform.core_platform.platform_services.persistence.store import DomainError
 from agent_platform.core_platform.platform_services.platform_settings.settings import Settings
 from agent_platform.extension_contracts import RuntimeBindings
@@ -521,7 +518,7 @@ async def test_p2_it02_published_snapshot_language_and_multiround_tool_parity(mo
         return ControlledFactory(base_runtime, bindings, client, settings, base_runtime.tools.limit)
 
     async def http(request):
-        return httpx.Response(200, json={"result": request.url.params["order_id"]})
+        pytest.fail("Unbound HTTP Tool reached transport")
 
     row = parity_worker_row(config={"fingerprint": "parity-fingerprint", "agent": snapshot})
     runtime_errors = []
@@ -536,9 +533,8 @@ async def test_p2_it02_published_snapshot_language_and_multiround_tool_parity(mo
 
     monkeypatch.setattr(RuntimeEngine, "run", record_run)
     monkeypatch.setattr(
-        PlatformTools,
-        "_operation_id",
-        lambda self, name, args: UUID("60000000-0000-4000-8000-000000000006"),
+        "agent_platform.core_platform.platform_services.integrations.business_tools.platform_tools.uuid4",
+        lambda: UUID("60000000-0000-4000-8000-000000000006"),
     )
     off, on = await run_real_worker_pair(
         model=model,
@@ -557,6 +553,7 @@ async def test_p2_it02_published_snapshot_language_and_multiround_tool_parity(mo
     tool_completed = [event for event in on["events"] if event["type"] == "tool.completed"]
     assert len(tool_completed) == 1
     assert tool_completed[0]["data"]["tool_version"] == "tool-v1"
+    assert tool_completed[0]["data"]["error"] == "LEDGER_WRITE_FAILED"
 
 
 @pytest.mark.asyncio

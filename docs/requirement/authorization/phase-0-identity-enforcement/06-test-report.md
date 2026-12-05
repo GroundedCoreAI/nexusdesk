@@ -166,3 +166,16 @@ permission denial cases.
 
 The skip has the same cause as Appendix A. Ruff lint, architecture and the
 format check for 29 changed source, migration and selected test files passed.
+
+## Appendix D — CI regression follow-up (2026-12-05)
+
+The first [PR CI run](https://github.com/GroundedCoreAI/nexusdesk/actions/runs/47480422006)
+reported 13 failures across unit and PostgreSQL jobs. The follow-up preserves
+unbound run submission against historical migration fixtures and updates
+routing, authenticated playground, ticket approval, and memory tests to
+exercise their supported entry points. The live Tool cases verify denial.
+
+The nine affected test modules, including the Phase 0 authorization suite,
+ran on a fresh PostgreSQL database migrated to head: **115 passed, 9 skipped**.
+The related non-PostgreSQL routing and execution compatibility selection also
+passed: **14 passed**.

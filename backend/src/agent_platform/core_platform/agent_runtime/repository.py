@@ -197,10 +197,13 @@ class RunRepository:
             async with transaction(self.engine, connection) as conn:
                 # Serialize only short admission transactions, across API replicas.
                 await conn.execute(text("SELECT pg_advisory_xact_lock(71432019)"))
+                # Legacy unbound submissions also run against historical schemas
+                # during migration checks. Persist binding columns only for a
+                # trusted identity, in the same transaction as the queued run.
                 cid = await conn.scalar(
                     text("""INSERT INTO runtime_conversations
-                    (id,tenant_id,business_id,workspace_id,external_id,authorization_owner_id)
-                    VALUES (:id,:tenant,:business,:workspace,:external,:principal)
+                    (id,tenant_id,business_id,workspace_id,external_id)
+                    VALUES (:id,:tenant,:business,:workspace,:external)
                     ON CONFLICT(tenant_id,business_id,workspace_id,external_id)
                     DO NOTHING RETURNING id"""),
                     {
@@ -209,9 +212,15 @@ class RunRepository:
                         "business": resolved_scope.business_id,
                         "workspace": resolved_scope.workspace_id,
                         "external": request.conversation_id,
-                        "principal": identity.principal_id if identity else None,
                     },
                 )
+                if cid is not None and identity:
+                    await conn.execute(
+                        text(
+                            "UPDATE runtime_conversations SET authorization_owner_id=:owner WHERE id=:id"
+                        ),
+                        {"id": cid, "owner": identity.principal_id},
+                    )
                 if cid is None:
                     cid = await conn.scalar(
                         text(
@@ -229,8 +238,8 @@ class RunRepository:
                 conversation = (
                     (
                         await conn.execute(
-                            text("""SELECT mode,authorization_owner_id
-                        FROM runtime_conversations WHERE id=:id FOR UPDATE"""),
+                            text("""SELECT mode,to_jsonb(c)->>'authorization_owner_id' AS authorization_owner_id
+                        FROM runtime_conversations c WHERE id=:id FOR UPDATE"""),
                             {"id": cid},
                         )
                     )
@@ -269,11 +278,10 @@ class RunRepository:
                     (
                         await conn.execute(
                             text("""INSERT INTO runtime_runs
-                    (id,conversation_id,tenant_id,business_id,workspace_id,input,config,status,queue_expires_at,
-                     authorization_owner_id,authorization_binding)
+                    (id,conversation_id,tenant_id,business_id,workspace_id,input,config,status,queue_expires_at)
                     VALUES (:id,:cid,:tenant,:business,:workspace,:input,
                     CAST(:config AS jsonb),'queued',
-                    now() + :seconds * interval '1 second',:principal,CAST(:binding AS jsonb)) RETURNING *"""),
+                    now() + :seconds * interval '1 second') RETURNING *"""),
                             {
                                 "id": run_id,
                                 "cid": cid,
@@ -283,14 +291,25 @@ class RunRepository:
                                 "input": request.message,
                                 "config": json.dumps(config),
                                 "seconds": queue_timeout,
-                                "principal": identity.principal_id if identity else None,
-                                "binding": binding,
                             },
                         )
                     )
                     .mappings()
                     .one()
                 )
+                if identity:
+                    row = (
+                        (
+                            await conn.execute(
+                                text("""UPDATE runtime_runs
+                            SET authorization_owner_id=:owner, authorization_binding=CAST(:binding AS jsonb)
+                            WHERE id=:id RETURNING *"""),
+                                {"id": run_id, "owner": identity.principal_id, "binding": binding},
+                            )
+                        )
+                        .mappings()
+                        .one()
+                    )
                 await self.hooks.add_message(conn, cid, "user", request.message, run_id)
                 await self._event(conn, run_id, "run.queued", {})
                 return dict(row)
@@ -394,7 +413,9 @@ class RunRepository:
                 (
                     await conn.execute(
                         text(
-                            "SELECT history,summary,customer_id,authorization_owner_id FROM runtime_conversations WHERE id=:id"
+                            """SELECT history,summary,customer_id,
+                            to_jsonb(c)->>'authorization_owner_id' AS authorization_owner_id
+                            FROM runtime_conversations c WHERE id=:id"""
                         ),
                         {"id": row["conversation_id"]},
                     )
