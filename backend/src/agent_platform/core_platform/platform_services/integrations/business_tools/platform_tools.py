@@ -1,12 +1,19 @@
 import asyncio
 import time
+from datetime import UTC, datetime, timedelta
 from uuid import UUID, uuid4
 
 from pydantic import ValidationError
+from sqlalchemy.exc import SQLAlchemyError
 
 from agent_platform.core_platform.authorization.bindings import RunBinding, restore_binding
 from agent_platform.core_platform.authorization.ledger import DecisionLedger
-from agent_platform.core_platform.authorization.resources import QUERY_RESOURCES
+from agent_platform.core_platform.authorization.repository import GrantRepository
+from agent_platform.core_platform.authorization.resources import (
+    QUERY_RESOURCES,
+    resolve_query_resource,
+)
+from agent_platform.core_platform.authorization.shadow import candidate_allows, classify_candidate
 from agent_platform.core_platform.platform_services.identity.permissions import permissions_for
 from agent_platform.core_platform.platform_services.persistence.store import DomainError
 from agent_platform.core_platform.tool_gateway.harness import ToolExecutionHarness
@@ -108,7 +115,9 @@ class PlatformTools:
             definition.model_schema()
             for definition in self.handlers.definitions(self.allowed)
             if definition.risk == "read"
-            and (definition.capability, definition.name) in QUERY_RESOURCES
+            and (resource := QUERY_RESOURCES.get((definition.capability, definition.name)))
+            is not None
+            and resource.enabled
             and self._capability_enabled(definition.name)
             and definition.name in self._visible_tool_names
         ]
@@ -184,6 +193,7 @@ class PlatformTools:
         resource = QUERY_RESOURCES.get((definition.capability, name)) if definition else None
         policy_version = "authorization-phase-0"
         binding = None
+        mode = self.authorization_ledger.mode
         try:
             binding = restore_binding(self.row)
             if binding.principal_id != self.row.get("conversation_authorization_owner_id"):
@@ -192,16 +202,18 @@ class PlatformTools:
                 raise DomainError("RESOURCE_NOT_QUERY_ONLY", 403)
             if (
                 resource is None
+                or not resource.enabled
                 or name not in self._visible_tool_names
                 or not self._capability_enabled(name)
             ):
                 raise DomainError("RESOURCE_UNAVAILABLE", 403)
+            resolve_query_resource(resource.resource_id, resource.version)
             if not (definition.required_permissions | {resource.permission}).issubset(
                 permissions_for(binding.role)
             ):
                 raise DomainError("MISSING_PERMISSION", 403)
             context = self._execution_context(binding)
-            decision = await self._query_policy(context, name)
+            decision = await self._query_policy(context, name, separate_profile=mode == "enforce")
             policy_version = decision.policy_version
             if not decision.allowed or decision.confirmation.required:
                 raise DomainError("POLICY_DENY", 403)
@@ -209,6 +221,87 @@ class PlatformTools:
             reason = exc.code
         else:
             reason = "AUTHORIZED"
+        comparison = None
+        baseline_allowed = reason == "AUTHORIZED"
+        if (
+            resource is not None
+            and binding is not None
+            and mode != "off"
+            and reason != "RUN_SCOPE_CONFLICT"
+        ):
+            candidate_allowed = False
+            grant_reason = "GRANT_EVALUATION_UNAVAILABLE"
+            try:
+                grant = (
+                    await GrantRepository(self.bindings.engine).evaluate(
+                        binding, resource.resource_id, resource.version
+                    )
+                    if self.bindings.engine is not None
+                    else None
+                )
+            except (DomainError, SQLAlchemyError, OSError, TimeoutError):
+                grant = None
+            if grant is not None:
+                scope_matches = grant.scope == (
+                    binding.principal_id,
+                    binding.tenant_id,
+                    binding.business_id,
+                    binding.workspace_id,
+                )
+                ttl = getattr(self.bindings.settings, "authorization_context_ttl_seconds", None)
+                context_expired = ttl is not None and (
+                    binding.authorized_at is None
+                    or datetime.now(UTC) >= binding.authorized_at + timedelta(seconds=ttl)
+                )
+                has_live_permission = (
+                    definition.required_permissions | {resource.permission}
+                ).issubset(permissions_for(grant.role))
+                if context_expired:
+                    grant_reason = "AUTHORIZATION_CONTEXT_EXPIRED"
+                elif not has_live_permission:
+                    grant_reason = "IAM_DENY"
+                elif not grant.resource_enabled:
+                    grant_reason = "RESOURCE_UNAVAILABLE"
+                elif not grant.allowed:
+                    grant_reason = "GRANT_DENY"
+                elif name not in self.allowed:
+                    grant_reason = "PROFILE_DENY"
+                else:
+                    grant_reason = "AUTHORIZED"
+                    candidate_allowed = candidate_allows(
+                        grant_allowed=True, baseline_allowed=baseline_allowed
+                    )
+                mismatch = classify_candidate(
+                    baseline_allowed=baseline_allowed,
+                    candidate_allowed=candidate_allowed,
+                    scope_matches=scope_matches,
+                    passed_boundaries=baseline_allowed,
+                )
+                if mismatch in {"PRINCIPAL_SCOPE_MIXUP", "BYPASS", "UNEXPLAINED_NEW_ALLOW"}:
+                    candidate_allowed = False
+                    grant_reason = mismatch
+                comparison = {
+                    "grant_evaluation": mismatch,
+                    "candidate_reason": grant_reason,
+                    "matched_grant_ids": [str(value) for value in grant.matched_grant_ids],
+                    "authorization_revision": grant.revision,
+                    "baseline_authorization_revision": binding.authorization_revision,
+                }
+            if mode == "enforce" and baseline_allowed:
+                if self.bindings.settings.authorization_mode == "enforce":
+                    try:
+                        ready = self.bindings.engine is not None and await GrantRepository(
+                            self.bindings.engine
+                        ).is_ready(
+                            binding.tenant_id, self.bindings.settings.authorization_readiness_id
+                        )
+                    except (SQLAlchemyError, OSError, TimeoutError):
+                        ready = False
+                    if not ready:
+                        candidate_allowed = False
+                        grant_reason = "ENFORCE_NOT_READY"
+                if not candidate_allowed:
+                    reason = grant_reason
         try:
             await self.authorization_ledger.record(
                 principal_id=binding.principal_id
@@ -222,6 +315,7 @@ class PlatformTools:
                 reason_code=reason,
                 policy_version=policy_version,
                 allowed=reason == "AUTHORIZED",
+                grant_comparison=comparison,
             )
             if reason != "AUTHORIZED":
                 return {"ok": False, "error": reason}
@@ -247,9 +341,13 @@ class PlatformTools:
         except DomainError as exc:
             return {"ok": False, "error": exc.code}
 
-    async def _query_policy(self, context: ToolExecutionContext, name: str) -> PolicyDecision:
+    async def _query_policy(
+        self, context: ToolExecutionContext, name: str, *, separate_profile: bool = False
+    ) -> PolicyDecision:
         try:
-            return await self.bindings.policy.evaluate_tool(context, name, self.allowed, "read")
+            return await self.bindings.policy.evaluate_tool(
+                context, name, [name] if separate_profile else self.allowed, "read"
+            )
         except Exception:  # noqa: BLE001 - fail closed for policy dependency errors
             raise DomainError("POLICY_DENY", 403) from None
 

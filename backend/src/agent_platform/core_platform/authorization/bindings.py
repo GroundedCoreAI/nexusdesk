@@ -4,7 +4,7 @@ from collections.abc import Mapping
 from typing import Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, ValidationError
 
 from agent_platform.core_platform.platform_services.identity.access import Principal
 from agent_platform.core_platform.platform_services.persistence.store import DomainError
@@ -25,6 +25,8 @@ class RunBinding(RunIdentity):
     conversation_id: UUID
     run_id: UUID
     assistant_version: str = Field(min_length=1)
+    authorization_revision: int | None = Field(default=None, ge=0)
+    authorized_at: AwareDatetime | None = None
 
 
 def identity_for(principal: Principal, scope: BusinessScope) -> RunIdentity | None:

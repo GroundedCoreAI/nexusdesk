@@ -1,6 +1,7 @@
 # Phase 1 — Query-only Tool grants
 
-> Status: Reviewed planning baseline; implementation and tests not started. Residual gates are recorded in 09-requirements-review.md.
+> Status: Accepted candidate; owner signed full acceptance on 2026-12-05. See [06](06-test-report.md) and [07](07-acceptance-report.md) for evidence and decision.
+> Updated: 2026-12-05.
 > Created: 2026-12-04; Revised: 2026-12-04; Reviewed: 2026-12-04 by JackChow.
 > Basis: [Authorization architecture](../../../architecture/authorization/authorization-architecture.md), §§5–7, 10, 12, 14–15; Phase 1 requirements review.
 > Phase: 1; source checkout: e2683e7.
@@ -46,4 +47,4 @@ Pass requires evidence for every applicable A/C and no P0/P1. Conditional pass i
 
 | Owner | Executor | Date | Target SHA | Decision | Evidence / remaining items |
 |---|---|---|---|---|---|
-| Assign before acceptance | May be owner | Not executed | Record actual SHA | Pending | Reference 06 and residual owners/dates |
+| JackChow | JackChow | 2026-12-05 | backend binary diff SHA-256 `87a6c3408bb1ebb403b34b1e65c5035bff793fe9225e4ca0b31cbe4861ab5027` | Passed (full acceptance) | See 07 and §10 of 10; documented evidence limits acknowledged. Production enablement is separate. |

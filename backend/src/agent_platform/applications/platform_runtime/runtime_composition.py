@@ -146,6 +146,7 @@ from agent_platform.core_platform.agent_runtime.notify import Listener, Notifier
 from agent_platform.core_platform.agent_runtime.repository import RunRepository
 from agent_platform.core_platform.agent_runtime.schemas import ExecutionSnapshotPayloads
 from agent_platform.core_platform.agent_runtime.worker import RuntimeWorker
+from agent_platform.core_platform.authorization.repository import GrantRepository
 from agent_platform.core_platform.extension_platform import (
     CapabilityConfigService,
     CapabilityContributionRegistry,
@@ -442,6 +443,8 @@ def _runtime_fingerprint_exclude_fields() -> set[str]:
         "embedded_worker",
         "worker_concurrency",
         "authorization_mode",
+        "authorization_readiness_id",
+        "authorization_context_ttl_seconds",
         "database_pool_size",
         "execution_orchestrator_enabled",
         "execution_phase3_enabled",
@@ -1350,6 +1353,10 @@ async def runtime_services(
     execution_runtime: ExecutionRuntimeSubsystem | None = None
     tool_policy = ToolEgressPolicy.from_settings(settings)
     try:
+        if settings.authorization_mode == "enforce" and not await GrantRepository(engine).is_ready(
+            settings.tenant_id, settings.authorization_readiness_id
+        ):
+            raise RuntimeError("ENFORCE_NOT_READY")
         async with (
             httpx.AsyncClient(
                 transport=ToolEgressTransport(

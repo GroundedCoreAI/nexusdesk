@@ -1,6 +1,7 @@
 # Phase 1 — Query-only Tool grants
 
-> Status: Reviewed planning baseline; implementation and tests not started. Residual gates are recorded in 09-requirements-review.md.
+> Status: Accepted candidate; owner signed full acceptance on 2026-12-05. See [06](06-test-report.md) and [07](07-acceptance-report.md) for evidence and decision.
+> Updated: 2026-12-05.
 > Created: 2026-12-04; Revised: 2026-12-04; Reviewed: 2026-12-04 by JackChow.
 > Basis: [Authorization architecture](../../../architecture/authorization/authorization-architecture.md), §§5–7, 10, 12, 14–15; Phase 1 requirements review.
 > Phase: 1; source checkout: e2683e7.
@@ -13,9 +14,9 @@ Planning tasks D1–D3 are complete for this revision: contracts, allowlist, sta
 |---|---|---|---|---|---|
 | T1 | Exact resource key parser, mapping resolver and version contract | `backend/src/agent_platform/core_platform/authorization/resources.py` | `core_platform/tool_gateway/registry.py` | D1–D3; Phase 0 acceptance | FR-1, AC-1 |
 | T2 | Grant repository, authenticated seed/lifecycle, audit and tenant revision | `backend/src/agent_platform/core_platform/authorization/repository.py` | SQLAlchemy repositories/migration | T1 | FR-2, AC-2 |
-| T3 | Five-check cumulative authorization and non-read fixture | `backend/src/agent_platform/core_platform/authorization/service.py` | `platform_tools.py`, Profile/ExecutionPolicy | T2 | FR-3, AC-3 |
-| T4 | Immutable run/baseline and live revision revalidation | `backend/src/agent_platform/core_platform/authorization/snapshots.py` | `agent_runtime/repository.py` | T3 | FR-4, AC-4 |
-| T5 | Shadow taxonomy, cutover and rollback | `backend/src/agent_platform/core_platform/authorization/shadow.py` | settings and `tool_gateway/ledger.py` | T4 | FR-5, AC-5 |
+| T3 | Five-check cumulative authorization and non-read fixture | `backend/src/agent_platform/core_platform/platform_services/integrations/business_tools/platform_tools.py` | `platform_tools.py`, Profile/ExecutionPolicy | T2 | FR-3, AC-3 |
+| T4 | Immutable run/baseline and live revision revalidation | `backend/src/agent_platform/core_platform/authorization/bindings.py`; `authorization/repository.py` | `agent_runtime/repository.py` | T3 | FR-4, AC-4 |
+| T5 | Shadow taxonomy, cutover and rollback | `backend/src/agent_platform/core_platform/authorization/shadow.py` | settings, `grant_routes.py` and `authorization/ledger.py` | T4 | FR-5, AC-5 |
 | T6 | Implement and run P1 UT/IT/CM; write actual report | `backend/tests/test_authorization_phase_1.py` (proposed), `06-test-report.md` | all above | T1–T5 | 04 all cases |
 | T7 | Evaluate A/C and record one acceptance decision | `07-acceptance-report.md` | evidence from T6 | T6 | 05 all gates |
 
@@ -25,13 +26,13 @@ This appendix is the authoritative review input for the seed command. Before imp
 
 | Candidate/resource key | Registry name or built-in module ID | Registry UUID/internal reference | Subject roles | Effect/action | Conditions | Include? | Review evidence / approver / effective date |
 |---|---|---|---|---|---|---|---|
-| `tool:customer.ticket.lookup` | `ticket_lookup` | `builtin:customer_service.ticket_lookup` | `viewer`, `operator` | ALLOW / INVOKE | conversation-scoped; tenant/business/workspace match | Include after mapping review | architecture §5.1.1; approver/date required |
+| `tool:customer.ticket.lookup` | `ticket_lookup` | `builtin:customer_service.ticket_lookup` | `viewer`, `operator` | ALLOW / INVOKE | conversation-scoped; tenant/business/workspace match | Approved for Phase 1 | Phase 0 mapping and scope tests; JackChow, 2026-12-05 |
 | `tool:knowledge.search` | `knowledge_search` | `builtin:knowledge.knowledge_search` | `viewer`, `operator` | ALLOW / INVOKE | search invocation only; existing access control required; no document ACL/content grant | Include after access-control review | architecture §5.1.1; approver/date required |
 | `tool:platform.operations.status.read` | `sample_operations_status` | `builtin:sample_operations.status` | none until review | ALLOW / INVOKE | Exclude until active registration, read-only behavior and scope are confirmed | Exclude pending evidence | architecture §5.1.1 |
 | `tool:platform.alert.read` | registered alert query, if present | Registry UUID only if registered | none until review | ALLOW / INVOKE | Exclude unless implemented, registered and read-only | Exclude pending implementation | architecture §5.1.1 |
 | `P1-FIX-NONREAD` | synthetic non-read fixture | test-only ID | none | DENY / INVOKE | non-read manifest + write handler + proposal path | Exclude | `04-test-plan.md`, test owner |
 
-Seed artifact path: `docs/requirement/authorization/phase-1-query-tool-grants/allowlist.yaml` (to be created before implementation) or an equivalent versioned artifact named in the implementation PR. The seed command must consume this artifact, be idempotent, require an administrative actor and reject rows marked pending/excluded. The contract test fails if an active grant does not resolve to exactly one active Tool/version.
+Reviewed seed artifact: [allowlist.yaml](allowlist.yaml). The ticket row records the existing Phase 0 mapping (`authorization/resources.py`, capability `customer-service`, invocation `ticket_lookup`, IAM permission `ticket.read`), with an explicit proposed Phase 1 version `v1`. The customer-service handler retains conversation and tenant/business/workspace predicates. JackChow approved this row effective 2026-12-05. All other production candidates remain excluded. The seed endpoint consumes a packaged copy of this artifact, checked for equality by the manifest contract test. Provisioning must be idempotent, require an administrative actor and reject rows marked pending/excluded. The contract test fails if an active grant does not resolve to exactly one active Tool/version.
 
 ## 3. Reality differences and dispositions
 

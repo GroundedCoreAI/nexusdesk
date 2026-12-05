@@ -22,6 +22,8 @@ class Settings(BaseSettings):
     quickstart_mode: bool = False
     environment: str = "development"
     authorization_mode: Literal["off", "shadow", "enforce"] = "off"
+    authorization_readiness_id: UUID | None = None
+    authorization_context_ttl_seconds: int | None = Field(default=None, gt=0)
     database_url: SecretStr = SecretStr(
         "postgresql+asyncpg://agent:agent_dev@127.0.0.1:5432/agent_platform"
     )
@@ -638,12 +640,11 @@ class Settings(BaseSettings):
             return None
         return value
 
-    @field_validator("authorization_mode")
-    @classmethod
-    def validate_authorization_mode(cls, value: str) -> str:
-        if value == "enforce":
+    @model_validator(mode="after")
+    def validate_authorization_mode(self):
+        if self.authorization_mode == "enforce" and self.authorization_readiness_id is None:
             raise ValueError("ENFORCE_NOT_READY")
-        return value
+        return self
 
     @model_validator(mode="after")
     def validate_runtime(self):
