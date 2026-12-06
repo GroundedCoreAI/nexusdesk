@@ -1,4 +1,8 @@
 {
+  "Agent管理": "Agent管理",
+  "员工管理": "员工管理",
+  "团队管理": "团队管理",
+  "AI 员工管理": "AI 员工管理",
   "common.cancel": "取消",
   "skill.create.importedToast {{v0}}": "已从压缩包创建技能，等级 {{v0}}",
   "skill.create.mode.package.action": "导入并创建",

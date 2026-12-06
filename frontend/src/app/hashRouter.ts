@@ -7,7 +7,7 @@ export type KnowledgeSection = typeof knowledgeSections[number];
 export const knowledgeLibraryPrefix = '/knowledge/manage/library/';
 export const employeeTeamCreatePath = '/employee-teams/create';
 export const knowledgeCreatePath = '/knowledge/manage/create';
-const pages = ['overview', 'enterprise', 'finance', 'sales', 'development', 'conversations', 'service-apps', 'employee-teams', 'agents', 'knowledge', 'tools', 'skills', 'handoff', 'tickets', 'memory', 'open-platform', 'evaluation', 'observability', 'access', 'members', 'roles', 'security', 'system-settings', 'extensions', 'approvals'];
+const pages = ['overview', 'enterprise', 'finance', 'sales', 'development', 'conversations', 'service-apps', 'employee-teams', 'employees', 'agents', 'knowledge', 'tools', 'skills', 'handoff', 'tickets', 'memory', 'open-platform', 'evaluation', 'observability', 'access', 'members', 'roles', 'security', 'system-settings', 'extensions', 'approvals'];
 export function normalizeRoute(value: string) {
   const [base, query] = value.split('?');
   const path = normalizePath(base);
@@ -25,6 +25,7 @@ function normalizePath(value: string) {
   if (path === '/open-platform/channels') return path;
   if (/^\/knowledge\/manage\/library\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(?:\/import)?$/.test(path)) return path;
   if (/^\/employee-teams\/\d+$/.test(path)) return path;
+  if (/^\/employees\/(?:create|test|\d+)$/.test(path)) return path;
   if (path === employeeTeamCreatePath) return path;
   if (path === knowledgeCreatePath) return path;
   if (path === '/knowledge') return '/knowledge/manage';

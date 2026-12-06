@@ -1,4 +1,8 @@
 {
+  "Agent管理": "Agent Management",
+  "员工管理": "Employee Management",
+  "团队管理": "Team Management",
+  "AI 员工管理": "AI Employee Management",
   "common.cancel": "Cancel",
   "skill.create.importedToast {{v0}}": "Skill created from the package, tier {{v0}}",
   "skill.create.mode.package.action": "Import and create",

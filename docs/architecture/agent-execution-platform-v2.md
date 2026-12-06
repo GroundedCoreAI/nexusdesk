@@ -1,5 +1,7 @@
 # NexusDesk Agent 执行平台
 
+了解员工如何使用 Agent 发布版本，见 [AI 员工工作与运营设计](ai-employee-team-design.md)。
+
 ## 技术架构与演进方案 v2.0
 
 | 项目 | 内容 |

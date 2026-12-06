@@ -1,5 +1,7 @@
 # NexusDesk Agent Execution Platform
 
+See [AI Employee Work and Operations Design](ai-employee-team-design.en.md) for how employees use Agent releases.
+
 ## Technical Architecture & Evolution Plan v2.0
 
 | Item | Value |

@@ -1,4 +1,8 @@
 {
+  "Agent管理": "Agent管理",
+  "员工管理": "員工管理",
+  "团队管理": "團隊管理",
+  "AI 员工管理": "AI 員工管理",
   "common.cancel": "取消",
   "skill.create.importedToast {{v0}}": "已從壓縮包建立技能，等級 {{v0}}",
   "skill.create.mode.package.action": "匯入並建立",
