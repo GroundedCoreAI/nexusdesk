@@ -16,6 +16,7 @@
 | 文档 | 内容 |
 |---|---|
 | [模块架构](architecture/overview.md) | 模块划分、依赖关系与平台边界 |
+| [AI 员工工作与运营设计](architecture/ai-employee-team-design.md) · [English](architecture/ai-employee-team-design.en.md) | AI 员工生命周期、团队协作与执行边界 |
 | [Agent 执行平台 v2](architecture/agent-execution-platform-v2.md) | Agent 执行平台目标架构设计 |
 | [Runtime 文档](architecture/runtime.md) | Agent Runtime、工具调用与独立 Worker |
 | [流式响应设计](architecture/streaming-design.md) | 流式执行与响应协议设计 |

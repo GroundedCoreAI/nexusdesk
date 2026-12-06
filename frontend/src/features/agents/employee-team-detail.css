@@ -25,7 +25,8 @@
 .etd-tabs .ant-tabs-nav::before,.etd-tabs .ant-tabs-ink-bar{display:none}
 .etd-tabs .ant-tabs-tab{margin:0 6px 0 0!important;padding:10px 20px;border:1px solid var(--et-line);border-radius:12px;background:#f8faff;font-weight:600}
 .etd-tabs .ant-tabs-tab-active{background:#075df5}
-.etd-tabs .ant-tabs-tab-active .ant-tabs-tab-btn{color:white}
+/* Preserve contrast against the selected background across console themes. */
+.etd-tabs .ant-tabs-tab-btn[aria-selected="true"]{color:#fff!important;text-shadow:none}
 .etd-grid{display:grid;grid-template-columns:minmax(0,1.56fr) minmax(0,1fr);gap:12px}
 .etd-panel{min-width:0;padding:15px 16px;border:1px solid var(--et-line);border-radius:14px;background:linear-gradient(145deg,#fff,#f8faff);box-shadow:0 4px 12px #234f9610}
 .etd-panel h2{font-size:17px;margin:0 0 10px;color:#101d45}
@@ -37,7 +38,8 @@
 .etd-metric-head strong{display:block;margin-top:4px;font-size:24px;white-space:nowrap}
 .etd-metrics small{display:block;margin:5px 0 0 39px;color:#008b47;font-weight:700}
 .etd-metrics .et-trend{width:88%;height:32px;right:6%;bottom:5px}
-.etd-scope{font-size:13px;line-height:1.55;padding:8px 0}
+.etd-scope{align-items:baseline;font-size:13px;line-height:1.55;padding:8px 0}
+.etd-scope dt,.etd-scope dd{margin:0;line-height:inherit}
 .etd-table-wrap{overflow:auto}
 .etd-panel table{border-collapse:collapse;width:100%;min-width:630px;text-align:left;font-size:13px}
 .etd-panel th,.etd-panel td{padding:7px 8px;border-bottom:1px solid #eaf0fc}
