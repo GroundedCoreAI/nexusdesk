@@ -1,7 +1,7 @@
 # Phase 2 — Knowledge ACL: Requirements
 
-> Status: Draft for requirements review. Implementation and verification have not started.
-> Revised: 2026-12-05. Independent review remediation draft; owner approval remains open.
+> Status: Requirements baseline approved. Phase 2A fully accepted by owner JackChow on 2026-12-06; Phase 2B is a separate subsequent delivery.
+> Revised: 2026-12-05; acceptance recorded 2026-12-06 in [07 §12](07-acceptance-report.md#12-owner-acceptance-scope-decision-and-final-verdict-2026-12-06).
 > Created: 2026-12-05 (Asia/Shanghai)
 > Basis: [Business goals](01-business-goals.md) and [Authorization architecture](../../../architecture/authorization/authorization-architecture.md), [delivery plan](../future-planning-backlog.md), and integration `c2adbd3`.
 

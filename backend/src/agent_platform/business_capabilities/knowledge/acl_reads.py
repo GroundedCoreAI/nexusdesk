@@ -1,0 +1,310 @@
+"""Authorize Knowledge document reads and record the decision before disclosure."""
+
+import json
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+from dataclasses import dataclass
+from datetime import datetime
+from time import monotonic
+from typing import Literal
+from uuid import UUID, uuid4
+
+from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
+
+from agent_platform.core_platform.platform_services.identity.access import Principal
+from agent_platform.core_platform.platform_services.persistence.store import (
+    DomainError,
+    execute,
+    many,
+    one,
+    required,
+)
+from agent_platform.core_platform.platform_services.tenant_isolation.service import (
+    resource_scope_clause,
+)
+from agent_platform.extension_contracts import BusinessScope
+
+from .acl import AclBinding, AclBindingKey, AclDecision, evaluate_acl
+from .acl_repository import SCOPE, live_role, user_identifier
+
+AclMode = Literal["off", "shadow", "enforce"]
+
+
+@dataclass(frozen=True, slots=True)
+class ReadPermit:
+    scope: BusinessScope
+    user_id: UUID
+    role: str
+    kb_id: UUID
+    document_id: UUID
+    revision: int
+    expires_at: datetime | None
+
+
+class AclReads:
+    def __init__(self, engine: AsyncEngine, mode: AclMode) -> None:
+        self.engine, self.mode = engine, mode
+
+    async def require_preview_result(
+        self, principal: Principal, task_id: UUID, kb_id: UUID | None
+    ) -> ReadPermit | None:
+        scope_sql, params = resource_scope_clause()
+        async with self.engine.connect() as connection:
+            task = required(
+                await one(
+                    connection,
+                    """SELECT resource_id FROM knowledge_tasks
+                       WHERE id=:id AND tenant_id=:tenant AND kind='preview'"""
+                    + scope_sql,
+                    id=task_id,
+                    tenant=principal.tenant,
+                    **params,
+                )
+            )
+        return await self.require_document(principal, task["resource_id"], kb_id)
+
+    async def require_document(
+        self, principal: Principal, document_id: UUID, kb_id: UUID | None = None
+    ) -> ReadPermit | None:
+        started = monotonic()
+        user_id = user_identifier(principal)
+        scope_sql, params = resource_scope_clause(alias="d")
+        writing_decision = False
+        permit = None
+        try:
+            async with self.engine.begin() as connection:
+                doc = required(
+                    await one(
+                        connection,
+                        """SELECT d.tenant_id, d.business_id, d.workspace_id,
+                                  d.enabled, d.processing, d.current_version
+                           FROM knowledge_documents d WHERE d.id=:doc AND d.tenant_id=:tenant"""
+                        + scope_sql,
+                        doc=document_id,
+                        tenant=principal.tenant,
+                        **params,
+                    )
+                )
+                scope = BusinessScope(
+                    tenant_id=doc["tenant_id"],
+                    business_id=doc["business_id"],
+                    workspace_id=doc["workspace_id"],
+                )
+                paths = await many(
+                    connection,
+                    """SELECT k.id, (k.enabled AND l.enabled) AS linked,
+                              e.kb_id IS NOT NULL AS protected
+                       FROM knowledge_links l
+                       JOIN knowledge_bases k ON k.id=l.kb_id
+                       LEFT JOIN knowledge_acl_enrollments e ON e.kb_id=k.id
+                           AND e.tenant_id=k.tenant_id AND e.business_id=k.business_id
+                           AND e.workspace_id=k.workspace_id
+                       WHERE l.document_id=:doc AND k.tenant_id=:tenant_id
+                         AND k.business_id=:business_id AND k.workspace_id=:workspace_id""",
+                    doc=document_id,
+                    **scope.model_dump(),
+                )
+                selected = next((path for path in paths if path["id"] == kb_id), None)
+                if not any(path["protected"] for path in paths):
+                    if kb_id is not None and (not selected or not selected["linked"]):
+                        raise DomainError("not_found", 404)
+                    return None
+
+                role = await live_role(connection, scope.tenant_id, user_id) if user_id else None
+                state = await one(
+                    connection,
+                    f"""SELECT revision, clock_timestamp() AS evaluated_at
+                        FROM knowledge_acl_revisions WHERE {SCOPE} FOR SHARE""",
+                    **scope.model_dump(),
+                )
+                if not state or self.mode == "off":
+                    decision = AclDecision(False, "ACL_ENFORCE_NOT_READY")
+                elif (
+                    principal.business_id != scope.business_id
+                    or principal.workspace_id != scope.workspace_id
+                ):
+                    decision = AclDecision(False, "ACL_SCOPE_MISSING")
+                elif user_id is None or role is None:
+                    decision = AclDecision(False, "ACL_PRINCIPAL_UNSUPPORTED")
+                elif (
+                    selected is None
+                    or not selected["protected"]
+                    or not selected["linked"]
+                    or not doc["enabled"]
+                    or doc["processing"] == "deleted"
+                ):
+                    decision = AclDecision(False, "ACL_DENY")
+                else:
+                    selected_id = selected["id"]
+                    rules = await self._bindings(
+                        connection, scope, selected_id, document_id, user_id, role
+                    )
+                    decision = evaluate_acl(
+                        rules,
+                        scope=scope,
+                        kb_id=selected_id,
+                        document_id=document_id,
+                        linked=True,
+                        user_id=user_id,
+                        role=role,
+                        action="READ",
+                        now=state["evaluated_at"],
+                    )
+                    if decision.allowed and self.mode == "enforce":
+                        expiry = min(
+                            (
+                                rule.expires_at
+                                for rule in rules
+                                if rule.expires_at is not None and rule.id in decision.matched_ids
+                            ),
+                            default=None,
+                        )
+                        permit = ReadPermit(
+                            scope,
+                            user_id,
+                            role,
+                            selected_id,
+                            document_id,
+                            state["revision"],
+                            expiry,
+                        )
+                candidate = decision if self.mode == "shadow" else None
+                if candidate is not None:
+                    decision = AclDecision(False, "ACL_ENFORCE_NOT_READY", candidate.matched_ids)
+                writing_decision = True
+                correlation = uuid4()
+                payload = {
+                    **scope.model_dump(),
+                    "principal_id": str(user_id) if user_id else None,
+                    "principal_type": "USER" if user_id else None,
+                    "assistant_id": None,
+                    "assistant_version": None,
+                    "conversation_id": None,
+                    "run_id": None,
+                    "resource_type": "DOCUMENT",
+                    "resource": f"knowledge:document:{document_id}",
+                    "resource_version": str(doc["current_version"]),
+                    "library_id": str(kb_id) if selected else None,
+                    "action": "READ",
+                    "decision": "allow" if decision.allowed else "deny",
+                    "reason_code": decision.reason,
+                    "matched_acl_ids": [str(identifier) for identifier in decision.matched_ids],
+                    "matched_grant_ids": [],
+                    "live_revision": state["revision"] if state else None,
+                    "baseline_revision": None,
+                    "policy_version": "knowledge-acl-2a-v1",
+                    "mode": self.mode,
+                    "correlation_id": str(correlation),
+                    "latency_ms": (monotonic() - started) * 1000,
+                    "cache_hit": False,
+                }
+                if candidate is not None:
+                    payload.update(
+                        baseline_decision="deny",
+                        baseline_reason_code=decision.reason,
+                        candidate_decision="allow" if candidate.allowed else "deny",
+                        candidate_reason_code=candidate.reason,
+                        comparison="UNEXPLAINED_NEW_ALLOW" if candidate.allowed else "MATCH",
+                    )
+                await execute(
+                    connection,
+                    """INSERT INTO authorization_decision_records (tenant_id,correlation_id,decision)
+                       VALUES (:tenant,:correlation,CAST(:decision AS jsonb))""",
+                    tenant=scope.tenant_id,
+                    correlation=correlation,
+                    decision=json.dumps(payload),
+                )
+        except SQLAlchemyError:
+            reason = "LEDGER_WRITE_FAILED" if writing_decision else "ACL_DECISION_UNAVAILABLE"
+            raise DomainError(reason, 503) from None
+        if permit is None:
+            raise DomainError("not_found", 404)
+        return permit
+
+    @asynccontextmanager
+    async def disclosure(self, permit: ReadPermit | None) -> AsyncIterator[AsyncConnection]:
+        """Hold the verified ACL revision while materializing the response."""
+        async with self.engine.begin() as connection:
+            if permit is not None:
+                await self._check_disclosure(connection, permit)
+            yield connection
+            if permit is not None:
+                await self._check_expiry(connection, permit.expires_at)
+
+    @staticmethod
+    async def _check_expiry(connection: AsyncConnection, expiry: datetime | None) -> None:
+        if expiry is not None:
+            row = await one(
+                connection,
+                "SELECT clock_timestamp() < CAST(:expiry AS timestamptz) AS active",
+                expiry=expiry,
+            )
+            if not row["active"]:
+                raise DomainError("not_found", 404)
+
+    @staticmethod
+    async def _check_disclosure(connection: AsyncConnection, permit: ReadPermit) -> None:
+        scope = permit.scope
+        role = await live_role(connection, scope.tenant_id, permit.user_id)
+        if role != permit.role:
+            raise DomainError("not_found", 404)
+        state = await one(
+            connection,
+            f"SELECT revision FROM knowledge_acl_revisions WHERE {SCOPE} FOR SHARE",
+            **scope.model_dump(),
+        )
+        if state is None or state["revision"] != permit.revision:
+            raise DomainError("not_found", 404)
+        path = await one(
+            connection,
+            """SELECT 1 FROM knowledge_acl_enrollments e
+               JOIN knowledge_bases k ON k.id=e.kb_id AND k.tenant_id=e.tenant_id
+                 AND k.business_id=e.business_id AND k.workspace_id=e.workspace_id
+               JOIN knowledge_links l ON l.kb_id=k.id
+               JOIN knowledge_documents d ON d.id=l.document_id AND d.tenant_id=e.tenant_id
+                 AND d.business_id=e.business_id AND d.workspace_id=e.workspace_id
+               WHERE e.kb_id=:kb AND e.tenant_id=:tenant_id AND e.business_id=:business_id
+                 AND e.workspace_id=:workspace_id AND d.id=:doc
+                 AND k.enabled AND l.enabled AND d.enabled AND d.processing<>'deleted'
+               FOR SHARE OF e,k,l""",
+            kb=permit.kb_id,
+            doc=permit.document_id,
+            **scope.model_dump(),
+        )
+        if path is None:
+            raise DomainError("not_found", 404)
+        await AclReads._check_expiry(connection, permit.expires_at)
+
+    @staticmethod
+    async def _bindings(
+        connection: AsyncConnection,
+        scope: BusinessScope,
+        kb_id: UUID,
+        doc_id: UUID,
+        user_id: UUID,
+        role: str,
+    ) -> list[AclBinding]:
+        rows = await many(
+            connection,
+            f"""SELECT id,target_kind,target_id,subject_type,subject_id,action,effect,expires_at
+                FROM knowledge_acl_bindings WHERE {SCOPE} AND status='ACTIVE' AND action='READ'
+                  AND ((target_kind='KB' AND target_id=:kb)
+                    OR (target_kind='DOCUMENT' AND target_id=:doc))
+                  AND ((subject_type='USER' AND subject_id=:user_id)
+                    OR (subject_type='ROLE' AND subject_id=:role))""",
+            kb=kb_id,
+            doc=doc_id,
+            user_id=str(user_id),
+            role=role,
+            **scope.model_dump(),
+        )
+        return [
+            AclBinding(
+                id=row.pop("id"),
+                expires_at=row.pop("expires_at"),
+                scope=scope,
+                key=AclBindingKey.model_validate(row),
+            )
+            for row in rows
+        ]

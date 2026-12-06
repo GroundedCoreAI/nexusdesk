@@ -5,6 +5,7 @@ from typing import Literal
 from uuid import UUID, uuid4
 
 from pydantic import BaseModel, ConfigDict, Field
+from sqlalchemy.ext.asyncio import AsyncConnection
 
 from agent_platform.core_platform.platform_services.persistence.store import (
     DomainError,
@@ -26,6 +27,12 @@ from agent_platform.core_platform.platform_services.tenant_isolation.service imp
 )
 from agent_platform.extension_contracts import BusinessScope
 
+from .acl_legacy import (
+    LEGACY_DOCUMENT,
+    LEGACY_TASK,
+    require_legacy_documents,
+    require_legacy_libraries,
+)
 from .chunking import ChunkingPolicy, chunk_pages
 from .parsers import extract_pages, validate_file_format
 from .service import tokens
@@ -82,6 +89,7 @@ class Workspace:
 
     async def copy_library(self, tenant: str, actor: str, kid: UUID, name: str) -> dict:
         async with self.engine.begin() as c:
+            await require_legacy_libraries(c, tenant, [kid])
             source = await self.base(c, tenant, kid, True)
             copied = required(
                 await one(
@@ -148,6 +156,7 @@ class Workspace:
 
     async def library_delete_checks(self, tenant: str, kid: UUID) -> dict:
         async with self.engine.connect() as c:
+            await require_legacy_libraries(c, tenant, [kid])
             base = await self.base(c, tenant, kid)
             return await self._library_delete_checks(c, base)
 
@@ -198,6 +207,7 @@ class Workspace:
 
     async def delete_library(self, tenant: str, actor: str, kid: UUID) -> None:
         async with self.engine.begin() as c:
+            await require_legacy_libraries(c, tenant, [kid])
             base = await self.base(c, tenant, kid, True)
             checks = await self._library_delete_checks(c, base)
             if checks["references"]:
@@ -358,6 +368,7 @@ class Workspace:
             "AND (CAST(:kind AS text) IS NULL OR lower(d.filename) LIKE :kind) "
             "AND (CAST(:status AS text) IS NULL OR d.processing=:status)"
         )
+        filters += LEGACY_DOCUMENT
         if not include_deleted:
             filters += " AND d.processing<>'deleted'"
         if referenced is not None:
@@ -394,8 +405,18 @@ class Workspace:
             )
             return {"items": rows, "total": total["total"]}
 
-    async def detail(self, tenant, did, offset=0, limit=20, revision=None):
-        async with self.engine.connect() as c:
+    async def detail(
+        self,
+        tenant,
+        did,
+        offset=0,
+        limit=20,
+        revision=None,
+        *,
+        library_id=None,
+        connection: AsyncConnection | None = None,
+    ):
+        async with transaction(self.engine, connection) as c:
             doc = await self.document(c, tenant, did)
             doc.pop("original", None)
             if revision is not None and revision != doc["current_version"]:
@@ -424,10 +445,12 @@ class Workspace:
                 c,
                 """SELECT l.*,k.name FROM knowledge_links l
                 JOIN knowledge_bases k ON k.id=l.kb_id
-                WHERE l.document_id=:d AND k.tenant_id=:t AND k.enabled"""
+                WHERE l.document_id=:d AND k.tenant_id=:t AND k.enabled
+                  AND (CAST(:library_id AS uuid) IS NULL OR k.id=:library_id)"""
                 + resource_scope_clause(alias="k")[0],
                 d=did,
                 t=tenant,
+                library_id=library_id,
                 **resource_scope_clause(alias="k")[1],
             )
             return {
@@ -440,8 +463,10 @@ class Workspace:
                 "limit": limit,
             }
 
-    async def source(self, tenant, did, offset=0, revision=None):
-        async with self.engine.connect() as c:
+    async def source(
+        self, tenant, did, offset=0, revision=None, *, connection: AsyncConnection | None = None
+    ):
+        async with transaction(self.engine, connection) as c:
             doc = await self.document(c, tenant, did)
             if revision is not None and revision != doc["current_version"]:
                 raise DomainError("document_version_conflict", 409)
@@ -713,6 +738,7 @@ class Workspace:
 
     async def start_preview(self, tenant, actor, did, policy, revision):
         async with self.engine.begin() as c:
+            await require_legacy_documents(c, tenant, [did])
             doc = await self.document(c, tenant, did)
             if doc["current_version"] != revision or doc["processing"] != "ready":
                 raise DomainError("document_version_conflict", 409)
@@ -728,6 +754,8 @@ class Workspace:
 
     async def start_reprocess(self, tenant, actor, kid, did, policy):
         async with self.engine.begin() as c:
+            await require_legacy_libraries(c, tenant, [kid])
+            await require_legacy_documents(c, tenant, [did])
             doc = await self.document(c, tenant, did, True)
             await self.base(c, tenant, kid, True)
             link = await one(
@@ -858,20 +886,31 @@ class Workspace:
             )
             await self.finish(c, task)
 
-    async def preview_result(self, tenant, tid, offset, limit):
+    async def preview_result(
+        self,
+        tenant,
+        tid,
+        offset,
+        limit,
+        *,
+        connection: AsyncConnection | None = None,
+        authorized_document_id: UUID | None = None,
+    ):
         scope_sql, scope_params = resource_scope_clause()
-        async with self.engine.connect() as c:
+        async with transaction(self.engine, connection) as c:
             task = required(
                 await one(
                     c,
                     "SELECT resource_id,status,config FROM knowledge_tasks WHERE id=:id AND tenant_id=:t"
                     + scope_sql
-                    + " AND kind='preview'",
+                    + " AND kind='preview' FOR SHARE",
                     id=tid,
                     t=tenant,
                     **scope_params,
                 )
             )
+            if authorized_document_id is not None and task["resource_id"] != authorized_document_id:
+                raise DomainError("not_found", 404)
             if task["status"] != "completed":
                 raise DomainError("knowledge_preview_not_ready", 409)
             doc = await self.document(c, tenant, task["resource_id"])
@@ -905,8 +944,18 @@ class Workspace:
                 "revision": task["config"]["revision"],
             }
 
-    async def preview(self, tenant, did, policy, offset=0, limit=20, revision=None):
-        async with self.engine.connect() as c:
+    async def preview(
+        self,
+        tenant,
+        did,
+        policy,
+        offset=0,
+        limit=20,
+        revision=None,
+        *,
+        connection: AsyncConnection | None = None,
+    ):
+        async with transaction(self.engine, connection) as c:
             doc = await self.document(c, tenant, did)
             if revision is not None and revision != doc["current_version"]:
                 raise DomainError("document_version_conflict", 409)
@@ -920,7 +969,7 @@ class Workspace:
             )
         pages = v["pages"] or [{"page_num": 1, "text": v["content"]}]
         try:
-            chunks = await self.generate_chunks(tenant, did, pages, policy)
+            chunks = await self.generate_chunks(tenant, did, pages, policy, connection=connection)
         except ValueError as exc:
             raise DomainError(str(exc)) from exc
         if len(chunks) > 10000:
@@ -936,6 +985,7 @@ class Workspace:
 
     async def save_draft(self, tenant, actor, did, body):
         async with self.engine.begin() as c:
+            await require_legacy_documents(c, tenant, [did])
             doc = await self.document(c, tenant, did, True)
             if doc["current_version"] != body.revision:
                 raise DomainError("document_version_conflict", 409)
@@ -1041,6 +1091,8 @@ class Workspace:
 
     async def link(self, tenant, actor, kid, dids):
         async with self.engine.begin() as c:
+            await require_legacy_libraries(c, tenant, [kid])
+            await require_legacy_documents(c, tenant, dids)
             await self.base(c, tenant, kid, True)
             linked, skipped = [], []
             for did in sorted(set(dids)):
@@ -1068,6 +1120,7 @@ class Workspace:
     async def library_versions(self, tenant, kid):
         scope_sql, scope_params = resource_scope_clause(alias="d")
         async with self.engine.connect() as c:
+            await require_legacy_libraries(c, tenant, [kid])
             await self.base(c, tenant, kid)
             return await many(
                 c,
@@ -1087,6 +1140,7 @@ class Workspace:
     async def library_audit(self, tenant, kid):
         scope_sql, scope_params = resource_scope_clause(alias="a")
         async with self.engine.connect() as c:
+            await require_legacy_libraries(c, tenant, [kid])
             await self.base(c, tenant, kid)
             return await many(
                 c,
@@ -1099,9 +1153,11 @@ class Workspace:
                 **scope_params,
             )
 
-    async def library_document_markdown(self, tenant: str, kid: UUID, did: UUID) -> dict:
+    async def library_document_markdown(
+        self, tenant: str, kid: UUID, did: UUID, *, connection: AsyncConnection | None = None
+    ) -> dict:
         scope_sql, scope_params = resource_scope_clause(alias="d")
-        async with self.engine.connect() as c:
+        async with transaction(self.engine, connection) as c:
             await self.base(c, tenant, kid)
             return required(
                 await one(
@@ -1137,6 +1193,7 @@ class Workspace:
         self, tenant: str, actor: str, kid: UUID, chunk_id: UUID, content: str
     ) -> dict:
         async with self.engine.begin() as c:
+            await require_legacy_libraries(c, tenant, [kid])
             await self.base(c, tenant, kid)
             target = await one(
                 c,
@@ -1240,6 +1297,7 @@ class Workspace:
             **scope_params,
         }
         async with self.engine.connect() as c:
+            await require_legacy_libraries(c, tenant, [kid])
             await self.base(c, tenant, kid)
             total = await one(c, "SELECT count(*) AS total " + rows, **params)
             items = await many(
@@ -1315,6 +1373,7 @@ class Workspace:
             **document_scope_params,
         }
         async with self.engine.begin() as c:
+            await require_legacy_libraries(c, tenant, [kid])
             base = await self.assign_default_embedding(c, tenant, await self.base(c, tenant, kid))
             documents = await many(
                 c,
@@ -1493,13 +1552,17 @@ class Workspace:
     async def tasks(self, tenant, document_id=None, library_id=None):
         scope_sql, scope_params = resource_scope_clause()
         async with self.engine.connect() as c:
+            if document_id is not None:
+                await require_legacy_documents(c, tenant, [document_id])
             if library_id is not None:
+                await require_legacy_libraries(c, tenant, [library_id])
                 await self.base(c, tenant, library_id)
             return await many(
                 c,
                 "SELECT id,kind,resource_id,status,attempts,error_code,cancel_requested,progress,updated_at "
-                "FROM knowledge_tasks WHERE tenant_id=:t"
+                "FROM knowledge_tasks task WHERE tenant_id=:t"
                 + scope_sql
+                + LEGACY_TASK
                 + """
                 AND (CAST(:d AS uuid) IS NULL OR resource_id=CAST(:d AS uuid))
                 AND (CAST(:k AS uuid) IS NULL OR
@@ -1522,8 +1585,9 @@ class Workspace:
             task = required(
                 await one(
                     c,
-                    "SELECT * FROM knowledge_tasks WHERE id=:id AND tenant_id=:t"
+                    "SELECT task.* FROM knowledge_tasks task WHERE id=:id AND tenant_id=:t"
                     + scope_sql
+                    + LEGACY_TASK
                     + " FOR UPDATE",
                     id=tid,
                     t=tenant,
