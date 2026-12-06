@@ -40,6 +40,7 @@ class RuntimeWorker:
         memory: MemoryInjectionPort | None = None,
         orchestrator=None,
         cleanup_confirmation=None,
+        *,
         protected_run_check: Callable[[Mapping, RunBinding | None], Awaitable[None]] | None = None,
     ):
         self.repository, self.runtime, self.settings = repository, runtime, settings
