@@ -12,6 +12,7 @@ from agent_platform.core_platform.platform_services.identity.permissions import 
 from agent_platform.extension_contracts import BusinessScope
 
 AclAction = Literal["READ", "SEARCH"]
+ORGANIZATION_SUBJECTS = frozenset({"ORGANIZATION", "DEPARTMENT"})
 
 
 class AclBindingKey(BaseModel):
@@ -19,14 +20,14 @@ class AclBindingKey(BaseModel):
 
     target_kind: Literal["KB", "DOCUMENT"]
     target_id: UUID
-    subject_type: Literal["USER", "ROLE"]
+    subject_type: Literal["USER", "ROLE", "ORGANIZATION", "DEPARTMENT"]
     subject_id: str
     action: AclAction
     effect: Literal["ALLOW", "DENY"]
 
     @model_validator(mode="after")
     def validate_subject(self) -> Self:
-        if self.subject_type == "USER":
+        if self.subject_type != "ROLE":
             object.__setattr__(self, "subject_id", str(UUID(self.subject_id)))
         elif self.subject_id not in ROLE_NAMES:
             raise ValueError("Unknown Knowledge ACL role")
@@ -52,6 +53,8 @@ class AclDecision:
         "ACL_SCOPE_MISSING",
         "ACL_ENFORCE_NOT_READY",
         "ACL_PRINCIPAL_UNSUPPORTED",
+        "SUBJECT_TYPE_UNSUPPORTED",
+        "MEMBERSHIP_NOT_READY",
     ]
     matched_ids: tuple[UUID, ...] = ()
 
@@ -67,6 +70,8 @@ def evaluate_acl(
     role: str,
     action: AclAction,
     now: datetime,
+    organization_enabled: bool = False,
+    organization_subjects: frozenset[tuple[str, UUID]] | None = None,
 ) -> AclDecision:
     """Evaluate live rules for a server-verified path and authenticated user."""
     if scope.business_id is None or scope.workspace_id is None:
@@ -76,6 +81,8 @@ def evaluate_acl(
 
     targets = {("KB", kb_id), ("DOCUMENT", document_id)}
     subjects = {("USER", str(user_id)), ("ROLE", role)}
+    if organization_subjects is not None:
+        subjects.update((kind, str(identifier)) for kind, identifier in organization_subjects)
     matches = []
     for binding in bindings:
         key = binding.key
@@ -84,10 +91,15 @@ def evaluate_acl(
             and binding.status == "ACTIVE"
             and (binding.expires_at is None or binding.expires_at > now)
             and (key.target_kind, key.target_id) in targets
-            and (key.subject_type, key.subject_id) in subjects
             and key.action == action
         ):
-            matches.append(binding)
+            if key.subject_type in ORGANIZATION_SUBJECTS:
+                if not organization_enabled:
+                    return AclDecision(False, "SUBJECT_TYPE_UNSUPPORTED")
+                if organization_subjects is None:
+                    return AclDecision(False, "MEMBERSHIP_NOT_READY")
+            if (key.subject_type, key.subject_id) in subjects:
+                matches.append(binding)
 
     matched_ids = tuple(sorted(binding.id for binding in matches))
     allowed = not any(binding.key.effect == "DENY" for binding in matches) and any(

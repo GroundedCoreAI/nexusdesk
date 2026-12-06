@@ -394,6 +394,11 @@ async def test_worker_legacy_positional_and_keyword_construction_stays_compatibl
 
     positional = RuntimeWorker(repository, runtime, settings, "fp", None, None, memory)
     keyword = RuntimeWorker(repository, runtime, settings, "fp", memory=memory)
+
+    async def protected_check(row, binding):
+        return None
+
+    cleanup = object()
     with_orchestrator = RuntimeWorker(
         repository,
         runtime,
@@ -403,14 +408,20 @@ async def test_worker_legacy_positional_and_keyword_construction_stays_compatibl
         None,
         memory,
         WorkerOrchestrator(),
+        cleanup,
+        protected_run_check=protected_check,
     )
 
-    # Phase 6 T-09 appends the optional cleanup-confirmation seam; the legacy
-    # ``orchestrator`` parameter keeps its position and semantics.
-    assert list(inspect.signature(RuntimeWorker).parameters)[-2:] == [
-        "orchestrator",
-        "cleanup_confirmation",
+    parameters = inspect.signature(RuntimeWorker).parameters
+    positional_names = [
+        name
+        for name, parameter in parameters.items()
+        if parameter.kind is inspect.Parameter.POSITIONAL_OR_KEYWORD
     ]
+    assert positional_names[-2:] == ["orchestrator", "cleanup_confirmation"]
+    assert parameters["protected_run_check"].kind is inspect.Parameter.KEYWORD_ONLY
+    assert with_orchestrator.cleanup_confirmation is cleanup
+    assert with_orchestrator.protected_run_check is protected_check
     assert positional.memory is memory and positional.orchestrator is None
     assert keyword.memory is memory and keyword.orchestrator is None
     assert with_orchestrator.memory is memory

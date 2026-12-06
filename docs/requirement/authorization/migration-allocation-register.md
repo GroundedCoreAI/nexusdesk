@@ -1,16 +1,15 @@
 # Authorization migration allocation register
 
-> Status: Knowledge ACL development revision reserved. Other work keys remain unallocated.
+> Status: Knowledge ACL merged. Directory projection and Knowledge subject expansion reserved on their development branch.
 > Updated: 2026-12-05 (Asia/Shanghai); development-head state re-verified 2026-12-06 (Asia/Shanghai).
 > Proposed allocation owner: JackChow, to confirm.
-> Last verified baseline: integration `db56279`, single head `0084_authorization_grants`.
-> Development working tree (verified 2026-12-06): `0085_knowledge_acl` is reserved against `0084_authorization_grants` and is the single head on that tree. It remains uncommitted and has not been merged into integration; the integration baseline above is unchanged.
+> Last verified integration: `fcc0d05` (2026-12-06), with single head `0085_knowledge_acl`. The development branch was cut at `ebf0d12`.
 
 | Work key | Change | Dependency | Revision / down_revision |
 |---|---|---|---|
 | M-KNOWLEDGE-ACL | Knowledge-owned ACL, enrollment and revision | Phase 2A design freeze | `0085_knowledge_acl` / `0084_authorization_grants` |
-| M-ORG-IDENTITY | Directory projection and sync | Independent identity approval | Unallocated |
-| M-ORG-ACL-SUBJECTS | Knowledge subject expansion | M-KNOWLEDGE-ACL and accepted identity sync | Unallocated |
+| M-ORG-IDENTITY | Directory projection and sync | Trusted synthetic-source development | `0086_directory_projection` / `0085_knowledge_acl` |
+| M-ORG-ACL-SUBJECTS | Knowledge subject expansion | M-KNOWLEDGE-ACL and verified synthetic identity sync | `0087_knowledge_org_subjects` / `0086_directory_projection` |
 | M-RESOURCE-TYPES | Exact type/action and uniqueness per approved slice | Slice readiness; allocate one row per migration | Unallocated |
 | M-DECISION-INDEX | Scoped decision query schema/index | Governance design freeze | Unallocated |
 
@@ -27,3 +26,16 @@ migration. Require single-head and clean/populated migration evidence.
   `feat/authorization-phase-2-knowledge-acl` while addressing the owner's
   development review. Refreshed integration and confirmed the single parent
   head before reservation. This entry records a development revision.
+
+- M-ORG-IDENTITY. Reserved 2026-12-06 on
+  `feat/authorization-phase-2b-organization-department` against integration
+  `ebf0d12`, after verifying its single Alembic head.
+
+- M-ORG-ACL-SUBJECTS. Reserved 2026-12-06 for the default-off review
+  remediation on `feat/authorization-phase-2b-organization-department`.
+  Creation of the schema is independent of production activation.
+
+Both M-ORG-IDENTITY and M-ORG-ACL-SUBJECTS revisions are part of the Phase 2b
+candidate fully accepted by owner JackChow on 2026-12-06. They remain
+uncommitted on the development branch; the verdict does not grant production
+activation.

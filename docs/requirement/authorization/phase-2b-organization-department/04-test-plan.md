@@ -1,7 +1,8 @@
 # Phase 2b — Organization and department: Test plan
 
-> Status: Draft for requirements review. Implementation and verification have not started.
-> Revised: 2026-12-05. Independent review remediation draft; owner approval remains open.
+> Status: Executed and accepted by owner JackChow on 2026-12-06 (Asia/Shanghai); see [07 §6](07-acceptance-report.md#6-owner-acceptance-verdict-2026-12-06). Positive Tool verification belongs to the separate Knowledge ACL follow-on.
+> Revised: 2026-12-06 (Asia/Shanghai). Refreshed after development review.
+> Revised: 2026-12-05. Independent review remediation draft; owner review and stage acceptance completed 2026-12-06.
 > Created: 2026-12-05 (Asia/Shanghai)
 > Basis: [Requirements](02-requirements.md) and [technical design](03-technical-design.md).
 

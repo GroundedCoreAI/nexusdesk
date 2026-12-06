@@ -7,7 +7,7 @@ import pytest
 from sqlalchemy import text
 from test_authorization_phase_0 import _engine
 from test_execution_migration import migration_database as _migration_database
-from test_ticket_migrations import migrate
+from test_ticket_migrations import head_revision, migrate
 
 from agent_platform.business_capabilities.knowledge.acl import AclBindingKey
 from agent_platform.business_capabilities.knowledge.acl_repository import AclRepository
@@ -167,8 +167,9 @@ async def test_empty_acl_schema_downgrade_and_reupgrade(migration_database):
             )
         await to_thread(migrate, migration_database, "head")
         async with engine.connect() as connection:
-            assert await connection.scalar(text("SELECT version_num FROM alembic_version")) == (
-                "0085_knowledge_acl"
+            assert (
+                await connection.scalar(text("SELECT version_num FROM alembic_version"))
+                == head_revision()
             )
     finally:
         await engine.dispose()
