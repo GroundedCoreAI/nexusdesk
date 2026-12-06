@@ -23,6 +23,14 @@ from agent_platform.core_platform.platform_services.tenant_isolation.service imp
     resource_scope_clause,
 )
 
+from .acl_legacy import (
+    LEGACY_DOCUMENT,
+    LEGACY_LIBRARY,
+    LEGACY_REVIEW,
+    LEGACY_TASK,
+    PROTECTED_LIBRARY,
+    require_legacy_libraries,
+)
 from .retrieval import SearchInput
 
 
@@ -75,6 +83,24 @@ def _json(value):
     return json.dumps(value, default=str)
 
 
+LEGACY_APPLICATION = f"""
+    AND NOT EXISTS (
+        SELECT 1 FROM knowledge_bases k
+        WHERE k.tenant_id=app.tenant_id
+          AND jsonb_exists(app.knowledge_base_ids, k.id::text)
+          AND {PROTECTED_LIBRARY})
+"""
+
+LEGACY_SEARCH_EVENT = f"""
+    AND NOT EXISTS (
+        SELECT 1 FROM knowledge_bases k
+        WHERE k.tenant_id=a.tenant_id
+          AND (jsonb_exists(a.details->'library_ids', k.id::text)
+            OR jsonb_exists(a.details->'matched_library_ids', k.id::text))
+          AND {PROTECTED_LIBRARY})
+"""
+
+
 class KnowledgeCenter:
     def __init__(self, engine):
         self.engine = engine
@@ -84,8 +110,9 @@ class KnowledgeCenter:
         async with self.engine.connect() as c:
             rows = await many(
                 c,
-                "SELECT * FROM knowledge_applications WHERE tenant_id=:t"
-                " ORDER BY created_at DESC,id LIMIT 200",
+                "SELECT app.* FROM knowledge_applications app WHERE tenant_id=:t"
+                + LEGACY_APPLICATION
+                + " ORDER BY created_at DESC,id LIMIT 200",
                 t=tenant,
             )
         return {"items": rows}
@@ -95,7 +122,8 @@ class KnowledgeCenter:
             return required(
                 await one(
                     c,
-                    "SELECT * FROM knowledge_applications WHERE id=:id AND tenant_id=:t",
+                    "SELECT app.* FROM knowledge_applications app WHERE id=:id AND tenant_id=:t"
+                    + LEGACY_APPLICATION,
                     id=app_id,
                     t=tenant,
                 )
@@ -144,8 +172,9 @@ class KnowledgeCenter:
             current = required(
                 await one(
                     c,
-                    "SELECT revision FROM knowledge_applications"
-                    " WHERE id=:id AND tenant_id=:t FOR UPDATE",
+                    "SELECT revision FROM knowledge_applications app WHERE id=:id AND tenant_id=:t"
+                    + LEGACY_APPLICATION
+                    + " FOR UPDATE",
                     id=app_id,
                     t=tenant,
                 )
@@ -211,7 +240,7 @@ class KnowledgeCenter:
 
     # -- knowledge reviews --------------------------------------------
     async def reviews(self, tenant, status=None):
-        sql = "SELECT * FROM knowledge_reviews WHERE tenant_id=:t"
+        sql = "SELECT r.* FROM knowledge_reviews r WHERE r.tenant_id=:t" + LEGACY_REVIEW
         params = {"t": tenant}
         if status:
             sql += " AND status=:s"
@@ -227,7 +256,9 @@ class KnowledgeCenter:
             required(
                 await one(
                     c,
-                    "SELECT id FROM knowledge_reviews WHERE id=:id AND tenant_id=:t FOR UPDATE",
+                    "SELECT r.id FROM knowledge_reviews r WHERE r.id=:id AND r.tenant_id=:t"
+                    + LEGACY_REVIEW
+                    + " FOR UPDATE",
                     id=review_id,
                     t=tenant,
                 )
@@ -258,35 +289,25 @@ class KnowledgeCenter:
 
     async def diff(self, tenant, review_id):
         async with self.engine.connect() as c:
-            review = required(
+            row = required(
                 await one(
                     c,
-                    "SELECT document_id,version FROM knowledge_reviews"
-                    " WHERE id=:id AND tenant_id=:t",
+                    """SELECT COALESCE(prior.content,'') AS before,
+                              COALESCE(current.content,'') AS after,
+                              COALESCE(r.version,0)-1 AS before_version,
+                              COALESCE(r.version,0) AS after_version
+                       FROM knowledge_reviews r
+                       LEFT JOIN knowledge_versions prior
+                         ON prior.document_id=r.document_id AND prior.version=COALESCE(r.version,0)-1
+                       LEFT JOIN knowledge_versions current
+                         ON current.document_id=r.document_id AND current.version=COALESCE(r.version,0)
+                       WHERE r.id=:id AND r.tenant_id=:t"""
+                    + LEGACY_REVIEW,
                     id=review_id,
                     t=tenant,
                 )
             )
-            after_version = int(review["version"] or 0)
-            before_version = after_version - 1
-            before = await one(
-                c,
-                "SELECT content FROM knowledge_versions WHERE document_id=:d AND version=:v",
-                d=review["document_id"],
-                v=before_version,
-            )
-            after = await one(
-                c,
-                "SELECT content FROM knowledge_versions WHERE document_id=:d AND version=:v",
-                d=review["document_id"],
-                v=after_version,
-            )
-        return {
-            "before": (before or {}).get("content") or "",
-            "after": (after or {}).get("content") or "",
-            "before_version": before_version,
-            "after_version": after_version,
-        }
+        return row
 
     # -- knowledge analytics ------------------------------------------
     async def overview(
@@ -304,6 +325,8 @@ class KnowledgeCenter:
         base_scope, _ = resource_scope_clause("k")
         audit_scope, _ = resource_scope_clause("a")
         async with self.engine.connect() as c:
+            if library_id is not None:
+                await require_legacy_libraries(c, tenant, [library_id])
             inventory = await one(
                 c,
                 """SELECT count(*) AS document_total,
@@ -314,9 +337,11 @@ class KnowledgeCenter:
                         WHERE l.document_id=d.id AND k.tenant_id=d.tenant_id AND k.enabled
                         AND l.enabled AND l.published_version IS NOT NULL"""
                 + base_scope
+                + LEGACY_LIBRARY
                 + """ )) AS published_document_total
                 FROM knowledge_documents d WHERE d.tenant_id=:t AND d.processing<>'deleted'"""
-                + doc_scope,
+                + doc_scope
+                + LEGACY_DOCUMENT,
                 t=tenant,
                 **params,
             )
@@ -325,7 +350,8 @@ class KnowledgeCenter:
                 """SELECT count(*) AS n FROM knowledge_chunks ch
                 JOIN knowledge_documents d ON d.id=ch.document_id
                 WHERE d.tenant_id=:t AND d.processing<>'deleted'"""
-                + doc_scope,
+                + doc_scope
+                + LEGACY_DOCUMENT,
                 t=tenant,
                 **params,
             )
@@ -334,8 +360,9 @@ class KnowledgeCenter:
                 c,
                 """SELECT count(*) FILTER (WHERE status='completed') AS completed,
                     count(*) FILTER (WHERE status IN ('completed','failed','cancelled')) AS settled
-                FROM knowledge_tasks WHERE tenant_id=:t"""
-                + task_scope,
+                FROM knowledge_tasks task WHERE tenant_id=:t"""
+                + task_scope
+                + LEGACY_TASK,
                 t=tenant,
                 **params,
             )
@@ -344,6 +371,7 @@ class KnowledgeCenter:
                 WHERE a.tenant_id=:t AND a.action='knowledge.search'
                 AND a.created_at>=CAST(:start AS date) AND a.created_at<CAST(:end AS date)+1"""
                 + audit_scope
+                + LEGACY_SEARCH_EVENT
             )
             event_params = dict(t=tenant, start=start, end=end, **params)
             if library_id:
@@ -391,6 +419,7 @@ class KnowledgeCenter:
                 FROM knowledge_bases k LEFT JOIN per_library p ON p.id=CAST(k.id AS text)
                 WHERE k.tenant_id=:t AND k.enabled"""
                 + base_scope
+                + LEGACY_LIBRARY
                 + " ORDER BY calls DESC,document_count DESC,k.name",
                 **event_params,
             )

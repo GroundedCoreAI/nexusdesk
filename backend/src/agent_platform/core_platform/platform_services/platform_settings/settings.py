@@ -504,6 +504,7 @@ class Settings(BaseSettings):
     monitor_scan_retention_days: int = Field(default=7, ge=1, le=365)
     knowledge_parser_url: str | None = None
     knowledge_mineru_api_token: SecretStr | None = None
+    knowledge_acl_mode: Literal["off", "shadow", "enforce"] = "off"
     knowledge_parser_mode: Literal["internal", "external"] | None = None
     knowledge_internal_parser_formats: list[str] = Field(
         default_factory=lambda: [".txt", ".md", ".pdf", ".docx", ".pptx", ".xlsx", ".csv"]

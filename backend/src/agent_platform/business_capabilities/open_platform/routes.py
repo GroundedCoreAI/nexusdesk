@@ -15,6 +15,7 @@ from fastapi.routing import APIRoute
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
 from sqlalchemy.exc import SQLAlchemyError
 
+from agent_platform.business_capabilities.knowledge.acl_legacy import LEGACY_LIBRARY
 from agent_platform.business_capabilities.open_platform.service import (
     AppIdentity,
     ApplicationInput,
@@ -579,7 +580,9 @@ async def eligible_knowledge(request: Request, user: Reader):
     async with engine(request).connect() as c:
         return await many(
             c,
-            "SELECT id,name FROM knowledge_bases WHERE tenant_id=:t AND enabled ORDER BY name,id",
+            "SELECT id,name FROM knowledge_bases k WHERE tenant_id=:t AND enabled"
+            + LEGACY_LIBRARY
+            + " ORDER BY name,id",
             t=user.tenant,
         )
 
@@ -623,7 +626,9 @@ async def authorized_knowledge(request: Request, identity: Identity):
         app = await service(request).check(c, identity)
         return await many(
             c,
-            "SELECT id,name FROM knowledge_bases WHERE id=ANY(:ids) AND tenant_id=:t AND enabled ORDER BY name,id",
+            "SELECT id,name FROM knowledge_bases k WHERE id=ANY(:ids) AND tenant_id=:t AND enabled"
+            + LEGACY_LIBRARY
+            + " ORDER BY name,id",
             ids=app["knowledge_base_ids"],
             t=identity.tenant,
         )

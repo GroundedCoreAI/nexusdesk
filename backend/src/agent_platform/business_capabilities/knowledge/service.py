@@ -18,6 +18,7 @@ from agent_platform.core_platform.platform_services.tenant_isolation.service imp
     resource_scope_values,
 )
 
+from .acl_legacy import LEGACY_DOCUMENT, LEGACY_LIBRARY, require_legacy_libraries
 from .chunking import ChunkingPolicy, chunk_document
 
 
@@ -65,6 +66,7 @@ class KnowledgeService:
                 ) a ON a.resource=CAST(k.id AS text)
                 WHERE k.tenant_id=:t AND k.enabled"""
                 + scope_sql
+                + LEGACY_LIBRARY
                 + """
                 GROUP BY k.id ORDER BY k.created_at DESC LIMIT 200""",
                 t=tenant,
@@ -109,6 +111,7 @@ class KnowledgeService:
         base_scope_sql, base_scope_params = resource_scope_clause(alias="k")
         document_scope_sql, document_scope_params = resource_scope_clause(alias="d")
         async with self.engine.connect() as c:
+            await require_legacy_libraries(c, tenant, [kid])
             required(
                 await one(
                     c,
@@ -269,6 +272,7 @@ class KnowledgeService:
                 JOIN knowledge_links l ON l.document_id=d.id JOIN knowledge_bases k ON k.id=l.kb_id WHERE k.tenant_id=:t"""
                 + base_scope_sql
                 + document_scope_sql
+                + LEGACY_DOCUMENT
                 + """ AND k.enabled AND d.enabled AND l.enabled AND ch.enabled
                 AND ch.version=l.published_version AND ch.terms @@ to_tsquery('simple',:q)
                 AND (:all_bases OR k.id=ANY(CAST(:ids AS uuid[])))

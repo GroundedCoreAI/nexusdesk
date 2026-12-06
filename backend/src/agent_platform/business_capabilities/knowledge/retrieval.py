@@ -18,6 +18,7 @@ from agent_platform.core_platform.platform_services.tenant_isolation.service imp
     resource_scope_clause,
 )
 
+from .acl_legacy import LEGACY_LIBRARY
 from .chunking import ChunkingPolicy
 
 logger = logging.getLogger(__name__)
@@ -71,6 +72,7 @@ class Retrieval:
                 c,
                 "SELECT id,published_settings FROM knowledge_bases k WHERE tenant_id=:t"
                 + scope_sql
+                + LEGACY_LIBRARY
                 + " AND enabled AND id=ANY(CAST(:ids AS uuid[]))",
                 t=tenant,
                 ids=body.kb_ids,

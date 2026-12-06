@@ -19,6 +19,7 @@ from agent_platform.core_platform.platform_services.tenant_isolation.service imp
     resource_scope_values,
 )
 
+from .acl_legacy import LEGACY_DOCUMENT, require_legacy_libraries
 from .vector_backends import build_backend
 
 
@@ -176,6 +177,7 @@ class VectorIndex:
     async def search(self, tenant, kid, query, limit=5):
         base_scope_sql, base_scope_params = resource_scope_clause(alias="k")
         async with self.engine.connect() as c:
+            await require_legacy_libraries(c, tenant, [kid])
             index = await one(
                 c,
                 "SELECT i.* FROM knowledge_vector_indexes i JOIN knowledge_bases k ON k.id=i.kb_id "
@@ -220,6 +222,7 @@ class VectorIndex:
                 "WHERE k.tenant_id=:t AND k.id=:kid"
                 + base_scope_sql
                 + document_scope_sql
+                + LEGACY_DOCUMENT
                 + " AND k.enabled AND d.enabled AND l.enabled AND ch.enabled "
                 "AND ch.version=l.published_version AND ch.id=ANY(CAST(:ids AS uuid[]))",
                 t=tenant,

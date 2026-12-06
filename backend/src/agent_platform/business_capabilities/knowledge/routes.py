@@ -1,12 +1,12 @@
 from datetime import date
 from pathlib import PurePath
-from typing import Literal
+from typing import Annotated, Literal
 from urllib.parse import quote
 from uuid import UUID
 
-from fastapi import APIRouter, Query, Request
+from fastapi import APIRouter, Header, Query, Request
 from fastapi.responses import Response
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, model_validator
 
 from agent_platform.core_platform.platform_services.identity.access import Admin, Reader
 from agent_platform.core_platform.platform_services.persistence.store import (
@@ -15,6 +15,10 @@ from agent_platform.core_platform.platform_services.persistence.store import (
     execute,
 )
 
+from .acl import AclBindingKey
+from .acl_legacy import require_legacy_documents, require_legacy_libraries
+from .acl_reads import AclReads
+from .acl_repository import AclRepository
 from .chunking import ChunkingPolicy
 from .parsers import allowed_formats
 from .retrieval import LibrarySettings, SearchInput
@@ -29,6 +33,33 @@ def services(request):
 
 def settings(request):
     return request.app.state.runtime.groups.runtime.settings
+
+
+def acl_reads(request: Request) -> AclReads:
+    return AclReads(
+        services(request).knowledge_workspace.engine, settings(request).knowledge_acl_mode
+    )
+
+
+class AclCreateInput(AclBindingKey):
+    expires_at: AwareDatetime | None = None
+
+
+@router.post("/acl/bindings", status_code=201)
+async def create_acl_binding(
+    body: AclCreateInput,
+    request: Request,
+    user: Admin,
+    operation: Annotated[UUID, Header(alias="Idempotency-Key")],
+) -> dict[str, UUID]:
+    key = AclBindingKey.model_validate(body.model_dump(exclude={"expires_at"}))
+    repo = AclRepository(services(request).knowledge_workspace.engine)
+    return {"id": await repo.create(user, key, operation, body.expires_at)}
+
+
+@router.delete("/acl/bindings/{binding_id}", status_code=204)
+async def revoke_acl_binding(binding_id: UUID, request: Request, user: Admin) -> None:
+    await AclRepository(services(request).knowledge_workspace.engine).revoke(user, binding_id)
 
 
 class FolderNameInput(BaseModel):
@@ -188,10 +219,14 @@ async def detail(
     offset: int = Query(0, ge=0),
     limit: int = Query(20, ge=1, le=100),
     revision: int | None = Query(None, ge=1),
+    kb: UUID | None = None,
 ):
-    return await services(request).knowledge_workspace.detail(
-        user.tenant, did, offset, limit, revision
-    )
+    reads = acl_reads(request)
+    permit = await reads.require_document(user, did, kb)
+    async with reads.disclosure(permit) as connection:
+        return await services(request).knowledge_workspace.detail(
+            user.tenant, did, offset, limit, revision, library_id=kb, connection=connection
+        )
 
 
 @router.get("/documents/{did}/source")
@@ -201,8 +236,14 @@ async def source(
     user: Reader,
     offset: int = Query(0, ge=0),
     revision: int | None = Query(None, ge=1),
+    kb: UUID | None = None,
 ):
-    return await services(request).knowledge_workspace.source(user.tenant, did, offset, revision)
+    reads = acl_reads(request)
+    permit = await reads.require_document(user, did, kb)
+    async with reads.disclosure(permit) as connection:
+        return await services(request).knowledge_workspace.source(
+            user.tenant, did, offset, revision, connection=connection
+        )
 
 
 @router.post("/documents/{did}/replace", status_code=202)
@@ -220,9 +261,11 @@ async def replace_file(
 
 
 @router.get("/documents/{did}/download")
-async def download(did: UUID, request: Request, user: Reader):
+async def download(did: UUID, request: Request, user: Reader, kb: UUID | None = None):
+    reads = acl_reads(request)
+    permit = await reads.require_document(user, did, kb)
     w = services(request).knowledge_workspace
-    async with w.engine.connect() as c:
+    async with reads.disclosure(permit) as c:
         doc = await w.document(c, user.tenant, did)
         if doc["original"] is None:
             raise DomainError("original_file_unavailable", 404)
@@ -242,12 +285,16 @@ async def preview(
     offset: int = Query(0, ge=0),
     limit: int = Query(20, ge=1, le=100),
     revision: int | None = Query(None, ge=1),
+    kb: UUID | None = None,
 ):
+    reads = acl_reads(request)
+    permit = await reads.require_document(user, did, kb)
     if body.strategy == "semantic" and user.role != "admin":
         raise DomainError("insufficient_role", 403)
-    return await services(request).knowledge_workspace.preview(
-        user.tenant, did, body, offset, limit, revision
-    )
+    async with reads.disclosure(permit) as connection:
+        return await services(request).knowledge_workspace.preview(
+            user.tenant, did, body, offset, limit, revision, connection=connection
+        )
 
 
 @router.put("/documents/{did}/draft")
@@ -318,9 +365,12 @@ async def reprocess_library_document(
 async def library_document_markdown(
     kid: UUID, did: UUID, request: Request, user: Reader, attachment: bool = False
 ):
-    document = await services(request).knowledge_workspace.library_document_markdown(
-        user.tenant, kid, did
-    )
+    reads = acl_reads(request)
+    permit = await reads.require_document(user, did, kid)
+    async with reads.disclosure(permit) as connection:
+        document = await services(request).knowledge_workspace.library_document_markdown(
+            user.tenant, kid, did, connection=connection
+        )
     if not attachment:
         return {"content": document["content"], "version": document["version"]}
     stem = PurePath(document["filename"] or document["title"]).stem
@@ -385,6 +435,8 @@ async def link(kid: UUID, body: LinkInput, request: Request, user: Admin):
 async def unlink(kid: UUID, did: UUID, request: Request, user: Admin):
     w = services(request).knowledge_workspace
     async with w.engine.begin() as c:
+        await require_legacy_libraries(c, user.tenant, [kid])
+        await require_legacy_documents(c, user.tenant, [did])
         await w.base(c, user.tenant, kid, True)
         await execute(
             c, "DELETE FROM knowledge_links WHERE kb_id=:k AND document_id=:d", k=kid, d=did
@@ -473,10 +525,19 @@ async def preview_task_result(
     user: Reader,
     offset: int = Query(0, ge=0),
     limit: int = Query(20, ge=1, le=100),
+    kb: UUID | None = None,
 ):
-    return await services(request).knowledge_workspace.preview_result(
-        user.tenant, tid, offset, limit
-    )
+    reads = acl_reads(request)
+    permit = await reads.require_preview_result(user, tid, kb)
+    async with reads.disclosure(permit) as connection:
+        return await services(request).knowledge_workspace.preview_result(
+            user.tenant,
+            tid,
+            offset,
+            limit,
+            connection=connection,
+            authorized_document_id=permit.document_id if permit else None,
+        )
 
 
 # --- Knowledge Center (migration 0081); appended only, existing lines untouched ---

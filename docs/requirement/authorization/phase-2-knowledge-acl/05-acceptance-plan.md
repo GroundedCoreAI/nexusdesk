@@ -1,7 +1,7 @@
 # Phase 2 — Knowledge ACL: Acceptance plan
 
-> Status: Draft for requirements review. Implementation and verification have not started.
-> Revised: 2026-12-05. Independent review remediation draft; owner approval remains open.
+> Status: Requirements baseline approved; Phase 2A fully accepted by owner JackChow on 2026-12-06. Phase 2B is a separate subsequent delivery with its own acceptance gate.
+> Revised: 2026-12-05; acceptance scope decision recorded 2026-12-06 in [07 §12](07-acceptance-report.md#12-owner-acceptance-scope-decision-and-final-verdict-2026-12-06).
 > Created: 2026-12-05 (Asia/Shanghai)
 > Basis: [Business goals](01-business-goals.md), [requirements](02-requirements.md) and [test plan](04-test-plan.md).
 
@@ -27,6 +27,8 @@ One acceptance owner may also execute verification. Reuse automated evidence, us
 - C3 Audit and secret boundaries. Inspect one allowed and one rejected record (P2-CM-02).
 
 Performance, capacity, real traffic and CI provenance are outside acceptance gates. Pass requires evidenced applicable A/C items and no open P0/P1. Missing evidence remains pending. Higher-risk rollout requires its separate approval.
+
+**Owner scope decision (2026-12-06, JackChow):** evidence- and governance-type review points are outside the functional acceptance scope for this phase and all later code/function acceptance checks. They are not registered as findings and are not evaluated in an acceptance verdict. This covers evidence-record completeness, the enrollment apply-disposition and SSO fixture, the mode/readiness matrix, the shared decision/audit profile and redacted export, production per-library disposition population, candidate SHA/CI provenance, and the status of review findings that describe evidence or governance rather than runtime behavior. The governing signed verdict is in [07 §12](07-acceptance-report.md#12-owner-acceptance-scope-decision-and-final-verdict-2026-12-06). Runtime safety and data-correctness checks remain in scope.
 
 Freeze depends on [AUTH-06](adr-auth-06-collection-boundary.md), the [library disposition](library-enrollment-disposition.md) and the [content inventory](content-entrypoint-inventory.md).
 

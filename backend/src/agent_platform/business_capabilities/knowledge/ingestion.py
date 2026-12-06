@@ -25,6 +25,7 @@ from agent_platform.core_platform.platform_services.tenant_isolation.service imp
 )
 from agent_platform.extension_contracts import BusinessScope
 
+from .acl_legacy import require_legacy_libraries
 from .parsers import extract_pages, validate_file_format
 from .service import DocumentInput
 
@@ -127,6 +128,7 @@ class IngestionService:
     async def list(self, tenant, kid):
         scope_sql, scope_params = resource_scope_clause()
         async with self.engine.connect() as c:
+            await require_legacy_libraries(c, tenant, [kid])
             return await many(
                 c,
                 "SELECT id,filename,status,attempts,error_code,document_id,created_at "
@@ -175,15 +177,17 @@ class IngestionService:
     async def pages(self, tenant, jid):
         scope_sql, scope_params = resource_scope_clause()
         async with self.engine.connect() as c:
-            required(
+            job = required(
                 await one(
                     c,
-                    "SELECT id FROM knowledge_jobs WHERE id=:id AND tenant_id=:t" + scope_sql,
+                    "SELECT kb_id FROM knowledge_jobs WHERE id=:id AND tenant_id=:t" + scope_sql,
                     id=jid,
                     t=tenant,
                     **scope_params,
                 )
             )
+            if job["kb_id"] is not None:
+                await require_legacy_libraries(c, tenant, [job["kb_id"]])
             return await many(
                 c,
                 "SELECT page_num,payload FROM knowledge_job_pages WHERE job_id=:id ORDER BY page_num",
