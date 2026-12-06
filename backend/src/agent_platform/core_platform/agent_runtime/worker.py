@@ -1,5 +1,6 @@
 import asyncio
 import logging
+from collections.abc import Awaitable, Callable, Mapping
 from math import isfinite
 from time import monotonic
 from uuid import uuid4
@@ -11,7 +12,7 @@ from agent_platform.core_platform.agent_execution.orchestration.execution_contex
 )
 from agent_platform.core_platform.agent_runtime.notify import QUEUE_CHANNEL
 from agent_platform.core_platform.agent_runtime.schemas import RuntimeFault
-from agent_platform.core_platform.authorization.bindings import restore_binding
+from agent_platform.core_platform.authorization.bindings import RunBinding, restore_binding
 from agent_platform.core_platform.platform_services.persistence.store import DomainError
 from agent_platform.core_platform.platform_services.tenant_isolation.context import (
     bind_scope,
@@ -39,6 +40,7 @@ class RuntimeWorker:
         memory: MemoryInjectionPort | None = None,
         orchestrator=None,
         cleanup_confirmation=None,
+        protected_run_check: Callable[[Mapping, RunBinding | None], Awaitable[None]] | None = None,
     ):
         self.repository, self.runtime, self.settings = repository, runtime, settings
         self.fingerprint = fingerprint
@@ -55,6 +57,7 @@ class RuntimeWorker:
         # any cancellation reports ``cancelled``. Unset keeps pre-0069 behavior
         # for legacy tests; composition wires the real confirmation in T-10.
         self.cleanup_confirmation = cleanup_confirmation
+        self.protected_run_check = protected_run_check
         self._recovery_coordinator = None
 
     def _log_orchestrator_terminal(self, row, status, started_at):
@@ -177,34 +180,37 @@ class RuntimeWorker:
         watcher = None
         authorization_denied = False
         try:
-            if any(
-                row.get(key) is not None
-                for key in (
-                    "authorization_binding",
-                    "authorization_owner_id",
-                    "conversation_authorization_owner_id",
-                )
-            ):
-                try:
+            try:
+                binding = None
+                if any(
+                    row.get(key) is not None
+                    for key in (
+                        "authorization_binding",
+                        "authorization_owner_id",
+                        "conversation_authorization_owner_id",
+                    )
+                ):
                     binding = restore_binding(row)
                     if binding.principal_id != row.get("conversation_authorization_owner_id"):
                         raise DomainError("RUN_SCOPE_CONFLICT", 403)
-                except DomainError as exc:
-                    authorization_denied = True
-                    try:
-                        await self.repository.authorization_ledger.record(
-                            principal_id=row.get("authorization_owner_id"),
-                            tenant_id=row["tenant_id"],
-                            business_id=row.get("business_id"),
-                            workspace_id=row.get("workspace_id"),
-                            resource="runtime:run",
-                            action="RESTORE",
-                            correlation_id=row["id"],
-                            reason_code=exc.code,
-                        )
-                    except DomainError as ledger_error:
-                        raise RuntimeFault(ledger_error.code) from None
-                    raise RuntimeFault(exc.code) from None
+                if self.protected_run_check is not None:
+                    await self.protected_run_check(row, binding)
+            except DomainError as exc:
+                authorization_denied = True
+                try:
+                    await self.repository.authorization_ledger.record(
+                        principal_id=row.get("authorization_owner_id"),
+                        tenant_id=row["tenant_id"],
+                        business_id=row.get("business_id"),
+                        workspace_id=row.get("workspace_id"),
+                        resource="runtime:run",
+                        action="RESTORE",
+                        correlation_id=row["id"],
+                        reason_code=exc.code,
+                    )
+                except DomainError as ledger_error:
+                    raise RuntimeFault(ledger_error.code) from None
+                raise RuntimeFault(exc.code) from None
             if row["config"]["fingerprint"] != self.fingerprint:
                 raise RuntimeFault("configuration_changed")
             enforce_execution_rollout(

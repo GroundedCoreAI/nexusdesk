@@ -18,7 +18,8 @@ from agent_platform.core_platform.platform_services.tenant_isolation.context imp
 )
 from agent_platform.extension_contracts import BusinessScope
 
-from .acl import AclBindingKey
+from .acl import ORGANIZATION_SUBJECTS, AclBindingKey
+from .acl_directory import AclDirectory
 
 SCOPE = "tenant_id=:tenant_id AND business_id=:business_id AND workspace_id=:workspace_id"
 KEY = """target_kind=:target_kind AND target_id=:target_id AND action=:action
@@ -45,8 +46,9 @@ async def live_role(connection: AsyncConnection, tenant: str, user_id: UUID) -> 
 
 
 class AclRepository:
-    def __init__(self, engine: AsyncEngine) -> None:
+    def __init__(self, engine: AsyncEngine, directory: AclDirectory | None = None) -> None:
         self.engine = engine
+        self.directory = directory
 
     @staticmethod
     def _scope(actor: Principal) -> BusinessScope:
@@ -78,6 +80,19 @@ class AclRepository:
                 RETURNING revision""",
             **scope.model_dump(),
         )
+        if await one(
+            connection,
+            f"""SELECT 1 FROM knowledge_acl_bindings WHERE {SCOPE}
+                AND subject_type IN ('ORGANIZATION','DEPARTMENT') LIMIT 1""",
+            **scope.model_dump(),
+        ):
+            await execute(
+                connection,
+                """INSERT INTO tenant_authorization_revisions (tenant_id, revision)
+                   VALUES (:tenant, 1) ON CONFLICT (tenant_id) DO UPDATE
+                   SET revision=tenant_authorization_revisions.revision+1""",
+                tenant=scope.tenant_id,
+            )
         return row["revision"]
 
     @staticmethod
@@ -122,14 +137,20 @@ class AclRepository:
         finally:
             reset_scope(token)
 
-    @staticmethod
     async def _validate_key(
-        connection: AsyncConnection, scope: BusinessScope, key: AclBindingKey
+        self, connection: AsyncConnection, scope: BusinessScope, key: AclBindingKey
     ) -> None:
         if key.subject_type == "USER" and not await live_role(
             connection, scope.tenant_id, UUID(key.subject_id)
         ):
             raise DomainError("ACL_SUBJECT_INVALID", 400)
+        if key.subject_type in ORGANIZATION_SUBJECTS:
+            if self.directory is None or self.directory.scope != scope:
+                raise DomainError("SUBJECT_TYPE_UNSUPPORTED", 422)
+            if not await self.directory.subject_available(
+                connection, key.subject_type, UUID(key.subject_id)
+            ):
+                raise DomainError("MEMBERSHIP_NOT_READY", 409)
         table = "knowledge_bases" if key.target_kind == "KB" else "knowledge_documents"
         target = await one(
             connection,

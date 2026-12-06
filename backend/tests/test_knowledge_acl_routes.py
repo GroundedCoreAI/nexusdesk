@@ -444,3 +444,192 @@ async def test_open_platform_and_skill_consumers_withhold_enrolled_library(platf
     )
     assert outcome.reason_code == "knowledge_base_not_found"
     assert outcome.status == "error" and outcome.output is None
+
+
+async def test_directory_acl_disclosure_rechecks_membership_and_policy(platform, monkeypatch):
+    from contextlib import asynccontextmanager
+    from datetime import UTC, datetime, timedelta
+    from types import SimpleNamespace
+
+    from test_authorization_phase_0 import _identity, _submit
+
+    from agent_platform.applications.platform_runtime.knowledge_run_guard import KnowledgeRunGuard
+    from agent_platform.core_platform.agent_runtime.worker import RuntimeWorker
+    from agent_platform.core_platform.platform_services.identity.directory import (
+        DirectoryRepository,
+        ScopedDirectoryBinding,
+    )
+
+    client, runtime, settings = platform
+    admin = await invite(client, "directory-admin", "admin")
+    _, admin_headers = await activate(client, "directory-admin", admin["temporary_password"])
+    viewer = await invite(client, "directory-viewer", "viewer")
+    _, viewer_headers = await activate(client, "directory-viewer", viewer["temporary_password"])
+    admin_headers["X-Workspace-ID"] = viewer_headers["X-Workspace-ID"] = "default"
+    settings.knowledge_acl_mode = "enforce"
+    settings.knowledge_directory_scope = activation = ScopedDirectoryBinding(
+        tenant=settings.tenant_id,
+        namespace="fixture",
+        stream="main",
+        business_id="customer-service",
+        workspace_id="default",
+        max_age_seconds=60,
+    )
+    uid = UUID(viewer["member"]["id"])
+    db = runtime.repository.engine
+    directory = DirectoryRepository(db, max_age=timedelta(seconds=60))
+    kb = (await client.post("/api/v1/knowledge-bases", json={"name": "Organization"})).json()["id"]
+    created = await client.post(
+        f"/api/v1/knowledge-bases/{kb}/documents",
+        json={"title": "Scoped", "content": "organization fixture"},
+    )
+    assert created.status_code == 201
+    doc = created.json()["id"]
+    async with db.begin() as connection:
+        await connection.execute(
+            text("""INSERT INTO knowledge_acl_revisions(tenant_id,business_id,workspace_id)
+                    VALUES (:tenant,'customer-service','default')"""),
+            {"tenant": settings.tenant_id},
+        )
+        await connection.execute(
+            text("""INSERT INTO knowledge_acl_enrollments(kb_id,tenant_id,business_id,workspace_id,
+                    disposition_id) VALUES (:kb,:tenant,'customer-service','default',:id)"""),
+            {"tenant": settings.tenant_id, "kb": UUID(kb), "id": uuid4()},
+        )
+        await connection.execute(
+            text("UPDATE knowledge_links SET published_version=draft_version WHERE kb_id=:kb"),
+            {"kb": UUID(kb)},
+        )
+    now = datetime.now(UTC)
+    first = {
+        "cursor": 1,
+        "event_id": "assign",
+        "observed_at": now,
+        "nodes": [
+            {"external_id": "dept-old", "kind": "DEPARTMENT"},
+            {"external_id": "dept-new", "kind": "DEPARTMENT"},
+        ],
+        "memberships": [{"external_id": "dept-old", "user_id": uid}],
+    }
+    assert (await directory.sync(activation.binding(), first)).reason == "APPLIED"
+    membership = await directory.membership(activation.binding(), uid)
+    _, subject = next(iter(membership.subjects))
+    write = await client.post(
+        f"{ROOT}/acl/bindings",
+        headers=admin_headers | {"Idempotency-Key": str(uuid4())},
+        json={
+            "target_kind": "KB",
+            "target_id": kb,
+            "subject_type": "DEPARTMENT",
+            "subject_id": str(subject),
+            "action": "READ",
+            "effect": "ALLOW",
+        },
+    )
+    assert write.status_code == 201, write.text
+
+    async def bind_search(subject_id):
+        result = await client.post(
+            f"{ROOT}/acl/bindings",
+            headers=admin_headers | {"Idempotency-Key": str(uuid4())},
+            json={
+                "target_kind": "KB",
+                "target_id": kb,
+                "subject_type": "DEPARTMENT",
+                "subject_id": str(subject_id),
+                "action": "SEARCH",
+                "effect": "ALLOW",
+            },
+        )
+        assert result.status_code == 201, result.text
+        return result.json()["id"]
+
+    async def search():
+        response = await client.post(
+            f"{ROOT}/search",
+            headers=viewer_headers,
+            json={"kb_ids": [kb], "query": "organization", "mode": "keyword"},
+        )
+        assert response.status_code == 200, response.text
+        return response.json()["items"]
+
+    await bind_search(subject)
+    allowed_hits = await search()
+    assert len(allowed_hits) == 1 and "organization fixture" in allowed_hits[0]["excerpt"]
+
+    identity = _identity(str(uid), role="viewer", tenant_id=settings.tenant_id)
+    config = {
+        "fingerprint": "review",
+        "agent": {"id": str(uuid4()), "version": 1, "config": {"knowledge_base_ids": [kb]}},
+    }
+    queued = await _submit(runtime.repository, identity, config, "before-directory-move")
+    async with db.begin() as connection:
+        await connection.execute(
+            text("""UPDATE runtime_conversations SET
+                history='[{"role":"assistant","content":"organization fixture"}]'::jsonb
+                WHERE authorization_owner_id=:owner AND tenant_id=:tenant"""),
+            {"tenant": settings.tenant_id, "owner": str(uid)},
+        )
+
+    source = f"{ROOT}/documents/{doc}/source?kb={kb}"
+    allowed = await client.get(source, headers=viewer_headers)
+    assert allowed.status_code == 200, allowed.text
+    assert "organization fixture" in allowed.text
+
+    original_disclosure = acl_reads.AclReads.disclosure
+
+    @asynccontextmanager
+    async def move_before_disclosure(reads, permit):
+        assert (
+            await directory.sync(
+                activation.binding(),
+                first
+                | {
+                    "cursor": 2,
+                    "event_id": "move",
+                    "memberships": [{"external_id": "dept-new", "user_id": uid}],
+                },
+            )
+        ).reason == "APPLIED"
+        async with original_disclosure(reads, permit) as connection:
+            yield connection
+
+    with monkeypatch.context() as patch:
+        patch.setattr(acl_reads.AclReads, "disclosure", move_before_disclosure)
+        raced = await client.get(source, headers=viewer_headers)
+    assert raced.status_code == 404 and "organization fixture" not in raced.text
+    denied = await client.get(source, headers=viewer_headers)
+    assert denied.status_code == 404 and "organization fixture" not in denied.text
+
+    async def assert_replay_denied(run_id, *, historical=False):
+        gateway = SimpleNamespace(run=AsyncMock())
+        worker = RuntimeWorker(
+            runtime.repository,
+            gateway,
+            settings,
+            "review",
+            protected_run_check=KnowledgeRunGuard(db, settings),
+        )
+        claimed = await runtime.repository.claim(worker.owner, 30, settings.tenant_id)
+        assert claimed["id"] == run_id
+        if historical:
+            assert claimed["history"][0]["content"] == "organization fixture"
+        await worker._execute(claimed)
+        result = await runtime.repository.get(run_id, settings.tenant_id)
+        assert result["status"] == "failed"
+        assert result["error_code"] == "AUTHORIZATION_REVISION_CHANGED"
+        assert not result["output"]
+        gateway.run.assert_not_called()
+
+    await assert_replay_denied(queued["id"], historical=True)
+    assert await search() == []
+    _, new_subject = next(iter((await directory.membership(activation.binding(), uid)).subjects))
+    new_binding = await bind_search(new_subject)
+    assert len(await search()) == 1
+
+    policy_queued = await _submit(runtime.repository, identity, config, "before-policy-change")
+    revoked = await client.delete(f"{ROOT}/acl/bindings/{new_binding}", headers=admin_headers)
+    assert revoked.status_code == 204
+    assert await search() == []
+
+    await assert_replay_denied(policy_queued["id"])

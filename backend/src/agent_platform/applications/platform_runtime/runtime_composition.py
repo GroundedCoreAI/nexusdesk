@@ -180,6 +180,7 @@ from agent_platform.extension_contracts import (
     IdentityBindings,
 )
 
+from .knowledge_run_guard import KnowledgeRunGuard
 from .platform_services import PlatformServices
 from .react_adapter_factory import ReactAdapterFactory
 from .runtime_factory import RuntimeFactory
@@ -1595,6 +1596,7 @@ async def runtime_services(
                     notifier,
                     listener,
                     memory=MemoryInjection(groups.business.memory),
+                    protected_run_check=KnowledgeRunGuard(engine, settings),
                     orchestrator=orchestrator if settings.execution_orchestrator_enabled else None,
                     cleanup_confirmation=(
                         execution_runtime.confirm_cleanup if execution_runtime is not None else None

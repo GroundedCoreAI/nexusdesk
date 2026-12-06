@@ -1,7 +1,8 @@
 # Phase 2b — Organization and department: Acceptance plan
 
-> Status: Draft for requirements review. Implementation and verification have not started.
-> Revised: 2026-12-05. Independent review remediation draft; owner approval remains open.
+> Status: Fully accepted by owner JackChow on 2026-12-06 (Asia/Shanghai); see [07 §6](07-acceptance-report.md#6-owner-acceptance-verdict-2026-12-06). Production activation remains a separate approval.
+> Revised: 2026-12-06 (Asia/Shanghai). Refreshed after development review.
+> Revised: 2026-12-05. Independent review remediation draft; owner review and stage acceptance completed 2026-12-06.
 > Created: 2026-12-05 (Asia/Shanghai)
 > Basis: [Business goals](01-business-goals.md), [requirements](02-requirements.md) and [test plan](04-test-plan.md).
 

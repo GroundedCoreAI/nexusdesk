@@ -99,7 +99,7 @@ def test_canonical_subject_keys_reject_unapproved_subject_types():
         AclBindingKey.model_validate(data)
     )
     for override in [
-        {"subject_type": "ORGANIZATION"},
+        {"subject_type": "EXTERNAL_GROUP"},
         {"subject_type": "ROLE", "subject_id": "arbitrary"},
         {"subject_id": "not-a-uuid"},
     ]:
@@ -114,3 +114,36 @@ def test_missing_scope_cannot_match_incomplete_policy_data():
     assert not decision.allowed
     assert decision.reason == "ACL_SCOPE_MISSING"
     assert decision.matched_ids == ()
+
+
+def test_organization_rules_require_enabled_fresh_membership_before_matching():
+    key = AclBindingKey(
+        target_kind="KB",
+        target_id=LIBRARY_A,
+        subject_type="DEPARTMENT",
+        subject_id=str(USER),
+        action="READ",
+        effect="ALLOW",
+    )
+    org = AclBinding(id=uuid4(), scope=SCOPE, key=key)
+    inputs = {
+        "scope": SCOPE,
+        "kb_id": LIBRARY_A,
+        "document_id": DOCUMENT,
+        "linked": True,
+        "user_id": USER,
+        "role": "viewer",
+        "action": "READ",
+        "now": NOW,
+    }
+    off = evaluate_acl([org], **inputs)
+    assert (off.allowed, off.reason, off.matched_ids) == (False, "SUBJECT_TYPE_UNSUPPORTED", ())
+    stale = evaluate_acl([org], **inputs, organization_enabled=True)
+    assert (stale.allowed, stale.reason, stale.matched_ids) == (False, "MEMBERSHIP_NOT_READY", ())
+    active = evaluate_acl(
+        [org],
+        **inputs,
+        organization_enabled=True,
+        organization_subjects=frozenset({("DEPARTMENT", USER)}),
+    )
+    assert active.allowed and active.matched_ids == (org.id,)

@@ -8,6 +8,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.exc import SQLAlchemyError
 
 from agent_platform.business_capabilities.evaluation.scoring import ProfileRef
+from agent_platform.core_platform.platform_services.identity.access import Principal
 from agent_platform.core_platform.platform_services.model_gateway.contracts import RerankRequest
 from agent_platform.core_platform.platform_services.persistence.store import (
     DomainError,
@@ -19,7 +20,9 @@ from agent_platform.core_platform.platform_services.tenant_isolation.service imp
 )
 
 from .acl_legacy import LEGACY_LIBRARY
+from .acl_reads import AclReads, ReadPermit
 from .chunking import ChunkingPolicy
+from .service import tokens
 
 logger = logging.getLogger(__name__)
 
@@ -107,6 +110,135 @@ class Retrieval:
                     )
             except SQLAlchemyError:
                 logger.warning("Could not persist knowledge search metrics")
+
+    async def search_for_principal(
+        self, principal: Principal, body: SearchInput, reads: AclReads
+    ) -> dict:
+        directory = reads.directory
+        if directory is None or (
+            principal.tenant,
+            principal.business_id,
+            principal.workspace_id,
+        ) != (directory.scope.tenant_id, directory.scope.business_id, directory.scope.workspace_id):
+            return await self.search(principal.tenant, body)
+        scope = directory.scope.model_dump()
+        async with self.engine.connect() as connection:
+            bases = await many(
+                connection,
+                """SELECT k.id,k.published_settings FROM knowledge_acl_enrollments e
+                   JOIN knowledge_bases k ON k.id=e.kb_id AND k.tenant_id=e.tenant_id
+                       AND k.business_id=e.business_id AND k.workspace_id=e.workspace_id
+                   WHERE e.tenant_id=:tenant_id AND e.business_id=:business_id
+                       AND e.workspace_id=:workspace_id AND k.enabled
+                       AND k.id=ANY(CAST(:ids AS uuid[])) ORDER BY k.id""",
+                ids=body.kb_ids,
+                **scope,
+            )
+        if not bases:
+            return await self.search(principal.tenant, body)
+        if {base["id"] for base in bases} != set(body.kb_ids):
+            raise DomainError("knowledge_base_not_found", 404)
+        profiles = [LibrarySettings.model_validate(base["published_settings"]) for base in bases]
+        if (
+            any(
+                (body.mode or item.mode) != "keyword" or (item.rerank and body.rerank)
+                for item in profiles
+            )
+            or body.min_vector_score is not None
+            or body.min_rerank_score is not None
+        ):
+            raise DomainError("ACL_SEARCH_MODE_UNAVAILABLE", 422)
+        return await self._protected_keyword_search(principal, body, reads, profiles, scope)
+
+    async def _protected_keyword_search(
+        self,
+        principal: Principal,
+        body: SearchInput,
+        reads: AclReads,
+        profiles: list[LibrarySettings],
+        scope: dict[str, str | None],
+    ) -> dict:
+        start = time.monotonic()
+        tsquery = " | ".join(tokens(body.query)[:24])
+        budget = min(profile.context_chars for profile in profiles)
+        top_k = body.top_k or min(profile.top_k for profile in profiles)
+        async with self.engine.connect() as connection:
+            paths = (
+                await many(
+                    connection,
+                    """SELECT l.kb_id,l.document_id FROM knowledge_links l
+                       JOIN knowledge_documents d ON d.id=l.document_id
+                       WHERE l.kb_id=ANY(CAST(:libraries AS uuid[])) AND l.enabled
+                           AND l.published_version IS NOT NULL AND d.enabled
+                           AND d.tenant_id=:tenant_id AND d.business_id=:business_id
+                           AND d.workspace_id=:workspace_id
+                       ORDER BY l.kb_id,l.document_id LIMIT 101""",
+                    libraries=body.kb_ids,
+                    **scope,
+                )
+                if tsquery
+                else []
+            )
+        if len(paths) > 100:
+            raise DomainError("ACL_SEARCH_BUDGET_EXCEEDED", 422)
+        permits: list[ReadPermit] = []
+        for path in paths:
+            try:
+                permit = await reads.require_document(
+                    principal, path["document_id"], path["kb_id"], action="SEARCH"
+                )
+            except DomainError as exc:
+                if exc.status != 404:
+                    raise
+                continue
+            if permit is not None:
+                permits.append(permit)
+        items = []
+        used = 0
+        async with reads.disclosures(tuple(permits)) as connection:
+            if permits:
+                hits = await many(
+                    connection,
+                    """SELECT ch.id AS chunk_id,d.id AS document_id,d.title,
+                              ch.version,ch.content AS excerpt,ch.source,
+                              l.kb_id AS knowledge_base_id,
+                              ts_rank_cd(ch.terms,to_tsquery('simple',:q)) AS score
+                       FROM unnest(CAST(:libraries AS uuid[]), CAST(:documents AS uuid[]))
+                           AS allowed(kb,doc)
+                       JOIN knowledge_links l ON l.kb_id=allowed.kb AND l.document_id=allowed.doc
+                       JOIN knowledge_documents d ON d.id=l.document_id
+                       JOIN knowledge_chunks ch ON ch.document_id=d.id AND ch.version=l.published_version
+                       WHERE ch.enabled AND ch.terms @@ to_tsquery('simple',:q)
+                            AND length(ch.content) <= :budget
+                       ORDER BY score DESC,ch.id,l.kb_id LIMIT :limit""",
+                    libraries=[permit.kb_id for permit in permits],
+                    documents=[permit.document_id for permit in permits],
+                    q=tsquery,
+                    budget=budget,
+                    limit=body.candidates or 100,
+                )
+                seen = set()
+                for hit in hits:
+                    if hit["chunk_id"] in seen or used + len(hit["excerpt"]) > budget:
+                        continue
+                    seen.add(hit["chunk_id"])
+                    used += len(hit["excerpt"])
+                    items.append(
+                        {
+                            **hit,
+                            "knowledge_base_ids": [str(hit["knowledge_base_id"])],
+                            "channels": ["keyword"],
+                            "scores": {"keyword": hit["score"]},
+                        }
+                    )
+                    if len(items) >= top_k:
+                        break
+        return {
+            "items": items,
+            "timings": {},
+            "context_chars": used,
+            "total_ms": round((time.monotonic() - start) * 1000, 1),
+        }
 
     async def _search(self, tenant, body, bases, start):
         timings, all_hits = {}, []

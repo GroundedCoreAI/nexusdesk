@@ -5,6 +5,7 @@ from urllib.parse import quote
 from uuid import UUID
 
 from fastapi import APIRouter, Header, Query, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import Response
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, model_validator
 
@@ -15,7 +16,8 @@ from agent_platform.core_platform.platform_services.persistence.store import (
     execute,
 )
 
-from .acl import AclBindingKey
+from .acl import ORGANIZATION_SUBJECTS, AclBindingKey
+from .acl_directory import AclDirectory
 from .acl_legacy import require_legacy_documents, require_legacy_libraries
 from .acl_reads import AclReads
 from .acl_repository import AclRepository
@@ -35,9 +37,20 @@ def settings(request):
     return request.app.state.runtime.groups.runtime.settings
 
 
+def acl_directory(request: Request) -> AclDirectory | None:
+    config = settings(request)
+    if config.knowledge_acl_mode != "enforce" or config.knowledge_directory_scope is None:
+        return None
+    return AclDirectory(
+        services(request).knowledge_workspace.engine, config.knowledge_directory_scope
+    )
+
+
 def acl_reads(request: Request) -> AclReads:
     return AclReads(
-        services(request).knowledge_workspace.engine, settings(request).knowledge_acl_mode
+        services(request).knowledge_workspace.engine,
+        settings(request).knowledge_acl_mode,
+        acl_directory(request),
     )
 
 
@@ -53,7 +66,18 @@ async def create_acl_binding(
     operation: Annotated[UUID, Header(alias="Idempotency-Key")],
 ) -> dict[str, UUID]:
     key = AclBindingKey.model_validate(body.model_dump(exclude={"expires_at"}))
-    repo = AclRepository(services(request).knowledge_workspace.engine)
+    directory = acl_directory(request)
+    if key.subject_type in ORGANIZATION_SUBJECTS and directory is None:
+        raise RequestValidationError(
+            [
+                {
+                    "loc": ("body", "subject_type"),
+                    "type": "literal_error",
+                    "msg": "Input should be 'USER' or 'ROLE'",
+                }
+            ]
+        )
+    repo = AclRepository(services(request).knowledge_workspace.engine, directory)
     return {"id": await repo.create(user, key, operation, body.expires_at)}
 
 
@@ -489,7 +513,10 @@ async def publish(kid: UUID, request: Request, user: Admin):
 
 @router.post("/search")
 async def search(body: SearchInput, request: Request, user: Reader):
-    return await services(request).retrieval.search(user.tenant, body)
+    retrieval = services(request).retrieval
+    if settings(request).knowledge_directory_scope is None:
+        return await retrieval.search(user.tenant, body)
+    return await retrieval.search_for_principal(user, body, acl_reads(request))
 
 
 @router.get("/tasks")

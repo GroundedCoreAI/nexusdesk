@@ -25,7 +25,15 @@ from agent_platform.core_platform.platform_services.tenant_isolation.service imp
 )
 from agent_platform.extension_contracts import BusinessScope
 
-from .acl import AclBinding, AclBindingKey, AclDecision, evaluate_acl
+from .acl import (
+    ORGANIZATION_SUBJECTS,
+    AclAction,
+    AclBinding,
+    AclBindingKey,
+    AclDecision,
+    evaluate_acl,
+)
+from .acl_directory import AclDirectory
 from .acl_repository import SCOPE, live_role, user_identifier
 
 AclMode = Literal["off", "shadow", "enforce"]
@@ -40,11 +48,15 @@ class ReadPermit:
     document_id: UUID
     revision: int
     expires_at: datetime | None
+    directory_revision: int | None = None
+    directory_subjects: frozenset[tuple[str, UUID]] | None = None
 
 
 class AclReads:
-    def __init__(self, engine: AsyncEngine, mode: AclMode) -> None:
-        self.engine, self.mode = engine, mode
+    def __init__(
+        self, engine: AsyncEngine, mode: AclMode, directory: AclDirectory | None = None
+    ) -> None:
+        self.engine, self.mode, self.directory = engine, mode, directory
 
     async def require_preview_result(
         self, principal: Principal, task_id: UUID, kb_id: UUID | None
@@ -65,13 +77,19 @@ class AclReads:
         return await self.require_document(principal, task["resource_id"], kb_id)
 
     async def require_document(
-        self, principal: Principal, document_id: UUID, kb_id: UUID | None = None
+        self,
+        principal: Principal,
+        document_id: UUID,
+        kb_id: UUID | None = None,
+        *,
+        action: AclAction = "READ",
     ) -> ReadPermit | None:
         started = monotonic()
         user_id = user_identifier(principal)
         scope_sql, params = resource_scope_clause(alias="d")
         writing_decision = False
         permit = None
+        proof = None
         try:
             async with self.engine.begin() as connection:
                 doc = required(
@@ -138,8 +156,15 @@ class AclReads:
                 else:
                     selected_id = selected["id"]
                     rules = await self._bindings(
-                        connection, scope, selected_id, document_id, user_id, role
+                        connection, scope, selected_id, document_id, user_id, role, action
                     )
+                    directory = (
+                        self.directory if self.directory and scope == self.directory.scope else None
+                    )
+                    if directory and any(
+                        rule.key.subject_type in ORGANIZATION_SUBJECTS for rule in rules
+                    ):
+                        proof = await directory.proof(connection, user_id)
                     decision = evaluate_acl(
                         rules,
                         scope=scope,
@@ -148,7 +173,9 @@ class AclReads:
                         linked=True,
                         user_id=user_id,
                         role=role,
-                        action="READ",
+                        action=action,
+                        organization_enabled=directory is not None,
+                        organization_subjects=proof.subjects if proof else None,
                         now=state["evaluated_at"],
                     )
                     if decision.allowed and self.mode == "enforce":
@@ -168,6 +195,8 @@ class AclReads:
                             document_id,
                             state["revision"],
                             expiry,
+                            proof.revision if proof else None,
+                            proof.subjects if proof else None,
                         )
                 candidate = decision if self.mode == "shadow" else None
                 if candidate is not None:
@@ -186,7 +215,8 @@ class AclReads:
                     "resource": f"knowledge:document:{document_id}",
                     "resource_version": str(doc["current_version"]),
                     "library_id": str(kb_id) if selected else None,
-                    "action": "READ",
+                    "action": action,
+                    "directory_revision": proof.revision if proof else None,
                     "decision": "allow" if decision.allowed else "deny",
                     "reason_code": decision.reason,
                     "matched_acl_ids": [str(identifier) for identifier in decision.matched_ids],
@@ -225,12 +255,18 @@ class AclReads:
     @asynccontextmanager
     async def disclosure(self, permit: ReadPermit | None) -> AsyncIterator[AsyncConnection]:
         """Hold the verified ACL revision while materializing the response."""
+        async with self.disclosures((permit,) if permit is not None else ()) as connection:
+            yield connection
+
+    @asynccontextmanager
+    async def disclosures(self, permits: tuple[ReadPermit, ...]) -> AsyncIterator[AsyncConnection]:
         async with self.engine.begin() as connection:
-            if permit is not None:
+            for permit in permits:
                 await self._check_disclosure(connection, permit)
             yield connection
-            if permit is not None:
+            for permit in permits:
                 await self._check_expiry(connection, permit.expires_at)
+                await self._check_directory(connection, permit)
 
     @staticmethod
     async def _check_expiry(connection: AsyncConnection, expiry: datetime | None) -> None:
@@ -243,8 +279,7 @@ class AclReads:
             if not row["active"]:
                 raise DomainError("not_found", 404)
 
-    @staticmethod
-    async def _check_disclosure(connection: AsyncConnection, permit: ReadPermit) -> None:
+    async def _check_disclosure(self, connection: AsyncConnection, permit: ReadPermit) -> None:
         scope = permit.scope
         role = await live_role(connection, scope.tenant_id, permit.user_id)
         if role != permit.role:
@@ -267,14 +302,28 @@ class AclReads:
                WHERE e.kb_id=:kb AND e.tenant_id=:tenant_id AND e.business_id=:business_id
                  AND e.workspace_id=:workspace_id AND d.id=:doc
                  AND k.enabled AND l.enabled AND d.enabled AND d.processing<>'deleted'
-               FOR SHARE OF e,k,l""",
+               FOR SHARE OF e,k,l,d""",
             kb=permit.kb_id,
             doc=permit.document_id,
             **scope.model_dump(),
         )
         if path is None:
             raise DomainError("not_found", 404)
-        await AclReads._check_expiry(connection, permit.expires_at)
+        await self._check_directory(connection, permit)
+        await self._check_expiry(connection, permit.expires_at)
+
+    async def _check_directory(self, connection: AsyncConnection, permit: ReadPermit) -> None:
+        if permit.directory_subjects is None:
+            return
+        if self.directory is None or self.directory.scope != permit.scope:
+            raise DomainError("not_found", 404)
+        proof = await self.directory.proof(connection, permit.user_id)
+        if (
+            proof is None
+            or proof.revision != permit.directory_revision
+            or proof.subjects != permit.directory_subjects
+        ):
+            raise DomainError("not_found", 404)
 
     @staticmethod
     async def _bindings(
@@ -284,19 +333,22 @@ class AclReads:
         doc_id: UUID,
         user_id: UUID,
         role: str,
+        action: AclAction,
     ) -> list[AclBinding]:
         rows = await many(
             connection,
             f"""SELECT id,target_kind,target_id,subject_type,subject_id,action,effect,expires_at
-                FROM knowledge_acl_bindings WHERE {SCOPE} AND status='ACTIVE' AND action='READ'
+                FROM knowledge_acl_bindings WHERE {SCOPE} AND status='ACTIVE' AND action=:action
                   AND ((target_kind='KB' AND target_id=:kb)
                     OR (target_kind='DOCUMENT' AND target_id=:doc))
                   AND ((subject_type='USER' AND subject_id=:user_id)
-                    OR (subject_type='ROLE' AND subject_id=:role))""",
+                    OR (subject_type='ROLE' AND subject_id=:role)
+                    OR subject_type IN ('ORGANIZATION', 'DEPARTMENT'))""",
             kb=kb_id,
             doc=doc_id,
             user_id=str(user_id),
             role=role,
+            action=action,
             **scope.model_dump(),
         )
         return [

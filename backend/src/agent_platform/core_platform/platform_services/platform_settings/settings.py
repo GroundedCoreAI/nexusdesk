@@ -7,6 +7,10 @@ from uuid import UUID
 from pydantic import Field, SecretStr, StringConstraints, field_validator, model_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
+from agent_platform.core_platform.platform_services.identity.directory import (
+    ScopedDirectoryBinding,
+)
+
 # P7 defect D-3: the Codex CLI lane runs a Node process, and V8 reserves a large
 # virtual-address range at startup. Measured on the acceptance host: a 512 MiB
 # ``RLIMIT_AS`` kills the CLI with SIGTRAP ("Failed to reserve virtual memory for
@@ -505,6 +509,7 @@ class Settings(BaseSettings):
     knowledge_parser_url: str | None = None
     knowledge_mineru_api_token: SecretStr | None = None
     knowledge_acl_mode: Literal["off", "shadow", "enforce"] = "off"
+    knowledge_directory_scope: ScopedDirectoryBinding | None = None
     knowledge_parser_mode: Literal["internal", "external"] | None = None
     knowledge_internal_parser_formats: list[str] = Field(
         default_factory=lambda: [".txt", ".md", ".pdf", ".docx", ".pptx", ".xlsx", ".csv"]
