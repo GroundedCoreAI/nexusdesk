@@ -62,15 +62,15 @@
 
   /* 2.2 Type scale */
   --sk-font-family: Inter, "Microsoft YaHei", "Nirmala UI", "Noto Sans Devanagari", sans-serif;
-  --sk-fs-display: 32px;
-  --sk-fs-display-sm: 22px;
+  --sk-fs-display: var(--nexus-page);
+  --sk-fs-display-sm: var(--nexus-page);
   --sk-fs-value: 28px;
-  --sk-fs-h2: 20px;
-  --sk-fs-title: 16px;
-  --sk-fs-lead: 16px;
-  --sk-fs-body: 14px;
-  --sk-fs-label: 13px;
-  --sk-fs-sm: 12px;
+  --sk-fs-h2: var(--nexus-section);
+  --sk-fs-title: var(--nexus-section);
+  --sk-fs-lead: var(--nexus-body);
+  --sk-fs-body: var(--nexus-body);
+  --sk-fs-label: var(--nexus-label);
+  --sk-fs-sm: var(--nexus-meta);
   --sk-fs-xs: 11px;
 
   /* 4.1 Radius */

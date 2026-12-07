@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { ApartmentOutlined, ArrowLeftOutlined, ArrowRightOutlined, BarChartOutlined, BellOutlined, CheckCircleOutlined, CheckSquareOutlined, CodeOutlined, CommentOutlined, DatabaseOutlined, DownloadOutlined, FileDoneOutlined, FileTextOutlined, FolderOpenOutlined, PlusOutlined, SafetyCertificateOutlined, SearchOutlined, SendOutlined, SettingOutlined, ShoppingCartOutlined, TeamOutlined, ThunderboltOutlined, UserOutlined } from '@ant-design/icons';
+import brandGlyph from '../../frontend/public/images/nexusdesk-mark.png';
+import '../../frontend/src/styles/typography-tokens.css';
 import './style.css';
 
 const people = [
@@ -35,7 +37,9 @@ const stateLabels: Record<Phase,string> = {match:'待委派',review:'待审核',
 const currentPath = () => window.location.hash.slice(1) || '/';
 const isContract = (work: Work) => /合同/.test(work.prompt);
 const results = (work:Work) => isContract(work) ? artifacts : [{name:work.title+'.txt',type:'文本',text:work.title+'\n\n来源：'+work.executor+'\n此文件为静态工作站示例交付。'}];
-function Mark(){return <span className="mark" aria-hidden="true"><i/><i/><i/></span>;}
+function Mark() {
+  return <img className="mark" src={brandGlyph} alt="" aria-hidden="true" draggable={false}/>;
+}
 function Badge({phase}:{phase:Phase}){return <span className={'badge '+phase}>{stateLabels[phase]}</span>;}
 
 function App(){
@@ -56,6 +60,7 @@ function App(){
   const fileInput=useRef<HTMLInputElement>(null);
   const [,route,id]=path.split('/');
   const work=route==='work'?works.find(item=>item.id===id):undefined;
+  const compactHeader = Boolean(work) || ['directory', 'inbox', 'results'].includes(route);
   const teamProfile=route==='teams';
   const profile=route==='people'||teamProfile?(teamProfile?teams:people)[Number(id)]:undefined;
   const count=works.filter(item=>item.phase==='review').length;
@@ -99,7 +104,7 @@ function App(){
       <section className="recent"><h2>最近工作</h2>{works.slice(0,7).map(item=><button key={item.id} className={item===work?'selected':''} onClick={()=>open('/work/'+item.id)}><FileTextOutlined/><span>{item.title}</span>{item.phase==='review'&&<Badge phase="review"/>}</button>)}</section>
       <div className="sidebar-foot"><a href={import.meta.env.VITE_CONSOLE_URL || (import.meta.env.DEV ? 'http://127.0.0.1:5173/' : '/')}><SettingOutlined/> 进入管理端</a><div><span className="avatar"><UserOutlined/></span> 王浩</div></div>
     </aside>
-    <main className={route?'main':'main home'}>
+    <main className={compactHeader ? 'main compact-header' : route ? 'main' : 'main home'}>
       <div className="utility"><button className="mobile-menu" onClick={()=>setMobileNav(!mobileNav)} aria-label="切换导航">☰</button><button onClick={()=>setActivity(!activity)} aria-expanded={activity}><BellOutlined/> 工作动态</button></div>
       {!route&&<section className="start"><div className="hero-mark"><Mark/></div><h1>我的工作助手</h1><p>把工作交给合适的 AI 员工或团队。</p>{composer}<div className="suggestions">{quick.map(({title,prompt,icon:Icon})=><button key={title} onClick={()=>setDraft(prompt)}><Icon/> {title}</button>)}</div></section>}
       {work&&<section className="conversation"><header><CommentOutlined/><h1>对话</h1><Badge phase={work.phase}/></header><div className="messages">

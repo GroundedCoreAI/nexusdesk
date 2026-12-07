@@ -1,4 +1,4 @@
-:root{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;color:#101d3b;background:#fff;font-synthesis:none;font-size:14px;line-height:1.5;--blue:#0758f6;--line:#d7e1f1;--muted:#546783;--type-page:22px;--type-section:16px;--type-label:13px;--type-meta:12px}
+:root{font-family:var(--nexus-font);color:#101d3b;background:#fff;font-synthesis:none;font-size:var(--nexus-body);line-height:1.5;--blue:#0758f6;--line:#d7e1f1;--muted:#546783;--type-page:var(--nexus-page);--type-section:var(--nexus-section);--type-label:var(--nexus-label);--type-meta:var(--nexus-meta)}
 *{box-sizing:border-box}
 body,h1,h2,h3,p,dl,dd{margin:0}
 button,input,textarea,select{font:inherit;color:inherit}
@@ -15,11 +15,7 @@ a{color:inherit;text-decoration:none}
 .sidebar{position:sticky;top:0;display:flex;flex-direction:column;gap:10px;height:100dvh;padding:20px 14px;background:linear-gradient(#f1f6fd,#e8f0fc);border-right:1px solid #dbe6f6;overflow:auto}
 .brand{display:flex;align-items:center;gap:13px;padding:0 6px 10px;font-size:21px;line-height:1.04;letter-spacing:-.8px;color:#0b1532}
 .brand span:not(.mark){display:block;font-size:17px;font-weight:500}
-.mark{display:inline-grid;position:relative;flex:none;width:49px;height:47px}
-.mark i{position:absolute;inset:0;background:linear-gradient(135deg,#59c4ff,#0862fa 70%,#043aa8)}
-.mark i:nth-child(1){clip-path:polygon(0 24%,31% 7%,31% 78%,0 98%)}
-.mark i:nth-child(2){clip-path:polygon(31% 7%,72% 49%,72% 93%,31% 51%);background:linear-gradient(170deg,#188dff,#0043d9)}
-.mark i:nth-child(3){clip-path:polygon(72% 28%,100% 9%,100% 73%,72% 93%)}
+.mark{display:block;flex:none;width:49px;height:47px;object-fit:contain}
 .sidebar button,.sidebar-foot a{width:100%;text-align:left}
 .sidebar button{display:flex;align-items:center;gap:8px}
 .sidebar nav,.recent{display:grid;gap:4px}
@@ -135,3 +131,10 @@ th,.actions button,.actions select,td button,.file-row button,dialog button{font
 .message strong,.file-row strong{font-weight:600}
 dialog{color:inherit}
 dialog pre{font-family:inherit;line-height:1.6}
+
+@media(min-width:900px){
+ .compact-header>.utility{position:absolute;top:0;right:0;z-index:1}
+ .compact-header>.page,.compact-header>.conversation{padding-top:26px}
+ .compact-header .page h1,.compact-header .conversation>header{padding-inline-end:130px}
+ .compact-header>.conversation{min-height:100dvh}
+}

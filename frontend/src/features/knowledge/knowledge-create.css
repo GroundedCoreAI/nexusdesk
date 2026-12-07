@@ -1,11 +1,11 @@
 .kw-page { display: grid; gap: 14px; min-width: 0; }
 .kw-top { display: grid; grid-template-columns: minmax(195px, .7fr) minmax(0, 2fr) minmax(0, .55fr); align-items: center; gap: 18px; }
 .kw-top > div:first-child { display: flex; align-items: center; gap: 15px; }
-.kw-top h2 { font-size: 23px; margin: 0; white-space: nowrap; }
+.kw-top h2 { font-size: var(--nexus-page); margin: 0; white-space: nowrap; }
 .kw-layout { display: grid; grid-template-columns: minmax(0, 3fr) minmax(230px, 1fr); gap: 14px; align-items: stretch; }
 .kw-layout .kw-form, .kw-layout .kw-guide { padding: 17px 22px 12px; }
 .kw-form section + section, .kw-form footer { border-top: 1px solid #e5ecf8; margin-top: 13px; padding-top: 13px; }
-.kw-form h3, .kw-guide h3 { display: flex; align-items: center; gap: 10px; font-size: 17px; margin: 0 0 12px; }
+.kw-form h3, .kw-guide h3 { display: flex; align-items: center; gap: 10px; font-size: var(--nexus-section); margin: 0 0 12px; }
 .kw-form h3 .anticon, .kw-guide h3 .anticon, .kw-tips h4 { color: #0868fb; }
 .kw-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 26px; }
 .kw-grid .kw-full { grid-column: 1 / -1; }

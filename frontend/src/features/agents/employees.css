@@ -1,7 +1,8 @@
 .emp{display:grid;gap:14px;padding:6px 0 20px;color:#101b37}
 .emp h1,.emp h2,.emp h3,.emp p{margin:0}
-.emp h1{font-size:28px;line-height:1.2}
-.emp h2{font-size:17px}
+.emp h1{font-size:var(--nexus-page);line-height:1.2}
+.emp h2{font-size:var(--nexus-section)}
+.console-layout .emp-card h2{font-size:var(--nexus-card)}
 .emp h3{font-size:15px;margin:12px 0 6px}
 .emp p,.emp small{color:#455578}
 .emp-panel{padding:14px;border:1px solid #e0e9f8;border-radius:12px;background:linear-gradient(145deg,#fff,#f9fbff);box-shadow:0 3px 8px #36579c12}

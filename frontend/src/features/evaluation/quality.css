@@ -2,7 +2,7 @@
 .quality-board { display: flex; flex-direction: column; gap: 22px; }
 .quality-metrics { margin-bottom: 0; }
 .quality-metrics .metric strong { font-size: 26px; }
-.quality-metric-sub { font-size: 11px; color: var(--ui-muted); margin-top: 6px; }
+.quality-metric-sub { font-size: var(--nexus-meta); color: var(--ui-muted); margin-top: 6px; }
 
 .quality-filters { display: flex; gap: 8px; flex-wrap: wrap; }
 .console-layout .module-evaluation .quality-filters button:not(.ant-btn) {
@@ -26,7 +26,7 @@
 
 .quality-rate { display: inline-flex; align-items: baseline; gap: 8px; }
 .quality-rate strong { font-size: 15px; font-weight: 600; }
-.quality-delta { font-size: 11px; font-weight: 600; }
+.quality-delta { font-size: var(--nexus-meta); font-weight: 600; }
 .quality-delta.up { color: #358566; }
 .quality-delta.down { color: #b04a4a; }
 .quality-delta.flat { color: var(--ui-muted); }
@@ -37,12 +37,12 @@
 .quality-count.warn { color: #9f8440; font-weight: 600; }
 
 .quality-agent { display: flex; flex-direction: column; gap: 2px; }
-.quality-agent strong { font-size: 13px; font-weight: 600; }
-.quality-agent span { font-size: 11px; color: var(--ui-muted); }
-.quality-muted { color: var(--ui-muted); font-size: 12px; }
-.quality-reason { color: #7b808f; font-size: 12px; max-width: 360px; white-space: normal; }
+.quality-agent strong { font-size: var(--nexus-label); font-weight: 600; }
+.quality-agent span { font-size: var(--nexus-meta); color: var(--ui-muted); }
+.quality-muted { color: var(--ui-muted); font-size: var(--nexus-meta); }
+.quality-reason { color: #7b808f; font-size: var(--nexus-meta); max-width: 360px; white-space: normal; }
 .quality-reason.mono { font-family: "Cascadia Code", Consolas, monospace; color: #a4624e; }
-.quality-route { font-size: 12px; color: var(--ui-muted); }
+.quality-route { font-size: var(--nexus-meta); color: var(--ui-muted); }
 .quality-route span { color: #b04a4a; }
 .quality-pagination { display: flex; justify-content: flex-end; }
 .quality-pagination .ant-pagination { margin-top: 16px; }

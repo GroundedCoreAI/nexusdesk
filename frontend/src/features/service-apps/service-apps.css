@@ -71,7 +71,7 @@
 .module-service-apps .sa-catalog-hero h2 {
   margin: 5px 0 8px;
   color: #26234d;
-  font-size: 25px;
+  font-size: var(--nexus-page);
   font-weight: 700;
   letter-spacing: -.6px;
 }
@@ -149,7 +149,7 @@
 .module-service-apps .sa-catalog-section-head h3 {
   margin: 2px 0 5px;
   color: #272b3a;
-  font-size: 18px;
+  font-size: var(--nexus-section);
   font-weight: 680;
 }
 
@@ -599,7 +599,7 @@
 .module-service-apps .sa-detail-title-line h2 {
   margin: 0;
   color: #222535;
-  font-size: 23px;
+  font-size: var(--nexus-page);
   font-weight: 700;
   letter-spacing: -.4px;
 }
@@ -614,7 +614,7 @@
   width: min(320px, 42vw);
   min-width: 180px;
   height: 34px;
-  font-size: 18px;
+  font-size: var(--nexus-body);
   font-weight: 650;
 }
 
@@ -896,7 +896,7 @@
 
 .module-service-apps .sa-section-head h3 {
   margin: 2px 0 0;
-  font-size: 17px;
+  font-size: var(--nexus-section);
   font-weight: 650;
   letter-spacing: -.2px;
 }
