@@ -1,6 +1,6 @@
 .kl-page { gap: 10px; }
 .kl-toolbar > div { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
-.kl-toolbar h2 { margin: 0 0 0 9px; font-size: 23px; }
+.kl-toolbar h2 { margin: 0 0 0 9px; font-size: var(--nexus-page); }
 .kl-page h3 { margin: 0 0 10px; font-size: 16px; }
 .kl-page .kl-summary { padding: 13px 20px; }
 .kl-identity { display: flex; align-items: center; gap: 16px; }
@@ -50,7 +50,7 @@
   border: 0;
   background: transparent;
 }
-.kl-page .kl-toolbar h2 { font-size: 22px; }
+.kl-page .kl-toolbar h2 { font-size: var(--nexus-page); }
 .kl-page > .ant-tabs .ant-tabs-tab + .ant-tabs-tab { margin-inline-start: clamp(16px, 2.5vw, 36px); }
 
 .kl-chunk-filters { display: flex; gap: 12px; flex-wrap: wrap; margin-bottom: 16px; }

@@ -8,8 +8,8 @@ export const consoleTheme: ThemeConfig = {
     colorPrimary:'#1677ff', colorInfo:'#1677ff', colorLink:'#1677ff',
     colorText:'#17233c', colorTextSecondary:'#7a879d', colorBgLayout:'#ffffff',
     colorBorder:'#e4e9f3', colorBorderSecondary:'#e7ecf6',
-    borderRadius:8, controlHeight:36, fontSize:13,
-    fontFamily:'Inter, "Microsoft YaHei", "Nirmala UI", "Noto Sans Devanagari", sans-serif',
+    borderRadius:8, controlHeight:36, fontSize:14,
+    fontFamily:'var(--nexus-font)',
     boxShadow:'none', boxShadowSecondary:'0 8px 28px rgba(35,40,70,.08)',
   },
   components:{
@@ -24,13 +24,13 @@ export const consoleTheme: ThemeConfig = {
       textHoverBg:'#eaf3ff'
     },
     Card:{borderRadiusLG:12,headerFontSize:15,headerHeight:52,bodyPadding:20},
-    Table:{headerBg:'#f1f5fd',headerColor:'#7a879d',rowHoverBg:'#f5f8fe',cellPaddingBlock:16},
+    Table:{headerBg:'#f1f5fd',headerColor:'#7a879d',rowHoverBg:'#f5f8fe',cellPaddingBlock:12, cellFontSize:13},
     Input:{activeBorderColor:'#e4e9f3',activeShadow:'none'},
     InputNumber:{activeBorderColor:'#e4e9f3',activeShadow:'none'},
     DatePicker:{activeBorderColor:'#e4e9f3',activeShadow:'none'},
     Select:{activeBorderColor:'#e4e9f3',activeOutlineColor:'transparent',optionSelectedBg:'#eaf3ff'},
     Tabs:{inkBarColor:'#1677ff',itemSelectedColor:'#1677ff',horizontalItemGutter:26},
-    Modal:{borderRadiusLG:10}, Drawer:{footerPaddingBlock:16,footerPaddingInline:24},
+    Modal:{borderRadiusLG:10,titleFontSize:16}, Drawer:{footerPaddingBlock:16,footerPaddingInline:24},
     Pagination:{itemActiveBg:'#eaf3ff'},
   },
 };

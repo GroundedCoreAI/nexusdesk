@@ -10,6 +10,7 @@ import hiIN from 'antd/locale/hi_IN';
 import { useTranslation } from 'react-i18next';
 import { locale } from './i18n';
 import { ToastHolder } from './shared/components/ui';
+import './styles/typography-tokens.css';
 import './styles/global.css';
 import './styles/console.css';
 import './styles/tokens.css';
@@ -23,6 +24,7 @@ import './styles/filters.css';
 import './styles/fields.css';
 import './styles/search-fields.css';
 import './styles/status-labels.css';
+import './styles/console-typography.css';
 import {consoleTheme} from './styles/theme';
 
 // Public chat surfaces live outside the console router: the widget runs in a

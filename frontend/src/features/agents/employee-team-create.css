@@ -1,6 +1,6 @@
 .etc{gap:15px;color:#15234e}
 .etc-hero{min-height:125px;align-items:flex-start;padding:10px 24px 17px;background:radial-gradient(ellipse at 70% 130%,#a9caff,transparent 63%),linear-gradient(115deg,#f2f5ff,#bed6fa)}
-.etc-hero h1{font-size:30px;margin:8px 0 5px}
+.etc-hero h1{font-size:var(--nexus-page);margin:8px 0 5px}
 .etc-hero .ant-btn{padding-inline:5px;color:#193676}
 .etc-layout{display:grid;grid-template-columns:minmax(0,2.75fr) minmax(265px,1fr);gap:18px}
 .etc-main,.etc-aside{display:grid;align-content:start;gap:13px;min-width:0}

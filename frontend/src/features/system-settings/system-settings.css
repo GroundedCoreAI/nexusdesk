@@ -1,6 +1,6 @@
 .ss-page { color:var(--sk-ink); min-height:calc(100vh - 96px); background:radial-gradient(ellipse at top right,#eaf0fd,transparent 68%); }
 .ss-title { display:flex; align-items:center; gap:16px; padding:4px 10px 22px; }
-.ss-title h1 { margin:2px 0 4px; font-size:clamp(23px,2.1vw,31px); }
+.ss-title h1 { margin:2px 0 4px; font-size:var(--nexus-page); }
 .ss-title p,.ss-card-heading p,.ss-binding p { margin:0; color:var(--sk-muted); }
 .ss-crumb { color:var(--sk-muted); font-size:12px; }
 .ss-crumb span { margin-inline:4px; }
