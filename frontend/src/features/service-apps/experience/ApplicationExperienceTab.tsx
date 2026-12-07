@@ -133,7 +133,7 @@ export function ApplicationExperienceTab({
         let active = true;
         setLoading(true);
         setError('');
-        getApplicationExperience(application.key)
+        getApplicationExperience(application.key, undefined, application.experience_access?.release_id)
             .then(value => {
                 if (active) setData(value);
             })
@@ -148,7 +148,7 @@ export function ApplicationExperienceTab({
         return () => {
             active = false;
         };
-    }, [application.key]);
+    }, [application.key, application.experience_access?.release_id]);
 
     function openEditor() {
         if (!data) return;
@@ -273,15 +273,17 @@ export function ApplicationExperienceTab({
             <div>
                 <span className="sa-eyebrow">EXPERIENCE &amp; DEBUG</span>
                 <h3>体验与调试</h3>
-                <p>
-                    欢迎语、推荐问题、业务目录和交互组件保存在应用草稿，发布后进入不可变版本快照。
-                    右侧真实客户画布直接调用应用预览运行，诊断信息收进运营抽屉，不再维护第二套客户界面。
-                </p>
+                {application.experience_access
+                    ? <p>{experience.welcome_text}</p>
+                    : <p>
+                        欢迎语、推荐问题、业务目录和交互组件保存在应用草稿，发布后进入不可变版本快照。
+                        右侧真实客户画布直接调用应用预览运行，诊断信息收进运营抽屉，不再维护第二套客户界面。
+                    </p>}
             </div>
             <div className="sa-experience-banner-tags">
                 <Tag color="green">已接入后端</Tag>
                 <Tag color={data.immutable ? 'purple' : 'blue'}>
-                    {data.immutable ? '标准案例只读' : '随版本发布'}
+                    {application.experience_access ? say('已发布') : data.immutable ? '标准案例只读' : '随版本发布'}
                 </Tag>
             </div>
         </section>
@@ -381,7 +383,7 @@ export function ApplicationExperienceTab({
                 </section>
             </div>
 
-            <aside className="sa-experience-preview">
+            {!application.experience_access && <aside className="sa-experience-preview">
                 <div className="sa-preview-heading">
                     <FormOutlined/>
                     <div>
@@ -396,7 +398,7 @@ export function ApplicationExperienceTab({
                     dirty={dirty}
                     onEdit={openEditor}
                 />
-            </aside>
+            </aside>}
         </div>
 
         <Drawer

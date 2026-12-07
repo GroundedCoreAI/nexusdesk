@@ -5,7 +5,7 @@ from typing import Annotated
 from uuid import UUID
 
 from asyncpg import PostgresError
-from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response
 from fastapi.responses import StreamingResponse
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
@@ -76,6 +76,20 @@ async def ready(request: Request):
     except (SQLAlchemyError, PostgresError, OSError, TimeoutError):
         raise HTTPException(503, "database_unavailable_or_not_migrated") from None
     return {"status": "ready", "model_backend": request.app.state.settings.model_backend}
+
+
+@router.get("/assistant-profiles")
+async def assistant_profiles(
+    request: Request,
+    user: Reader,
+    response: Response,
+    page: int = Query(default=1, ge=1, le=100_000),
+    page_size: int = Query(default=20, ge=1, le=100),
+) -> dict[str, object]:
+    response.headers["Cache-Control"] = "no-store"
+    return await request.app.state.runtime.admission.discover_profiles(
+        user, request.state.business_scope, page, page_size
+    )
 
 
 @router.post(

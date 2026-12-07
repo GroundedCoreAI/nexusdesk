@@ -1,5 +1,6 @@
 """Persist scoped query grants and read their live, deterministic outcome."""
 
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Literal
@@ -9,11 +10,15 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
-from agent_platform.core_platform.authorization.bindings import RunBinding
+from agent_platform.core_platform.authorization.bindings import RunBinding, RunIdentity
 from agent_platform.core_platform.authorization.resources import resolve_query_resource
 from agent_platform.core_platform.platform_services.identity.access import Principal
 from agent_platform.core_platform.platform_services.identity.permissions import ROLE_NAMES
-from agent_platform.core_platform.platform_services.persistence.store import DomainError, audit
+from agent_platform.core_platform.platform_services.persistence.store import (
+    DomainError,
+    audit,
+    transaction,
+)
 from agent_platform.core_platform.platform_services.tenant_isolation.service import persisted_scope
 from agent_platform.extension_contracts import BusinessScope
 
@@ -23,6 +28,8 @@ class GrantInput(BaseModel):
 
     subject_type: Literal["ROLE", "USER"]
     subject_id: str = Field(min_length=1, max_length=128)
+    resource_type: Literal["TOOL", "SKILL", "METRIC", "APPLICATION", "TAB"] = "TOOL"
+    action: Literal["INVOKE", "USE", "QUERY", "ACCESS"] = "INVOKE"
     resource_id: str = Field(min_length=1, max_length=255)
     resource_version: str = Field(min_length=1, max_length=64)
     effect: Literal["ALLOW", "DENY"]
@@ -32,6 +39,14 @@ class GrantInput(BaseModel):
 
     @model_validator(mode="after")
     def validate_times(self) -> "GrantInput":
+        if (self.resource_type, self.action) not in {
+            ("TOOL", "INVOKE"),
+            ("SKILL", "USE"),
+            ("METRIC", "QUERY"),
+            ("APPLICATION", "ACCESS"),
+            ("TAB", "ACCESS"),
+        }:
+            raise ValueError("INVALID_RESOURCE_ACTION")
         if self.effective_at.utcoffset() is None or (
             self.expires_at is not None
             and (self.expires_at.utcoffset() is None or self.expires_at <= self.effective_at)
@@ -51,8 +66,21 @@ class GrantDecision:
 
 
 class GrantRepository:
-    def __init__(self, engine: AsyncEngine):
+    def __init__(
+        self,
+        engine: AsyncEngine,
+        *,
+        resolve_skill: Callable[[AsyncConnection, BusinessScope, str, str], Awaitable[None]]
+        | None = None,
+        resolve_metric: Callable[[AsyncConnection, BusinessScope, str, str], Awaitable[None]]
+        | None = None,
+        resolve_access: Callable[[AsyncConnection, BusinessScope, str, str, str], Awaitable[None]]
+        | None = None,
+    ) -> None:
         self.engine = engine
+        self.resolve_skill = resolve_skill
+        self.resolve_metric = resolve_metric
+        self.resolve_access = resolve_access
 
     @staticmethod
     async def _role(connection: AsyncConnection, tenant: str, user_id: str) -> str | None:
@@ -82,7 +110,27 @@ class GrantRepository:
             try:
                 await self._require_admin(connection, scope, actor)
                 for grant in grants:
-                    resolve_query_resource(grant.resource_id, grant.resource_version)
+                    if grant.resource_type == "TOOL":
+                        resolve_query_resource(grant.resource_id, grant.resource_version)
+                    elif grant.resource_type in {"APPLICATION", "TAB"}:
+                        if self.resolve_access is None:
+                            raise DomainError("RESOURCE_UNAVAILABLE", 404)
+                        await self.resolve_access(
+                            connection,
+                            scope,
+                            grant.resource_type,
+                            grant.resource_id,
+                            grant.resource_version,
+                        )
+                    else:
+                        resolver = (
+                            self.resolve_skill
+                            if grant.resource_type == "SKILL"
+                            else self.resolve_metric
+                        )
+                        if resolver is None:
+                            raise DomainError("RESOURCE_UNAVAILABLE", 404)
+                        await resolver(connection, scope, grant.resource_id, grant.resource_version)
                     if grant.subject_type == "ROLE":
                         valid = grant.subject_id in ROLE_NAMES
                     else:
@@ -108,7 +156,8 @@ class GrantRepository:
                     subject_type=grant.subject_type,
                     subject_id=grant.subject_id,
                     resource_version=grant.resource_version,
-                    grant_action="INVOKE",
+                    grant_action=grant.action,
+                    resource_type=grant.resource_type,
                     effect=grant.effect,
                     reason=grant.reason,
                     outcome=error.code if error else "accepted",
@@ -147,9 +196,9 @@ class GrantRepository:
             params,
         )
         match = """tenant_id=:tenant_id AND business_id=:business_id AND workspace_id=:workspace_id
-            AND subject_type=:subject_type AND subject_id=:subject_id AND resource_type='TOOL'
+            AND subject_type=:subject_type AND subject_id=:subject_id AND resource_type=:resource_type
             AND resource_id=:resource_id AND resource_version=:resource_version
-            AND action='INVOKE' AND effect=:effect AND status='ACTIVE'"""
+            AND action=:action AND effect=:effect AND status='ACTIVE'"""
         await connection.execute(
             text(f"""UPDATE resource_grants SET status='EXPIRED', updated_by=:actor, updated_at=now(),
             policy_version=:revision WHERE {match} AND expires_at<=now()"""),
@@ -162,10 +211,10 @@ class GrantRepository:
             return existing
         inserted = await connection.scalar(
             text("""INSERT INTO resource_grants(
-                id,tenant_id,business_id,workspace_id,subject_type,subject_id,resource_id,
-                resource_version,effect,policy_version,reason,effective_at,expires_at,created_by,updated_by
-            ) VALUES (:id,:tenant_id,:business_id,:workspace_id,:subject_type,:subject_id,:resource_id,
-                :resource_version,:effect,:revision,:reason,:effective_at,:expires_at,:actor,:actor)
+                id,tenant_id,business_id,workspace_id,subject_type,subject_id,resource_type,resource_id,
+                resource_version,action,effect,policy_version,reason,effective_at,expires_at,created_by,updated_by
+            ) VALUES (:id,:tenant_id,:business_id,:workspace_id,:subject_type,:subject_id,:resource_type,
+                :resource_id,:resource_version,:action,:effect,:revision,:reason,:effective_at,:expires_at,:actor,:actor)
             RETURNING id"""),
             {**params, "revision": revision + 1},
         )
@@ -178,23 +227,54 @@ class GrantRepository:
 
     async def evaluate(self, binding: RunBinding, key: str, version: str) -> GrantDecision:
         resolve_query_resource(key, version)
+        return await self._evaluate(binding, key, version, "TOOL", "INVOKE")
+
+    async def evaluate_skill(
+        self, binding: RunBinding, key: str, version: str, connection: AsyncConnection
+    ) -> GrantDecision:
+        return await self._evaluate(binding, key, version, "SKILL", "USE", connection)
+
+    async def evaluate_metric(
+        self, identity: RunIdentity, key: str, version: str, connection: AsyncConnection
+    ) -> GrantDecision:
+        return await self._evaluate(identity, key, version, "METRIC", "QUERY", connection)
+
+    async def evaluate_access(
+        self,
+        identity: RunIdentity,
+        typ: Literal["APPLICATION", "TAB"],
+        key: str,
+        version: str,
+        connection: AsyncConnection,
+    ) -> GrantDecision:
+        return await self._evaluate(identity, key, version, typ, "ACCESS", connection)
+
+    async def _evaluate(
+        self,
+        binding: RunIdentity,
+        key: str,
+        version: str,
+        resource_type: str,
+        action: str,
+        connection: AsyncConnection | None = None,
+    ) -> GrantDecision:
         try:
             principal = UUID(binding.principal_id)
         except ValueError:
             return GrantDecision(None, 0, (), False)
-        async with self.engine.connect() as connection:
+        async with transaction(self.engine, connection) as conn:
             rows = (
                 (
-                    await connection.execute(
+                    await conn.execute(
                         text("""SELECT u.id AS principal, u.tenant_id, u.role, coalesce(r.revision,0) AS revision,
-                      coalesce(r.ticket_lookup_enabled,true) AS resource_enabled,
+                      (:resource_type <> 'TOOL' OR coalesce(r.ticket_lookup_enabled,true)) AS resource_enabled,
                       g.id, g.effect, g.business_id, g.workspace_id
                     FROM enterprise_users u
                     LEFT JOIN tenant_authorization_revisions r ON r.tenant_id=u.tenant_id
                     LEFT JOIN resource_grants g ON g.tenant_id=u.tenant_id
                       AND g.business_id=:business AND g.workspace_id=:workspace
-                      AND g.resource_type='TOOL' AND g.resource_id=:key AND g.resource_version=:version
-                      AND g.action='INVOKE' AND g.status='ACTIVE' AND g.effective_at<=now()
+                      AND g.resource_type=:resource_type AND g.resource_id=:key AND g.resource_version=:version
+                      AND g.action=:action AND g.status='ACTIVE' AND g.effective_at<=now()
                       AND (g.expires_at IS NULL OR g.expires_at>now())
                       AND ((g.subject_type='USER' AND g.subject_id=CAST(u.id AS text))
                         OR (g.subject_type='ROLE' AND g.subject_id=u.role))
@@ -207,6 +287,8 @@ class GrantRepository:
                             "principal": principal,
                             "key": key,
                             "version": version,
+                            "resource_type": resource_type,
+                            "action": action,
                         },
                     )
                 )
@@ -252,7 +334,7 @@ class GrantRepository:
                     (
                         await connection.execute(
                             text("""SELECT subject_type,subject_id,resource_id,resource_version,effect,
-                        status FROM resource_grants WHERE id=:id AND tenant_id=:tenant_id
+                        status,resource_type,action FROM resource_grants WHERE id=:id AND tenant_id=:tenant_id
                         AND business_id=:business_id AND workspace_id=:workspace_id"""),
                             params,
                         )
@@ -286,7 +368,7 @@ class GrantRepository:
                 grant_id=str(grant_id),
                 business_id=scope.business_id,
                 workspace_id=scope.workspace_id,
-                grant_action="INVOKE",
+                grant_action=details.pop("action", "INVOKE"),
                 reason="ADMIN_REVOKE",
                 outcome=error.code if error else "accepted",
                 **details,

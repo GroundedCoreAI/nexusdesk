@@ -116,3 +116,7 @@ The requester approved retaining per-resource, audience-specific activation and 
 - The "unsigned verdict", "signature pending" and "owner verification pending" statements in the preserved sections above and in `10-independent-review.md` describe the state at the time of those reviews and are superseded by this record. Substantive open decisions, draft artifacts and the RV3-01…RV3-04 findings remain open and are carried into development as tracked work items.
 
 Requirements review owner signature: JackChow, 2026-12-05.
+
+## Development kickoff correction (2026-12-06)
+
+RV3-01: The P3-RV-04 row's action-table statement applies to the Round 3 verification. Round 2 still had the P3-RV2-01 deviation, as recorded in §9.2 of the independent review. Round 3 verified `SKILL/USE`, `METRIC/QUERY`, `APPLICATION/ACCESS` and `TAB/ACCESS` against architecture §4.4.

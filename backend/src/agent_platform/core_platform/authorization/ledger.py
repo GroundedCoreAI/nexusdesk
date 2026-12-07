@@ -6,9 +6,12 @@ from uuid import UUID
 from asyncpg import PostgresError
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
-from sqlalchemy.ext.asyncio import AsyncEngine
+from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
-from agent_platform.core_platform.platform_services.persistence.store import DomainError
+from agent_platform.core_platform.platform_services.persistence.store import (
+    DomainError,
+    transaction,
+)
 
 
 class DecisionLedger:
@@ -30,6 +33,7 @@ class DecisionLedger:
         allowed: bool = False,
         action: str = "INVOKE",
         grant_comparison: dict | None = None,
+        connection: AsyncConnection | None = None,
     ) -> None:
         payload = {
             "principal_id": principal_id,
@@ -51,8 +55,8 @@ class DecisionLedger:
         if self.engine is None:
             raise DomainError("LEDGER_WRITE_FAILED", 503)
         try:
-            async with self.engine.begin() as connection:
-                await connection.execute(
+            async with transaction(self.engine, connection) as conn:
+                await conn.execute(
                     text("""
                         INSERT INTO authorization_decision_records (correlation_id, tenant_id, decision)
                         VALUES (:correlation_id, :tenant_id, CAST(:decision AS jsonb))

@@ -25,11 +25,22 @@ BUILTINS = {
 }
 
 
+PUBLISHED_DATABASE_TOOLS = """
+    FROM registered_tools t
+    JOIN tool_versions v ON v.tool_id=t.id AND v.version=t.published_version
+    LEFT JOIN tool_collections g ON g.id=t.collection_id
+    WHERE t.enabled AND NOT t.archived AND (g.id IS NULL OR (g.enabled AND NOT g.archived))
+"""
+
+
 class ToolRegistry:
     def __init__(self, engine, settings, file_specs):
         self.engine, self.settings = engine, settings
         self.file_specs = {s.name: s for s in file_specs}
         self.vault = CredentialVault(settings.model_credential_key_file)
+
+    def local_tool_names(self) -> frozenset[str]:
+        return frozenset(BUILTINS | self.file_specs.keys())
 
     @staticmethod
     def credential_binding(spec):
@@ -329,7 +340,9 @@ class ToolRegistry:
                     continue
                 row = await one(
                     c,
-                    "SELECT t.id,t.published_version,v.spec FROM registered_tools t JOIN tool_versions v ON v.tool_id=t.id AND v.version=t.published_version LEFT JOIN tool_collections g ON g.id=t.collection_id WHERE t.tenant_id=:t AND t.name=:n AND t.enabled AND NOT t.archived AND (g.id IS NULL OR (g.enabled AND NOT g.archived))",
+                    "SELECT t.id,t.published_version,v.spec "
+                    + PUBLISHED_DATABASE_TOOLS
+                    + " AND t.tenant_id=:t AND t.name=:n",
                     t=tenant,
                     n=name,
                 )

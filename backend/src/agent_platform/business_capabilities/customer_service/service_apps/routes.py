@@ -3,13 +3,23 @@
 from typing import Annotated, Any, Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Query, Request
+from fastapi import APIRouter, Query, Request, Response
 from pydantic import BaseModel, ConfigDict, Field
 
 from agent_platform.business_capabilities.customer_service.service_apps.models import (
     ServiceExperienceConfig,
 )
-from agent_platform.core_platform.platform_services.identity.access import Admin, Operator, Reader
+from agent_platform.core_platform.platform_services.identity.access import (
+    Admin,
+    Operator,
+    Principal,
+    Reader,
+)
+from agent_platform.core_platform.platform_services.persistence.store import DomainError
+from agent_platform.core_platform.platform_services.tenant_isolation.service import persisted_scope
+from agent_platform.extension_contracts import BusinessScope
+
+from .tab_authorization import PublishedExperienceAuthorization
 
 router = APIRouter(prefix="/service-apps", tags=["service-apps"])
 
@@ -168,6 +178,21 @@ def _applications(request: Request):
     return request.app.state.runtime.groups.business.service_apps
 
 
+def _experience_auth(
+    request: Request, user: Principal
+) -> tuple[PublishedExperienceAuthorization, BusinessScope]:
+    scope = persisted_scope(user.tenant, request.state.business_scope)
+    return PublishedExperienceAuthorization(
+        request.app.state.runtime.repository.engine, request.app.state.settings
+    ), scope
+
+
+async def _legacy_experience_editor(request: Request, user: Principal, key: str) -> None:
+    auth, scope = _experience_auth(request, user)
+    if user.role != "admin" and await auth.is_governed(scope, key):
+        raise DomainError("RESOURCE_UNAVAILABLE", 404)
+
+
 @router.get("")
 async def list_applications(
     request: Request,
@@ -179,7 +204,7 @@ async def list_applications(
     q: str = Query(default="", max_length=200),
     archived: bool = Query(default=False),
 ):
-    return await _applications(request).list(
+    result = await _applications(request).list(
         user.tenant,
         page=page,
         page_size=page_size,
@@ -189,6 +214,15 @@ async def list_applications(
         scope=request.state.business_scope,
         archived=archived,
     )
+    auth, scope = _experience_auth(request, user)
+    if user.role != "admin":
+        protected_ids = await auth.governed_ids(
+            scope, [str(item["id"]) for item in result["items"]]
+        )
+        for item in result["items"]:
+            if str(item["id"]) in protected_ids:
+                item["config"].pop("experience", None)
+    return result
 
 
 @router.get("/overview")
@@ -220,12 +254,25 @@ async def create_application(
 
 
 @router.get("/{key}")
-async def get_application(key: str, request: Request, user: Reader):
-    return await _applications(request).get(
+async def get_application(key: str, request: Request, user: Reader, response: Response):
+    result = await _applications(request).get(
         user.tenant,
         key,
         scope=request.state.business_scope,
     )
+    auth, scope = _experience_auth(request, user)
+    if user.role != "admin" and await auth.is_governed(scope, key):
+        response.headers["Cache-Control"] = "no-store"
+        result["config"].pop("experience", None)
+        result["experience_access"] = {"release_id": None}
+        try:
+            release = await auth.authorize(user, scope, key, None)
+        except DomainError as exc:
+            if exc.code != "RESOURCE_UNAVAILABLE":
+                raise
+        else:
+            result["experience_access"]["release_id"] = release["release_id"]
+    return result
 
 
 @router.get("/{key}/readiness")
@@ -242,8 +289,17 @@ async def get_application_experience(
     key: str,
     request: Request,
     user: Reader,
+    response: Response,
     version: int | None = Query(default=None, ge=1),
+    release_id: UUID | None = None,
 ):
+    if release_id is not None:
+        if version is not None:
+            raise DomainError("RESOURCE_UNAVAILABLE", 404)
+        auth, scope = _experience_auth(request, user)
+        response.headers["Cache-Control"] = "no-store"
+        return await auth.published_experience(user, scope, key, release_id)
+    await _legacy_experience_editor(request, user, key)
     return await _applications(request).get_experience(
         user.tenant,
         key,
@@ -386,13 +442,18 @@ async def application_versions(
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=10, ge=1, le=100),
 ):
-    return await _applications(request).versions(
+    result = await _applications(request).versions(
         user.tenant,
         key,
         page=page,
         page_size=page_size,
         scope=request.state.business_scope,
     )
+    auth, scope = _experience_auth(request, user)
+    if user.role != "admin" and await auth.is_governed(scope, key):
+        for version in result["items"]:
+            version["config"].pop("experience", None)
+    return result
 
 
 @router.get("/{key}/delivery")
@@ -678,6 +739,7 @@ async def preview_application(
     request: Request,
     user: Operator,
 ):
+    await _legacy_experience_editor(request, user, key)
     return await _applications(request).preview(
         user.tenant,
         user.actor,
@@ -696,6 +758,7 @@ async def list_application_previews(
     page_size: int = Query(default=10, ge=1, le=100),
     session_key: str | None = Query(default=None, max_length=128),
 ):
+    await _legacy_experience_editor(request, user, key)
     return await _applications(request).list_previews(
         user.tenant,
         key,
@@ -713,6 +776,7 @@ async def get_application_preview(
     request: Request,
     user: Operator,
 ):
+    await _legacy_experience_editor(request, user, key)
     return await _applications(request).get_preview(
         user.tenant,
         key,
