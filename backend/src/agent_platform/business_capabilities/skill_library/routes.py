@@ -261,12 +261,14 @@ async def get_version(
     version: int,
     request: Request,
     user: SkillRead,
+    current_query: bool = False,
 ):
     return await _service(request).version(
         user.tenant,
         skill_key,
         version,
         scope=request.state.business_scope,
+        current_query=current_query,
     )
 
 

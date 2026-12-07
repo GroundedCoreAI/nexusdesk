@@ -8,6 +8,9 @@ import time
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
+from pydantic import ValidationError
+
+from agent_platform.business_capabilities.customer_service.tools import TicketLookupInput
 from agent_platform.business_capabilities.knowledge.retrieval import SearchInput
 from agent_platform.core_platform.platform_services.model_gateway.contracts import (
     ChatRequest,
@@ -47,8 +50,12 @@ class SkillTestExecutor:
         definition: SkillDefinition,
         payload: dict[str, Any],
         scenario: str,
+        simulate_ticket_lookup: bool = False,
     ) -> TestOutcome:
         started = time.monotonic()
+        execution_kind: ExecutionKind = (
+            "contract" if simulate_ticket_lookup else self._execution_kind(definition)
+        )
         try:
             async with asyncio.timeout(self.settings.skill_test_timeout_seconds):
                 outcome = await self._execute(
@@ -57,25 +64,26 @@ class SkillTestExecutor:
                     definition=definition,
                     payload=payload,
                     scenario=scenario,
+                    simulate_ticket_lookup=simulate_ticket_lookup,
                 )
         except TimeoutError:
             outcome = TestOutcome(
                 "error",
-                self._execution_kind(definition),
+                execution_kind,
                 diagnostics={"stage": "timeout"},
                 reason_code="skill_test_timeout",
             )
         except DomainError as exc:
             outcome = TestOutcome(
                 "error",
-                self._execution_kind(definition),
+                execution_kind,
                 diagnostics={"stage": "dependency"},
                 reason_code=exc.code,
             )
         except (KeyError, TypeError, ValueError):
             outcome = TestOutcome(
                 "error",
-                self._execution_kind(definition),
+                execution_kind,
                 diagnostics={"stage": "executor"},
                 reason_code="skill_test_execution_error",
             )
@@ -105,13 +113,14 @@ class SkillTestExecutor:
         definition: SkillDefinition,
         payload: dict[str, Any],
         scenario: str,
+        simulate_ticket_lookup: bool,
     ) -> TestOutcome:
         if definition.type == "instruction":
             return await self._instruction(tenant, actor, definition, payload, scenario)
         if definition.type == "knowledge":
             return await self._knowledge(tenant, definition, payload)
         if definition.type == "query":
-            return await self._query(tenant, definition, payload, scenario)
+            return self._query(definition, payload, simulate_ticket_lookup)
         if definition.type == "action":
             return TestOutcome(
                 "blocked",
@@ -245,19 +254,35 @@ class SkillTestExecutor:
             },
         )
 
-    async def _query(
-        self,
-        tenant: str,
-        definition: SkillDefinition,
-        payload: dict[str, Any],
-        scenario: str,
+    @staticmethod
+    def _query(
+        definition: SkillDefinition, payload: dict[str, Any], simulate_ticket_lookup: bool
     ) -> TestOutcome:
-        return TestOutcome(
-            "blocked",
-            "live",
-            diagnostics={"policy": "authorization_phase_0"},
-            reason_code="ENTRYPOINT_UNGATED",
-        )
+        if not simulate_ticket_lookup:
+            return TestOutcome(
+                "blocked",
+                "live",
+                diagnostics={"policy": "authorization_phase_0"},
+                reason_code="ENTRYPOINT_UNGATED",
+            )
+
+        try:
+            TicketLookupInput.model_validate(payload)
+        except ValidationError:
+            return TestOutcome("failed", "contract", reason_code="skill_test_input_invalid")
+        output = {
+            "id": "00000000-0000-4000-8000-000000000001",
+            "title": "Synthetic ticket",
+            "description": "Offline Skill contract fixture",
+            "status": "open",
+            "revision": 1,
+            "updated_at": "2000-01-01T00:00:00Z",
+        }
+        try:
+            validate_output(definition, output)
+        except ValueError:
+            return TestOutcome("failed", "contract", reason_code="output_schema_invalid")
+        return TestOutcome("passed", "contract", output=output, diagnostics={"contract_only": True})
 
     @staticmethod
     def _handoff(definition: SkillDefinition, payload: dict[str, Any]) -> TestOutcome:

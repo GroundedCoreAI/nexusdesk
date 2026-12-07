@@ -1,6 +1,7 @@
 # Phase 3 — Additional resource types: Business goals
 
-> Status: Draft for requirements review. Implementation and verification have not started.
+> Status: **Phase 3 fully accepted by owner JackChow on 2026-12-07 (Asia/Shanghai)** — see [07 §Owner acceptance verdict](07-acceptance-report.md#owner-acceptance-verdict--phase-3-fully-accepted-2026-12-07). All four slices (A1–A4) and applicable hard gates (C1–C3) passed in the synthetic scope. Production activation remains a separate approval.
+> Revised: 2026-12-07. Recorded the owner's full stage acceptance; implementation and verification evidence is in [06](06-test-report.md) and [07](07-acceptance-report.md).
 > Revised: 2026-12-05. Independent review remediation draft; owner approval remains open.
 > Created: 2026-12-05 (Asia/Shanghai)
 > Basis: [Authorization architecture](../../../architecture/authorization/authorization-architecture.md), [delivery plan](../future-planning-backlog.md), and integration `c2adbd3`.

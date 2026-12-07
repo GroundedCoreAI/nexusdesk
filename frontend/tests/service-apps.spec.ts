@@ -258,6 +258,7 @@ async function mockConsole(
         rules?: unknown;
         readiness?: unknown;
         role?: string;
+        experienceAccess?: { release_id: string | null };
         conversationList?: {
             delayMs?: number;
             gate?: Promise<unknown>;
@@ -381,9 +382,11 @@ async function mockConsole(
         }
         if (path === '/service-apps/consumer-service' && request.method() === 'GET') {
             return route.fulfill({
-                json: options.rules === undefined
-                    ? detail
-                    : { ...detail, rules: options.rules },
+                json: {
+                    ...detail,
+                    ...(options.rules === undefined ? {} : { rules: options.rules }),
+                    ...(options.experienceAccess ? { experience_access: options.experienceAccess } : {}),
+                },
             });
         }
         if (path === '/service-apps/example-order-service' && request.method() === 'GET') {
@@ -393,6 +396,15 @@ async function mockConsole(
         }
         if (path === '/service-apps/consumer-service/experience') {
             const version = url.searchParams.get('version');
+            const releaseId = url.searchParams.get('release_id');
+            if (options.experienceAccess) {
+                if (!releaseId || releaseId !== options.experienceAccess.release_id) {
+                    return route.fulfill({ status: 404, json: { detail: 'RESOURCE_UNAVAILABLE' } });
+                }
+                return route.fulfill({
+                    json: { ...experience, version: 2, immutable: true },
+                });
+            }
             return route.fulfill({
                 json: version
                     ? {
@@ -1420,4 +1432,24 @@ test('agent usage view reads service application references from the application
 
     await page.getByRole('button', { name: '打开应用', exact: true }).first().click();
     await expect(page).toHaveURL(/#\/service-apps\/consumer-service$/);
+});
+
+
+test('governed experience uses the discovered release and hides revoked copied routes', async ({ page }) => {
+    const requests: string[] = [];
+    const access = { release_id: '0a2a4d82-0b81-404d-8a40-ba3d8cc184cd' as string | null };
+    const path = '/#/service-apps/consumer-service/experience';
+    await mockConsole(page, requests, { role: 'operator', experienceAccess: access });
+    await page.goto(path);
+    await expect(page.getByRole('tab', { name: '体验与调试' })).toBeVisible();
+    await expect(page.getByText(experience.experience.welcome_text, { exact: true })).toBeVisible();
+    expect(requests).toContain(`GET /service-apps/consumer-service/experience?release_id=${access.release_id}`);
+
+    access.release_id = null;
+    requests.length = 0;
+    await page.reload();
+    await expect(page.getByRole('tab', { name: '概览' })).toBeVisible();
+    await expect(page.getByRole('tab', { name: '体验与调试' })).toHaveCount(0);
+    await expect(page.getByText(experience.experience.welcome_text, { exact: true })).toHaveCount(0);
+    expect(requests.filter(request => request.startsWith('GET /service-apps/consumer-service/experience'))).toEqual([]);
 });

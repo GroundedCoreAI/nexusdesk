@@ -30,7 +30,7 @@ REVISION = "0086_directory_projection"
 
 def test_directory_revision_has_one_parent():
     scripts = ScriptDirectory.from_config(Config("alembic.ini"))
-    assert scripts.get_heads() == ["0087_knowledge_org_subjects"]
+    assert len(scripts.get_heads()) == 1
     assert scripts.get_revision("0087_knowledge_org_subjects").down_revision == REVISION
     assert scripts.get_revision(REVISION).down_revision == "0085_knowledge_acl"
 

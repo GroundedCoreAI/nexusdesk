@@ -1,5 +1,6 @@
 import asyncio
 import time
+from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime, timedelta
 from uuid import UUID, uuid4
 
@@ -33,7 +34,19 @@ __all__ = ["PlatformTools"]
 
 
 class PlatformTools:
-    def __init__(self, http, bindings: RuntimeBindings, row, allowed, kb_ids, emit):
+    def __init__(
+        self,
+        http,
+        bindings: RuntimeBindings,
+        row,
+        allowed,
+        kb_ids,
+        emit,
+        *,
+        skill_check: Callable[[RunBinding, int, str, str | None, UUID, int], Awaitable[None]]
+        | None = None,
+    ):
+        self.skill_check = skill_check
         self.http, self.row = http, row
         self.bindings = bindings
         self.allowed, self.kb_ids, self.emit = allowed, [UUID(k) for k in kb_ids], emit
@@ -319,6 +332,22 @@ class PlatformTools:
             )
             if reason != "AUTHORIZED":
                 return {"ok": False, "error": reason}
+            if "query_skill_version" in self.row.get("config", {}):
+                if (
+                    name != self.row["config"].get("query_skill_tool")
+                    or mode != "enforce"
+                    or self.skill_check is None
+                    or comparison is None
+                ):
+                    raise DomainError("SKILL_NOT_READY", 403)
+                await self.skill_check(
+                    binding,
+                    self.row["config"]["query_skill_version"],
+                    name,
+                    self.row["config"].get("query_skill_release"),
+                    call_id,
+                    comparison["authorization_revision"],
+                )
             request = ToolExecutionRequest(definition=definition, context=context, arguments=args)
             try:
                 result = await self.harness.execute(handler, request, decision)

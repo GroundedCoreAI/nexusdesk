@@ -49,6 +49,7 @@ from .models import (
     patch_semver,
     validate_parameter_input,
 )
+from .reviewed_query import matches_ticket_query_contract, resolve_ticket_query_version
 from .templates import get_template, template_catalog
 from .testing import SkillTestExecutor
 
@@ -647,6 +648,9 @@ class SkillLibraryService:
             definition=definition,
             payload=body.input,
             scenario=body.scenario,
+            simulate_ticket_lookup=matches_ticket_query_contract(
+                skill["skill_key"], definition, resolved, self.settings.skill_query_contract_scope
+            ),
         )
         async with self.engine.begin() as connection:
             inserted = await one(
@@ -865,9 +869,19 @@ class SkillLibraryService:
         version: int,
         *,
         scope: BusinessScope | None,
+        current_query: bool = False,
     ) -> dict[str, Any]:
         resolved = persisted_scope(tenant, scope)
         async with self.engine.connect() as connection:
+            if current_query:
+                row = await resolve_ticket_query_version(
+                    connection,
+                    resolved,
+                    self.settings.skill_query_contract_scope,
+                    skill_key,
+                    version,
+                )
+                return _version(row)
             skill = await _fetch_skill(connection, tenant, resolved, skill_key)
             row = await one(
                 connection,
@@ -1074,6 +1088,7 @@ class SkillLibraryService:
                 tenant,
                 resolved,
                 definition,
+                skill_key=locked["skill_key"],
             )
             if not available:
                 raise DomainError("skill_dependency_unavailable", 409)
@@ -1811,6 +1826,7 @@ class SkillLibraryService:
                 tenant,
                 scope,
                 definition,
+                skill_key=skill["skill_key"],
             )
         else:
             available, reason = False, "definition_invalid"
@@ -1870,7 +1886,13 @@ class SkillLibraryService:
         tenant: str,
         scope: BusinessScope,
         definition: SkillDefinition,
+        *,
+        skill_key: str,
     ) -> tuple[bool, str]:
+        if matches_ticket_query_contract(
+            skill_key, definition, scope, self.settings.skill_query_contract_scope
+        ):
+            return True, "reviewed_ticket_query_contract"
         dependencies = definition.dependencies
         if dependencies.model_profile_id is not None:
             if dependencies.model_profile_version is None:

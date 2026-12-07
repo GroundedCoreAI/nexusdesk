@@ -1,6 +1,7 @@
 # Phase 3 — Additional resource types: Test plan
 
-> Status: Draft for requirements review. Implementation and verification have not started.
+> Status: Assistant/Profile slice approved for synthetic implementation and verification.
+> Revised: 2026-12-06. Detailed Assistant/Profile test evidence mapping.
 > Revised: 2026-12-05. Independent review remediation draft; owner approval remains open.
 > Created: 2026-12-05 (Asia/Shanghai)
 > Basis: [Requirements](02-requirements.md) and [technical design](03-technical-design.md).
@@ -29,3 +30,29 @@ Execute relevant Phase 0/1 regressions and record actual node IDs and results in
 Use the [shared decision contract](../shared-decision-contract.md) as draft evidence guidance under the architecture baseline.
 
 Wrong-action fixtures must reject Skill INVOKE, Metric INVOKE and Tab READ before persistence. The approved pairs are SKILL/USE, METRIC/QUERY, APPLICATION/ACCESS and TAB/ACCESS. An approved Skill USE still needs TOOL/INVOKE on the underlying Tool.
+
+## Assistant/Profile verification (2026-12-06)
+
+Use `tests/test_authorization_phase_3_profiles.py` on an isolated migrated PostgreSQL database, with an ASGI client and a scripted model response. The Profile selector carries the exact Agent UUID and published version. Both requests explicitly use the configured workspace. Exercise the following local cases before A4:
+
+- P3-UT-04. Check Settings defaults and readiness preconditions. In the projection fixture, publish an eligible Agent, create a draft, archive a published Agent, disable a registered Tool, and publish an Agent in a separate tenant. Compare the returned fields and versions with the active publish pointer.
+- P3-IT-04. Submit each denied candidate through the Run API and assert zero queued runs for those attempts. Publish a new version and verify both a subsequent old-version request and a previously queued Profile Run are stopped. Run an allowed Profile with a scripted request for the ungranted reviewed Tool and capture zero protected handler calls and zero Profile grant rows.
+- P3-CM-01 (Profile). Compare off and shadow rejection, legacy admission and pre-feature fingerprint compatibility. Clear readiness, simulate decision-store failure, change the live authorization revision, and roll Profile mode back to off with a queued Run retained. Confirm the new-only fingerprint fences older workers.
+- P3-CM-02 (Profile). Inspect allowed admission, stale-version rejection and worker restore records, plus a publication management audit. Fail a mandatory ledger write and verify the Run and conversation transaction unwinds. Check exact identity, scope, revision, action, outcome and payload redaction.
+
+A1–A3 stay on their independent plans and await implementation evidence.
+
+
+## Metric disclosure increment (2026-12-07)
+
+P3-UT-02 exercises the internal immutable partition with groups of four and five, including the exact boundary of five. Exercise P3-IT-02's complementary-disclosure and foreign-scope assertions against the internal contract using the same snapshot for all query shapes. Require an exact day, catalog version and allowed dimension. This increment does not supply the serving-path, grant, audit or live-source evidence required by P3-IT-02 and A2.
+
+## Assistant/Profile review follow-up (2026-12-07)
+
+The P3-IT-04 follow-up exercises the real Profile HTTP surface with a workbench session issued for a synthetic SSO identity. It traverses a two-profile catalog one page at a time, checks that a non-ReAct snapshot with a model binding remains excluded, and changes the user's role after queuing a Run. The worker must refuse the Run before runtime construction. The test uses the existing enterprise identity service and does not involve an external identity provider.
+
+For the P3-CM-01 compatibility observation, load the pre-Profile worker implementation from the recorded base commit in the isolated test harness and claim one Profile Run and one ordinary Run against the same PostgreSQL queue. Verify that the worker refuses the Profile Run at the fingerprint check and still processes the ordinary Run.
+
+## A1 publication prerequisite verification (2026-12-07)
+
+Exercise the Phase 3 ticket lookup contract through the authenticated Skill draft test, readiness and publish APIs. Prove default-off and cross-workspace denial, local UUID input validation, approved fixture output, output-schema rejection, and exact dependency matching. A passed offline test must support a real immutable publish without touching the model gateway, retrieval, Tool invocation or customer ticket handler. Treat this as P3-IT-01 publication evidence. Worker dispatch, release binding and the `SKILL/USE` ledger still need separate tests.

@@ -1,5 +1,6 @@
 import json
 import re
+from datetime import date
 from pathlib import Path
 from typing import Annotated, Literal
 from uuid import UUID
@@ -10,6 +11,7 @@ from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 from agent_platform.core_platform.platform_services.identity.directory import (
     ScopedDirectoryBinding,
 )
+from agent_platform.extension_contracts import BusinessScope
 
 # P7 defect D-3: the Codex CLI lane runs a Node process, and V8 reserves a large
 # virtual-address range at startup. Measured on the acceptance host: a 512 MiB
@@ -28,6 +30,8 @@ class Settings(BaseSettings):
     authorization_mode: Literal["off", "shadow", "enforce"] = "off"
     authorization_readiness_id: UUID | None = None
     authorization_context_ttl_seconds: int | None = Field(default=None, gt=0)
+    assistant_profile_mode: Literal["off", "shadow", "enforce"] = "off"
+    assistant_profile_scope: BusinessScope | None = None
     database_url: SecretStr = SecretStr(
         "postgresql+asyncpg://agent:agent_dev@127.0.0.1:5432/agent_platform"
     )
@@ -89,6 +93,13 @@ class Settings(BaseSettings):
     skill_test_max_input_chars: int = Field(default=20000, ge=1, le=100000)
     skill_test_max_output_chars: int = Field(default=20000, ge=1, le=100000)
     skill_live_tool_tests_enabled: bool = False
+    skill_query_contract_scope: BusinessScope | None = None
+    skill_query_execution_enabled: bool = False
+    metric_run_count_scope: BusinessScope | None = None
+    metric_run_count_day: date | None = None
+    application_tab_scope: BusinessScope | None = None
+    application_tab_id: UUID | None = None
+    application_tab_enabled: bool = False
     # Draft previews are side-effect free by default. Enabling writes is an
     # explicit deployment decision and must still pass skill safety rules.
     service_app_preview_write_enabled: bool = False
@@ -650,6 +661,19 @@ class Settings(BaseSettings):
     def validate_authorization_mode(self):
         if self.authorization_mode == "enforce" and self.authorization_readiness_id is None:
             raise ValueError("ENFORCE_NOT_READY")
+        if self.assistant_profile_mode != "off":
+            scope = self.assistant_profile_scope
+            if (
+                scope is None
+                or scope.tenant_id != self.tenant_id
+                or not scope.business_id
+                or not scope.workspace_id
+                or (
+                    self.assistant_profile_mode == "enforce"
+                    and self.authorization_mode != "enforce"
+                )
+            ):
+                raise ValueError("PROFILE_ENFORCE_NOT_READY")
         return self
 
     @model_validator(mode="after")

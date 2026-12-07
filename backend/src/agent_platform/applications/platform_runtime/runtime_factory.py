@@ -109,6 +109,8 @@ class RuntimeFactory:
         shared_limit,
         network_policy=None,
         application_runtime=None,
+        *,
+        skill_check=None,
     ):
         if not isinstance(bindings, RuntimeBindings):
             raise TypeError("RuntimeFactory requires RuntimeBindings")
@@ -122,6 +124,7 @@ class RuntimeFactory:
             settings,
         )
         self.models = OrderedDict()
+        self.skill_check = skill_check
 
     @property
     def legacy(self):
@@ -260,6 +263,10 @@ class RuntimeFactory:
             # application-scoped.
             specs = [HttpTool.model_validate(s["spec"]) for s in snapshot["tools"]]
             allowed = snapshot["config"]["tool_names"]
+            if "query_skill_version" in row["config"]:
+                allowed = [
+                    name for name in allowed if name == row["config"].get("query_skill_tool")
+                ]
 
             async def credential_resolver(spec):
                 return await self.bindings.tools.credential_headers(
@@ -288,6 +295,7 @@ class RuntimeFactory:
             allowed,
             knowledge_base_ids,
             emit,
+            skill_check=self.skill_check,
         )
         return RuntimeEngine(
             self.bound_model(snapshot, tools.schemas, row["id"]),

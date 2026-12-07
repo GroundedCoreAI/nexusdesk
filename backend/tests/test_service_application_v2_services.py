@@ -577,9 +577,7 @@ WHERE run_id=:run
     )
     assert playground.status_code == 201, playground.text
 
-    listed = await client.get(
-        f"/api/v1/service-apps/{application['key']}/conversations"
-    )
+    listed = await client.get(f"/api/v1/service-apps/{application['key']}/conversations")
     assert listed.status_code == 200, listed.text
     body = listed.json()
     assert body["total"] == 1
@@ -615,8 +613,7 @@ LIMIT 1
     assert searched.json()["total"] == 0
 
     detail = await client.get(
-        f"/api/v1/service-apps/{application['key']}/conversations/"
-        f"{business_conversation_id}"
+        f"/api/v1/service-apps/{application['key']}/conversations/{business_conversation_id}"
     )
     assert detail.status_code == 200, detail.text
     detail_body = detail.json()
@@ -626,3 +623,144 @@ LIMIT 1
         for message in detail_body["messages"]
     )
     assert detail_body["runs"][0]["id"] == str(run_id)
+
+
+async def test_governed_experience_uses_same_gate_for_discovery_and_reads(platform):
+    from datetime import UTC, datetime, timedelta
+    from uuid import UUID
+
+    from sqlalchemy import text
+    from test_authorization_phase_3_profiles import GRANTS, _member
+
+    from agent_platform.extension_contracts import BusinessScope
+
+    client, runtime, settings = platform
+    admin = await _member(client, "tab-admin", "admin")
+    operator = await _member(client, "tab-operator", "operator")
+    agent, _ = await create_agent(client)
+    application = await create_published_application(client, agent)
+    key, app_id = application["key"], application["id"]
+    root = f"/api/v1/service-apps/{key}"
+    marker = "Protected synthetic experience"
+
+    experience = await client.get(f"{root}/experience")
+    updated = await client.put(
+        f"{root}/experience",
+        json={
+            "experience": {**experience.json()["experience"], "welcome_text": marker},
+            "revision": experience.json()["revision"],
+        },
+    )
+    assert updated.status_code == 200, updated.text
+    assert (await _publish(client, key))["published_version"] == 2
+    versions = (await client.get(f"{root}/versions")).json()["items"]
+    previous, oldest = versions[0]["id"], versions[1]["id"]
+    settings.application_tab_scope = BusinessScope(
+        tenant_id=settings.tenant_id, business_id="customer-service", workspace_id="default"
+    )
+    settings.application_tab_id = UUID(app_id)
+
+    async def discovered():
+        detail = await client.get(root, headers=operator)
+        assert detail.status_code == 200, detail.text
+        assert marker not in detail.text
+        return detail.json()["experience_access"]["release_id"]
+
+    async def read(release_id):
+        return await client.get(
+            f"{root}/experience", headers=operator, params={"release_id": release_id}
+        )
+
+    async def grant(kind, resource, release):
+        return await client.post(
+            GRANTS,
+            headers=admin,
+            json={
+                "subject_type": "ROLE",
+                "subject_id": "operator",
+                "resource_type": kind,
+                "action": "ACCESS",
+                "resource_id": resource,
+                "resource_version": release,
+                "effect": "ALLOW",
+                "reason": "SYNTHETIC_TEST",
+                "effective_at": (datetime.now(UTC) - timedelta(minutes=1)).isoformat(),
+            },
+        )
+
+    assert await discovered() is None
+    assert (await read(previous)).json() == {"detail": "RESOURCE_UNAVAILABLE"}
+    assert (await client.get(f"{root}/experience?version=2", headers=operator)).status_code == 404
+    for path in (f"{root}/versions", "/api/v1/service-apps"):
+        response = await client.get(path, headers=operator)
+        assert response.status_code == 200 and marker not in response.text
+    assert (await client.get(f"{root}/previews", headers=operator)).status_code == 404
+    assert (await client.get(f"{root}/experience", headers=admin)).status_code == 200
+    settings.application_tab_enabled = True
+    app_grant = await grant("APPLICATION", f"application:{app_id}", previous)
+    assert app_grant.status_code == 201, app_grant.text
+    assert await discovered() is None
+    tab_grant = await grant("TAB", f"tab:{app_id}.experience", previous)
+    assert tab_grant.status_code == 201, tab_grant.text
+    assert await discovered() == previous
+    allowed = await read(previous)
+    assert allowed.status_code == 200 and allowed.json()["experience"]["welcome_text"] == marker
+    assert (await read(oldest)).json() == {"detail": "RESOURCE_UNAVAILABLE"}
+    alternate_scope = {**operator, "X-Workspace-ID": "foreign-workspace"}
+    for path in (root, f"{root}/experience?release_id={previous}"):
+        foreign = await client.get(path, headers=alternate_scope)
+        assert foreign.status_code in (403, 404)
+        assert marker not in foreign.text
+    assert marker not in (await client.get(f"{root}/delivery", headers=operator)).text
+    settings.application_tab_enabled = False
+    assert await discovered() is None
+    assert (await read(previous)).status_code == 404
+    assert (await client.get(f"{root}/experience?version=2", headers=operator)).status_code == 404
+    settings.application_tab_enabled = True
+    assert (
+        await client.delete(f"{GRANTS}/{tab_grant.json()['id']}", headers=admin)
+    ).status_code == 204
+    assert await discovered() is None
+    forbidden = await read(previous)
+    assert forbidden.status_code == 404 and forbidden.json() == {"detail": "RESOURCE_UNAVAILABLE"}
+    assert marker not in forbidden.text
+    settings.application_tab_scope = None
+    settings.application_tab_id = None
+    assert await discovered() is None
+    assert (await client.get(f"{root}/experience?version=2", headers=operator)).status_code == 404
+    for path in (f"{root}/versions", "/api/v1/service-apps"):
+        assert marker not in (await client.get(path, headers=operator)).text
+
+    async with runtime.repository.engine.connect() as connection:
+        records = (
+            (
+                await connection.execute(
+                    text("SELECT decision FROM authorization_decision_records WHERE tenant_id=:t"),
+                    {"t": settings.tenant_id},
+                )
+            )
+            .scalars()
+            .all()
+        )
+    allows = [
+        item for item in records if item["action"] == "ACCESS" and item["decision"] == "allow"
+    ]
+    assert any(
+        item["resource_type"] == "APPLICATION"
+        and any(
+            tab["resource_type"] == "TAB" and item["correlation_id"] == tab["correlation_id"]
+            for tab in allows
+        )
+        for item in allows
+    )
+    stale_denials = [
+        item
+        for item in records
+        if item["action"] == "ACCESS"
+        and item["resource_version"] == oldest
+        and item["decision"] == "deny"
+        and item["reason_code"] == "RESOURCE_UNAVAILABLE"
+    ]
+    assert {item["resource_type"] for item in stale_denials} == {"APPLICATION", "TAB"}
+    assert len({item["correlation_id"] for item in stale_denials}) == 1
+    assert marker not in repr(records)

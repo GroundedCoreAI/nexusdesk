@@ -9,10 +9,28 @@ RunStatus = Literal["queued", "running", "completed", "failed", "cancelled"]
 TERMINAL = frozenset({"completed", "failed", "cancelled"})
 
 
+def assistant_profile_fingerprint(runtime_fingerprint: str) -> str:
+    """Prevent workers without Profile authorization support from starting these runs."""
+    return f"assistant-profile:v1:{runtime_fingerprint}"
+
+
+def skill_query_fingerprint(runtime_fingerprint: str) -> str:
+    """Fence Skill Runs on workers that do not understand the dispatch contract."""
+    return f"skill-query:v1:{runtime_fingerprint}"
+
+
+class AssistantProfileRef(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+    agent_id: UUID
+    version: int = Field(strict=True, ge=1, le=2_147_483_647)
+
+
 class RunRequest(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
     conversation_id: str = Field(min_length=1, max_length=128)
     message: str = Field(min_length=1, max_length=8000)
+    profile: AssistantProfileRef | None = None
+    query_skill_version: int | None = Field(default=None, strict=True, ge=1, le=2_147_483_647)
 
 
 class RunView(BaseModel):

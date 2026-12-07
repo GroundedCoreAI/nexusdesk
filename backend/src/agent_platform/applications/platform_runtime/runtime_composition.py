@@ -21,6 +21,7 @@ from asyncpg import PostgresError
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 
+from agent_platform.business_capabilities.agent_config.profiles import AssistantProfiles
 from agent_platform.business_capabilities.approval.capability import ApprovalCapability
 from agent_platform.business_capabilities.customer_service.capability import (
     CustomerServiceCapability,
@@ -30,6 +31,9 @@ from agent_platform.business_capabilities.knowledge.capability import KnowledgeC
 from agent_platform.business_capabilities.memory.capability import MemoryCapability
 from agent_platform.business_capabilities.memory.injection import MemoryInjection
 from agent_platform.business_capabilities.memory.store import build_memory_store
+from agent_platform.business_capabilities.skill_library.query_authorization import (
+    SkillQueryAuthorization,
+)
 from agent_platform.core_platform.agent_execution.adapters.codex.adapter import (
     CodexCliAdapter,
 )
@@ -146,6 +150,7 @@ from agent_platform.core_platform.agent_runtime.notify import Listener, Notifier
 from agent_platform.core_platform.agent_runtime.repository import RunRepository
 from agent_platform.core_platform.agent_runtime.schemas import ExecutionSnapshotPayloads
 from agent_platform.core_platform.agent_runtime.worker import RuntimeWorker
+from agent_platform.core_platform.authorization.bindings import RunBinding
 from agent_platform.core_platform.authorization.repository import GrantRepository
 from agent_platform.core_platform.extension_platform import (
     CapabilityConfigService,
@@ -446,6 +451,15 @@ def _runtime_fingerprint_exclude_fields() -> set[str]:
         "authorization_mode",
         "authorization_readiness_id",
         "authorization_context_ttl_seconds",
+        "assistant_profile_mode",
+        "assistant_profile_scope",
+        "skill_query_contract_scope",
+        "skill_query_execution_enabled",
+        "metric_run_count_scope",
+        "metric_run_count_day",
+        "application_tab_scope",
+        "application_tab_id",
+        "application_tab_enabled",
         "database_pool_size",
         "execution_orchestrator_enabled",
         "execution_phase3_enabled",
@@ -1487,6 +1501,7 @@ async def runtime_services(
             platform.channels.bind_listener(listener)
             groups = build_service_groups(platform)
             bindings = build_runtime_bindings(groups)
+            skill_query = SkillQueryAuthorization(engine, settings)
             factory = RuntimeFactory(
                 runtime,
                 bindings,
@@ -1495,6 +1510,7 @@ async def runtime_services(
                 tools.limit,
                 tool_policy,
                 application_runtime=platform.application_runtime,
+                skill_check=skill_query.authorize,
             )
             platform.service_apps.preview_runner = factory
             # T-07: the admin lifecycle repository exists even when the key is
@@ -1553,12 +1569,22 @@ async def runtime_services(
                 engine=engine,
                 enterprise=groups.application.open_platform.enterprise,
             )
+            profiles = AssistantProfiles(engine, settings, groups.business.agents)
+            knowledge_check = KnowledgeRunGuard(engine, settings)
+
+            async def protected_run_check(row: Mapping, binding: RunBinding | None) -> None:
+                await profiles.check_run(row, binding)
+                await skill_query.check_run(row, binding)
+                await knowledge_check(row, binding)
+
             admission = RuntimeAdmission(
                 engine,
                 repository,
                 groups.business.agents,
                 settings,
                 snapshot,
+                profiles=profiles,
+                resolve_skill=skill_query.resolve_version,
             )
             # Contributions are attached only after lifecycle startup.  This
             # prevents disabled, degraded, or dependency-blocked capabilities
@@ -1596,7 +1622,7 @@ async def runtime_services(
                     notifier,
                     listener,
                     memory=MemoryInjection(groups.business.memory),
-                    protected_run_check=KnowledgeRunGuard(engine, settings),
+                    protected_run_check=protected_run_check,
                     orchestrator=orchestrator if settings.execution_orchestrator_enabled else None,
                     cleanup_confirmation=(
                         execution_runtime.confirm_cleanup if execution_runtime is not None else None

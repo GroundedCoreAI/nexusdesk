@@ -44,6 +44,7 @@ PERMISSIONS = {
     "skill.manage": "Create and edit Skill drafts",
     "skill.test": "Execute Skill tests",
     "skill.publish": "Publish and roll back Skill versions",
+    "application.experience.read": "Read published service application experience",
 }
 
 _OPERATOR = {
@@ -58,6 +59,7 @@ _OPERATOR = {
     "approval.read",
     "evaluation.read",
     "observability.read",
+    "application.experience.read",
     "skill.read",
     "skill.test",
 }
@@ -71,6 +73,7 @@ _VIEWER = {
     "approval.read",
     "evaluation.read",
     "observability.read",
+    "application.experience.read",
     "skill.read",
 }
 
@@ -86,7 +89,4 @@ def permissions_for(role: str | None) -> frozenset[str]:
 
 
 def role_catalog() -> list[dict]:
-    return [
-        {"name": role, "permissions": sorted(ROLE_PERMISSIONS[role])}
-        for role in ROLE_NAMES
-    ]
+    return [{"name": role, "permissions": sorted(ROLE_PERMISSIONS[role])} for role in ROLE_NAMES]

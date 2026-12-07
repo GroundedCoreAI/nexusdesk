@@ -174,6 +174,7 @@ export interface ApplicationSummary {
 }
 
 export interface ApplicationDetail extends ApplicationSummary {
+    experience_access?: { release_id: string | null };
     skills: ApplicationSkill[];
     connections: ApplicationConnection[];
     rules: ApplicationRules;

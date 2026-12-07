@@ -380,9 +380,12 @@ export function ApplicationDetail({
         {error && <Alert type="error" showIcon message={error}/>}
         <Tabs
             className="sa-detail-tabs"
-            activeKey={parts.tab}
+            activeKey={parts.tab === 'experience' && application.experience_access?.release_id === null
+                ? 'overview'
+                : parts.tab}
             destroyOnHidden
-            items={tabs.map(tab => ({
+            items={tabs.filter(tab => tab.key !== 'experience'
+                || application.experience_access?.release_id !== null).map(tab => ({
                 key: tab.key,
                 label: say(tab.label),
                 children: tab.key === 'overview'
@@ -398,7 +401,7 @@ export function ApplicationDetail({
                         : tab.key === 'experience'
                             ? <ApplicationExperienceTab
                                 application={application}
-                                readOnly={readOnly}
+                                readOnly={readOnly || !!application.experience_access}
                                 onChanged={reload}
                                 onDirtyChange={setHasUnsavedChanges}
                             />

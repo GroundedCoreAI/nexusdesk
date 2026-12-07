@@ -1820,3 +1820,370 @@ async def test_delete_unknown_skill_and_read_permissions(skill_platform):
 
     viewer = {"Authorization": "Bearer platform-viewer"}
     assert (await client.delete("/api/v1/skills/does-not-exist", headers=viewer)).status_code == 403
+
+
+async def test_reviewed_ticket_query_contract_is_offline_and_publishable(
+    skill_platform, monkeypatch
+):
+    from unittest.mock import AsyncMock
+
+    from agent_platform.business_capabilities.customer_service.service import CustomerService
+    from agent_platform.extension_contracts import BusinessScope
+
+    client, services, settings = skill_platform
+    definition = make_definition(
+        definition_type="query",
+        instructions="Ticket lookup query",
+        dependencies={"tool_names": ["ticket_lookup"]},
+        output={
+            "format": "json",
+            "schema": {
+                "type": "object",
+                "required": ["id", "title", "description", "status", "revision", "updated_at"],
+            },
+        },
+    )
+    definition["parameters"] = [{"name": "ticket_id", "type": "string", "required": True}]
+    skill = await create_with_definition(client, definition)
+    assert skill["key"] == "ticket-lookup-query"
+    root = f"/api/v1/skills/{skill['key']}"
+    ticket_id = str(uuid4())
+    body = {"draft_revision": 1, "input": {"ticket_id": ticket_id}}
+
+    blocked = await client.post(f"{root}/test-runs", json=body)
+    assert blocked.status_code == 201 and blocked.json()["reason_code"] == "ENTRYPOINT_UNGATED"
+
+    settings.skill_query_contract_scope = BusinessScope(
+        tenant_id=settings.tenant_id, business_id="customer-service", workspace_id="other"
+    )
+    out_of_scope = await client.post(f"{root}/test-runs", json=body)
+    assert out_of_scope.status_code == 201
+    assert out_of_scope.json()["reason_code"] == "ENTRYPOINT_UNGATED"
+
+    settings.skill_query_contract_scope = BusinessScope(
+        tenant_id=settings.tenant_id, business_id="customer-service", workspace_id="default"
+    )
+    executor = services.groups.business.skill_library.executor
+    provider_calls = [
+        AsyncMock(side_effect=AssertionError("offline simulation used a live dependency"))
+        for _ in range(4)
+    ]
+    monkeypatch.setattr(executor.gateway, "invoke", provider_calls[0])
+    monkeypatch.setattr(executor.retrieval, "search", provider_calls[1])
+    monkeypatch.setattr(executor.tools, "resolve", provider_calls[2])
+    monkeypatch.setattr(CustomerService, "lookup", provider_calls[3])
+
+    invalid = await client.post(f"{root}/test-runs", json={**body, "input": {"ticket_id": "bad"}})
+    assert (
+        invalid.status_code == 201 and invalid.json()["reason_code"] == "skill_test_input_invalid"
+    )
+
+    tested = await client.post(f"{root}/test-runs", json=body)
+    assert tested.status_code == 201, tested.text
+    run = tested.json()
+    assert (run["status"], run["execution_kind"]) == ("passed", "contract")
+    assert run["output"]["status"] == "open"
+    assert run["output"]["id"] != ticket_id
+
+    ready = await client.get(f"{root}/readiness")
+    assert ready.status_code == 200 and ready.json()["ready"] is True
+    published = await client.post(
+        f"{root}/publish", json={"revision": 1, "bump": "minor", "release_notes": "Fixture"}
+    )
+    assert published.status_code == 200, published.text
+    assert published.json()["test_run_id"] == run["id"]
+    current_url = f"{root}/versions/1"
+    selected = await client.get(current_url, params={"current_query": True})
+    assert selected.status_code == 200, selected.text
+    assert selected.json()["id"] == published.json()["id"]
+
+    mismatch = await save_definition(
+        client, skill, {**definition, "output": {"format": "json", "schema": {"type": "array"}}}
+    )
+    failed = await client.post(
+        f"{root}/test-runs", json={**body, "draft_revision": mismatch["draft_revision"]}
+    )
+    assert failed.status_code == 201 and failed.json()["reason_code"] == "output_schema_invalid"
+
+    wrong_tool = await save_definition(
+        client, mismatch, {**definition, "dependencies": {"tool_names": ["propose_ticket"]}}
+    )
+    unreviewed = await client.post(
+        f"{root}/test-runs", json={**body, "draft_revision": wrong_tool["draft_revision"]}
+    )
+    assert unreviewed.status_code == 201
+    assert unreviewed.json()["reason_code"] == "ENTRYPOINT_UNGATED"
+
+    restored = await save_definition(client, wrong_tool, definition)
+    revision = restored["draft_revision"]
+    tested_again = await client.post(f"{root}/test-runs", json={**body, "draft_revision": revision})
+    assert tested_again.status_code == 201 and tested_again.json()["status"] == "passed"
+    second = await client.post(
+        f"{root}/publish",
+        json={"revision": revision, "bump": "patch", "release_notes": "Fixture revision"},
+    )
+    assert second.status_code == 200 and second.json()["version"] == 2
+    stale = await client.get(current_url, params={"current_query": True})
+    assert stale.status_code == 409
+    assert stale.json() == {"detail": "RESOURCE_VERSION_MISMATCH"}
+    assert (await client.get(current_url)).status_code == 200
+
+    rolled_back = await client.post(
+        f"{root}/rollback",
+        json={"revision": revision, "target_version": 1, "release_notes": "Restore fixture"},
+    )
+    assert rolled_back.status_code == 200, rolled_back.text
+    assert rolled_back.json()["version"] == 3
+    latest = await client.get(f"{root}/versions/3", params={"current_query": True})
+    assert latest.status_code == 200 and latest.json()["id"] == rolled_back.json()["id"]
+    settings.skill_query_contract_scope = None
+    disabled = await client.get(f"{root}/versions/3", params={"current_query": True})
+    assert disabled.status_code == 404 and disabled.json() == {"detail": "SKILL_NOT_READY"}
+
+    for capture in provider_calls:
+        capture.assert_not_awaited()
+
+
+async def test_reviewed_skill_worker_requires_both_live_grants(skill_platform, monkeypatch):
+    from unittest.mock import AsyncMock
+
+    import httpx
+    from test_authorization_phase_3_profiles import GRANTS, RUNS, _member, _settings
+    from test_platform_postgres import create_agent
+
+    from agent_platform.applications.customer_service.main import create_app
+    from agent_platform.business_capabilities.customer_service.service import CustomerService
+    from agent_platform.extension_contracts import BusinessScope
+
+    base, _, settings = skill_platform
+    admin = await _member(base, "skill-grant-admin", "admin")
+    operator = await _member(base, "skill-grant-operator", "operator")
+    agent, _ = await create_agent(base, ["ticket_lookup"])
+    settings.skill_query_contract_scope = BusinessScope(
+        tenant_id=settings.tenant_id, business_id="customer-service", workspace_id="default"
+    )
+    definition = make_definition(
+        definition_type="query",
+        instructions="Ticket lookup query",
+        dependencies={"tool_names": ["ticket_lookup"]},
+        output={"format": "json", "schema": {"type": "object"}},
+    )
+    definition["parameters"] = [{"name": "ticket_id", "type": "string", "required": True}]
+    skill = await create_with_definition(base, definition)
+    root = f"/api/v1/skills/{skill['key']}"
+
+    async def publish(revision):
+        run = await base.post(
+            f"{root}/test-runs",
+            json={"draft_revision": revision, "input": {"ticket_id": str(uuid4())}},
+        )
+        assert run.status_code == 201 and run.json()["status"] == "passed", run.text
+        version = await base.post(
+            f"{root}/publish",
+            json={"revision": revision, "bump": "patch", "release_notes": "Synthetic release"},
+        )
+        assert version.status_code == 200, version.text
+        return version.json()
+
+    first = await publish(1)
+    assert first["version"] == 1
+    settings.authorization_mode = "shadow"
+    settings.authorization_readiness_id = uuid4()
+    assert (await base.post(f"{GRANTS}/seed", headers=admin)).status_code == 201
+    assert (await base.put(f"{GRANTS}/readiness", headers=admin)).status_code == 204
+
+    config = _settings(settings, "enforce", authorization_mode="enforce")
+    app = create_app(config)
+    async with (
+        app.router.lifespan_context(app),
+        httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client,
+    ):
+        runtime = app.state.runtime
+        worker = runtime.worker
+        handler = AsyncMock(return_value={"status": "open"})
+        monkeypatch.setattr(CustomerService, "lookup", handler)
+        ticket_id = str(uuid4())
+
+        async def model_turn(*args, **kwargs):
+            messages = args[3].messages
+            if messages[-1].role == "tool":
+                payload = {"content": "Synthetic ticket output", "tool_calls": []}
+            else:
+                payload = {
+                    "content": "",
+                    "tool_calls": [
+                        {
+                            "name": "ticket_lookup",
+                            "args": {"ticket_id": ticket_id},
+                            "id": "synthetic-ticket-query",
+                        }
+                    ],
+                }
+            return {"payload": payload, "usage": None, "call_id": uuid4(), "model_name": "demo"}
+
+        model = AsyncMock(side_effect=model_turn)
+        monkeypatch.setattr(worker.runtime.bindings.gateway, "invoke", model)
+
+        async def submit(version=1):
+            return await client.post(
+                RUNS,
+                headers=operator,
+                json={
+                    "conversation_id": str(uuid4()),
+                    "message": "Synthetic ticket lookup",
+                    "profile": {"agent_id": agent["id"], "version": 1},
+                    "query_skill_version": version,
+                },
+            )
+
+        async def execute_run(version=1):
+            submitted = await submit(version)
+            assert submitted.status_code == 202, submitted.text
+            row = await runtime.repository.claim(worker.owner, 30, settings.tenant_id)
+            assert str(row["id"]) == submitted.json()["id"]
+            await worker._execute(row)
+            return await runtime.repository.get(row["id"], settings.tenant_id)
+
+        assert (await submit()).json() == {"detail": "SKILL_NOT_READY"}
+        config.skill_query_execution_enabled = True
+        no_skill = await execute_run()
+        assert no_skill["error_code"] == "SKILL_GRANT_DENY"
+        model.assert_not_awaited()
+        handler.assert_not_awaited()
+
+        grant = {
+            "subject_type": "ROLE",
+            "subject_id": "operator",
+            "resource_type": "SKILL",
+            "action": "USE",
+            "resource_id": "skill:customer.ticket-lookup-query",
+            "resource_version": first["id"],
+            "effect": "ALLOW",
+            "reason": "SYNTHETIC_TEST",
+            "effective_at": (datetime.now(UTC) - timedelta(minutes=1)).isoformat(),
+        }
+        wrong_action = await client.post(GRANTS, headers=admin, json={**grant, "action": "INVOKE"})
+        assert wrong_action.status_code == 422
+        skill_grant = await client.post(GRANTS, headers=admin, json=grant)
+        assert skill_grant.status_code == 201, skill_grant.text
+        tool_deny = await client.post(
+            GRANTS,
+            headers=admin,
+            json=grant
+            | {
+                "resource_type": "TOOL",
+                "action": "INVOKE",
+                "resource_id": "tool:customer.ticket.lookup",
+                "resource_version": "v1",
+                "effect": "DENY",
+            },
+        )
+        assert tool_deny.status_code == 201, tool_deny.text
+        await execute_run()
+        handler.assert_not_awaited()
+        assert (
+            await client.delete(f"{GRANTS}/{tool_deny.json()['id']}", headers=admin)
+        ).status_code == 204
+
+        authorize = worker.runtime.skill_check
+        revocations = []
+
+        async def revoke_before_skill_confirmation(*args):
+            response = await client.post(
+                GRANTS,
+                headers=admin,
+                json=grant
+                | {
+                    "resource_type": "TOOL",
+                    "action": "INVOKE",
+                    "resource_id": "tool:customer.ticket.lookup",
+                    "resource_version": "v1",
+                    "effect": "DENY",
+                },
+            )
+            assert response.status_code == 201, response.text
+            revocations.append(response.json()["id"])
+            await authorize(*args)
+
+        with monkeypatch.context() as patch:
+            patch.setattr(worker.runtime, "skill_check", revoke_before_skill_confirmation)
+            await execute_run()
+            handler.assert_not_awaited()
+        assert len(revocations) == 1
+        assert (await client.delete(f"{GRANTS}/{revocations[0]}", headers=admin)).status_code == 204
+
+        allowed = await execute_run()
+        assert allowed["status"] == "completed" and allowed["output"] == "Synthetic ticket output"
+        handler.assert_awaited_once()
+        assert str(handler.await_args.args[2]) == ticket_id
+        async with runtime.repository.engine.connect() as connection:
+            decisions = (
+                (
+                    await connection.execute(
+                        text(
+                            "SELECT decision FROM authorization_decision_records WHERE tenant_id=:tenant"
+                        ),
+                        {"tenant": settings.tenant_id},
+                    )
+                )
+                .scalars()
+                .all()
+            )
+        use = next(
+            item
+            for item in decisions
+            if item["action"] == "USE"
+            and item["decision"] == "allow"
+            and item["baseline_authorization_revision"] is not None
+        )
+        tool = next(
+            item
+            for item in decisions
+            if item["action"] == "INVOKE" and item["correlation_id"] == use["correlation_id"]
+        )
+        assert use["matched_grant_ids"] == [skill_grant.json()["id"]]
+        assert tool["decision"] == "allow" and tool["matched_grant_ids"]
+        assert any(
+            item["action"] == "USE" and item["reason_code"] == "AUTHORIZATION_REVISION_CHANGED"
+            for item in decisions
+        )
+        assert ticket_id not in repr(decisions)
+
+        pending = await submit()
+        assert pending.status_code == 202
+        changed = await save_definition(
+            base, skill, {**definition, "instructions": "Reviewed variation"}
+        )
+        second = await publish(changed["draft_revision"])
+        assert second["version"] == 2
+        stale = await submit()
+        assert stale.status_code == 409 and stale.json()["detail"] == "RESOURCE_VERSION_MISMATCH"
+        row = await runtime.repository.claim(worker.owner, 30, settings.tenant_id)
+        await worker._execute(row)
+        stored = await runtime.repository.get(row["id"], settings.tenant_id)
+        assert stored["error_code"] == "RESOURCE_VERSION_MISMATCH"
+        handler.assert_awaited_once()
+
+        granted_second = await client.post(
+            GRANTS, headers=admin, json={**grant, "resource_version": second["id"]}
+        )
+        assert granted_second.status_code == 201, granted_second.text
+        queued_original = await submit(2)
+        assert queued_original.status_code == 202, queued_original.text
+        assert (await base.delete(root)).status_code == 204
+        replacement = await create_with_definition(base, definition)
+        assert replacement["key"] == skill["key"]
+        assert (await publish(1))["version"] == 1
+        replacement = await save_definition(
+            base, replacement, {**definition, "instructions": "Replacement draft"}
+        )
+        replacement_release = await publish(replacement["draft_revision"])
+        assert replacement_release["version"] == second["version"]
+        assert replacement_release["id"] != second["id"]
+        row = await runtime.repository.claim(worker.owner, 30, settings.tenant_id)
+        assert str(row["id"]) == queued_original.json()["id"]
+        await worker._execute(row)
+        refused = await runtime.repository.get(row["id"], settings.tenant_id)
+        assert refused["error_code"] == "RESOURCE_VERSION_MISMATCH"
+        assert (await execute_run(2))["error_code"] == "SKILL_GRANT_DENY"
+        handler.assert_awaited_once()

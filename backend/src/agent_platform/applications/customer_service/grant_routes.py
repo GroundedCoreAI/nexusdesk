@@ -9,6 +9,13 @@ import yaml
 from fastapi import APIRouter, Header, HTTPException, Request, Response
 from pydantic import BaseModel, ConfigDict
 
+from agent_platform.business_capabilities.customer_service.governed_metrics import GovernedRunCount
+from agent_platform.business_capabilities.customer_service.service_apps.tab_authorization import (
+    PublishedExperienceAuthorization,
+)
+from agent_platform.business_capabilities.skill_library.query_authorization import (
+    SkillQueryAuthorization,
+)
 from agent_platform.core_platform.authorization.repository import GrantInput, GrantRepository
 from agent_platform.core_platform.platform_services.identity.access import Principal, principal
 from agent_platform.core_platform.platform_services.persistence.store import DomainError
@@ -33,7 +40,20 @@ async def _context(
         actor = None
     runtime = request.app.state.runtime
     scope = persisted_scope(request.app.state.settings.tenant_id, request.state.business_scope)
-    return scope, actor, GrantRepository(runtime.repository.engine)
+    engine = runtime.repository.engine
+    skill = SkillQueryAuthorization(engine, request.app.state.settings)
+    metric = GovernedRunCount(engine, request.app.state.settings)
+    tab = PublishedExperienceAuthorization(engine, request.app.state.settings)
+    return (
+        scope,
+        actor,
+        GrantRepository(
+            engine,
+            resolve_skill=skill.resolve_grant,
+            resolve_metric=metric.resolve_grant,
+            resolve_access=tab.resolve_grant,
+        ),
+    )
 
 
 @router.post("", status_code=201)

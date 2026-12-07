@@ -431,10 +431,14 @@ export async function getApplicationOverview(
 export async function getApplication(key: string): Promise<ApplicationDetail> {
     const raw = record(await api<Raw>(`/service-apps/${encodeURIComponent(key)}`));
     const summary = normalizeApplication(raw);
+    const experienceReleaseId = record(raw.experience_access).release_id;
     const connections = array<Raw>(raw.connections ?? record(raw.draft).connections)
         .map(normalizeConnection);
     return {
         ...summary,
+        experience_access: raw.experience_access == null ? undefined : {
+            release_id: typeof experienceReleaseId === 'string' ? experienceReleaseId : null,
+        },
         skills: array<Raw>(raw.skills ?? record(raw.draft).skills).map(normalizeSkill),
         connections,
         rules: normalizeRules(raw.rules ?? record(raw.draft).rules),
@@ -599,10 +603,12 @@ export async function getApplicationReadiness(key: string) {
 export async function getApplicationExperience(
     key: string,
     version?: number | null,
+    releaseId?: string | null,
 ): Promise<ApplicationExperience> {
     const raw = record(await api<Raw>(
         `/service-apps/${encodeURIComponent(key)}/experience${queryString({
             version: version ?? undefined,
+            release_id: releaseId ?? undefined,
         })}`,
     ));
     return {

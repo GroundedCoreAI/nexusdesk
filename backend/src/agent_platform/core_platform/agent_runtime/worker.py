@@ -11,7 +11,11 @@ from agent_platform.core_platform.agent_execution.orchestration.execution_contex
     enforce_execution_rollout,
 )
 from agent_platform.core_platform.agent_runtime.notify import QUEUE_CHANNEL
-from agent_platform.core_platform.agent_runtime.schemas import RuntimeFault
+from agent_platform.core_platform.agent_runtime.schemas import (
+    RuntimeFault,
+    assistant_profile_fingerprint,
+    skill_query_fingerprint,
+)
 from agent_platform.core_platform.authorization.bindings import RunBinding, restore_binding
 from agent_platform.core_platform.platform_services.persistence.store import DomainError
 from agent_platform.core_platform.platform_services.tenant_isolation.context import (
@@ -212,7 +216,12 @@ class RuntimeWorker:
                 except DomainError as ledger_error:
                     raise RuntimeFault(ledger_error.code) from None
                 raise RuntimeFault(exc.code) from None
-            if row["config"]["fingerprint"] != self.fingerprint:
+            expected_fingerprint = self.fingerprint
+            if row["config"].get("assistant_profile"):
+                expected_fingerprint = assistant_profile_fingerprint(expected_fingerprint)
+            if "query_skill_version" in row["config"]:
+                expected_fingerprint = skill_query_fingerprint(expected_fingerprint)
+            if row["config"]["fingerprint"] != expected_fingerprint:
                 raise RuntimeFault("configuration_changed")
             enforce_execution_rollout(
                 row,
