@@ -1,7 +1,7 @@
 # Phase 4 — Governance: Acceptance plan
 
-> Status: Draft for requirements review. Implementation and verification have not started.
-> Revised: 2026-12-05. Independent review remediation draft; owner approval remains open.
+> Status: **Fully accepted by owner JackChow on 2026-12-08 (Asia/Shanghai)** — see [07 §7](07-acceptance-report.md#owner-acceptance-verdict--phase-4-fully-accepted-2026-12-08). Production activation remains a separate approval.
+> Revised: 2026-12-05; owner T0 approval and stage acceptance both recorded 2026-12-08.
 > Created: 2026-12-05 (Asia/Shanghai)
 > Basis: [Business goals](01-business-goals.md), [requirements](02-requirements.md) and [test plan](04-test-plan.md).
 
@@ -14,7 +14,7 @@ One acceptance owner may also execute verification. Reuse automated evidence, us
 | Gate | Pass criterion | Evidence |
 |---|---|---|
 | A1 / AC-1 | Inspect returned rows, explicit export schema and scoped query plan; denied and nonexistent objects are externally indistinguishable. | P4-IT-01 |
-| A2 / AC-2 | Confirm exact before/after counts and outcomes and that an old decision cannot be reused; pending owner atomicity approval. | P4-IT-02 |
+| A2 / AC-2 | Confirm exact before/after counts and outcomes and that an old decision cannot be reused. | P4-IT-02 |
 | A3 / AC-3 | Verify parity, cross-scope non-enumeration, and alert evidence per trigger. | P4-IT-03 |
 | A4 / AC-4 | Require runbook drill, approved record, successful expiry and revoke, immutable evidence and independently recorded review. | P4-IT-04 |
 

@@ -26,6 +26,10 @@ from agent_platform.applications.security_audit import (
 from agent_platform.business_capabilities.knowledge.bootstrap import embedded_knowledge_worker
 from agent_platform.business_capabilities.memory.bootstrap import embedded_memory_worker
 from agent_platform.core_platform.agent_runtime.schemas import BusyError, CapacityError
+from agent_platform.core_platform.authorization.emergency import (
+    EmergencyAdapters,
+    EmergencyGovernance,
+)
 from agent_platform.core_platform.platform_services.access_control.routes import (
     router as access_control_router,
 )
@@ -166,6 +170,7 @@ def create_app(
     *,
     business_registry: BusinessRegistry,
     title: str | None = None,
+    emergency_adapters: EmergencyAdapters | None = None,
 ) -> FastAPI:
     """Create an application using one shared Runtime and registered businesses."""
 
@@ -173,6 +178,10 @@ def create_app(
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
+        emergency_enforced = settings.authorization_emergency_mode == "enforce"
+        scope = settings.authorization_governance_scope
+        if emergency_enforced and (emergency_adapters is None or scope is None):
+            raise RuntimeError("EMERGENCY_GOVERNANCE_NOT_READY")
         async with runtime_services(
             settings,
             trusted_extension_binder=business_registry.bind_extensions,
@@ -180,6 +189,16 @@ def create_app(
             app.state.runtime = services
             app.state.business_registry = business_registry
             app.state.scope_catalog = services.scope
+            app.state.emergency_governance = (
+                EmergencyGovernance(
+                    services.repository.engine,
+                    emergency_adapters.verifier,
+                    emergency_adapters.boundaries,
+                    enrolled_scope=scope,
+                )
+                if emergency_enforced and emergency_adapters is not None
+                else None
+            )
             try:
                 await services.scope.ensure_registered(
                     settings.tenant_id,

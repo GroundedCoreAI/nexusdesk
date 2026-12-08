@@ -440,6 +440,12 @@ class DirectoryRepository:
         self, connection: AsyncConnection, scope: dict[str, str], reason: str, cursor: int | None
     ) -> SyncResult:
         revision = await self._revision(connection, scope)
+        # Phase 4 consumes exact source attribution through an optional schema
+        # trigger. A transaction-local value also works on pre-governance schemas.
+        await connection.execute(
+            text("SELECT set_config('nexusdesk.directory_audit_stream', :stream, true)"),
+            {"stream": scope["stream"]},
+        )
         await connection.execute(
             text("""
                 INSERT INTO directory_sync_audit (tenant_id, namespace, cursor, reason, revision)

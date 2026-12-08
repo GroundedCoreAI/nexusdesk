@@ -1,6 +1,6 @@
 """Persist scoped query grants and read their live, deterministic outcome."""
 
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Collection
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Literal
@@ -17,10 +17,16 @@ from agent_platform.core_platform.platform_services.identity.permissions import 
 from agent_platform.core_platform.platform_services.persistence.store import (
     DomainError,
     audit,
+    one,
     transaction,
 )
 from agent_platform.core_platform.platform_services.tenant_isolation.service import persisted_scope
 from agent_platform.extension_contracts import BusinessScope
+
+_ACTIVE_GRANT_KEY = """tenant_id=:tenant_id AND business_id=:business_id AND workspace_id=:workspace_id
+    AND subject_type=:subject_type AND subject_id=:subject_id AND resource_type=:resource_type
+    AND resource_id=:resource_id AND resource_version=:resource_version
+    AND action=:action AND effect=:effect AND status='ACTIVE'"""
 
 
 class GrantInput(BaseModel):
@@ -55,6 +61,11 @@ class GrantInput(BaseModel):
         return self
 
 
+def grant_effects_allow(effects: Collection[str]) -> bool:
+    """Apply the exact resource grant precedence used by runtime."""
+    return "ALLOW" in effects and "DENY" not in effects
+
+
 @dataclass(frozen=True, slots=True)
 class GrantDecision:
     role: str | None
@@ -63,6 +74,7 @@ class GrantDecision:
     allowed: bool
     scope: tuple[str, str, str, str] | None = None
     resource_enabled: bool = True
+    effects: tuple[str, ...] = ()
 
 
 class GrantRepository:
@@ -110,40 +122,13 @@ class GrantRepository:
             try:
                 await self._require_admin(connection, scope, actor)
                 for grant in grants:
-                    if grant.resource_type == "TOOL":
-                        resolve_query_resource(grant.resource_id, grant.resource_version)
-                    elif grant.resource_type in {"APPLICATION", "TAB"}:
-                        if self.resolve_access is None:
-                            raise DomainError("RESOURCE_UNAVAILABLE", 404)
-                        await self.resolve_access(
-                            connection,
-                            scope,
-                            grant.resource_type,
-                            grant.resource_id,
-                            grant.resource_version,
-                        )
-                    else:
-                        resolver = (
-                            self.resolve_skill
-                            if grant.resource_type == "SKILL"
-                            else self.resolve_metric
-                        )
-                        if resolver is None:
-                            raise DomainError("RESOURCE_UNAVAILABLE", 404)
-                        await resolver(connection, scope, grant.resource_id, grant.resource_version)
-                    if grant.subject_type == "ROLE":
-                        valid = grant.subject_id in ROLE_NAMES
-                    else:
-                        valid = bool(
-                            await self._role(connection, scope.tenant_id, grant.subject_id)
-                        )
-                    if not valid:
-                        raise DomainError("INVALID_GRANT_SUBJECT", 400)
+                    await self.validate_grant(connection, scope, grant)
             except DomainError as exc:
                 error = exc
             else:
                 for grant in grants:
-                    ids.append(await self._insert(connection, scope, actor.user_id, grant))
+                    identifier, _ = await self._insert(connection, scope, actor.user_id, grant)
+                    ids.append(identifier)
             for grant in grants:
                 await audit(
                     connection,
@@ -166,6 +151,33 @@ class GrantRepository:
             raise error
         return ids
 
+    async def validate_grant(
+        self, connection: AsyncConnection, scope: BusinessScope, grant: GrantInput
+    ) -> None:
+        if grant.resource_type == "TOOL":
+            resolve_query_resource(grant.resource_id, grant.resource_version)
+        elif grant.resource_type in {"APPLICATION", "TAB"}:
+            if self.resolve_access is None:
+                raise DomainError("RESOURCE_UNAVAILABLE", 404)
+            await self.resolve_access(
+                connection,
+                scope,
+                grant.resource_type,
+                grant.resource_id,
+                grant.resource_version,
+            )
+        else:
+            resolver = self.resolve_skill if grant.resource_type == "SKILL" else self.resolve_metric
+            if resolver is None:
+                raise DomainError("RESOURCE_UNAVAILABLE", 404)
+            await resolver(connection, scope, grant.resource_id, grant.resource_version)
+        if grant.subject_type == "ROLE":
+            valid = grant.subject_id in ROLE_NAMES
+        else:
+            valid = bool(await self._role(connection, scope.tenant_id, grant.subject_id))
+        if not valid:
+            raise DomainError("INVALID_GRANT_SUBJECT", 400)
+
     async def _require_admin(
         self, connection: AsyncConnection, scope: BusinessScope, actor: Principal | None
     ) -> None:
@@ -181,34 +193,86 @@ class GrantRepository:
             raise DomainError("ADMIN_REQUIRED", 403)
 
     @staticmethod
-    async def _insert(
-        connection: AsyncConnection, scope: BusinessScope, actor_id: str, grant: GrantInput
-    ) -> UUID:
-        params = {**scope.model_dump(), **grant.model_dump(), "actor": actor_id, "id": uuid4()}
+    async def lock_revision(connection: AsyncConnection, scope: BusinessScope) -> int:
+        params = {"tenant_id": scope.tenant_id}
         await connection.execute(
             text("""INSERT INTO tenant_authorization_revisions(tenant_id) VALUES (:tenant_id)
             ON CONFLICT DO NOTHING"""),
             params,
         )
-        revision = await connection.scalar(
+        return await connection.scalar(
             text("""SELECT revision FROM tenant_authorization_revisions
             WHERE tenant_id=:tenant_id FOR UPDATE"""),
             params,
         )
-        match = """tenant_id=:tenant_id AND business_id=:business_id AND workspace_id=:workspace_id
-            AND subject_type=:subject_type AND subject_id=:subject_id AND resource_type=:resource_type
-            AND resource_id=:resource_id AND resource_version=:resource_version
-            AND action=:action AND effect=:effect AND status='ACTIVE'"""
+
+    @staticmethod
+    async def advance_revision(connection: AsyncConnection, scope: BusinessScope) -> None:
         await connection.execute(
-            text(f"""UPDATE resource_grants SET status='EXPIRED', updated_by=:actor, updated_at=now(),
-            policy_version=:revision WHERE {match} AND expires_at<=now()"""),
-            {**params, "revision": revision + 1},
+            text("""UPDATE tenant_authorization_revisions SET revision=revision+1
+            WHERE tenant_id=:tenant_id"""),
+            {"tenant_id": scope.tenant_id},
         )
-        existing = await connection.scalar(
-            text(f"SELECT id FROM resource_grants WHERE {match}"), params
+
+    @staticmethod
+    async def _active_grant(connection: AsyncConnection, params: dict) -> dict | None:
+        return await one(
+            connection,
+            f"""SELECT id,effective_at,expires_at,reason FROM resource_grants
+                WHERE {_ACTIVE_GRANT_KEY} AND (expires_at IS NULL OR expires_at>now())""",
+            **params,
+        )
+
+    @staticmethod
+    def _check_batch_grant(existing: dict, grant: GrantInput) -> None:
+        if (
+            existing["effective_at"] != grant.effective_at
+            or existing["expires_at"] != grant.expires_at
+            or existing["reason"] != grant.reason
+        ):
+            raise DomainError("BATCH_GRANT_CONFLICT", 409)
+
+    async def validate_batch_create(
+        self, connection: AsyncConnection, scope: BusinessScope, grant: GrantInput
+    ) -> None:
+        await self.validate_grant(connection, scope, grant)
+        existing = await self._active_grant(
+            connection, {**scope.model_dump(), **grant.model_dump()}
         )
         if existing is not None:
-            return existing
+            self._check_batch_grant(existing, grant)
+
+    @staticmethod
+    async def _insert(
+        connection: AsyncConnection,
+        scope: BusinessScope,
+        actor_id: str,
+        grant: GrantInput,
+        *,
+        batch_version: int | None = None,
+    ) -> tuple[UUID, bool]:
+        revision = (
+            batch_version
+            if batch_version is not None
+            else await GrantRepository.lock_revision(connection, scope) + 1
+        )
+        params = {
+            **scope.model_dump(),
+            **grant.model_dump(),
+            "actor": actor_id,
+            "id": uuid4(),
+            "revision": revision,
+        }
+        await connection.execute(
+            text(f"""UPDATE resource_grants SET status='EXPIRED', updated_by=:actor, updated_at=now(),
+            policy_version=:revision WHERE {_ACTIVE_GRANT_KEY} AND expires_at<=now()"""),
+            params,
+        )
+        existing = await GrantRepository._active_grant(connection, params)
+        if existing is not None:
+            if batch_version is not None:
+                GrantRepository._check_batch_grant(existing, grant)
+            return existing["id"], False
         inserted = await connection.scalar(
             text("""INSERT INTO resource_grants(
                 id,tenant_id,business_id,workspace_id,subject_type,subject_id,resource_type,resource_id,
@@ -216,28 +280,25 @@ class GrantRepository:
             ) VALUES (:id,:tenant_id,:business_id,:workspace_id,:subject_type,:subject_id,:resource_type,
                 :resource_id,:resource_version,:action,:effect,:revision,:reason,:effective_at,:expires_at,:actor,:actor)
             RETURNING id"""),
-            {**params, "revision": revision + 1},
-        )
-        await connection.execute(
-            text("""UPDATE tenant_authorization_revisions SET revision=revision+1
-            WHERE tenant_id=:tenant_id"""),
             params,
         )
-        return inserted
+        if batch_version is None:
+            await GrantRepository.advance_revision(connection, scope)
+        return inserted, True
 
     async def evaluate(self, binding: RunBinding, key: str, version: str) -> GrantDecision:
         resolve_query_resource(key, version)
-        return await self._evaluate(binding, key, version, "TOOL", "INVOKE")
+        return await self.evaluate_exact(binding, key, version, "TOOL", "INVOKE")
 
     async def evaluate_skill(
         self, binding: RunBinding, key: str, version: str, connection: AsyncConnection
     ) -> GrantDecision:
-        return await self._evaluate(binding, key, version, "SKILL", "USE", connection)
+        return await self.evaluate_exact(binding, key, version, "SKILL", "USE", connection)
 
     async def evaluate_metric(
         self, identity: RunIdentity, key: str, version: str, connection: AsyncConnection
     ) -> GrantDecision:
-        return await self._evaluate(identity, key, version, "METRIC", "QUERY", connection)
+        return await self.evaluate_exact(identity, key, version, "METRIC", "QUERY", connection)
 
     async def evaluate_access(
         self,
@@ -247,9 +308,9 @@ class GrantRepository:
         version: str,
         connection: AsyncConnection,
     ) -> GrantDecision:
-        return await self._evaluate(identity, key, version, typ, "ACCESS", connection)
+        return await self.evaluate_exact(identity, key, version, typ, "ACCESS", connection)
 
-    async def _evaluate(
+    async def evaluate_exact(
         self,
         binding: RunIdentity,
         key: str,
@@ -302,7 +363,7 @@ class GrantRepository:
             rows[0]["role"],
             rows[0]["revision"],
             tuple(row["id"] for row in rows if row["id"] is not None),
-            "ALLOW" in effects and "DENY" not in effects,
+            grant_effects_allow(effects),
             (
                 str(rows[0]["principal"]),
                 rows[0]["tenant_id"],
@@ -310,6 +371,7 @@ class GrantRepository:
                 rows[0]["workspace_id"] or binding.workspace_id,
             ),
             rows[0]["resource_enabled"],
+            tuple(sorted(effect for effect in effects if effect is not None)),
         )
 
     async def revoke(self, scope: BusinessScope, actor: Principal | None, grant_id: UUID) -> None:

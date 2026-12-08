@@ -283,6 +283,32 @@ class AclRepository:
         )
         return binding_id, existing is None
 
+    @staticmethod
+    async def revoke_binding(
+        connection: AsyncConnection,
+        scope: BusinessScope,
+        actor_id: UUID,
+        binding_id: UUID,
+    ) -> bool:
+        params = {**scope.model_dump(), "id": binding_id, "actor_id": actor_id}
+        row = await one(
+            connection,
+            f"SELECT status FROM knowledge_acl_bindings WHERE {SCOPE} AND id=:id",
+            **params,
+        )
+        if row is None:
+            raise DomainError("ACL_BINDING_UNAVAILABLE", 404)
+        if row["status"] != "ACTIVE":
+            return False
+        await execute(
+            connection,
+            f"""UPDATE knowledge_acl_bindings SET status='REVOKED',
+                updated_by=:actor_id,updated_at=now(),revoked_at=now()
+                WHERE {SCOPE} AND id=:id""",
+            **params,
+        )
+        return True
+
     async def revoke(self, actor: Principal, binding_id: UUID) -> None:
         scope = self._scope(actor)
         error, revision = None, None
@@ -291,22 +317,7 @@ class AclRepository:
                 actor_id = await self._require_admin(connection, scope, actor)
                 async with connection.begin_nested():
                     revision = await self._lock_revision(connection, scope)
-                    params = {**scope.model_dump(), "id": binding_id, "actor_id": actor_id}
-                    row = await one(
-                        connection,
-                        f"SELECT status FROM knowledge_acl_bindings WHERE {SCOPE} AND id=:id",
-                        **params,
-                    )
-                    if row is None:
-                        raise DomainError("ACL_BINDING_UNAVAILABLE", 404)
-                    if row["status"] == "ACTIVE":
-                        await execute(
-                            connection,
-                            f"""UPDATE knowledge_acl_bindings SET status='REVOKED',
-                                updated_by=:actor_id,updated_at=now(),revoked_at=now()
-                                WHERE {SCOPE} AND id=:id""",
-                            **params,
-                        )
+                    if await self.revoke_binding(connection, scope, actor_id, binding_id):
                         revision = await self._advance(connection, scope)
             except DomainError as exc:
                 error = exc

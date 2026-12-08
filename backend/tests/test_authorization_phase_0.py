@@ -396,8 +396,26 @@ async def test_query_policy_and_prehandler_ledger(migration_database):
             "correlation_id",
             "mode",
             "grant_evaluation",
+            "schema_version",
+            "principal_type",
+            "assistant_id",
+            "assistant_version",
+            "conversation_id",
+            "run_id",
+            "resource_type",
+            "resource_version",
+            "resource_key",
+            "matched_acl_ids",
+            "live_revision",
+            "baseline_revision",
+            "config_version",
+            "cache_hit",
+            "timestamp",
+            "latency_ms",
         }
         assert decisions[0]["resource"] == "tool:customer.ticket.lookup"
+        assert decisions[0]["resource_type"] == "TOOL"
+        assert decisions[0]["resource_version"] == "v1"
         assert decisions[0]["matched_grant_ids"] == []
         assert decisions[-1]["grant_evaluation"] == "unavailable"
         assert str(ticket_id) not in repr(decisions)
