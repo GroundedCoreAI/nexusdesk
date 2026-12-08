@@ -117,3 +117,7 @@ uv run --locked pytest -q --tb=short \
 111 passed, 23 warnings in 90.97s (0:01:30)
 2 passed (4.3s)
 ```
+
+## Appendix B — PR CI follow-up
+
+The first [PR CI unit job](https://github.com/GroundedCoreAI/nexusdesk/actions/runs/48094504475/job/147576930929) found that the monitoring scan required Phase 4 settings even when its caller supplied no governance configuration. The follow-up treats absent governance settings as Off, so the existing scan still closes its record after a collector error. The monitoring collector suite reproduced the failure and passed all five tests after the fix. Ruff and the architecture gate passed. The candidate fingerprint above continues to identify the owner-accepted development snapshot.

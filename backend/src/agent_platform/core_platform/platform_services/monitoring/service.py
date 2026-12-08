@@ -172,11 +172,11 @@ class MonitoringService:
         if outcomes:
             await self._persist(outcomes)
             await self._transitions(outcomes, tenant)
-        scope = self.settings.authorization_governance_scope
+        scope = getattr(self.settings, "authorization_governance_scope", None)
         if (
-            self.settings.authorization_simulation_mode == "enforce"
-            and scope is not None
+            scope is not None
             and scope.tenant_id == tenant
+            and getattr(self.settings, "authorization_simulation_mode", "off") == "enforce"
         ):
             try:
                 await GovernanceAlerts(self.engine).collect(
