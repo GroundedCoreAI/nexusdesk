@@ -105,7 +105,7 @@
 .ticket-drawer .ant-descriptions {border-radius:8px;background:#f8f9fc}
 .console-layout .gateway-workspace>.panel {padding:0;border:0;background:transparent}
 .console-layout .module-observability .ant-table-wrapper {margin-bottom:20px}
-.console-layout .module-observability .gateway-group-title {margin:24px 0 10px;color:var(--sk-ink);font-size:14px;font-weight:600}
+.console-layout .module-observability .gateway-group-title {margin:24px 0 10px;color:var(--sk-ink);font-size:var(--nexus-section);font-weight:600}
 .console-layout .module-observability .gateway-group-title:first-of-type {margin-top:8px}
 .console-layout .module-observability .ant-table-pagination.ant-pagination {margin:16px 0 0;justify-content:flex-end}
 .console-layout .module-observability .ant-pagination-total-text {margin-right:auto;color:var(--sk-muted);font-size:12px}

@@ -73,7 +73,7 @@
 .ep-hero-title {
   margin: 8px 0 0;
   color: var(--sk-ink);
-  font-size: clamp(22px, 2vw, 30px);
+  font-size: var(--nexus-page);
   font-weight: 700;
   letter-spacing: -.6px;
   line-height: 1.3;
@@ -149,7 +149,7 @@
 .ep-metric.tone-orange .ep-metric-icon { background: var(--sk-accent-orange-bg); color: var(--sk-accent-orange); }
 .ep-metric.tone-red .ep-metric-icon { background: var(--sk-danger-bg); color: var(--sk-danger); }
 .ep-metric-copy { min-width: 0; flex: 1; }
-.ep-metric-label { display: block; margin: 0; color: var(--sk-muted); font-size: var(--sk-fs-sm); line-height: 16px; }
+.ep-metric-label { display: block; margin: 0; color: var(--sk-muted); font-size: var(--nexus-meta); line-height: 16px; }
 .ep-metric-value {
   display: block;
   margin-top: 3px;
@@ -160,7 +160,7 @@
   line-height: 25px;
 }
 .ep-metric.tone-red .ep-metric-value { color: var(--sk-danger); }
-.ep-metric-delta { display: block; margin-top: 1px; color: var(--sk-trend); font-size: var(--sk-fs-xs); font-style: normal; font-weight: 500; line-height: 15px; }
+.ep-metric-delta { display: block; margin-top: 1px; color: var(--sk-trend); font-size: var(--nexus-meta); font-style: normal; font-weight: 500; line-height: 15px; }
 .ep-metric-meta { color: var(--sk-faint); }
 .ep-metric-arrow { position: absolute; top: 14px; right: 14px; color: var(--sk-faint); font-size: var(--sk-fs-xs); }
 .ep-spark { position: absolute; right: 12px; bottom: 9px; width: 72px; height: 26px; }
@@ -191,7 +191,7 @@
 .ep-panel-title {
   margin: 0;
   color: var(--sk-ink);
-  font-size: var(--sk-fs-title);
+  font-size: var(--nexus-section);
   font-weight: 600;
   line-height: 21px;
 }
@@ -359,7 +359,7 @@
 .dot-orange { background: var(--sk-accent-orange); }
 .dot-red { background: var(--sk-danger); }
 .ep-trend { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--sk-line); }
-.ep-trend-label { display: block; margin: 0 0 5px; color: var(--sk-muted); font-size: var(--sk-fs-xs); }
+.ep-trend-label { display: block; margin: 0 0 5px; color: var(--sk-muted); font-size: var(--nexus-meta); }
 .ep-trend-bars { display: flex; align-items: flex-end; gap: 4px; height: 42px; }
 .ep-trend-bars i {
   flex: 1;
@@ -454,7 +454,7 @@
 }
 .ep-todo-tag.tone-blue { background: var(--sk-blue-tint); color: var(--sk-blue-ink); }
 .ep-todo-tag.tone-purple { background: var(--sk-accent-purple-bg); color: var(--sk-accent-purple); }
-.ep-todo-list time { flex: none; color: var(--sk-faint); font-size: var(--sk-fs-xs); white-space: nowrap; }
+.ep-todo-list time { flex: none; color: var(--sk-faint); font-size: var(--nexus-meta); white-space: nowrap; }
 
 /* 10. Health */
 .ep-health {
@@ -474,7 +474,7 @@
   color: var(--sk-success);
   font-size: 28px;
 }
-.ep-health-name { display: block; color: var(--sk-ink); font-size: var(--sk-fs-title); font-weight: 600; line-height: 21px; white-space: nowrap; }
+.ep-health-name { display: block; color: var(--sk-ink); font-size: var(--nexus-card); font-weight: 600; line-height: 21px; white-space: nowrap; }
 .ep-health-desc { display: block; margin-top: 3px; color: var(--sk-muted); font-size: var(--sk-fs-sm); white-space: nowrap; }
 .ep-health-stats {
   display: flex;
@@ -544,7 +544,7 @@
   border-radius: var(--sk-r-pill);
   background: var(--sk-input);
 }
-.ep-assistant-form .ant-input { font-size: var(--sk-fs-label); }
+.ep-assistant-form .ant-input { font-size: var(--nexus-body); }
 .ep-assistant-form .ant-btn { width: 32px; min-width: 32px; height: 32px; background: var(--sk-blue); font-size: var(--sk-fs-body); }
 
 /* 12. Coming-soon placeholder */
@@ -587,7 +587,6 @@
     --ep-health-min-height: 200px;
     --ep-shortcut-icon-size: 36px;
   }
-  .ep-hero-title { font-size: clamp(21px, 1.8vw, 27px); }
   .ep-metric-value { font-size: 22px; line-height: 23px; }
   .ep-agents-body { gap: 10px; }
   .ep-ring { width: 88px; height: 88px; }
@@ -614,10 +613,9 @@
     --ep-health-min-height: 180px;
     --ep-shortcut-icon-size: 32px;
   }
-  .ep-hero-title { font-size: 22px; }
   .ep-hero-sub { margin-top: 3px; }
   .ep-hero-more { right: 16px; bottom: 12px; height: 26px; }
-  .ep-metric-label { font-size: var(--sk-fs-xs); line-height: 14px; }
+  .ep-metric-label { font-size: var(--nexus-meta); line-height: 14px; }
   .ep-metric-value { margin-top: 1px; font-size: 20px; line-height: 21px; }
   .ep-metric-delta { line-height: 13px; }
   .ep-spark { right: 8px; bottom: 6px; width: 58px; height: 20px; }

@@ -7,7 +7,7 @@
 }
 
 .agent-stats-toolbar h2 {
-  font-size: 20px;
+  font-size: var(--nexus-section);
   font-weight: 700;
   color: #22382f;
   margin: 0 0 4px;
@@ -16,7 +16,7 @@
 .agent-stats-toolbar p {
   margin: 0;
   color: #7b8b81;
-  font-size: 13px;
+  font-size: var(--nexus-label);
 }
 
 .agent-stats-all {
@@ -47,13 +47,13 @@
 }
 
 .agent-stats-all strong {
-  font-size: 15px;
+  font-size: var(--nexus-card);
 }
 
 .agent-stats-all small {
   margin: 0;
   color: #8a928d;
-  font-size: 12px;
+  font-size: var(--nexus-meta);
 }
 
 .agent-stats-count {
@@ -133,7 +133,7 @@
 
 .agent-stats-main strong {
   display: block;
-  font-size: 15px;
+  font-size: var(--nexus-card);
   color: #22372e;
   overflow-wrap: anywhere;
 }
@@ -141,7 +141,7 @@
 .agent-stats-main small {
   display: block;
   color: #8a928d;
-  font-size: 12px;
+  font-size: var(--nexus-meta);
   margin-top: 3px;
   line-height: 1.5;
   overflow: hidden;
@@ -250,7 +250,7 @@
 
 .c-panel-head h2 {
   margin: 0;
-  font-size: 15px;
+  font-size: var(--nexus-section);
   font-weight: 650;
   color: #263b37;
 }
@@ -300,7 +300,7 @@
   border-radius: 14px;
   color: #61746a;
   padding: 5px 10px;
-  font-size: 12px;
+  font-size: var(--nexus-label);
   transition: all .15s;
 }
 
@@ -362,7 +362,7 @@
 }
 
 .c-conv-title {
-  font-size: 13px;
+  font-size: var(--nexus-label);
   font-weight: 650;
   color: #31463c;
   overflow-wrap: anywhere;
@@ -370,7 +370,7 @@
 }
 
 .c-conv-time {
-  font-size: 10px;
+  font-size: var(--nexus-meta);
   color: #a0aaa2;
   white-space: nowrap;
   flex: 0 0 auto;
@@ -386,7 +386,7 @@
 
 .c-conv-agent {
   color: #6b7c70;
-  font-size: 11px;
+  font-size: var(--nexus-meta);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -395,7 +395,7 @@
 .c-conv-preview {
   display: block;
   color: #7c8b81;
-  font-size: 11px;
+  font-size: var(--nexus-meta);
   margin-top: 7px;
   max-width: 100%;
   overflow: hidden;
@@ -470,7 +470,7 @@
 
 .c-chat-title-row h3 {
   margin: 0;
-  font-size: 15px;
+  font-size: var(--nexus-card);
   font-weight: 700;
   color: #24382f;
   overflow-wrap: anywhere;
@@ -484,7 +484,7 @@
 }
 
 .c-chat-actions .ant-btn {
-  font-size: 12px;
+  font-size: var(--nexus-label);
 }
 
 .c-chat-meta {
@@ -493,7 +493,7 @@
   gap: 10px;
   flex-wrap: wrap;
   color: #859187;
-  font-size: 12px;
+  font-size: var(--nexus-meta);
 }
 
 .c-chat-meta code {
@@ -513,7 +513,7 @@
   background: #f6f9f5;
   border-bottom: 1px solid #e8eee4;
   color: #53685b;
-  font-size: 12px;
+  font-size: var(--nexus-meta);
 }
 
 .c-run-status .mono {
@@ -557,13 +557,13 @@
   display: flex;
   align-items: center;
   gap: 6px;
-  font-size: 10px;
+  font-size: var(--nexus-meta);
   color: #98a39b;
   margin: 0 7px 5px;
 }
 
 .c-message-meta .ant-btn {
-  font-size: 11px;
+  font-size: var(--nexus-meta);
   padding: 0;
   height: auto;
   min-width: 0;
@@ -574,7 +574,7 @@
   border-radius: 14px 14px 14px 4px;
   background: #f0f4ee;
   color: #2f4037;
-  font-size: 13px;
+  font-size: var(--nexus-body);
   line-height: 1.8;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -592,7 +592,7 @@
 
 .c-message.is-system .c-message-content {
   background: transparent;
-  font-size: 11px;
+  font-size: var(--nexus-meta);
   color: #89948c;
   padding: 3px 6px;
 }
@@ -643,14 +643,14 @@
 
 .c-proposal h4 {
   margin: 0;
-  font-size: 13px;
+  font-size: var(--nexus-label);
   font-weight: 700;
   color: #766017;
 }
 
 .c-proposal p {
   margin: 0;
-  font-size: 12px;
+  font-size: var(--nexus-label);
   color: #7b7758;
   line-height: 1.7;
 }
@@ -682,7 +682,7 @@
   border-color: #e0e7de;
   border-radius: 12px;
   line-height: 1.7;
-  font-size: 13px;
+  font-size: var(--nexus-body);
   padding: 11px 13px;
 }
 
@@ -692,12 +692,12 @@
   justify-content: space-between;
   gap: 12px;
   flex-wrap: wrap;
-  font-size: 11px;
+  font-size: var(--nexus-meta);
   color: #9aa49b;
 }
 
 .c-composer-tools .ant-checkbox-wrapper {
-  font-size: 12px;
+  font-size: var(--nexus-meta);
   color: #5f7267;
 }
 
@@ -705,7 +705,7 @@
   padding: 80px 20px;
   text-align: center;
   color: #89958d;
-  font-size: 13px;
+  font-size: var(--nexus-label);
 }
 
 .c-composer-empty h3 {

@@ -32,7 +32,7 @@
 .ov-hero h1 {
   margin: 0;
   color: var(--sk-ink);
-  font-size: var(--sk-fs-display);
+  font-size: var(--nexus-page);
   font-weight: 700;
   letter-spacing: -.7px;
   line-height: 1.25;
@@ -40,7 +40,7 @@
 .ov-hero p {
   margin: 10px 0 0;
   color: var(--sk-ink-2);
-  font-size: var(--sk-fs-lead);
+  font-size: var(--nexus-body);
   line-height: 1.6;
 }
 .ov-hero-pill {
@@ -221,7 +221,7 @@
   letter-spacing: -.4px;
   line-height: 26px;
 }
-.ov-metric em { display: block; font-size: var(--sk-fs-xs); font-style: normal; font-weight: 500; line-height: 16px; }
+.ov-metric em { display: block; font-size: var(--nexus-meta); font-style: normal; font-weight: 500; line-height: 16px; }
 .ov-metric em.is-up, .ov-metric em.is-down { color: var(--sk-trend); }
 .ov-metric em.is-down { color: var(--sk-trend); }
 
@@ -431,7 +431,7 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.ov-todo-item time { color: var(--sk-faint); font-size: var(--sk-fs-xs); white-space: nowrap; }
+.ov-todo-item time { color: var(--sk-faint); font-size: var(--nexus-meta); white-space: nowrap; }
 
 /* 11. Assistant */
 .ov-assistant {
@@ -510,7 +510,7 @@
   padding: 8px 10px;
   border-top: 1px solid var(--sk-line);
 }
-.ov-assistant-form .ant-input { font-size: var(--sk-fs-label); }
+.ov-assistant-form .ant-input { font-size: var(--nexus-body); }
 .ov-assistant-form .ant-btn { width: 28px; min-width: 28px; height: 28px; background: var(--sk-blue); font-size: var(--sk-fs-xs); }
 
 /* 12. Responsive */
@@ -532,8 +532,6 @@
 }
 @media (max-width: 760px) {
   .ov-hero { min-height: 160px; padding: 20px; }
-  .ov-hero h1 { font-size: var(--sk-fs-display-sm); }
-  .ov-hero p { font-size: var(--sk-fs-sm); }
   .ov-hero-art { width: 38%; opacity: .45; }
   .ov-scenes { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .ov-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); row-gap: 14px; }
