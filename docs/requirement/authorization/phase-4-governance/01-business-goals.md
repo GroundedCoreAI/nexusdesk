@@ -1,7 +1,7 @@
 # Phase 4 — Governance: Business goals
 
-> Status: Draft for requirements review. Implementation and verification have not started.
-> Revised: 2026-12-05. Independent review remediation draft; owner approval remains open.
+> Status: **Fully accepted by owner JackChow on 2026-12-08 (Asia/Shanghai)** — see [07 §7](07-acceptance-report.md#owner-acceptance-verdict--phase-4-fully-accepted-2026-12-08). Production activation remains a separate approval.
+> Revised: 2026-12-05; owner T0 approval and stage acceptance both recorded 2026-12-08.
 > Created: 2026-12-05 (Asia/Shanghai)
 > Basis: [Authorization architecture](../../../architecture/authorization/authorization-architecture.md), [delivery plan](../future-planning-backlog.md), and integration `c2adbd3`.
 

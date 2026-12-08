@@ -107,6 +107,10 @@ The requester approved administrator or delegated sub-administrator handling of 
 
 **Open items carried into development (not waived):** the still-"Proposed" atomic bulk semantics and the `05` A2 "pending owner atomicity approval" wording; operator roles, the legal retention/export owner and periods, and the delete-versus-access-expiry rule; emergency approval/authentication/expiry rules and event-coalescing thresholds; the unapproved shared decision profile; and RV3-01…RV3-04. These retain their recorded draft / proposed / unallocated / open status labels. They are development-phase work items to be resolved before their respective implementation, test or activation gates; this sign-off does not waive them, does not approve production input values, and does not reclassify them as evidenced-closed.
 
+> Owner acceptance (2026-12-08): **Phase 4 fully accepted by JackChow** — see [07 §7](07-acceptance-report.md#owner-acceptance-verdict--phase-4-fully-accepted-2026-12-08) and [11 §4](11-code-review-findings.md#4-owner-verdict-2026-12-08). This cross-reference does not alter the historical requirements-review record above.
+
+**T0 update (2026-12-08).** The [approved T0 policies](03-technical-design.md#approved-t0-policies-2026-12-08) resolved P4-D1–D5 for development and synthetic acceptance. Production activation follows the separate release conditions in [07](07-acceptance-report.md).
+
 **Scope and limits (recorded to prevent misinterpretation):**
 
 - This signature closes the requirements-review / implementation-freeze gate and **authorizes development to start**: it satisfies the T0 gate in `08` and the "signed 09 verdict" condition in [§6 of the delivery plan](../future-planning-backlog.md).

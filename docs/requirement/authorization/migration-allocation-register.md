@@ -1,9 +1,9 @@
 # Authorization migration allocation register
 
-> Status: Knowledge ACL merged. Directory projection and Knowledge subject expansion reserved on their development branch.
-> Updated: 2026-12-05 (Asia/Shanghai); development-head state re-verified 2026-12-06 (Asia/Shanghai).
+> Status: Phase 4 explorer and governance revisions are reserved in the local development branch.
+> Updated: 2026-12-08 (Asia/Shanghai).
 > Proposed allocation owner: JackChow, to confirm.
-> Last verified integration: `fcc0d05` (2026-12-06), with single head `0085_knowledge_acl`. The development branch was cut at `ebf0d12`.
+> Last verified integration: `6f95a254` (2026-12-08), with single head `0090_application_tab_grants`. The Phase 4 local head is `0095_governance_review`.
 
 | Work key | Change | Dependency | Revision / down_revision |
 |---|---|---|---|
@@ -11,7 +11,11 @@
 | M-ORG-IDENTITY | Directory projection and sync | Trusted synthetic-source development | `0086_directory_projection` / `0085_knowledge_acl` |
 | M-ORG-ACL-SUBJECTS | Knowledge subject expansion | M-KNOWLEDGE-ACL and verified synthetic identity sync | `0087_knowledge_org_subjects` / `0086_directory_projection` |
 | M-RESOURCE-TYPES | Exact type/action and uniqueness per approved slice | Slice readiness; allocate one row per migration | Reserved: `0088` Skill, `0089` Metric, `0090` Application and Tab |
-| M-DECISION-INDEX | Scoped decision query schema/index | Governance design freeze | Unallocated |
+| M-DECISION-INDEX | Scoped decision query schema/index | Governance T0 policies approved | `0091_governance_explorer` / `0090_application_tab_grants` |
+| M-GOVERNANCE-BATCH | Atomic preview and commit records | M-DECISION-INDEX | `0092_governance_batch` / `0091_governance_explorer` |
+| M-GOVERNANCE-SIMULATION | Immutable observations and alerts | M-GOVERNANCE-BATCH | `0093_governance_simulation` / `0092_governance_batch` |
+| M-GOVERNANCE-EMERGENCY | Emergency request and event record | M-GOVERNANCE-SIMULATION | `0094_governance_emergency` / `0093_governance_simulation` |
+| M-GOVERNANCE-REVIEW | Rolling quota and single-use guard | M-GOVERNANCE-EMERGENCY | `0095_governance_review` / `0094_governance_emergency` |
 
 The allocation owner refreshes integration and verifies `alembic heads` before
 reserving an ID. Record one unique revision, parent, implementing branch and
@@ -45,3 +49,24 @@ activation.
 - M-RESOURCE-TYPES / Metric. Reserved `0089_sealed_metric_grants` on the same branch with parent `0088_skill_use_grants`. It adds `METRIC/QUERY` and an immutable synthetic snapshot table.
 
 - M-RESOURCE-TYPES / Application and Tab. Reserved `0090_application_tab_grants` on the same branch with parent `0089_sealed_metric_grants` for the exact `APPLICATION/ACCESS` and `TAB/ACCESS` pairs.
+
+- M-DECISION-INDEX. Reserved 2026-12-08 on `feat/authorization-phase-4-governance`
+  against integration `6f95a2540096ac3079e55a5ff0bc82d08b0e343e` after
+  confirming its single Alembic parent `0090_application_tab_grants`.
+
+- M-GOVERNANCE-BATCH. Reserved `0092_governance_batch` on
+  `feat/authorization-phase-4-governance` on 2026-12-08 against its local
+  governance parent `0091_governance_explorer` for preview and idempotency state.
+
+- M-GOVERNANCE-SIMULATION. Reserved `0093_governance_simulation` on
+  `feat/authorization-phase-4-governance` on 2026-12-08 against
+  `0092_governance_batch` for immutable revision inputs and alerts.
+
+- M-GOVERNANCE-EMERGENCY. Reserved `0094_governance_emergency` on
+  `feat/authorization-phase-4-governance` on 2026-12-08 against
+  `0093_governance_simulation` for the append-only emergency ledger.
+
+- M-GOVERNANCE-REVIEW. Reserved `0095_governance_review` on
+  `feat/authorization-phase-4-governance` against `0094_governance_emergency`
+  on 2026-12-08 (Asia/Shanghai). This incremental revision preserves upgrades
+  from a database already migrated for the previous Phase 4 candidate.

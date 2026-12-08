@@ -38,21 +38,21 @@ async def _context(
         if exc.status_code not in (401, 403):
             raise
         actor = None
-    runtime = request.app.state.runtime
     scope = persisted_scope(request.app.state.settings.tenant_id, request.state.business_scope)
-    engine = runtime.repository.engine
-    skill = SkillQueryAuthorization(engine, request.app.state.settings)
-    metric = GovernedRunCount(engine, request.app.state.settings)
-    tab = PublishedExperienceAuthorization(engine, request.app.state.settings)
-    return (
-        scope,
-        actor,
-        GrantRepository(
-            engine,
-            resolve_skill=skill.resolve_grant,
-            resolve_metric=metric.resolve_grant,
-            resolve_access=tab.resolve_grant,
-        ),
+    return scope, actor, grant_repository(request)
+
+
+def grant_repository(request: Request) -> GrantRepository:
+    engine = request.app.state.runtime.repository.engine
+    settings = request.app.state.settings
+    skill = SkillQueryAuthorization(engine, settings)
+    metric = GovernedRunCount(engine, settings)
+    tab = PublishedExperienceAuthorization(engine, settings)
+    return GrantRepository(
+        engine,
+        resolve_skill=skill.resolve_grant,
+        resolve_metric=metric.resolve_grant,
+        resolve_access=tab.resolve_grant,
     )
 
 

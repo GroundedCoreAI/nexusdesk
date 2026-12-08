@@ -29,6 +29,11 @@ class Settings(BaseSettings):
     environment: str = "development"
     authorization_mode: Literal["off", "shadow", "enforce"] = "off"
     authorization_readiness_id: UUID | None = None
+    authorization_governance_scope: BusinessScope | None = None
+    authorization_explorer_mode: Literal["off", "shadow", "enforce"] = "off"
+    authorization_bulk_mode: Literal["off", "shadow", "enforce"] = "off"
+    authorization_simulation_mode: Literal["off", "shadow", "enforce"] = "off"
+    authorization_emergency_mode: Literal["off", "shadow", "enforce"] = "off"
     authorization_context_ttl_seconds: int | None = Field(default=None, gt=0)
     assistant_profile_mode: Literal["off", "shadow", "enforce"] = "off"
     assistant_profile_scope: BusinessScope | None = None
@@ -656,6 +661,24 @@ class Settings(BaseSettings):
         if isinstance(value, str) and not value.strip():
             return None
         return value
+
+    @model_validator(mode="after")
+    def validate_governance_scope(self) -> "Settings":
+        modes = (
+            self.authorization_explorer_mode,
+            self.authorization_bulk_mode,
+            self.authorization_simulation_mode,
+            self.authorization_emergency_mode,
+        )
+        scope = self.authorization_governance_scope
+        if any(mode != "off" for mode in modes) and (
+            scope is None
+            or scope.tenant_id != self.tenant_id
+            or scope.business_id is None
+            or scope.workspace_id is None
+        ):
+            raise ValueError("Governance requires an exact local tenant/business/workspace scope")
+        return self
 
     @model_validator(mode="after")
     def validate_authorization_mode(self):

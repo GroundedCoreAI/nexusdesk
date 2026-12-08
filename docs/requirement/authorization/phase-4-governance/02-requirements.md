@@ -1,7 +1,7 @@
 # Phase 4 — Governance: Requirements
 
-> Status: Draft for requirements review. Implementation and verification have not started.
-> Revised: 2026-12-05. Independent review remediation draft; owner approval remains open.
+> Status: **Fully accepted by owner JackChow on 2026-12-08 (Asia/Shanghai)** — see [07 §7](07-acceptance-report.md#owner-acceptance-verdict--phase-4-fully-accepted-2026-12-08). Production activation remains a separate approval.
+> Revised: 2026-12-05; owner T0 approval and stage acceptance both recorded 2026-12-08.
 > Created: 2026-12-05 (Asia/Shanghai)
 > Basis: [Business goals](01-business-goals.md) and [Authorization architecture](../../../architecture/authorization/authorization-architecture.md), [delivery plan](../future-planning-backlog.md), and integration `c2adbd3`.
 
@@ -23,7 +23,7 @@
 |---|---|
 | Trigger | Preview or commit bounded batch |
 | Trusted inputs | actor, canonical batch digest, resource/scope, current tenant revision, expiring preview ID and idempotency key |
-| Output and state | Proposed all-or-nothing batch. Under revision lock validate preview, mutate grants and revision atomically; invalidate decision cache. On failure preserve pre-batch state and record failed management outcome separately. |
+| Output and state | All-or-nothing batch within one owning store. Under revision lock validate preview, mutate grants and revision atomically; invalidate decision cache. On failure preserve pre-batch state and record failed management outcome separately. |
 | Denial and audit | BATCH_PREVIEW_STALE; BATCH_COMMIT_FAILED; no partial grant change |
 | Trace | US-2, G2, AC-2 |
 
@@ -67,7 +67,7 @@ Use the architectural baseline in §§6.3, 10.3 and 12.1–12.3. The [shared dec
 | ID | Outcome | Trace |
 |---|---|---|
 | AC-1 | AUDIT-PAGE: tied timestamps page without duplicates; a foreign correlation ID is indistinguishable from missing, and export contains only allowlisted metadata. | G1, US-1, FR-1 |
-| AC-2 | BULK-FAULT: after preview of two grants, failure on item two leaves zero new rows, unchanged revision and one failed audit event under the proposed atomic policy. | G2, US-2, FR-2 |
+| AC-2 | BULK-FAULT: after preview of two grants, failure on item two leaves zero new rows, unchanged revision and one failed audit event under the approved atomic policy. | G2, US-2, FR-2 |
 | AC-3 | SIM-ALERT: compare two revisions, observe zero handler calls and one coalesced alert for each of the five injected triggers; a foreign probe returns unavailable. | G3, US-3, FR-3 |
 | AC-4 | EMERGENCY-EXPIRY: distinct strong-auth approver yields one use alert and append-only evidence; same-person approval, expiry and revocation all deny subsequent use. | G4, US-4, FR-4 |
 

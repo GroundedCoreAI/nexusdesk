@@ -1,6 +1,7 @@
 """Store a minimal decision before returning data or invoking a protected handler."""
 
 import json
+from datetime import UTC, datetime
 from uuid import UUID
 
 from asyncpg import PostgresError
@@ -12,6 +13,30 @@ from agent_platform.core_platform.platform_services.persistence.store import (
     DomainError,
     transaction,
 )
+
+
+def complete_decision_payload(payload: dict) -> dict:
+    """Supply explicit nullable evidence without inventing historical values."""
+    defaults = {
+        "schema_version": 1,
+        "principal_type": "USER" if payload.get("principal_id") else None,
+        "assistant_id": None,
+        "assistant_version": None,
+        "conversation_id": None,
+        "run_id": None,
+        "resource_type": None,
+        "resource_version": None,
+        "resource_key": payload.get("resource"),
+        "matched_grant_ids": [],
+        "matched_acl_ids": [],
+        "live_revision": payload.get("authorization_revision"),
+        "baseline_revision": payload.get("baseline_authorization_revision"),
+        "config_version": None,
+        "cache_hit": False,
+        "timestamp": datetime.now(UTC).isoformat(),
+        "latency_ms": None,
+    }
+    return defaults | payload
 
 
 class DecisionLedger:
@@ -64,7 +89,7 @@ class DecisionLedger:
                     {
                         "correlation_id": correlation_id,
                         "tenant_id": tenant_id,
-                        "decision": json.dumps(payload),
+                        "decision": json.dumps(complete_decision_payload(payload)),
                     },
                 )
         except (SQLAlchemyError, PostgresError, OSError, TimeoutError):

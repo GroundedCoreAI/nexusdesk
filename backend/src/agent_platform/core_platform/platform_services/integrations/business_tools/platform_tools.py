@@ -328,7 +328,11 @@ class PlatformTools:
                 reason_code=reason,
                 policy_version=policy_version,
                 allowed=reason == "AUTHORIZED",
-                grant_comparison=comparison,
+                grant_comparison={
+                    **(comparison or {}),
+                    "resource_type": "TOOL" if resource is not None else None,
+                    "resource_version": resource.version if resource is not None else None,
+                },
             )
             if reason != "AUTHORIZED":
                 return {"ok": False, "error": reason}
