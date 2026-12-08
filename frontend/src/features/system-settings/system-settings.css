@@ -2,7 +2,7 @@
 .ss-title { display:flex; align-items:center; gap:16px; padding:4px 10px 22px; }
 .ss-title h1 { margin:2px 0 4px; font-size:var(--nexus-page); }
 .ss-title p,.ss-card-heading p,.ss-binding p { margin:0; color:var(--sk-muted); }
-.ss-crumb { color:var(--sk-muted); font-size:12px; }
+.ss-crumb { color:var(--sk-muted); font-size:var(--nexus-meta); }
 .ss-crumb span { margin-inline:4px; }
 .ss-icon { display:grid; place-items:center; flex:none; width:42px; height:42px; border-radius:12px; color:var(--sk-blue); background:linear-gradient(145deg,#f0f4ff,#e7edff); font-size:23px; }
 .ss-title .ss-icon { width:65px; height:65px; font-size:31px; }
@@ -16,7 +16,7 @@
 .ss-card { padding:16px 20px; }
 .ss-card-heading { display:flex; position:relative; align-items:center; justify-content:flex-start; gap:12px; padding:0; margin:0 0 12px; background:none; border:0; }
 .ss-card-heading > div { min-width:0; overflow-wrap:anywhere; }
-.ss-card-heading h2 { display:flex; align-items:center; flex-wrap:wrap; gap:8px; margin:0 0 3px; font-size:18px; }
+.ss-card-heading h2 { display:flex; align-items:center; flex-wrap:wrap; gap:8px; margin:0 0 3px; font-size:var(--nexus-card); }
 .ss-fields { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:14px 30px; padding:5px 16px; }
 .ss-fields > :is(label,div) { display:grid; grid-template-columns:minmax(84px,24%) minmax(0,1fr); align-items:center; gap:10px; }
 .ss-switch { display:flex; align-items:center; gap:12px; }
@@ -32,7 +32,7 @@
 .ss-assistant-body { position:relative; padding:12px 16px; border:1px solid var(--sk-line); border-radius:12px; background:var(--sk-card); }
 .ss-binding { display:grid; grid-template-columns:minmax(95px,15%) minmax(0,1fr) auto; align-items:start; gap:12px; border-top:1px solid var(--sk-line); margin-top:10px; padding-top:10px; }
 .ss-binding > span { padding-top:8px; }
-.ss-binding p { margin-top:5px; font-size:12px; }
+.ss-binding p { margin-top:5px; font-size:var(--nexus-meta); }
 .ss-agent { display:flex; align-items:center; gap:8px; overflow:hidden; }
 .ss-agent > .anticon { color:var(--sk-blue); }
 .ss-toggle-list { display:grid; gap:10px; border-top:1px solid var(--sk-line); padding:10px 12px 0; }
