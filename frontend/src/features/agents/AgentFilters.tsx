@@ -9,6 +9,8 @@ export function purposeLabel(code: string) { return PURPOSE_NAMES[code] ? t(PURP
 function legacyCode(value: string, names: Record<string, string>) { return Object.entries(names).find(([, name]) => name === value)?.[0] || value; }
 export interface Filters {
     q: string;
+    department: string;
+    team: string;
     status: string;
     archived: boolean;
     industries: string[];
@@ -17,10 +19,11 @@ export interface Filters {
     page: number;
     pageSize: number;
 }
-export const emptyFilters: Filters = { q: '', status: 'all', archived: false, industries: [], tags: [], scope: 'all', page: 1, pageSize: 12 };
+export const emptyFilters: Filters = { q: '', department: '', team: '', status: 'all', archived: false, industries: [], tags: [], scope: 'all', page: 1, pageSize: 12 };
 export function readFilters(route: string): Filters {
     const p = new URLSearchParams(route.split('?')[1]);
-    return { q: (p.get('q') || '').slice(0, 100), status: ['published', 'unpublished'].includes(p.get('status') || '') ? p.get('status')! : 'all',
+    const id = (key: string) => { const value = p.get(key) || ''; return /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(value) ? value : ''; };
+    return { department: id('department'), team: id('team'), q: (p.get('q') || '').slice(0, 100), status: ['published', 'unpublished'].includes(p.get('status') || '') ? p.get('status')! : 'all',
         archived: p.get('archived') === '1', industries: [...new Set(p.getAll('industry').map(v => legacyCode(v, INDUSTRY_NAMES)))].filter(v => INDUSTRIES.includes(v)),
         tags: [...new Set(p.getAll('tag').map(v => legacyCode(v, PURPOSE_NAMES)))].filter(v => PURPOSES.includes(v)), scope: p.get('scope') === 'mine' ? 'mine' : p.get('scope') === 'examples' || (!p.has('scope') && p.get('examples') === '1') ? 'examples' : 'all',
         page: Math.floor(Math.max(1, Math.min(100000, Number(p.get('page')) || 1))), pageSize: [12, 24, 48].includes(Number(p.get('size'))) ? Number(p.get('size')) : 12 };
@@ -29,6 +32,8 @@ export function filterSuffix(f: Filters) {
     const p = new URLSearchParams();
     if (f.q)
         p.set('q', f.q);
+    if (f.department) p.set('department', f.department);
+    if (f.team) p.set('team', f.team);
     if (f.status !== 'all')
         p.set('status', f.status);
     if (f.archived)

@@ -70,7 +70,7 @@ for(const role of ['admin','viewer','post']) {
   await page.getByRole('tab',{name:'连接配置',exact:true}).click();
   await expect(page.getByText('http://localhost/v1',{exact:true})).toBeVisible();
   await page.getByRole('tab',{name:'引用关系',exact:true}).click();
-  await expect(page.getByRole('columnheader',{name:'Agent 名称'})).toBeVisible();
+  await expect(page.getByRole('columnheader',{name:'AI 员工名称'})).toBeVisible();
   await page.getByRole('tab',{name:'能力列表',exact:true}).click();
   await page.getByRole('button',{name:'测试连接',exact:true}).click();
   await expect(page.getByRole('combobox',{name:'选择测试能力'})).toBeVisible();

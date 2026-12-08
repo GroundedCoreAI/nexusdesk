@@ -57,7 +57,7 @@ async function openEditor(page: any, options: Parameters<typeof agentRoutes>[0])
   await page.addInitScript(() => sessionStorage.setItem('agent-platform-token', 'memory-ui-fixture'));
   await page.route('**/api/v1/**', agentRoutes(options));
   await page.goto('/#/agents/agent-1/config');
-  await expect(page.getByLabel('Agent 名称')).toHaveValue('售后服务助手');
+  await expect(page.getByLabel('AI 员工名称')).toHaveValue('售后服务助手');
 }
 
 async function openAdvanced(page: import('@playwright/test').Page) {
@@ -84,7 +84,7 @@ test('toggling long-term memory preserves settings and cancelling discards edits
   const master = page.getByRole('switch', { name: '客户长期记忆' });
   await master.click();
   await expect(master).not.toBeChecked();
-  await expect(page.getByText('关闭后，此 Agent 不再读取、写入或检索客户记忆。')).toBeVisible();
+  await expect(page.getByText('关闭后，此 AI 员工 不再读取、写入或检索客户记忆。')).toBeVisible();
   await master.click();
   let advanced = await openAdvanced(page);
   await expect(advanced.getByRole('radio', { name: '全部人工确认', exact: true })).toBeChecked();

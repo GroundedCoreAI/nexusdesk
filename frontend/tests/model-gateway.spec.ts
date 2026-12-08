@@ -39,7 +39,7 @@ test('model connection, publication, invocation and Agent binding', async ({ pag
   await expect(page.locator('pre')).toContainText('"demo": true');
   await page.screenshot({ path: 'test-results/model-gateway-desktop.png', fullPage: true });
   await page.getByRole('navigation').getByRole('button', { name: 'AI 员工' }).click();
-  await page.getByRole('navigation').getByRole('button', { name: 'Agent 管理' }).click();
+  await page.getByRole('navigation').getByRole('button', { name: '员工管理' }).click();
   await page.getByLabel('名称', { exact: true }).fill(name);
   await page.getByLabel('Chat 模型方案').selectOption({ label: `${name} · 发布 v1` });
   await page.getByRole('button', { name: '保存草稿' }).click();

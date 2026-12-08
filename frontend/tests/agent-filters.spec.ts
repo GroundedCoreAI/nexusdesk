@@ -31,7 +31,7 @@ test('scope is exclusive and mine survives refresh, workspace return and history
   await page.screenshot({path:'test-results/agent-mine-scope.png',fullPage:true});
   await page.getByRole('button',{name:/重\s*置/,exact:true}).click();
   await expect(page.getByRole('button',{name:'范围：全部',exact:true})).toHaveAttribute('aria-pressed','true');
-  await expect(page).toHaveURL(/#\/agents$/);
+  await expect(page).toHaveURL(/#\/employees$/);
   await page.setViewportSize({width:390,height:844});
   await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBeTruthy();
 });
@@ -50,6 +50,7 @@ test('live industry filters combine, survive refresh and return from workspace',
   await expect(page.getByRole('button',{name:'范围：仅看案例',exact:true})).toHaveAttribute('aria-pressed','true');
   await expect(page.locator('.agent-card')).toHaveCount(1);
   await page.locator('.agent-card-main').click();
+  await page.getByRole('button', { name: '能力配置', exact: true }).click();
   await expect(page.getByLabel('所属行业')).toHaveValue('gaming');
   await page.getByRole('button', { name: '返回列表', exact: true }).click();
   await expect(page).toHaveURL(filtered);
@@ -59,7 +60,7 @@ test('live industry filters combine, survive refresh and return from workspace',
   await expect(page.locator('.agent-card')).toHaveCount(1);
   await page.screenshot({ path: 'test-results/agent-tag-filters.png', fullPage: true });
   await page.getByRole('button', { name: /重\s*置/, exact: true }).click();
-  await expect(page).toHaveURL(/#\/agents$/);
+  await expect(page).toHaveURL(/#\/employees$/);
   await expect(page.getByRole('button', { name: '行业：全部', exact: true })).toHaveAttribute('aria-pressed', 'true');
   await page.setViewportSize({width:390,height:844});
   await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth)).toBeTruthy();
@@ -83,7 +84,7 @@ test('classification editor persists industry tags and example marker', async ({
   await page.getByLabel('所属行业').selectOption('retail');
   await page.getByLabel('用途标签').click();
   await page.getByRole('option',{name:'售后支持',exact:true}).click();
-  await page.getByLabel('Agent 名称').click();
+  await page.getByLabel('AI 员工名称').click();
   await page.getByRole('checkbox',{name:'案例数据'}).uncheck();
   await page.getByRole('button',{name:'保存草稿',exact:true}).click();
   await expect.poll(()=>saved?.industry).toBe('retail');

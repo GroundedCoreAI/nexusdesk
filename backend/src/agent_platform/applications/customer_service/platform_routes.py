@@ -5,7 +5,7 @@ from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime, timedelta
 from typing import Annotated, Literal, get_args, get_origin
 from urllib.parse import quote
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import annotated_types
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
@@ -25,7 +25,12 @@ from agent_platform.applications.security_audit import (
     CATEGORY_AGENT_SCOPE_NOT_FOUND,
     record_request_rejection,
 )
-from agent_platform.business_capabilities.agent_config.service import AgentConfig, AgentDraft
+from agent_platform.business_capabilities.agent_config import teams
+from agent_platform.business_capabilities.agent_config.service import (
+    AgentConfig,
+    AgentDraft,
+    AgentProfilePatch,
+)
 from agent_platform.business_capabilities.channel.service import IncomingMessage
 from agent_platform.business_capabilities.customer_service.service import UNSET
 from agent_platform.business_capabilities.evaluation.scoring import ProfileRef, ScoringOptions
@@ -61,9 +66,16 @@ from agent_platform.core_platform.platform_services.identity.access import (
     Reader,
     require_permission,
 )
-from agent_platform.core_platform.platform_services.persistence.store import DomainError, many
+from agent_platform.core_platform.platform_services.persistence.store import (
+    DomainError,
+    execute,
+    many,
+    one,
+    required,
+)
 from agent_platform.core_platform.platform_services.persistence.store import audit as audit_record
 from agent_platform.core_platform.platform_services.tenant_isolation.service import (
+    persisted_scope,
     resolve_scope,
     scope_predicate,
 )
@@ -752,6 +764,8 @@ async def agent_catalog(
     tag: Annotated[list[str] | None, Query(max_length=10)] = None,
     examples_only: bool = False,
     mine_only: bool = False,
+    department_id: UUID | None = None,
+    team_id: UUID | None = None,
 ):
     return await business(request).agents.catalog(
         user.tenant,
@@ -764,7 +778,30 @@ async def agent_catalog(
         tag,
         examples_only,
         created_by=user.actor if mine_only else None,
+        department_id=department_id,
+        team_id=team_id,
     )
+
+
+@router.get("/agents/catalog/filters")
+async def agent_catalog_filters(request: Request, user: Reader) -> dict:
+    scope = persisted_scope(user.tenant, request.state.business_scope)
+    async with business(request).agents.engine.connect() as connection:
+        departments = await many(
+            connection,
+            """SELECT DISTINCT d.id,d.external_id AS name,d.namespace FROM directory_nodes d
+               JOIN agent_profiles p ON p.tenant_id=d.tenant_id
+                 AND p.department_id=d.id AND p.department_namespace=d.namespace
+               JOIN agents a ON a.id=p.agent_id AND a.tenant_id=p.tenant_id
+               WHERE a.tenant_id=:tenant AND a.business_id=:business AND a.workspace_id=:workspace
+               ORDER BY d.external_id,d.namespace,d.id""",
+            **teams.scope_params(scope),
+        )
+        items = await teams.list_teams(connection, scope)
+    return {
+        "departments": departments,
+        "teams": [{"id": team["id"], "name": team["name"]} for team in items],
+    }
 
 
 @router.get("/agents/memory-config-caps")
@@ -982,9 +1019,194 @@ async def agent_execution_preview(request: Request, body: ExecutionPreviewInput,
     )
 
 
+@router.get("/ai-teams")
+async def list_ai_teams(request: Request, user: Reader) -> list[dict]:
+    scope = persisted_scope(user.tenant, request.state.business_scope)
+    async with business(request).agents.engine.connect() as connection:
+        rows = await teams.list_teams(connection, scope)
+    for row in rows:
+        row["mine"] = bool(user.user_id and str(row["owner_user_id"]) == user.user_id)
+    return rows
+
+
+@router.get("/ai-teams/options")
+async def ai_team_options(request: Request, user: Admin) -> dict:
+    scope = persisted_scope(user.tenant, request.state.business_scope)
+    async with business(request).agents.engine.connect() as connection:
+        return await teams.team_options(connection, scope)
+
+
+@router.post("/ai-teams", status_code=201)
+async def create_ai_team(body: teams.TeamDraft, request: Request, user: Admin) -> dict:
+    scope = persisted_scope(user.tenant, request.state.business_scope)
+    async with business(request).agents.engine.begin() as connection:
+        return await teams.save_team(connection, scope, user.actor, body)
+
+
+@router.get("/ai-teams/{team_id}")
+async def get_ai_team(team_id: UUID, request: Request, user: Reader) -> dict:
+    scope = persisted_scope(user.tenant, request.state.business_scope)
+    async with business(request).agents.engine.connect() as connection:
+        return await teams.team_detail(connection, scope, team_id)
+
+
+@router.put("/ai-teams/{team_id}")
+async def save_ai_team(
+    team_id: UUID, body: teams.TeamUpdate, request: Request, user: Admin
+) -> dict:
+    scope = persisted_scope(user.tenant, request.state.business_scope)
+    async with business(request).agents.engine.begin() as connection:
+        return await teams.save_team(connection, scope, user.actor, body, team_id)
+
+
+@router.get("/ai-teams/{team_id}/tasks")
+async def list_ai_team_tasks(team_id: UUID, request: Request, user: Reader) -> list[dict]:
+    scope = persisted_scope(user.tenant, request.state.business_scope)
+    async with business(request).agents.engine.connect() as connection:
+        await teams.get_team(connection, scope, team_id)
+        return await teams.team_tasks(connection, team_id, user.actor)
+
+
+@router.post("/ai-teams/{team_id}/tasks", status_code=202)
+async def submit_ai_team_task(
+    team_id: UUID, body: teams.TeamTaskInput, request: Request, user: Operator
+) -> dict:
+    scope = persisted_scope(user.tenant, request.state.business_scope)
+    identity = runtime_identity(request, user)
+    services = business(request)
+    async with services.agents.engine.begin() as connection:
+        # Match the existing admission lock order before resolving the default member.
+        await execute(connection, "SELECT pg_advisory_xact_lock(71432019)")
+        team = await teams.get_team(connection, scope, team_id, lock=True)
+        existing = await teams.get_task(connection, team_id, body.id, user.actor)
+        if existing:
+            if existing["content"] != body.content:
+                raise DomainError("ai_team_task_conflict", 409)
+            return existing
+        member = required(
+            await one(
+                connection,
+                """SELECT name, published_version, archived, work_enabled FROM agents
+                   WHERE tenant_id=:tenant AND business_id=:business AND workspace_id=:workspace
+                     AND id=:id FOR SHARE""",
+                id=team["default_agent_id"],
+                **teams.scope_params(scope),
+            ),
+            "agent_not_found",
+        )
+        if member["archived"] or not member["work_enabled"] or not member["published_version"]:
+            raise DomainError("ai_team_executor_unavailable", 409)
+        conversation = await services.conversations.create(
+            user.tenant,
+            user.actor,
+            f"ai-team-{uuid4()}",
+            team["default_agent_id"],
+            connection=connection,
+            scope=scope,
+            authorization_owner_id=identity.principal_id if identity else None,
+        )
+        result = await services.customer.send(
+            user.tenant,
+            user.actor,
+            conversation["id"],
+            body.content,
+            connection=connection,
+            scope=scope,
+            run_identity=identity,
+        )
+        if result.get("rejected"):
+            raise DomainError(str(result["rejected"]), 409)
+        if not result.get("run"):
+            raise DomainError("ai_team_task_not_queued", 409)
+        await execute(
+            connection,
+            """INSERT INTO ai_team_tasks (team_id,id,created_by,content,agent_name,run_id)
+               VALUES (:team,:id,:actor,:content,:agent,:run)""",
+            team=team_id,
+            id=body.id,
+            actor=user.actor,
+            content=body.content,
+            agent=member["name"],
+            run=result["run"]["id"],
+        )
+        return required(
+            await teams.get_task(connection, team_id, body.id, user.actor),
+            "ai_team_task_not_found",
+        )
+
+
 @router.get("/agents/{aid}")
 async def agent_detail(aid: UUID, request: Request, user: Reader):
     return await business(request).agents.get(user.tenant, aid)
+
+
+@router.get("/agents/{aid}/activity")
+async def agent_activity(
+    aid: UUID, request: Request, user: Reader, days: Literal[7, 30] = 7
+) -> dict:
+    scope = persisted_scope(user.tenant, request.state.business_scope)
+    identity = runtime_identity(request, user)
+    agents = business(request).agents
+    await agents.get(user.tenant, aid)
+    async with agents.engine.connect() as connection:
+        rows = await many(
+            connection,
+            """WITH activity AS (
+                 SELECT r.id,r.status,r.error_code,r.created_at,c.source,
+                   extract(epoch FROM r.finished_at - r.started_at)::float8 AS duration
+                 FROM runtime_runs r JOIN runtime_conversations c ON c.id=r.conversation_id
+                 WHERE r.tenant_id=:tenant AND r.business_id=:business AND r.workspace_id=:workspace
+                   AND r.config->'agent'->>'id'=:agent
+                   AND r.created_at >= now() - :days * interval '1 day'
+                   AND ((c.authorization_owner_id IS NULL AND c.source <> 'playground')
+                        OR c.authorization_owner_id=:owner)
+               )
+               SELECT id,status,error_code,created_at,source,duration,
+                 count(*) FILTER (WHERE source <> 'playground') OVER () AS total,
+                 count(*) FILTER (WHERE source <> 'playground' AND status='completed') OVER () AS completed,
+                 count(*) FILTER (WHERE source <> 'playground' AND status='failed') OVER () AS failed,
+                 avg(duration) FILTER (WHERE source <> 'playground') OVER () AS avg_duration
+               FROM activity ORDER BY created_at DESC,id LIMIT 50""",
+            **teams.scope_params(scope),
+            agent=str(aid),
+            owner=identity.principal_id if identity else None,
+            days=days,
+        )
+    summary = rows[0] if rows else {}
+    return {
+        "summary": {
+            key: summary.get(key, 0 if key != "avg_duration" else None)
+            for key in ("total", "completed", "failed", "avg_duration")
+        },
+        "items": [
+            {
+                key: row[key]
+                for key in ("id", "status", "error_code", "created_at", "source", "duration")
+            }
+            for row in rows
+        ],
+    }
+
+
+@router.get("/agents/profile/options")
+async def new_agent_profile_options(request: Request, user: Admin) -> dict[str, object]:
+    return await business(request).agents.profile_options(user.tenant)
+
+
+@router.patch("/agents/{aid}/profile")
+async def update_agent_profile(
+    aid: UUID, body: AgentProfilePatch, request: Request, user: Admin
+) -> dict[str, object]:
+    return await business(request).agents.update_profile(user.tenant, user.actor, aid, body)
+
+
+@router.patch("/agents/{aid}/work-status")
+async def update_agent_work_status(
+    aid: UUID, body: EnabledInput, request: Request, user: Admin
+) -> dict[str, bool]:
+    return await business(request).agents.set_work_enabled(
+        user.tenant, user.actor, aid, body.enabled
+    )
 
 
 @router.get("/agents/{aid}/conversations/counts")

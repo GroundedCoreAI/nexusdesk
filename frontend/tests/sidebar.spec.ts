@@ -16,14 +16,14 @@ test('business catalog is honest and service groups contain their real routes', 
   await openShell(page);
   const navigation = page.getByRole('navigation');
   await expect(navigation.getByRole('button', { name: '工作台', exact: true })).toHaveAttribute('aria-current', 'page');
-  await expect(navigation.getByRole('button', { name: 'Agent 管理', exact: true })).toHaveCount(0);
+  await expect(navigation.getByRole('button', { name: '员工管理', exact: true })).toHaveCount(0);
 
   await navigation.getByRole('button', { name: 'AI 员工', exact: true }).click();
   await expect(navigation.getByRole('button', { name: '员工团队', exact: true })).toBeDisabled();
   await expect(navigation.getByRole('button', { name: '发布与版本', exact: true })).toBeDisabled();
-  await navigation.getByRole('button', { name: 'Agent 管理', exact: true }).click();
-  await expect(page).toHaveURL(/#\/agents$/);
-  await expect(navigation.getByRole('button', { name: 'Agent 管理', exact: true })).toHaveAttribute('aria-current', 'page');
+  await navigation.getByRole('button', { name: '员工管理', exact: true }).click();
+  await expect(page).toHaveURL(/#\/employees$/);
+  await expect(navigation.getByRole('button', { name: '员工管理', exact: true })).toHaveAttribute('aria-current', 'page');
 
   await page.getByRole('button', { name: '切换业务：AI 客服', exact: true }).click();
   await expect(page.getByRole('menuitem', { name: /AI 客服/ })).toBeVisible();

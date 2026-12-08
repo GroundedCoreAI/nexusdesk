@@ -121,8 +121,9 @@ interface Props {
     /** The React Chat profile picker, hosted by AgentsPage but rendered here so
      * engine selection and its dependent model choice live in one section. */
     modelPicker?: ReactNode;
+    replyLanguage?: ReactNode;
 }
-export function ExecutionConfigSection({ config, onChange, agentId, canEdit, busy, saveError, flags, profiles, modelPicker }: Props) {
+export function ExecutionConfigSection({ config, onChange, agentId, canEdit, busy, saveError, flags, profiles, modelPicker, replyLanguage }: Props) {
     useTranslation();
     const view = readExecution(config);
     const issues = executionIssues(config);
@@ -208,22 +209,9 @@ export function ExecutionConfigSection({ config, onChange, agentId, canEdit, bus
     useEffect(() => { setCredentialItems(null); }, [agentId]);
 
     return <div id="agent-execution" className="agent-execution-merged">
-    {phase3Off && <p role="status" className="agent-muted">{t('当前部署未启用代码执行能力，运行方式不可切换；平台对话模型不受影响。')}</p>}
-    {misconfigured && <p role="status" className="agent-muted">{t('执行服务暂不可用，请联系运维核对部署配置。')}</p>}
     <Alert error={shown}/>
-    <div className="agent-execution-card">
-      {phase3Entries && <Field label={t('运行方式')}>
-        <Select
-          aria-label={t('运行方式')}
-          value={view.engine.engine_id}
-          options={engineOptions}
-          disabled={!canEdit || busy}
-          onChange={value => {
-            const chosen = SUPPORTED_ENGINES.find(item => item.engine_id === value);
-            if (chosen) onChange(patchEngine(config, chosen));
-          }}
-        />
-      </Field>}
+    <div id="agent-model-settings" className="agent-execution-card">
+      <h2>{t('employeeDetail.model')}</h2>
       {view.react && <>
         {modelPicker}
         <Field label={t('最大模型轮次')}>
@@ -259,6 +247,26 @@ export function ExecutionConfigSection({ config, onChange, agentId, canEdit, bus
         <p className="agent-execution-hint">{t('代码任务在此处选择 Codex 模型方案，其余运行细节由平台统一处理；此处无需绑定 Chat 方案。')}</p>
         {profiles && gatewayModels.data && gatewayConnections.data && !profileChoices.length && <p role="status" className="agent-execution-hint">{t('暂无可用于代码任务的模型方案：模型网关连接尚未配置运行凭据或工具调用能力，请联系管理员。')}</p>}
       </>}
+    </div>
+    <div className="agent-execution-options">
+    <div id="agent-engine" className="agent-execution-card">
+      <h2>{t('employeeDetail.engine')}</h2>
+      {phase3Entries ? <Field label={t('运行方式')}>
+        <Select
+          aria-label={t('运行方式')}
+          value={view.engine.engine_id}
+          options={engineOptions}
+          disabled={!canEdit || busy}
+          onChange={value => {
+            const chosen = SUPPORTED_ENGINES.find(item => item.engine_id === value);
+            if (chosen) onChange(patchEngine(config, chosen));
+          }}
+        />
+      </Field> : <p>{engineLabel(view.engine.engine_id)}</p>}
+    {phase3Off && <p role="status" className="agent-muted">{t('当前部署未启用代码执行能力，运行方式不可切换；平台对话模型不受影响。')}</p>}
+    {misconfigured && <p role="status" className="agent-muted">{t('执行服务暂不可用，请联系运维核对部署配置。')}</p>}
+    </div>
+    {replyLanguage}
     </div>
   </div>;
 }

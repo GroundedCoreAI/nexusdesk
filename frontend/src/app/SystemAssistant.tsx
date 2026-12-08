@@ -11,7 +11,7 @@ const help = [
     '选择文件，设置文档目录、分片策略和向量化模型。',
     '确认导入，并查看处理进度和导入结果。',
   ] },
-  { id: 'agents', path: '/agents', link: 'Agent 管理', question: '保存草稿和发布有什么区别？', keywords: ['agent', '草稿', '发布', '记忆', '智能体', 'draft', 'publish', 'ड्राफ़्ट'], steps: [
+  { id: 'agents', path: '/employees', link: '员工管理', question: '保存草稿和发布有什么区别？', keywords: ['agent', '草稿', '发布', '记忆', '智能体', 'draft', 'publish', 'ड्राफ़्ट'], steps: [
     '从 AI 员工进入 Agent 管理，打开需要配置的 Agent。',
     '保存草稿会保留修改，方便回到编辑页继续配置。',
     '确认配置后点击发布，生成可供试聊或服务应用使用的版本。',

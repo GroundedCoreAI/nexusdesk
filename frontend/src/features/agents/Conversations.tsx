@@ -35,8 +35,8 @@ function Messages({ detail, follow = false, pending = '', reasoning = '', liveRu
     }
     return <div className="agent-messages" ref={scroller}><Alert error={action.error}/>{more && messages.length > 0 && <Button className="agent-load-history" type="text" loading={action.busy} onClick={() => void action.run(loadOlder, '')}>{t("加载更早消息")}</Button>}{messages.length === 0 && !pending && <Empty description={t("暂无消息")}/>}{messages.map(message => <div key={message.id} className={`agent-message ${message.role}`}><div className="agent-message-meta">{{ user: t("用户"), assistant: 'Agent', human: t("人工客服"), system: t("系统") }[message.role]} · {time(message.created_at)}</div><div className="agent-message-bubble">{message.content}</div>{message.role === 'assistant' && message.run_id && <div className="agent-message-trace"><Button type="text" size="small" icon={<ToolOutlined aria-hidden/>} aria-label={t("查看运行轨迹")} title={t("查看运行轨迹")} onClick={() => onTrace(message.run_id || '')}/></div>}</div>)}{pending ? <div className="agent-message assistant"><div className="agent-message-meta">Agent · {t("正在生成回答\u2026")}</div>{reasoning ? <details open><summary>{t("思维链")}</summary><pre className="mono">{reasoning}</pre></details> : null}<div className="agent-message-bubble">{pending}</div>{liveRunId && <div className="agent-message-trace"><Button type="text" size="small" icon={<ToolOutlined aria-hidden/>} aria-label={t("查看运行轨迹")} title={t("查看运行轨迹")} onClick={() => onTrace(liveRunId)}/></div>}</div> : null}<div ref={bottom}/></div>;
 }
-export function AgentChat({ agent, previewAction }: {
-    agent: Agent | null; previewAction?: ReactNode;
+export function AgentChat({ agent, previewAction, inlineTrace = false }: {
+    agent: Agent | null; previewAction?: ReactNode; inlineTrace?: boolean;
 }) {
     const [cid, setCid] = useState('');
     const [input, setInput] = useState('');
@@ -47,7 +47,7 @@ export function AgentChat({ agent, previewAction }: {
     const detail = useResource<ConversationDetail>(cid ? `/conversations/${cid}` : null, 1500);
     const active = detail.data?.runs.find(r => ['queued', 'running'].includes(r.status));
     const currentRun = detail.data?.runs[0];
-    const available = !!agent?.published_version && !agent.archived && operator;
+    const available = !!agent?.published_version && !agent.archived && agent.work_enabled !== false && operator;
     useEffect(() => { if (pendingRun && detail.data?.runs.some(r => r.id === pendingRun && !['queued', 'running'].includes(r.status)))
         setPendingRun(''); }, [pendingRun, detail.data]);
     const busy = !!active || !!pendingRun;
@@ -73,7 +73,7 @@ export function AgentChat({ agent, previewAction }: {
         setInput('');
         detail.refresh();
     }
-    return <div className="agent-chat"><div className="agent-chat-heading"><div><strong><RobotOutlined />{t("调试与预览")}</strong><p>{agent?.published_version ? t("当前使用发布版本 v{{v0}} \u00B7 草稿修改不影响本次试聊", { v0: agent.published_version }) : t("发布后即可开始试聊")}</p></div><Space wrap>{previewAction}<Button type="text" icon={<PlusOutlined aria-hidden/>} disabled={busy || action.busy} onClick={() => { setCid(''); setPendingRun(''); setInput(''); action.clear(); }}>{t("新会话")}</Button></Space></div>
+    return <div className={inlineTrace ? "employee-test-chat" : "employee-test-chat is-single"}><div className="agent-chat"><div className="agent-chat-heading"><div><strong><RobotOutlined />{t("调试与预览")}</strong><p>{agent?.work_enabled === false ? t('employeeProfile.disabled') : agent?.published_version ? t("当前使用发布版本 v{{v0}} \u00B7 草稿修改不影响本次试聊", { v0: agent.published_version }) : t("发布后即可开始试聊")}</p></div><Space wrap>{previewAction}<Button type="text" icon={<PlusOutlined aria-hidden/>} disabled={busy || action.busy} onClick={() => { setCid(''); setPendingRun(''); setInput(''); setTraceRun(''); action.clear(); }}>{t("新会话")}</Button></Space></div>
     <Alert error={action.error.includes('agent_model_required') ? t("已发布版本尚未配置模型，请在 Agent 配置中选择模型方案并重新发布。") : action.error || detail.error}/>{detail.error && <Button onClick={detail.refresh}>{t("重试加载")}</Button>}
     {!cid ? <div className="agent-chat-welcome"><Avatar size={72} shape="square" icon={<RobotOutlined aria-hidden/>}/><h2>{agent?.name || t("你的 Agent")}</h2><p>{t("从一个问题开始，看看 Agent 如何回应。")}</p><div className="agent-chat-suggestions">{[t("介绍一下你能做什么"), t("我需要你的帮助")].map(text => <Button key={text} disabled={!available} onClick={() => setInput(text)}>{text}<span aria-hidden>↗</span></Button>)}</div></div> : detail.data ? <Messages key={cid} detail={detail.data} follow pending={live?.text || ''} reasoning={live?.reasoning || ''} liveRunId={active?.id || pendingRun} onTrace={setTraceRun}/> : <div className="agent-chat-welcome"><Spin /></div>}
     {busy && <div className="agent-run-state"><Space><Spin size="small"/><span>{active?.status === 'queued' ? t("正在排队\u2026") : t("正在生成回答\u2026")}</span></Space><Button type="text" disabled={action.busy} onClick={() => void action.run(async () => { await post(`/runs/${active?.id || pendingRun}/cancel`); detail.refresh(); }, '')}>{t("停止生成")}</Button></div>}
@@ -86,8 +86,13 @@ export function AgentChat({ agent, previewAction }: {
         if (canSend && input.trim())
             void action.run(send, '');
     } }}/><div><span>{t("Enter 发送 ")}<span className="agent-composer-divider">·</span>{t(" Shift + Enter 换行")}</span><Button type="primary" htmlType="submit" aria-label={t("发送试聊消息")} shape="circle" icon={<SendOutlined aria-hidden/>} disabled={!canSend || !input.trim()} loading={action.busy}/></div></form><p className="agent-chat-disclaimer">{t("试聊使用实际模型与工具，回答内容请核实。")}</p>
-    <Modal open={!!traceRun} width={920} title={t("运行详情")} onCancel={() => setTraceRun('')} footer={<Button onClick={() => setTraceRun('')}>{t("关闭")}</Button>}><Trace runId={traceRun}/></Modal>
-  </div>;
+    <Modal open={!inlineTrace && !!traceRun} width={920} title={t("运行详情")} onCancel={() => setTraceRun('')} footer={<Button onClick={() => setTraceRun('')}>{t("关闭")}</Button>}><Trace runId={traceRun}/></Modal>
+  </div>{inlineTrace && <aside className="employee-test-trace">
+    <h2>{t("运行详情")}</h2>
+    {traceRun || active?.id || pendingRun || currentRun?.id
+      ? <Trace runId={traceRun || active?.id || pendingRun || currentRun?.id || ''}/>
+      : <Empty description={t("暂无记录")}/>}
+  </aside>}</div>;
 }
 export function AgentRecords({ agentId }: {
     agentId: string;

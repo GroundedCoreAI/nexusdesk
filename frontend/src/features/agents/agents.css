@@ -96,7 +96,6 @@
 .agent-toolbar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 16px; }
 .agent-toolbar .ui-search-field { flex: 1; min-width: 220px; max-width: 420px; }
 .agent-toolbar .ant-select { min-width: 150px; }
-.agent-toolbar .agents-create { margin-left: auto; }
 
 
 .agent-card-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; }
@@ -133,10 +132,11 @@
 .agent-model-runtime .agent-execution-card>.agent-setting-card .field>span{display:block;margin-bottom:8px;font-size:12px;color:#6b7282}
 .agent-model-runtime .agent-execution-card>.agent-setting-card .ant-select{width:100%}
 .agents-shell:not(.agent-focus) .console-body { background: var(--sk-card-soft-gradient); }
-.agent-list-page .agents-category-bar { margin: 14px 0 10px; gap: 8px; }
+.agents-category-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin: 14px 0 10px; }
+.agents-category-row .agents-category-bar { flex: 1 1 auto; min-width: 0; margin: 0; gap: 8px; }
+.agents-category-row .agents-create { flex: 0 0 auto; margin-inline-start: auto; }
 .agent-list-page .agent-toolbar { margin-bottom: 8px; background: var(--sk-card); }
 .agent-list-page .agent-toolbar .ant-select { min-width: 115px; }
-.agent-list-page .agent-toolbar .agents-create { margin-inline-start: 0; }
 .agent-list-page .agent-toolbar .agents-reload { margin-inline-start: auto; }
 .agents-display-controls { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
 .agent-toolbar .agents-display-controls .ant-select { min-width: 132px; }

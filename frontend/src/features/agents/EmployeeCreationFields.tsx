@@ -1,0 +1,49 @@
+import { Input, Select } from 'antd';
+import { t } from '../../i18n/index';
+import type { AgentProfile } from '../../shared/api/client';
+import { Alert, Field, useResource } from '../../shared/components/ui';
+
+interface DirectoryOptions {
+  departments: { id: string; namespace: string; external_id: string }[];
+  owners: { id: string; name: string }[];
+}
+
+export function EmployeeCreationFields({ profile, onChange, organization = false }: {
+  profile: Partial<AgentProfile>;
+  onChange: (profile: Partial<AgentProfile>) => void;
+  organization?: boolean;
+}) {
+  const directory = useResource<DirectoryOptions>(organization ? '/agents/profile/options' : null);
+  const departmentKey = (namespace: string, id: string) => JSON.stringify([namespace, id]);
+  if (organization) return <>
+    <Alert error={directory.error}/>
+    <Field label={t('employeeProfile.department')}>
+      <Select allowClear loading={directory.loading} showSearch optionFilterProp="label"
+        aria-label={t('employeeProfile.department')} disabled={!!directory.error}
+        value={profile.department_id && profile.department_namespace
+          ? departmentKey(profile.department_namespace, profile.department_id) : undefined}
+        options={directory.data?.departments?.map(item => ({
+          value: departmentKey(item.namespace, item.id), label: item.namespace + ' / ' + item.external_id,
+        }))}
+        onChange={value => {
+          const [department_namespace, department_id] = value ? JSON.parse(value) as [string, string] : [null, null];
+          onChange({ ...profile, department_namespace, department_id });
+        }}/>
+    </Field>
+    <Field label={t('employeeProfile.owner')}>
+      <Select allowClear showSearch optionFilterProp="label" loading={directory.loading}
+        aria-label={t('employeeProfile.owner')} disabled={!!directory.error} value={profile.owner_id ?? undefined}
+        options={directory.data?.owners?.map(owner => ({ value: owner.id, label: owner.name }))}
+        onChange={owner_id => onChange({ ...profile, owner_id: owner_id ?? null })}/>
+    </Field>
+  </>;
+  return <>
+    {(['employee_no', 'job_title', 'job_description', 'work_scope'] as const).map((field, index) => {
+      const label = t(['employeeProfile.number', 'employeeProfile.jobTitle', 'employeeProfile.duties', 'employeeProfile.scope'][index]);
+      return <Field key={field} label={label}>
+        <Input.TextArea value={profile[field] ?? ''} aria-label={label} rows={index < 2 ? 1 : 3}
+          maxLength={[64, 128, 4000, 4000][index]} onChange={event => onChange({ ...profile, [field]: event.target.value })}/>
+      </Field>;
+    })}
+  </>;
+}

@@ -431,3 +431,186 @@
 @media(max-width:600px) { .agent-memory-advanced .agent-memory-grid { grid-template-columns:minmax(0,1fr); } .agent-memory-summary { flex-wrap:wrap; } }
 .agent-editor-workspace .agent-config-form { counter-reset:setting; }
 .agent-editor-workspace .agent-config-form fieldset { counter-reset:none; }
+
+.employee-overview-back { padding: 4px 10px 0; }
+.employee-overview { flex: 1; min-height: 0; overflow-y: auto; }
+.employee-overview-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  padding: 12px 10px 20px;
+}
+.employee-overview-grid .ant-descriptions-item-content {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 760px) {
+  .employee-overview-grid { grid-template-columns: minmax(0, 1fr); }
+}
+
+.employee-detail-scroll { flex: 1; min-height: 0; overflow: auto; padding: 12px 10px; }
+.employee-detail-scroll > .ant-card + .ant-card { margin-top: 12px; }
+.employee-create-steps, .employee-create-footer { padding: 12px 20px; }
+.employee-create-footer { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 8px; padding-inline-end: 86px; }
+.agent-config-form[data-wizard-step="0"] :is(#agent-model,#agent-prompt,#agent-tools,#agent-knowledge,#agent-memory,#agent-runtime,#employee-create-organization,#employee-create-permissions),
+.agent-config-form[data-wizard-step="1"] :is(#agent-basic,#employee-create-profile,#agent-model,#agent-prompt,#agent-tools,#agent-knowledge,#agent-memory,#agent-runtime,#employee-create-permissions),
+.agent-config-form[data-wizard-step="2"] :is(#agent-basic,#employee-create-profile,#employee-create-organization,#employee-create-permissions),
+.agent-config-form[data-wizard-step="3"] :is(#agent-basic,#employee-create-profile,#employee-create-organization,#agent-model,#agent-prompt,#agent-tools,#agent-knowledge,#agent-memory,#agent-runtime) { display: none; }
+.agent-card-employee-meta { margin-block: 4px; color: var(--sk-muted); overflow-wrap: anywhere; }
+
+.employee-test-chat { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); height: 100%; }
+.employee-test-chat.is-single { display: block; }
+.employee-test-trace { min-height: 0; overflow: auto; padding: 12px; border-inline-start: 1px solid var(--sk-line); }
+.employee-test-trace h2 { margin-block: 0 12px; font-size: var(--nexus-section); }
+@media (max-width: 760px) {
+  .employee-test-chat:not(.is-single) { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(280px, 2fr) minmax(110px, 1fr); }
+  .employee-test-trace { border-inline-start: 0; border-block-start: 1px solid var(--sk-line); }
+}
+
+.agent-capability-scroll { overflow-y: auto; min-width: 0; padding: 12px 14px; }
+.agent-capability-scroll[hidden], .employee-test-workspace[hidden] { display: none; }
+.employee-test-workspace { flex: 1; min-height: 0; margin: 10px; }
+.agent-editor-workspace .agent-capability-scroll .agent-config-form { max-width: 1280px; padding: 0 0 16px; }
+.agent-capability-scroll .agent-execution-merged {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+  gap: 12px;
+}
+.agent-capability-scroll .agent-execution-merged > .alert { grid-column: 1 / -1; }
+.agent-capability-scroll #agent-model { counter-increment: none; }
+.agent-capability-scroll #agent-model .agent-execution-card { counter-increment: setting; }
+.employee-overview-basic { grid-column: 1 / -1; }
+.employee-overview-basic fieldset { min-width: 0; border: 0; padding: 0; }
+.employee-overview-basic h2 { font-size: var(--nexus-section); margin-block: 0 10px; }
+@media (max-width: 760px) {
+  .agent-capability-scroll .agent-execution-merged { grid-template-columns: minmax(0, 1fr); }
+}
+
+.agent-editor-workspace .is-capability-grid .agent-config-form {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+  max-width: none;
+}
+.is-capability-grid .agent-config-form > :not(fieldset, section),
+.is-capability-grid #agent-model { grid-column: 1 / -1; }
+.agent-editor-workspace .is-capability-grid fieldset {
+  display: contents;
+}
+.agent-editor-workspace .is-capability-grid :is(.agent-execution-card, #agent-tools, #agent-knowledge, #agent-prompt, #agent-memory, #agent-runtime) {
+  min-width: 0;
+  margin: 0;
+  padding: 16px;
+  border: 1px solid var(--sk-line);
+  border-radius: var(--sk-r-lg);
+  background: var(--sk-card);
+  scroll-margin-top: 4px;
+}
+.agent-editor-workspace .is-capability-grid .agent-config-form h2 { margin: 0 0 12px; }
+.agent-editor-workspace .is-capability-grid .agent-section-heading h2 { margin: 0; }
+.agent-editor-workspace .is-capability-grid .agent-section-heading { min-height: 30px; }
+.agent-editor-workspace .is-capability-grid h2::before { content: none; }
+@media (max-width: 760px) {
+  .agent-editor-workspace .is-capability-grid .agent-config-form { grid-template-columns: minmax(0, 1fr); }
+}
+
+.agent-editor-workspace .is-capability-grid #agent-model {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+.agent-editor-workspace .is-capability-grid .agent-execution-merged {
+  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+  gap: 14px;
+}
+.agent-execution-options { display: grid; min-width: 0; gap: 14px; }
+.agent-execution-options p { margin-block: 6px 0; }
+.is-capability-grid .agent-model-picker-fields {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(96px, 132px);
+  align-items: end;
+  gap: 12px;
+}
+.is-capability-grid .agent-model-picker-fields .field { min-width: 0; margin: 0; }
+.is-capability-grid .agent-model-picker-fields .ant-input-number { width: 100%; }
+.is-capability-grid .agent-model-picker-actions { display: flex; flex-wrap: wrap; gap: 4px 12px; }
+@media (max-width: 760px) {
+  .agent-editor-workspace .is-capability-grid .agent-execution-merged,
+  .is-capability-grid .agent-model-picker-fields { grid-template-columns: minmax(0, 1fr); }
+}
+.is-capability-grid :is(#agent-prompt, #agent-memory) { grid-column: 1 / -1; }
+
+/* 能力配置顶部三卡并排：模型配置 / 执行引擎 / 回复语言。字段标签内联到左侧，
+   去掉嵌套灰卡与分隔线，把原先占掉大半屏的纵向堆叠压成一行。 */
+.agent-editor-workspace .is-capability-grid .agent-execution-merged {
+  grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr) minmax(0, 1fr);
+  gap: 12px;
+  align-items: stretch;
+}
+/* 让执行引擎与回复语言直接成为父级网格的列，而不是先堆成一列再占一格。 */
+.agent-editor-workspace .is-capability-grid .agent-execution-options { display: contents; }
+.agent-editor-workspace .is-capability-grid .agent-execution-merged > :is(.agent-execution-card, #agent-runtime) {
+  margin: 0;
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+.agent-editor-workspace .is-capability-grid .agent-execution-merged h2 {
+  margin: 0;
+  font-size: 13px;
+  line-height: 20px;
+}
+/* 卡片内不再套灰底子卡 */
+.agent-editor-workspace .is-capability-grid .agent-execution-merged :is(.agent-setting-card, .agent-model-picker) {
+  background: transparent;
+  border: 0;
+  padding: 0;
+  box-shadow: none;
+}
+/* 标签左置、控件右置：一行一个字段 */
+.agent-editor-workspace .is-capability-grid .agent-execution-merged .field {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+.agent-editor-workspace .is-capability-grid .agent-execution-merged .field > span {
+  margin: 0;
+  white-space: nowrap;
+}
+.agent-editor-workspace .is-capability-grid .agent-execution-merged .ant-input-number { width: 100%; }
+.agent-editor-workspace .is-capability-grid .agent-execution-merged :is(.agent-execution-hint, .agent-muted, p) {
+  margin: 0;
+  font-size: 11px;
+  line-height: 1.6;
+}
+.agent-editor-workspace .is-capability-grid .agent-execution-merged .agent-model-picker-fields {
+  grid-template-columns: minmax(0, 1fr) minmax(150px, 190px);
+  gap: 10px 14px;
+}
+.agent-editor-workspace .is-capability-grid .agent-execution-merged .agent-model-picker-actions {
+  margin-top: 2px;
+  gap: 0 8px;
+}
+.agent-editor-workspace .is-capability-grid .agent-execution-merged .agent-model-picker-actions .text-button {
+  padding-inline: 4px;
+  min-height: 24px;
+  font-size: 12px;
+}
+/* 中等宽度：模型配置独占一行，引擎与回复语言并排 */
+@media (max-width: 1180px) {
+  .agent-editor-workspace .is-capability-grid .agent-execution-merged {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .agent-editor-workspace .is-capability-grid .agent-execution-merged > #agent-model-settings {
+    grid-column: 1 / -1;
+  }
+}

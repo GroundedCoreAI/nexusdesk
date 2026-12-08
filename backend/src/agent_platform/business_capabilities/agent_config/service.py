@@ -5,6 +5,7 @@ from typing import Literal, NoReturn
 from uuid import UUID, uuid4
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
+from sqlalchemy.exc import IntegrityError
 
 from agent_platform.core_platform.agent_execution.contracts.capabilities import EngineCapabilities
 from agent_platform.core_platform.agent_execution.contracts.config import (
@@ -240,6 +241,18 @@ def canonical_config_diff(
     ]
 
 
+class AgentProfilePatch(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    employee_no: str | None = Field(default=None, min_length=1, max_length=64)
+    job_title: str | None = Field(default=None, max_length=128)
+    job_description: str | None = Field(default=None, max_length=4000)
+    department_namespace: str | None = Field(default=None, min_length=1, max_length=128)
+    department_id: UUID | None = None
+    owner_id: UUID | None = None
+    work_scope: str | None = Field(default=None, max_length=4000)
+
+
 class AgentService:
     def __init__(
         self,
@@ -407,18 +420,160 @@ class AgentService:
             )
 
     async def get(self, tenant, aid):
-        scope_sql, scope_params = resource_scope_clause()
+        scope_sql, scope_params = resource_scope_clause(alias="a")
         async with self.engine.connect() as c:
             return required(
                 await one(
                     c,
-                    "SELECT * FROM agents WHERE tenant_id=:t" + scope_sql + " AND id=:id",
+                    """SELECT a.*, (to_jsonb(p) - ARRAY['agent_id','tenant_id']) ||
+                         jsonb_build_object('department_name',d.external_id,'owner_name',u.name) AS profile
+                       FROM agents a LEFT JOIN agent_profiles p
+                         ON p.agent_id=a.id AND p.tenant_id=a.tenant_id
+                       LEFT JOIN directory_nodes d ON d.tenant_id=p.tenant_id
+                         AND d.namespace=p.department_namespace AND d.id=p.department_id
+                       LEFT JOIN enterprise_users u ON u.tenant_id=p.tenant_id AND u.id=p.owner_id
+                       WHERE a.tenant_id=:t"""
+                    + scope_sql
+                    + " AND a.id=:id",
                     t=tenant,
                     id=aid,
                     **scope_params,
                 ),
                 "agent_not_found",
             )
+
+    async def profile_options(self, tenant: str) -> dict[str, object]:
+        async with self.engine.connect() as c:
+            departments = await many(
+                c,
+                """SELECT id, namespace, external_id FROM directory_nodes
+                   WHERE tenant_id=:t AND kind='DEPARTMENT' AND active
+                   ORDER BY namespace, external_id""",
+                t=tenant,
+            )
+            owners = await many(
+                c,
+                """SELECT id, name FROM enterprise_users WHERE tenant_id=:t AND enabled
+                   ORDER BY name, id""",
+                t=tenant,
+            )
+        return {"departments": departments, "owners": owners}
+
+    async def update_profile(
+        self, tenant: str, actor: str, aid: UUID, patch: AgentProfilePatch
+    ) -> dict[str, object]:
+        scope_sql, scope_params = resource_scope_clause()
+        try:
+            async with self.engine.begin() as c:
+                required(
+                    await one(
+                        c,
+                        "SELECT id FROM agents WHERE tenant_id=:t AND id=:id"
+                        + scope_sql
+                        + " FOR UPDATE",
+                        t=tenant,
+                        id=aid,
+                        **scope_params,
+                    ),
+                    "agent_not_found",
+                )
+                current = await one(
+                    c,
+                    "SELECT * FROM agent_profiles WHERE tenant_id=:t AND agent_id=:id",
+                    t=tenant,
+                    id=aid,
+                )
+                values = patch.model_dump()
+                if current:
+                    values.update(
+                        {key: current[key] for key in values.keys() - patch.model_fields_set}
+                    )
+                namespace, department = values["department_namespace"], values["department_id"]
+                if (namespace is None) != (department is None):
+                    raise DomainError("agent_profile_department_invalid", 422)
+                department_changed = bool(
+                    {"department_namespace", "department_id"} & patch.model_fields_set
+                )
+                if (
+                    department_changed
+                    and department
+                    and not await one(
+                        c,
+                        """SELECT id FROM directory_nodes WHERE tenant_id=:t AND namespace=:namespace
+                       AND id=:department AND kind='DEPARTMENT' AND active FOR SHARE""",
+                        t=tenant,
+                        namespace=namespace,
+                        department=department,
+                    )
+                ):
+                    raise DomainError("agent_profile_department_invalid", 422)
+                if (
+                    "owner_id" in patch.model_fields_set
+                    and values["owner_id"]
+                    and not await one(
+                        c,
+                        "SELECT id FROM enterprise_users WHERE tenant_id=:t AND id=:owner"
+                        " AND enabled FOR SHARE",
+                        t=tenant,
+                        owner=values["owner_id"],
+                    )
+                ):
+                    raise DomainError("agent_profile_owner_invalid", 422)
+                row = await one(
+                    c,
+                    """INSERT INTO agent_profiles AS p
+                       (tenant_id,agent_id,employee_no,job_title,job_description,
+                        department_namespace,department_id,owner_id,work_scope)
+                       VALUES (:t,:id,:employee_no,:job_title,:job_description,
+                               :department_namespace,:department_id,:owner_id,:work_scope)
+                       ON CONFLICT (agent_id) DO UPDATE SET
+                         employee_no=EXCLUDED.employee_no, job_title=EXCLUDED.job_title,
+                         job_description=EXCLUDED.job_description, work_scope=EXCLUDED.work_scope,
+                         department_namespace=EXCLUDED.department_namespace,
+                         department_id=EXCLUDED.department_id, owner_id=EXCLUDED.owner_id,
+                         updated_at=now()
+                       RETURNING (to_jsonb(p) - ARRAY['agent_id','tenant_id']) || jsonb_build_object(
+                         'department_name', (
+                           SELECT d.external_id FROM directory_nodes d WHERE d.tenant_id=p.tenant_id
+                             AND d.namespace=p.department_namespace AND d.id=p.department_id
+                         ),
+                         'owner_name', (
+                           SELECT u.name FROM enterprise_users u WHERE u.tenant_id=p.tenant_id
+                             AND u.id=p.owner_id
+                         )
+                       ) AS profile""",
+                    t=tenant,
+                    id=aid,
+                    **values,
+                )
+                await audit(c, tenant, actor, "agent.profile_updated", aid)
+                return row["profile"]
+        except IntegrityError as exc:
+            if getattr(exc.orig, "sqlstate", None) == "23505":
+                raise DomainError("agent_employee_no_conflict", 409) from exc
+            raise
+
+    async def set_work_enabled(
+        self, tenant: str, actor: str, aid: UUID, enabled: bool
+    ) -> dict[str, bool]:
+        scope_sql, scope_params = resource_scope_clause()
+        async with self.engine.begin() as c:
+            await execute(c, "SELECT pg_advisory_xact_lock(71432019)")
+            row = required(
+                await one(
+                    c,
+                    "UPDATE agents SET work_enabled=:enabled WHERE tenant_id=:t AND id=:id"
+                    + scope_sql
+                    + " RETURNING work_enabled",
+                    t=tenant,
+                    id=aid,
+                    enabled=enabled,
+                    **scope_params,
+                ),
+                "agent_not_found",
+            )
+            await audit(c, tenant, actor, "agent.work_status_updated", aid, enabled=enabled)
+            return {"work_enabled": row["work_enabled"]}
 
     async def catalog(
         self,
@@ -432,17 +587,30 @@ class AgentService:
         tags=None,
         examples_only=False,
         created_by=None,
+        department_id: UUID | None = None,
+        team_id: UUID | None = None,
     ):
         scope_sql, scope_params = resource_scope_clause()
         where = (
             """tenant_id=:t AND (:archived OR NOT archived)
-            AND (:q='' OR name ILIKE :pattern)
+            AND (:q='' OR name ILIKE :pattern OR EXISTS (
+                SELECT 1 FROM agent_profiles p WHERE p.agent_id=agents.id
+                  AND p.tenant_id=agents.tenant_id AND p.employee_no ILIKE :pattern
+            ))
             AND (:status='all' OR (:status='published' AND published_version IS NOT NULL)
                  OR (:status='unpublished' AND published_version IS NULL))
             AND (:all_industries OR industry=ANY(CAST(:industries AS text[])))
             AND (:all_tags OR tags && CAST(:tags AS text[]))
             AND (NOT :examples_only OR is_example)
-            AND (:all_creators OR created_by=:creator)"""
+            AND (:all_creators OR created_by=:creator)
+            AND (CAST(:department AS uuid) IS NULL OR EXISTS (
+              SELECT 1 FROM agent_profiles p WHERE p.tenant_id=agents.tenant_id
+                AND p.agent_id=agents.id AND p.department_id=:department
+            ))
+            AND (CAST(:team AS uuid) IS NULL OR EXISTS (
+              SELECT 1 FROM ai_team_members m WHERE m.tenant_id=agents.tenant_id
+                AND m.agent_id=agents.id AND m.team_id=:team
+            ))"""
             + scope_sql
         )
         params = {
@@ -458,13 +626,24 @@ class AgentService:
             "examples_only": examples_only,
             "all_creators": created_by is None,
             "creator": created_by or "",
+            "department": department_id,
+            "team": team_id,
             **scope_params,
         }
         async with self.engine.connect() as c:
             total = await one(c, "SELECT count(*) AS total FROM agents WHERE " + where, **params)
             items = await many(
                 c,
-                "SELECT * FROM agents WHERE "
+                """SELECT agents.*,
+                   (SELECT jsonb_build_object('employee_no',p.employee_no,'job_title',p.job_title,
+                                              'department_name',d.external_id)
+                    FROM agent_profiles p LEFT JOIN directory_nodes d ON d.tenant_id=p.tenant_id
+                      AND d.namespace=p.department_namespace AND d.id=p.department_id
+                    WHERE p.agent_id=agents.id AND p.tenant_id=agents.tenant_id) AS profile,
+                   ARRAY(SELECT t.name FROM ai_team_members m JOIN ai_teams t ON t.id=m.team_id
+                     WHERE m.agent_id=agents.id AND m.tenant_id=agents.tenant_id
+                     ORDER BY t.name,t.id) AS team_names
+                   FROM agents WHERE """
                 + where
                 + " ORDER BY created_at DESC,id DESC LIMIT :lim OFFSET :off",
                 **params,
@@ -702,7 +881,7 @@ class AgentService:
         row = required(
             await one(
                 c,
-                """SELECT a.id,v.version AS published_version,a.archived,a.is_example,v.config,v.tool_snapshot FROM agents a
+                """SELECT a.id,v.version AS published_version,a.archived,a.is_example,a.work_enabled,v.config,v.tool_snapshot FROM agents a
             LEFT JOIN agent_versions v ON v.agent_id=a.id AND v.version=COALESCE(CAST(:version AS integer),a.published_version)
             WHERE a.id=:id AND a.tenant_id=:t"""
                 + scope_sql,
@@ -730,6 +909,7 @@ class AgentService:
             # Rides along with the run config so the runtime can keep example
             # agents out of the memory extraction pipeline without a re-query.
             "is_example": row["is_example"],
+            "work_enabled": row["work_enabled"],
         }
 
     async def archive(self, tenant, actor, aid, archived, revision):
@@ -771,6 +951,13 @@ class AgentService:
                 raise DomainError("agent_revision_conflict", 409)
             if not agent["archived"]:
                 raise DomainError("agent_must_be_archived", 409)
+            if await one(
+                c,
+                "SELECT team_id FROM ai_team_members WHERE tenant_id=:t AND agent_id=:id LIMIT 1",
+                t=tenant,
+                id=aid,
+            ):
+                raise DomainError("agent_has_team_memberships", 409)
             application_scope_sql, application_scope_params = resource_scope_clause(alias="sa")
             if await one(
                 c,

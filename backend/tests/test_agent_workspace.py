@@ -2,7 +2,7 @@ from uuid import uuid4
 
 import pytest
 from sqlalchemy import text
-from test_platform_postgres import create_agent
+from test_platform_postgres import create_agent, execute_next
 from test_platform_postgres import platform as _platform
 
 from agent_platform.core_platform.platform_services.persistence.store import DomainError
@@ -46,6 +46,148 @@ async def test_catalog_real_pagination_filters_and_legacy(platform):
         await client.get("/api/v1/agents/catalog?status=published&include_archived=true")
     ).json()["total"] == 1
     assert (await runtime.groups.business.agents.catalog("other-tenant"))["total"] == 0
+
+
+async def test_employee_profile_and_work_status_are_independent_of_the_draft(platform):
+    client, _, _ = platform
+    agent, _ = await create_agent(client)
+    other, _ = await create_agent(client)
+    endpoint = f"/api/v1/agents/{agent['id']}"
+    before = (await client.get(endpoint)).json()
+    assert before["profile"] is None and before["work_enabled"]
+
+    profile = await client.patch(
+        endpoint + "/profile", json={"employee_no": "EMP-01", "job_title": "Support"}
+    )
+    assert profile.status_code == 200, profile.text
+    filtered = (await client.get("/api/v1/agents/catalog", params={"q": "EMP-01"})).json()
+    assert len(filtered["items"]) == 1
+    assert filtered["items"][0]["profile"]["employee_no"] == "EMP-01"
+    options = await client.get("/api/v1/agents/profile/options")
+    assert options.status_code == 200, options.text
+    partial = await client.patch(endpoint + "/profile", json={"work_scope": "Orders"})
+    assert partial.json()["employee_no"] == "EMP-01"
+    assert partial.json()["job_title"] == "Support"
+    duplicate = await client.patch(
+        f"/api/v1/agents/{other['id']}/profile", json={"employee_no": "EMP-01"}
+    )
+    assert duplicate.status_code == 409
+    invalid = await client.patch(endpoint + "/profile", json={"owner_id": str(uuid4())})
+    assert invalid.status_code == 422
+
+    conversation = await client.post(
+        "/api/v1/conversations", json={"external_id": str(uuid4()), "agent_id": agent["id"]}
+    )
+    assert conversation.status_code == 201, conversation.text
+    messages = f"/api/v1/conversations/{conversation.json()['id']}/messages"
+    assert (await client.patch(endpoint + "/work-status", json={"enabled": False})).json() == {
+        "work_enabled": False
+    }
+    denied = await client.post(messages, json={"content": "Hello"})
+    assert denied.status_code == 409
+    assert denied.json()["detail"] == "agent_work_disabled"
+    assert (
+        await client.patch(endpoint + "/work-status", json={"enabled": True})
+    ).status_code == 200
+    response = await client.post(messages, json={"content": "Hello"})
+    assert response.status_code == 202, response.text
+    after = (await client.get(endpoint)).json()
+    for key in ("draft", "draft_revision", "published_version"):
+        assert before[key] == after[key]
+    assert after["profile"]["work_scope"] == "Orders"
+
+
+async def test_ai_team_persists_members_and_dispatches_to_current_executor(platform):
+    client, runtime, settings = platform
+    first, _ = await create_agent(client)
+    second, _ = await create_agent(client)
+    base = "/api/v1/ai-teams"
+    body = {
+        "name": "Support team",
+        "description": "Answer support requests",
+        "members": [
+            {"agent_id": first["id"], "role": "Lead"},
+            {"agent_id": second["id"], "role": "Associate"},
+        ],
+        "owner_agent_id": first["id"],
+        "default_agent_id": second["id"],
+    }
+    wrong = dict(body, default_agent_id=str(uuid4()))
+    assert (await client.post(base, json=wrong)).status_code == 422
+    response = await client.post(base, json=body)
+    assert response.status_code == 201, response.text
+    team = response.json()
+    endpoint = f"{base}/{team['id']}"
+    task_input = {"id": str(uuid4()), "content": "Hello"}
+    try:
+        saved = await client.get(endpoint)
+        assert [member["agent_id"] for member in saved.json()["members"]] == [
+            first["id"],
+            second["id"],
+        ]
+        assert (await client.get(base)).json()[0]["member_count"] == 2
+        filters = await client.get("/api/v1/agents/catalog/filters")
+        assert filters.json()["teams"] == [{"id": team["id"], "name": body["name"]}]
+        members = (
+            await client.get("/api/v1/agents/catalog", params={"team_id": team["id"]})
+        ).json()["items"]
+        assert {member["id"] for member in members} == {first["id"], second["id"]}
+        assert (await client.get(base + "/options")).json()["agents"]
+        response = await client.post(endpoint + "/tasks", json=task_input)
+        assert response.status_code == 202, response.text
+        task = response.json()
+        assert task["status"] == "queued"
+        run = await runtime.repository.get(task["run_id"], settings.tenant_id)
+        assert run["config"]["agent"]["id"] == second["id"]
+        replay = await client.post(endpoint + "/tasks", json=task_input)
+        assert replay.json()["run_id"] == task["run_id"]
+        conflict = await client.post(endpoint + "/tasks", json={**task_input, "content": "Other"})
+        assert conflict.status_code == 409
+        assert len((await client.get(endpoint + "/tasks")).json()) == 1
+        viewer = {"Authorization": "Bearer platform-viewer"}
+        assert (await client.get(endpoint + "/tasks", headers=viewer)).json() == []
+        assert (
+            await client.post(endpoint + "/tasks", json=task_input, headers=viewer)
+        ).status_code == 403
+
+        assert (
+            await client.patch(
+                f"/api/v1/agents/{second['id']}/work-status", json={"enabled": False}
+            )
+        ).status_code == 200
+        next_task = {"id": str(uuid4()), "content": "Follow-up"}
+        denied = await client.post(endpoint + "/tasks", json=next_task)
+        assert denied.status_code == 409
+        assert len((await client.get(endpoint + "/tasks")).json()) == 1
+        updated = await client.put(
+            endpoint, json={**body, "default_agent_id": first["id"], "revision": team["revision"]}
+        )
+        assert updated.status_code == 200, updated.text
+        assert (
+            await client.put(
+                endpoint,
+                json={**body, "default_agent_id": first["id"], "revision": team["revision"]},
+            )
+        ).status_code == 409
+        response = await client.post(endpoint + "/tasks", json=next_task)
+        assert response.status_code == 202, response.text
+        run = await runtime.repository.get(response.json()["run_id"], settings.tenant_id)
+        assert run["config"]["agent"]["id"] == first["id"]
+        completed = await execute_next(runtime, settings)
+        assert str(completed["id"]) == task["run_id"]
+        records = (await client.get(endpoint + "/tasks")).json()
+        completed_task = next(row for row in records if row["id"] == task_input["id"])
+        assert completed_task["status"] == "completed"
+        assert completed_task["output"]
+        activity = (await client.get(f"/api/v1/agents/{second['id']}/activity")).json()
+        assert activity["summary"]["completed"] == 1
+        assert activity["items"][0]["id"] == task["run_id"]
+    finally:
+        async with runtime.repository.engine.begin() as connection:
+            await connection.execute(
+                text("DELETE FROM ai_teams WHERE tenant_id=:tenant"),
+                {"tenant": settings.tenant_id},
+            )
 
 
 async def test_agent_records_sources_and_full_history(platform):
