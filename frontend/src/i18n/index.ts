@@ -111,6 +111,15 @@ export function errorText(message:string) {
 
     tool_credential_reentry_required:'接口地址或鉴权请求头已改变，请重新输入密钥后保存。',
     tool_credential_key_unavailable:'无法读取密钥加密文件，请检查服务端密钥库配置。',
+    // Credential vault faults. A missing key file, a corrupt one and an
+    // unreadable one each need a different operator action, and a stored secret
+    // that no longer decrypts is a fourth case again.
+    model_credential_key_missing:'凭据主密钥文件不存在。若是全新部署，保存一次连接即可自动生成；若文件曾存在，请联系运维恢复它。',
+    model_credential_key_invalid:'凭据主密钥文件已损坏，无法解析。请恢复正确的密钥文件，已保存的密钥在恢复前都无法解密。',
+    model_credential_key_unavailable:'凭据主密钥文件存在但无法读取，请检查文件权限与磁盘状态。',
+    model_credential_decryption_failed:'已保存的密钥无法解密，可能与当前主密钥不匹配，请重新填写密钥。',
+    model_credential_binding_mismatch:'已保存的密钥属于其他服务地址或协议，请重新填写密钥。',
+    model_credential_unavailable:'凭据引用的环境变量未设置，请检查该环境变量后重试。',
     agent_model_required:'请先选择已发布的 Chat 配置方案；没有可选方案时，请前往模型网关配置并发布。',
     model_not_configured:'尚未配置对话模型，请在模型网关发布 Chat 配置方案并绑定到 Agent。',
     agent_not_found:'该智能体已不存在，请关闭弹窗并刷新列表。',

@@ -128,7 +128,6 @@
 .agent-message.user .agent-message-bubble { background: #f0edfc; border-color: #ebe6fb; color: #575076; }
 .agent-records { background: #fafbfc; }
 .agent-records .ant-table-wrapper { background: #fff; border: 1px solid var(--workspace-line); border-radius: 10px; }
-.agent-records-heading h2 { font-size: var(--nexus-section); }
 .agent-workspace > .alert { font-size: 12px; padding: 10px 28px; border: 0; border-bottom: 1px solid #e7efe9; }
 .agent-workspace > .alert.success { background: #f1f8f4; color: #628572; }
 .agent-evaluation-banner {
@@ -453,33 +452,95 @@
 
 .employee-detail-scroll { flex: 1; min-height: 0; overflow: auto; padding: 12px 10px; }
 .employee-detail-scroll > .ant-card + .ant-card { margin-top: 12px; }
-.employee-create-steps, .employee-create-footer { padding: 12px 20px; }
+.employee-create-footer { padding: 12px 20px; }
 .employee-create-footer { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 8px; padding-inline-end: 86px; }
-/* 向导是窄表单，字段少而短：撑满 1280px 会把「员工编号」这类单行输入拉到 1100px，
-   填写时视线要横跨半个屏幕。收窄到 920px 并居中，字段密度回到可读范围。
-   只作用于向导（data-wizard-step 存在时），详情页能力配置仍是 1280px 双列网格。
-   选择器必须带上 .agent-editor-workspace .agent-capability-scroll 前缀：下面那条
+/* 创建页是双栏（基础信息 + AI 生成面板），需要比单列表单更宽的容器。
+   必须同时给 width:100%——表单是 .agent-capability-scroll（flex 容器）里的 flex item，
+   宽度由内容决定，只写 max-width 不会让它变宽。少了 width 时 margin-inline:auto 会把
+   剩余空间全部吃成外边距，实测表单缩回 545px、两侧各留 341px 空白。
+   选择器要带 .agent-editor-workspace .agent-capability-scroll 前缀：下面那条
    max-width:1280px 的规则是 (0,3,0)，只写 .agent-config-form[data-wizard-step] 是
-   (0,2,0) 会被它压掉——收窄不生效。同理 margin-inline:auto 也要靠同前缀才赢得过 margin:0。 */
-.agent-editor-workspace .agent-capability-scroll .agent-config-form[data-wizard-step] { max-width: 920px; margin-inline: auto; }
-/* 员工档案四个字段：编号/岗位名称是短字段并排，岗位职责/工作范围是长文本占满整行。 */
-.agent-config-form[data-wizard-step] #employee-create-profile .agent-setting-card {
+   (0,2,0) 会被压掉。 */
+.agent-editor-workspace .agent-capability-scroll .agent-config-form[data-wizard-step] {
+  width: 100%;
+  max-width: 1280px;
+  margin-inline: auto;
+}
+/* 创建页的 topbar 是纯装饰：名称已经在下面的表单里可填，标题栏再占 78px 只是把
+   表单往下推。用 :has() 从 work-area 反查表单上的 data-wizard-step，把标题栏压到
+   一行高，把省下的高度让给表单。返回列表按钮仍在，不影响退出。 */
+.agent-editor-workspace .agent-work-area:has(.agent-config-form[data-wizard-step]) .agent-topbar {
+  min-height: 0;
+  padding: 6px 13px;
+  margin-top: 4px;
+}
+.agent-editor-workspace .agent-work-area:has(.agent-config-form[data-wizard-step]) .agent-topbar .ant-avatar { display: none; }
+.agent-editor-workspace .agent-work-area:has(.agent-config-form[data-wizard-step]) .agent-topbar-copy p { display: none; }
+.agent-editor-workspace .agent-work-area:has(.agent-config-form[data-wizard-step]) .employee-overview-back { padding: 2px 10px 0; }
+.agent-config-form[data-wizard-step] .agent-section-heading { min-height: 26px; margin-bottom: 6px; }
+.agent-config-form[data-wizard-step] .agent-section-description { margin: -2px 0 10px; line-height: 1.5; }
+/* 创建页双栏：左侧基础信息表单，右侧 AI 生成面板。
+   设计图里两者并排——AI 生成是「填一句描述就得到整套信息」的捷径，与手填表单同等
+   重要，不该被折叠进表单里的一个小按钮。 */
+.wizard-basic-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.55fr) minmax(280px, 1fr);
+  gap: 16px;
+  align-items: start;
+}
+.wizard-basic-main, .wizard-ai-panel { min-width: 0; }
+.wizard-basic-card, .wizard-ai-card { padding: 14px 16px; }
+.wizard-basic-card .field, .wizard-ai-card .field { margin-bottom: 12px; }
+.wizard-basic-card .field:last-child, .wizard-ai-card .field:last-child { margin-bottom: 0; }
+/* 名称 / 员工编号 / 岗位名称 / 所属部门 四个单行字段两两并排。 */
+.wizard-field-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 0 12px;
+  gap: 0 14px;
 }
-.agent-config-form[data-wizard-step] #employee-create-profile .agent-setting-card > .field:nth-child(n+3) { grid-column: 1 / -1; }
+/* 字数统计：设计图里贴在输入框右下角，用绝对定位避免多占一行高度。 */
+.wizard-char-count {
+  display: block;
+  margin-top: -18px;
+  text-align: end;
+  font-size: 11px;
+  color: #8e94a2;
+  pointer-events: none;
+}
+.wizard-avatar-row { display: flex; align-items: center; gap: 12px; }
+.wizard-ai-card { display: flex; flex-direction: column; gap: 10px; }
+.wizard-ai-card .wizard-char-count { margin-top: -22px; }
+.wizard-ai-examples { display: flex; flex-direction: column; gap: 6px; margin-top: 4px; }
+.wizard-ai-examples-head { display: flex; align-items: center; justify-content: space-between; }
+.wizard-ai-examples-head strong { font-size: 12px; color: #3d4351; }
+.wizard-ai-example {
+  text-align: start;
+  padding: 8px 10px;
+  border: 1px solid #e6e8ef;
+  border-radius: 8px;
+  background: #fcfcfe;
+  font-size: 12px;
+  color: #3d4351;
+  cursor: pointer;
+}
+.wizard-ai-example:hover { border-color: var(--workspace-accent); color: var(--workspace-accent); }
+@media (max-width: 1080px) {
+  .wizard-basic-layout { grid-template-columns: minmax(0, 1fr); }
+}
 @media (max-width: 760px) {
-  .agent-config-form[data-wizard-step] #employee-create-profile .agent-setting-card { grid-template-columns: minmax(0, 1fr); }
-  .agent-config-form[data-wizard-step] #employee-create-profile .agent-setting-card > .field:nth-child(n+3) { grid-column: auto; }
+  .wizard-field-grid { grid-template-columns: minmax(0, 1fr); }
 }
-.agent-config-form[data-wizard-step="0"] :is(#agent-model,#agent-prompt,#agent-tools,#agent-knowledge,#agent-memory,#agent-runtime,#employee-create-organization,#employee-create-permissions),
-.agent-config-form[data-wizard-step="1"] :is(#agent-basic,#employee-create-profile,#agent-model,#agent-prompt,#agent-tools,#agent-knowledge,#agent-memory,#agent-runtime,#employee-create-permissions),
-.agent-config-form[data-wizard-step="2"] :is(#agent-basic,#employee-create-profile,#employee-create-organization,#employee-create-permissions),
-.agent-config-form[data-wizard-step="3"] :is(#agent-basic,#employee-create-profile,#employee-create-organization,#agent-model,#agent-prompt,#agent-tools,#agent-knowledge,#agent-memory,#agent-runtime) { display: none; }
+/* 页脚：取消贴左，上一步/下一步贴右。 */
+.employee-create-footer-gap { flex: 1; }
+/* 创建页只渲染基础信息双栏：组织字段已并入基础信息，模型/提示词/工具/知识库/记忆
+   在 TSX 里对创建页直接不渲染，因此不再需要按步骤显隐的规则。 */
 .agent-card-employee-meta { margin-block: 4px; color: var(--sk-muted); overflow-wrap: anywhere; }
 
-.employee-test-chat { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); height: 100%; }
+/* grid-template-rows 必须显式锁定：行默认为 auto 时，子项 .agent-chat 的 height:100%
+   相对一个尚未确定的 grid area，百分比无法解析，浏览器改按内容算行高——实测行高被算成
+   900px（视口高），而容器只有 647px，输入框被推到 989px 处、落在视口外看不见。
+   minmax(0, 1fr) 把行高锁到容器高度，百分比才有确定基准。 */
+.employee-test-chat { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); grid-template-rows: minmax(0, 1fr); height: 100%; }
 .employee-test-chat.is-single { display: block; }
 .employee-test-trace { min-height: 0; overflow: auto; padding: 12px; border-inline-start: 1px solid var(--sk-line); }
 .employee-test-trace h2 { margin-block: 0 12px; font-size: var(--nexus-section); }

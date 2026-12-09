@@ -29,6 +29,10 @@ AUDIO = {"audio/wav", "audio/mpeg", "audio/ogg", "audio/webm"}
 IMAGES = {"image/png", "image/jpeg"}
 
 
+class _ProbeAbort(Exception):
+    """Internal signal: the failure is already recorded, skip the network step."""
+
+
 class ConnectionLimit:
     """One process-local budget per connection, across all profile versions."""
 
@@ -72,26 +76,58 @@ class ModelGateway:
             # workflow is to verify a connection before enabling it.
             row = await self.catalog.get(c, tenant, "connections", identifier)
         spec, started = row["spec"], time.monotonic()
+        # Address validation stays outside the try: an unlisted host or a
+        # non-https address is a configuration decision, not a connectivity
+        # result, so it keeps raising its own precise code to the caller.
         await self.catalog.validate_effective_address(tenant, spec)
         status, error = "available", None
+        detail = None
         try:
             if spec["protocol"] != "demo":
-                secret = await self.catalog.credential_for(tenant, identifier, spec)
+                # Credential resolution first, and reported separately: a missing
+                # key file, an undecryptable secret or an unset environment
+                # reference all fail before a single byte leaves the process,
+                # and each needs a different operator action.
+                try:
+                    secret = await self.catalog.credential_for(tenant, identifier, spec)
+                except DomainError as exc:
+                    status, error = "unavailable", exc.code
+                    raise _ProbeAbort from None
                 headers = {"Authorization": "Bearer " + secret} if secret else {}
                 suffix = "/models" if spec["protocol"] == "openai_compatible" else "/health"
-                async with asyncio.timeout(5):
-                    async with self.client.stream(
-                        "GET", spec["base_url"].rstrip("/") + suffix, headers=headers
-                    ) as response:
-                        response.raise_for_status()
-        except (httpx.HTTPError, TimeoutError, DomainError):
-            status, error = "unavailable", "model_probe_failed"
+                try:
+                    async with asyncio.timeout(5):
+                        async with self.client.stream(
+                            "GET", spec["base_url"].rstrip("/") + suffix, headers=headers
+                        ) as response:
+                            response.raise_for_status()
+                except httpx.HTTPStatusError as exc:
+                    # The upstream status is the single most actionable fact:
+                    # 401/403 mean the credential is wrong, 404 means the base
+                    # URL path is wrong, 5xx means the provider is unhealthy.
+                    status, error = "unavailable", "model_probe_http_status"
+                    detail = {"http_status": exc.response.status_code}
+                except (httpx.TimeoutException, TimeoutError):
+                    status, error = "unavailable", "model_probe_timeout"
+                except httpx.ConnectError as exc:
+                    # DNS failure, refused connection and TLS handshake failure
+                    # all surface as ConnectError and are indistinguishable from
+                    # the outside, so report the transport reason verbatim.
+                    status, error = "unavailable", "model_probe_unreachable"
+                    detail = {"reason": type(exc).__name__}
+                except httpx.HTTPError as exc:
+                    status, error = "unavailable", "model_probe_failed"
+                    detail = {"reason": type(exc).__name__}
+        except _ProbeAbort:
+            pass
         result = {
             "status": status,
             "error_code": error,
             "demo": spec["protocol"] == "demo",
             "duration_ms": int((time.monotonic() - started) * 1000),
         }
+        if detail:
+            result["detail"] = detail
         async with self.engine.begin() as c:
             await audit(c, tenant, actor, "model.connection.probed", identifier, **result)
         return result

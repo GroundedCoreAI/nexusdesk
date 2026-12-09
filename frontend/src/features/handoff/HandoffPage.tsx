@@ -245,7 +245,7 @@ export function HandoffPage() {
       </div>
     </header>
 
-    <Alert error={rows.error || actor.error || detail.error || context.error || action.error} notice={action.notice} />
+    <Alert error={rows.error || actor.error || detail.error || context.error || action.error} />
 
     {!operator && <div className="handoff-readonly" role="status">
       <WarningOutlined aria-hidden />

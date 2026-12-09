@@ -358,7 +358,7 @@ async function recordsStayOpen(page: import('@playwright/test').Page, language =
   await expect(recordsEntry).toBeVisible();
   await expect(recordsEntry).toBeEnabled();
   await recordsEntry.click();
-  await expect(page.locator('.agent-records-heading')).toContainText(local('对话记录'));
+  await expect(page.locator('.agent-toolbar')).toBeVisible();
   // The stored conversation is listed and opens.
   const recordLink = page.getByRole('button', { name: RECORD.external_id, exact: true });
   await expect(recordLink).toBeVisible();

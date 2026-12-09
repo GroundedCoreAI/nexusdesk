@@ -404,7 +404,6 @@ export function ChannelsPage({ applicationFilter = '' }: { applicationFilter?: s
                     || createVersions.error
                     || providers.error
                     || action.error}
-                notice={action.notice}
             />
             <div className="channel-v2-layout">
                 <Panel

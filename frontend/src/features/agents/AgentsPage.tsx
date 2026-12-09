@@ -3,13 +3,13 @@ import { StatusLabel } from '../../shared/components/StatusLabel';
 import {consoleTheme} from '../../styles/theme';
 import { t, number, dateTime, errorText } from '../../i18n/index';
 import { useEffect, useRef, useState } from 'react';
-import { Avatar, Button, Card, Checkbox, ConfigProvider, Descriptions, Drawer, Steps, Dropdown, Empty, Input, InputNumber, Modal, Pagination, Radio, Select, Space, Spin, Switch, Tag, Tooltip } from 'antd';
+import { Avatar, Button, Card, Checkbox, ConfigProvider, Descriptions, Drawer, Dropdown, Empty, Input, InputNumber, Modal, Pagination, Radio, Select, Space, Spin, Switch, Tag, Tooltip } from 'antd';
 import { ArrowLeftOutlined, ClockCircleOutlined, EditOutlined, ExperimentOutlined, FullscreenExitOutlined, FullscreenOutlined, HistoryOutlined, MoreOutlined, PlusOutlined, ReloadOutlined, RobotOutlined, SaveOutlined, SendOutlined } from '@ant-design/icons';
 import { api, patch, post, put, currentReactBinding, engineUsesPlatformModel, normalizeExecutionForEngine, readExecution, type Agent, type AgentConfig, type AgentProfile, type EvaluationReportPage, type ExecutionConfigFlags, type KnowledgeBase, type MemoryConfigCaps, type ReactExecutionConfig, type Tool } from '../../shared/api/client';
 import { Alert, Field, time, toast, useAccess, useAction, useResource } from '../../shared/components/ui';
 import { useCatalogOptions } from '../models/useCatalogOptions';
 import { EmployeeActivity } from './EmployeeActivity';
-import { EmployeeCreationFields } from './EmployeeCreationFields';
+import { CountedTextArea, EmployeeAiExamples, EmployeeAvatarField, EmployeeCreationFields, WizardOrganizationFields } from './EmployeeCreationFields';
 import { AgentModelPicker } from './AgentModelPicker';
 import { ExecutionConfigSection, executionIssues } from './ExecutionConfigSection';
 import { AgentChat, AgentRecords } from './Conversations';
@@ -130,10 +130,12 @@ export function AgentsPage({ onWorkspaceChange, onGuardChange, onConfigureModels
     const routeSection = routePath.split('/')[3] || 'config';
     const wizard = targetId === 'new' && routeSection === 'wizard';
     const view = wizard ? 'config' : routeSection === 'conversations' ? 'records' : routeSection;
-    const [wizardStep, setWizardStep] = useState(0);
     const [wizardProfile, setWizardProfile] = useState<Partial<AgentProfile>>({});
     const [suggesting, setSuggesting] = useState(false);
     const [suggestError, setSuggestError] = useState('');
+    // AI 生成的输入是一句自然语言描述，与表单字段解耦：操作者可以先描述再生成，
+    // 也可以完全不用它、直接手填左侧表单。
+    const [brief, setBrief] = useState('');
     // 岗位职责是唯一对外的职责字段（agents.description 已不对前端暴露），
     // 概览页直接可编辑，保存走 PATCH /agents/{id}/profile。
     const [dutiesDraft, setDutiesDraft] = useState<{ job_description: string; work_scope: string } | null>(null);
@@ -250,7 +252,6 @@ export function AgentsPage({ onWorkspaceChange, onGuardChange, onConfigureModels
         }
         if (targetId === 'new') {
             setSelected(null);
-            setWizardStep(0);
             setWizardProfile({});
             setName('');
             setDescription('');
@@ -276,9 +277,7 @@ export function AgentsPage({ onWorkspaceChange, onGuardChange, onConfigureModels
         if (formDisabled)
             return;
         if (wizard) {
-            setWizardStep(0);
             requestAnimationFrame(() => requestAnimationFrame(() => {
-                document.getElementById('agent-basic')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
                 nameInput.current?.focus();
                 nameInput.current?.select();
             }));
@@ -328,26 +327,24 @@ export function AgentsPage({ onWorkspaceChange, onGuardChange, onConfigureModels
             onNavigate(`/employees/${agent.id}/config${suffix}`, true);
         return agent;
     }
-    // 向导只收核心信息（名称 + 一句话岗位描述），行为指令 / 岗位职责 / 工作范围由模型补全。
+    // 向导只收一句自然语言描述，名称 / 岗位名称 / 岗位职责 / 工作范围 / 行为指令全部由模型补全。
     // 生成结果只是预填草稿：每个字段仍可手改，失败也只提示、不阻断手动填写与创建——
     // 没有可用模型方案时后端返回 model_profile_unavailable，此时照常手动填即可。
     async function suggestProfile() {
-        if (!name.trim() || suggesting)
+        if (!brief.trim() || suggesting)
             return;
         setSuggesting(true);
         setSuggestError('');
         try {
-            const draft = await post<{ system_prompt: string; job_description: string; work_scope: string }>(
-                '/agents/suggest-profile',
-                {
-                    name: name.trim(),
-                    job_title: wizardProfile.job_title?.trim() || '',
-                    job_description: wizardProfile.job_description?.trim() || '',
-                },
-            );
+            const draft = await post<{
+                name: string; job_title: string; job_description: string;
+                work_scope: string; system_prompt: string;
+            }>('/agents/suggest-profile', { brief: brief.trim() });
+            setName(draft.name);
             setConfig(current => ({ ...current, system_prompt: draft.system_prompt }));
             setWizardProfile(current => ({
                 ...current,
+                job_title: draft.job_title,
                 job_description: draft.job_description,
                 work_scope: draft.work_scope,
             }));
@@ -355,7 +352,7 @@ export function AgentsPage({ onWorkspaceChange, onGuardChange, onConfigureModels
         catch (error) {
             // post() throws `Error("<status> · <detail>")`, which errorText maps to a readable
             // sentence; anything else falls back to the generic failure copy.
-            setSuggestError(errorText(error instanceof Error ? error.message : String(error)) || t("AI 生成失败，请手动填写"));
+            setSuggestError(errorText(error instanceof Error ? error.message : String(error)) || t("wizard.ai.failed"));
         }
         finally {
             setSuggesting(false);
@@ -363,7 +360,7 @@ export function AgentsPage({ onWorkspaceChange, onGuardChange, onConfigureModels
     }
     function submit(publish = false) {
         if (!name.trim() || !config.system_prompt.trim()) {
-            if (wizard) setWizardStep(name.trim() ? 2 : 0);
+            if (wizard) editName();
             else if (!name.trim()) editName();
             else setView('config');
             return;
@@ -393,8 +390,9 @@ export function AgentsPage({ onWorkspaceChange, onGuardChange, onConfigureModels
                     return;
             }
         }
-        if (!(config.memory_types?.length)) {
-            if (wizard) setWizardStep(2);
+        // 创建页只收基础信息，能力配置（模型/记忆/工具）留到详情页补全：
+        // 草稿允许不完整，发布时仍由详情页的同一套校验拦住。
+        if (!wizard && !(config.memory_types?.length)) {
             setView('config');
             requestAnimationFrame(() => document.getElementById('agent-memory')?.scrollIntoView({ block: 'start' }));
             void action.run(async () => { throw new Error(t("请至少选择一种记忆类型")); }, '');
@@ -407,9 +405,9 @@ export function AgentsPage({ onWorkspaceChange, onGuardChange, onConfigureModels
             return;
         // An alias conflict or an unregistered triple is reported against the
         // field the contract names, and never sent as a half-applied draft.
-        const blockers = executionIssues(config);
+        // 创建页不再暴露模型设置，因此这里也不拦草稿——否则用户没有任何入口能消掉这个报错。
+        const blockers = wizard ? [] : executionIssues(config);
         if (blockers.length) {
-            if (wizard) setWizardStep(2);
             requestAnimationFrame(() => document.getElementById('agent-model-settings')?.scrollIntoView({ block: 'start' }));
             void action.run(async () => { throw new Error(blockers.join('\n')); }, '');
             return;
@@ -540,7 +538,7 @@ export function AgentsPage({ onWorkspaceChange, onGuardChange, onConfigureModels
         options={facets.data?.teams?.map(item => ({ label: item.name, value: item.id }))}/>
       <Checkbox className="agents-archived-toggle" checked={archived} onChange={e => changeFilters({ archived: e.target.checked })}>{t("仅看已归档")}</Checkbox><Button onClick={() => { setQuery(''); changeFilters({ archived: false, department: '', team: '' }); }} icon={<ReloadOutlined aria-hidden/>} aria-label={t("重置")}>{t("重置")}</Button><Button type="primary" icon={<PlusOutlined aria-hidden/>} disabled={!admin} className="agents-create" onClick={() => open(null)}>{t("创建 Agent")}</Button><Button className="agents-reload" icon={<ReloadOutlined />} aria-label={t("刷新")} onClick={() => rows.refresh()} loading={rows.loading} /></div>
     {!admin && <p className="agent-muted">{t("当前为只读角色，可查看配置和对话记录。")}</p>}
-    <Alert error={rows.error || action.error} notice={action.notice}/>{rows.error && <Button onClick={rows.refresh}>{t("重新加载")}</Button>}
+    <Alert error={rows.error || action.error}/>{rows.error && <Button onClick={rows.refresh}>{t("重新加载")}</Button>}
     <Spin spinning={rows.loading}><div className="agent-card-grid">{displayedAgents.map((agent, index) => <Card key={agent.id} className={`agent-card ui-card-interactive ${agent.archived ? 'is-archived' : ''}`}>
       <button className="agent-card-main" onClick={() => open(agent)} aria-label={t('employeeDetail.open {{v0}}', { v0: agent.name })}><span className={`agent-card-icon tone-${index % 4}`} aria-hidden="true"><RobotOutlined /></span><div className="agent-card-body"><div className="agent-card-title"><h2 title={agent.name}>{agent.name}</h2><span className="agent-card-badges">{cardPublishBadge(agent)}{workBadges(agent)}</span></div><p>{agent.profile?.job_description || t("这个员工还没有填写岗位职责")}</p></div></button>
       {(agent.profile?.employee_no || agent.profile?.job_title || agent.profile?.department_name || agent.team_names?.length) ? (
@@ -570,7 +568,8 @@ export function AgentsPage({ onWorkspaceChange, onGuardChange, onConfigureModels
     </Modal>
     <Pagination className="agent-pagination" current={page} pageSize={pageSize} total={rows.data?.total || 0} showSizeChanger pageSizeOptions={[12, 24, 48]} showTotal={total => t("总共 {{v0}} 条", { v0: total })} onChange={(p, size) => { changeFilters({ page: size === pageSize ? p : 1, pageSize: size }); }}/>
   </div>;
-    const wizardSteps = [t("基本信息"), t('employeeDetail.organization'), t('employeeDetail.capabilities'), t('employeeDetail.permissions')];
+    // 创建页已收敛为单页：原「组织与团队」「能力配置」两步的组织字段并入基础信息，
+    // 模型/记忆/工具等能力配置留到详情页补全，创建时不再逐步引导。
     const employeeTabs = [
         ['overview', t('employeeDetail.overview')],
         ['config', t('employeeDetail.capabilities')],
@@ -598,7 +597,7 @@ export function AgentsPage({ onWorkspaceChange, onGuardChange, onConfigureModels
       </div>
     </section> );
     return <ConfigProvider theme={consoleTheme}><div className="agent-workspace agent-editor-workspace">
-    <Alert error={action.error || evaluationReports.error} notice={action.notice}/>
+    <Alert error={action.error || evaluationReports.error}/>
     <div className="agent-workspace-body">
     <main className="agent-work-area">
     <div className="employee-overview-back">
@@ -619,7 +618,6 @@ export function AgentsPage({ onWorkspaceChange, onGuardChange, onConfigureModels
           {t(selected.work_enabled ? 'employeeProfile.disable' : 'employeeProfile.enable')}
         </Button>}
 {!wizard && <><Button icon={<HistoryOutlined aria-hidden/>} disabled={!selected} onClick={() => setHistory(true)}>{t("版本历史")}</Button><Button icon={<SaveOutlined aria-hidden/>} disabled={!admin || selected?.archived} loading={action.busy} onClick={() => submit()}>{t("保存草稿")}</Button><Button type="primary" icon={<SendOutlined aria-hidden/>} disabled={!admin || selected?.archived} loading={action.busy} onClick={() => submit(true)}>{t("发布")}</Button></>}</Space></header>
-    {wizard && <Steps className="employee-create-steps" current={wizardStep} items={wizardSteps.map(title => ({ title }))}/>}
     {!wizard && selected && <nav className="agent-config-tabs employee-detail-tabs" aria-label={t('employeeDetail.navigation')}>
       {employeeTabs.map(([section, label]) => <button type="button" key={section}
         aria-current={view === section || (view === 'evaluation' && section === 'analysis') ? 'page' : undefined} onClick={() => setView(section)}>{label}</button>)}
@@ -677,34 +675,59 @@ export function AgentsPage({ onWorkspaceChange, onGuardChange, onConfigureModels
       </div>
     </div>}
     <div className={targetId === 'new' ? 'agent-config-view agent-capability-scroll' : 'agent-config-view agent-capability-scroll is-capability-grid'} hidden={view !== 'config'}>
-    <form ref={form} onSubmit={e => { e.preventDefault(); if (!wizard) submit(); }} className="agent-config-form" data-wizard-step={wizard ? wizardStep : undefined}><Alert error={models.error || tools.error || bases.error}/>{!admin && <p className="agent-muted">{t("当前为只读角色")}</p>}{selected?.archived && <p className="agent-muted">{t("此 Agent 已归档，请返回列表恢复后编辑。")}</p>}<fieldset disabled={!admin || action.busy || selected?.archived}>
-    {(wizard || targetId === 'new') && basicSection}
-    {wizard && <section id="employee-create-profile"><div className="agent-section-heading"><h2>{t('employeeProfile.title')}</h2>
-      <Button size="small" icon={<ExperimentOutlined aria-hidden/>} loading={suggesting} disabled={!admin || !name.trim()}
-        onClick={() => void suggestProfile()}>{t("AI 生成填写内容")}</Button></div>
-      <p className="agent-section-description">{t("填写名称和一句话岗位描述，点「AI 生成」补全行为指令、岗位职责与工作范围；生成结果均可手动修改。")}</p>
-      {suggestError && <Alert error={suggestError}/>}
-      <div className="agent-setting-card">
-      <EmployeeCreationFields profile={wizardProfile} onChange={setWizardProfile}/>
-    </div></section>}
-    {wizard && <section id="employee-create-organization"><h2>{t('employeeDetail.organization')}</h2><div className="agent-setting-card">
-      <EmployeeCreationFields organization profile={wizardProfile} onChange={setWizardProfile}/>
-    </div></section>}
-    {wizard && <section id="employee-create-permissions"><h2>{t('employeeDetail.permissions')}</h2><div className="agent-setting-card">
-      <p>{t('employeeDetail.permissionHint')}</p>
-      <Descriptions size="small" column={1} items={[
-        { key: 'tools', label: t("工具"), children: config.tool_names.join(' · ') || '—' },
-        { key: 'bases', label: t("知识库"), children: config.knowledge_base_ids.map(id => bases.data?.find(base => base.id === id)?.name ?? id).join(' · ') || '—' },
-      ]}/>
-    </div></section>}
-    <section id="agent-model" className="agent-model-runtime">
+    <form ref={form} onSubmit={e => { e.preventDefault(); if (!wizard) submit(); }} className="agent-config-form" data-wizard-step={wizard ? 0 : undefined}><Alert error={models.error || tools.error || bases.error}/>{!admin && <p className="agent-muted">{t("当前为只读角色")}</p>}{selected?.archived && <p className="agent-muted">{t("此 Agent 已归档，请返回列表恢复后编辑。")}</p>}<fieldset disabled={!admin || action.busy || selected?.archived}>
+    {!wizard && targetId === 'new' && basicSection}
+    {wizard && <section id="wizard-step-basic" className="wizard-basic-layout">
+      <div className="wizard-basic-main">
+        <div className="agent-section-heading">
+          <h2><RobotOutlined aria-hidden/> {t('wizard.basic.title')}</h2>
+        </div>
+        <p className="agent-section-description">{t('wizard.basic.hint')}</p>
+        <div className="agent-setting-card wizard-basic-card">
+          <div className="wizard-field-grid">
+            <Field label={`${t('wizard.basic.name')} *`}>
+              <input ref={nameInput} aria-label={t("Agent 名称")} required maxLength={100} value={name}
+                placeholder={t('wizard.basic.namePlaceholder')} onChange={e => setName(e.target.value)}/>
+            </Field>
+            <EmployeeCreationFields profile={wizardProfile} onChange={setWizardProfile}/>
+            <WizardOrganizationFields profile={wizardProfile} onChange={setWizardProfile}/>
+          </div>
+          <CountedTextArea value={wizardProfile.job_description ?? ''} max={300} rows={3} required
+            label={t('wizard.basic.duties')} placeholder={t('wizard.basic.dutiesPlaceholder')}
+            onChange={job_description => setWizardProfile(current => ({ ...current, job_description }))}/>
+          <CountedTextArea value={wizardProfile.work_scope ?? ''} max={300} rows={2}
+            label={t('wizard.basic.scope')} placeholder={t('wizard.basic.scopePlaceholder')}
+            onChange={work_scope => setWizardProfile(current => ({ ...current, work_scope }))}/>
+          <EmployeeAvatarField/>
+        </div>
+      </div>
+      <aside className="wizard-ai-panel">
+        <div className="agent-section-heading">
+          <h2><ExperimentOutlined aria-hidden/> {t('wizard.ai.title')}</h2>
+        </div>
+        <p className="agent-section-description">{t('wizard.ai.hint')}</p>
+        <div className="agent-setting-card wizard-ai-card">
+          <Input.TextArea value={brief} aria-label={t('wizard.ai.title')} rows={4} maxLength={200}
+            placeholder={t('wizard.ai.placeholder')} onChange={event => setBrief(event.target.value)}/>
+          <span className="wizard-char-count">{brief.length} / 200</span>
+          {suggestError && <Alert error={suggestError}/>}
+          <Button type="primary" block icon={<ExperimentOutlined aria-hidden/>} loading={suggesting}
+            disabled={!admin || !brief.trim()} onClick={() => void suggestProfile()}>
+            {t('wizard.ai.generate')}
+          </Button>
+          <EmployeeAiExamples onPick={setBrief}/>
+        </div>
+      </aside>
+    </section>}
+    {/* 创建页只收基础信息：模型/提示词/工具/知识库/记忆全部留到详情页补全。 */}
+    {!wizard && <section id="agent-model" className="agent-model-runtime">
       <ExecutionConfigSection config={config} onChange={setConfig} agentId={selected?.id ?? null} canEdit={admin && !selected?.archived} busy={action.busy} saveError={action.error} flags={executionFlags.data} profiles={models.data} replyLanguage={replyLanguage}
         modelPicker={engineUsesPlatformModel(config) ? <AgentModelPicker key={selected?.id || 'new'} config={config} onChange={setConfig} profiles={models.data} refresh={models.refresh} onConfigure={onConfigureModels} disabled={!admin || action.busy || !!selected?.archived}/> : null}/>
-    </section>
-    {promptSection}
-    {(['tools', 'knowledge'] as const).map(kind => <section id={`agent-${kind}`} key={kind}><div className="agent-section-heading"><h2>{kind === 'tools' ? t('employeeDetail.connectors') : t("知识库")}</h2><Button type="text" icon={<PlusOutlined aria-hidden/>} disabled={!admin || action.busy || selected?.archived} onClick={() => { setPickQuery(''); setPicker(kind); }}>{t("添加")}</Button></div><div className="agent-setting-card">{(kind === 'tools' ? config.tool_names : config.knowledge_base_ids).length ? (kind === 'tools' ? config.tool_names : config.knowledge_base_ids).map(id => <div className="agent-binding" key={id}><span>{kind === 'tools' ? id : bases.data?.find(b => b.id === id)?.name || id}</span><Button type="text" disabled={!admin || action.busy || selected?.archived} onClick={() => toggle(kind === 'tools' ? 'tool_names' : 'knowledge_base_ids', id)}>{t("移除")}</Button></div>) : <div className="agent-binding-empty">{t("点击「添加」选择")}{kind === 'tools' ? t('employeeDetail.connectors') : t("可访问的知识库")}</div>}</div></section>)}
+    </section>}
+    {!wizard && promptSection}
+    {!wizard && (['tools', 'knowledge'] as const).map(kind => <section id={`agent-${kind}`} key={kind}><div className="agent-section-heading"><h2>{kind === 'tools' ? t('employeeDetail.connectors') : t("知识库")}</h2><Button type="text" icon={<PlusOutlined aria-hidden/>} disabled={!admin || action.busy || selected?.archived} onClick={() => { setPickQuery(''); setPicker(kind); }}>{t("添加")}</Button></div><div className="agent-setting-card">{(kind === 'tools' ? config.tool_names : config.knowledge_base_ids).length ? (kind === 'tools' ? config.tool_names : config.knowledge_base_ids).map(id => <div className="agent-binding" key={id}><span>{kind === 'tools' ? id : bases.data?.find(b => b.id === id)?.name || id}</span><Button type="text" disabled={!admin || action.busy || selected?.archived} onClick={() => toggle(kind === 'tools' ? 'tool_names' : 'knowledge_base_ids', id)}>{t("移除")}</Button></div>) : <div className="agent-binding-empty">{t("点击「添加」选择")}{kind === 'tools' ? t('employeeDetail.connectors') : t("可访问的知识库")}</div>}</div></section>)}
     </fieldset>
-    {view !== 'memory' && memorySection}
+    {!wizard && view !== 'memory' && memorySection}
 
     </form></div>
     {selected && <div className="employee-test-workspace agent-chat-panel" hidden={view !== 'test'}>
@@ -713,10 +736,10 @@ export function AgentsPage({ onWorkspaceChange, onGuardChange, onConfigureModels
         onClick={() => setPreviewExpanded(!previewExpanded)}>{t(previewExpanded ? "退出全屏" : "全屏调试")}</Button>}/>
     </div>}
     {wizard && <div className="employee-create-footer">
-      {wizardStep > 0 && <Button disabled={action.busy} onClick={() => setWizardStep(wizardStep - 1)}>{t('上一步')}</Button>}
-      {wizardStep < 3 ? <Button type="primary" disabled={!admin || (wizardStep === 0 && !name.trim()) || (wizardStep === 2 && !config.system_prompt.trim())}
-        onClick={() => setWizardStep(wizardStep + 1)}>{t('下一步')}</Button> :
-        <Button type="primary" loading={action.busy} disabled={!admin} onClick={() => submit()}>{t('保存草稿')}</Button>}
+      {/* 单页表单：左侧「取消」随时退出已填内容不保留，右侧直接保存草稿。 */}
+      <Button disabled={action.busy} onClick={back}>{t('wizard.footer.cancel')}</Button>
+      <span className="employee-create-footer-gap"/>
+      <Button type="primary" loading={action.busy} disabled={!admin || !name.trim()} onClick={() => submit()}>{t('保存草稿')}</Button>
     </div>}
     {view === 'records' && selected && <EmployeeActivity key={selected.id + '-records'} kind="records" agentId={selected.id}><AgentRecords agentId={selected.id}/></EmployeeActivity>}
     {(view === 'evaluation' || view === 'analysis') && selected && <EmployeeActivity key={selected.id + view} kind="evaluation" agentId={selected.id} analysis={view === 'analysis'}>
@@ -784,6 +807,6 @@ export function AgentsPage({ onWorkspaceChange, onGuardChange, onConfigureModels
       </div>}
     </Modal>
     <Drawer title={picker === 'tools' ? t('employeeDetail.selectConnectors') : t("选择知识库")} open={!!picker} onClose={() => setPicker(null)} size={460} footer={<Button type="primary" onClick={() => setPicker(null)}>{t("完成选择")}</Button>}><SearchField placeholder={t("搜索名称")} value={pickQuery} onChange={e => setPickQuery(e.target.value)}/><p className="agent-muted">{t("选择后点击顶部「保存草稿」保存绑定。")}</p><Spin spinning={tools.loading || bases.loading}>{picker === 'tools' ? tools.data?.filter(t => t.enabled && t.name.toLowerCase().includes(pickQuery.toLowerCase())).map(t => <div className="agent-picker-row" key={t.name}><Checkbox checked={config.tool_names.includes(t.name)} disabled={!config.tool_names.includes(t.name) && config.tool_names.length >= 30} onChange={() => toggle('tool_names', t.name)}>{t.name}</Checkbox><Tag>{t.source}</Tag></div>) : bases.data?.filter(b => b.enabled && b.name.toLowerCase().includes(pickQuery.toLowerCase())).map(b => <div className="agent-picker-row" key={b.id}><Checkbox checked={config.knowledge_base_ids.includes(b.id)} disabled={!config.knowledge_base_ids.includes(b.id) && config.knowledge_base_ids.length >= 30} onChange={() => toggle('knowledge_base_ids', b.id)}>{b.name}</Checkbox></div>)}</Spin></Drawer>
-    <Drawer title={t("版本历史与差异")} open={history} onClose={() => setHistory(false)} size={640}><Alert error={versions.error || differences.error || action.error} notice={action.notice}/><Spin spinning={versions.loading}><h3>{t("发布历史")}</h3>{!versions.data?.length && <Empty description={t("尚无发布版本")}/>}{versions.data?.map(v => <div className="agent-version" key={v.version}><div><strong>{t("版本 ")}{v.version}</strong>{v.version === selected?.published_version && <Tag color="green">{t("当前发布")}</Tag>}<p className="agent-muted">{time(v.created_at)}</p></div><Button disabled={!admin || action.busy || selected?.archived || v.version === selected?.published_version} onClick={() => void action.run(async () => { await post(`/agents/${selected!.id}/rollback`, { version: v.version }); setSelected(previous => previous ? { ...previous, published_version: v.version } : previous); versions.refresh(); differences.refresh(); rows.refresh(); }, t("已切换发布版本，草稿保持不变"))}>{t("切换到此版本")}</Button></div>)}</Spin>{selected?.published_version && <><h3>{t("已保存草稿与当前发布版本")}</h3>{dirty && <p className="agent-muted">{t("下方比较不包含尚未保存的修改。")}</p>}{differences.data?.changes.length === 0 && <Empty description={t("配置一致")}/>}{differences.data?.changes.map(c => <div className="agent-diff" key={c.field}><strong>{labels()[c.field] || c.field}</strong><div><span>{t("发布版本")}</span><p>{showValue(c.field, c.published)}</p></div><div><span>{t("已保存草稿")}</span><p>{showValue(c.field, c.draft)}</p></div></div>)}</>}</Drawer>
+    <Drawer title={t("版本历史与差异")} open={history} onClose={() => setHistory(false)} size={640}><Alert error={versions.error || differences.error || action.error}/><Spin spinning={versions.loading}><h3>{t("发布历史")}</h3>{!versions.data?.length && <Empty description={t("尚无发布版本")}/>}{versions.data?.map(v => <div className="agent-version" key={v.version}><div><strong>{t("版本 ")}{v.version}</strong>{v.version === selected?.published_version && <Tag color="green">{t("当前发布")}</Tag>}<p className="agent-muted">{time(v.created_at)}</p></div><Button disabled={!admin || action.busy || selected?.archived || v.version === selected?.published_version} onClick={() => void action.run(async () => { await post(`/agents/${selected!.id}/rollback`, { version: v.version }); setSelected(previous => previous ? { ...previous, published_version: v.version } : previous); versions.refresh(); differences.refresh(); rows.refresh(); }, t("已切换发布版本，草稿保持不变"))}>{t("切换到此版本")}</Button></div>)}</Spin>{selected?.published_version && <><h3>{t("已保存草稿与当前发布版本")}</h3>{dirty && <p className="agent-muted">{t("下方比较不包含尚未保存的修改。")}</p>}{differences.data?.changes.length === 0 && <Empty description={t("配置一致")}/>}{differences.data?.changes.map(c => <div className="agent-diff" key={c.field}><strong>{labels()[c.field] || c.field}</strong><div><span>{t("发布版本")}</span><p>{showValue(c.field, c.published)}</p></div><div><span>{t("已保存草稿")}</span><p>{showValue(c.field, c.draft)}</p></div></div>)}</>}</Drawer>
   </div></ConfigProvider>;
 }

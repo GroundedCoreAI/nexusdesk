@@ -1145,16 +1145,30 @@ async def agent_detail(aid: UUID, request: Request, user: Reader):
 
 @router.get("/agents/{aid}/activity")
 async def agent_activity(
-    aid: UUID, request: Request, user: Reader, days: Literal[7, 30] = 7
+    aid: UUID,
+    request: Request,
+    user: Reader,
+    # Query values always arrive as strings and pydantic does not coerce them
+    # into `Literal[7, 30]`, so the enum is declared over strings and converted.
+    days: Literal["7", "30"] = "7",
+    status: Literal["all", "failed"] = "all",
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=20, ge=1, le=100),
 ) -> dict:
     scope = persisted_scope(user.tenant, request.state.business_scope)
     identity = runtime_identity(request, user)
     agents = business(request).agents
     await agents.get(user.tenant, aid)
-    async with agents.engine.connect() as connection:
-        rows = await many(
-            connection,
-            """WITH activity AS (
+    params = {
+        **teams.scope_params(scope),
+        "agent": str(aid),
+        "owner": identity.principal_id if identity else None,
+        "bound_workspace": identity.workspace_id if identity else None,
+        "days": int(days),
+    }
+    # The window CTE is shared by both queries so the summary and the list
+    # always read the same time range and the same authorization rule.
+    activity_cte = """WITH activity AS (
                  SELECT r.id,r.status,r.error_code,r.created_at,c.source,
                    extract(epoch FROM r.finished_at - r.started_at)::float8 AS duration
                  FROM runtime_runs r JOIN runtime_conversations c ON c.id=r.conversation_id
@@ -1162,25 +1176,55 @@ async def agent_activity(
                    AND r.config->'agent'->>'id'=:agent
                    AND r.created_at >= now() - :days * interval '1 day'
                    AND ((c.authorization_owner_id IS NULL AND c.source <> 'playground')
-                        OR c.authorization_owner_id=:owner)
-               )
-               SELECT id,status,error_code,created_at,source,duration,
-                 count(*) FILTER (WHERE source <> 'playground') OVER () AS total,
-                 count(*) FILTER (WHERE source <> 'playground' AND status='completed') OVER () AS completed,
-                 count(*) FILTER (WHERE source <> 'playground' AND status='failed') OVER () AS failed,
-                 avg(duration) FILTER (WHERE source <> 'playground') OVER () AS avg_duration
-               FROM activity ORDER BY created_at DESC,id LIMIT 50""",
-            **teams.scope_params(scope),
-            agent=str(aid),
-            owner=identity.principal_id if identity else None,
-            days=days,
+                        OR (c.authorization_owner_id=:owner AND c.workspace_id=:bound_workspace))
+               )"""
+    async with agents.engine.connect() as connection:
+        # Summary deliberately ignores `status` and paging: it answers "how did
+        # this employee do over the whole window", not "what is on this page".
+        summary = await one(
+            connection,
+            activity_cte
+            + """
+               SELECT count(*) FILTER (WHERE source <> 'playground') AS total,
+                 count(*) FILTER (WHERE source <> 'playground' AND status='completed') AS completed,
+                 count(*) FILTER (WHERE source <> 'playground' AND status='failed') AS failed,
+                 avg(duration) FILTER (WHERE source <> 'playground') AS avg_duration
+               FROM activity""",
+            **params,
         )
-    summary = rows[0] if rows else {}
+        rows = await many(
+            connection,
+            activity_cte
+            + """
+               SELECT id,status,error_code,created_at,source,duration
+               FROM activity
+               WHERE :only_failed = false OR status='failed'
+               ORDER BY created_at DESC,id LIMIT :limit OFFSET :offset""",
+            **params,
+            only_failed=status == "failed",
+            limit=page_size,
+            offset=(page - 1) * page_size,
+        )
+        # Counted separately: a window count travels with the rows, so an
+        # out-of-range page would report "0 total" instead of the real number.
+        counted = await one(
+            connection,
+            activity_cte
+            + """
+               SELECT count(*) AS total FROM activity
+               WHERE :only_failed = false OR status='failed'""",
+            **params,
+            only_failed=status == "failed",
+        )
+    summary = summary or {}
     return {
         "summary": {
             key: summary.get(key, 0 if key != "avg_duration" else None)
             for key in ("total", "completed", "failed", "avg_duration")
         },
+        "total": counted["total"] if counted else 0,
+        "page": page,
+        "page_size": page_size,
         "items": [
             {
                 key: row[key]
@@ -1200,7 +1244,7 @@ async def new_agent_profile_options(request: Request, user: Admin) -> dict[str, 
 async def suggest_agent_profile(
     body: AgentProfileSuggest, request: Request, user: Admin
 ) -> dict[str, str]:
-    """Draft the long-form profile fields from the core ones the wizard collected.
+    """Draft a whole employee profile from the operator's one-line brief.
 
     Nothing is persisted: the wizard pre-fills its form from the answer and the
     operator may still edit every field before creating the employee.
@@ -1208,9 +1252,7 @@ async def suggest_agent_profile(
     return await business(request).agents.suggest_profile(
         user.tenant,
         runtime(request).gateway,
-        body.name,
-        body.job_title,
-        body.job_description,
+        body.brief,
     )
 
 
@@ -1246,6 +1288,7 @@ async def agent_conversations(
     q: str = Query(default="", max_length=128),
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=12, ge=1, le=100),
+    status: Literal["all", "failed"] = "all",
 ):
     return await business(request).conversations.agent_records(
         user.tenant,
@@ -1254,6 +1297,7 @@ async def agent_conversations(
         q,
         page,
         page_size,
+        status,
         scope=request.state.business_scope,
         run_identity=runtime_identity(request, user),
     )

@@ -32,7 +32,7 @@ function TeamTasks({ team }: { team: TeamDetail }) {
   }
 
   return <article className="etd-panel">
-    <Alert error={action.error || tasks.error} notice={action.notice}/>
+    <Alert error={action.error || tasks.error}/>
     {operator && <Form layout="vertical" onFinish={submit}>
       <Form.Item label={t('aiTeams.taskContent')} htmlFor="team-task-content">
         <Input.TextArea id="team-task-content" value={content} rows={3} maxLength={8000}

@@ -64,7 +64,7 @@ export function GatewayGovernance({ section, profiles }: {
         return <QuotaForm />;
     function edit(row?: ManagedResource) { setSelected(row || null); setSpec(row?.spec || defaultSpec(section)); setOpen(true); }
     return <>
-    {!open && <Alert error={action.error || list.error || events.error} notice={action.notice}/>}
+    {!open && <Alert error={action.error || list.error || events.error}/>}
     <Panel title={names()[section]} action={section === 'alert_rules' ? <div className="actions"><button type="button" className="button-choice" aria-pressed={!showEvents} onClick={() => setShowEvents(false)}>{t("规则管理")}</button><button type="button" className="button-choice" aria-pressed={showEvents} onClick={() => setShowEvents(true)}>{t("告警事件")}</button></div> : undefined}>
       {showEvents && section === 'alert_rules' ? <>
         <p className="hint">{t("调用结束时按规则生成站内事件。输入输出拦截、失败和耗时阈值可分别配置；冷却期间不重复通知。")}</p>
@@ -87,7 +87,7 @@ export function GatewayGovernance({ section, profiles }: {
       </>}
     </Panel>
     <Drawer title={`${selected ? t("编辑") : t("新增")}${names()[section]}`} open={open} onClose={() => setOpen(false)} size={560} destroyOnHidden className="gateway-editor">
-      <Alert error={action.error} notice={action.notice}/>
+      <Alert error={action.error}/>
       <form onSubmit={e => { e.preventDefault(); void action.run(async () => { const saved = selected ? await put<ManagedResource>(`${root}/manage/${section}/${selected.id}?revision=${selected.revision}`, spec) : await post<ManagedResource & {
         secret?: string;
     }>(`${root}/manage/${section}`, spec); if ('secret' in saved && typeof saved.secret === 'string')
@@ -99,7 +99,7 @@ export function GatewayGovernance({ section, profiles }: {
         <button className="button-primary">{t("保存")}</button>
       </fieldset></form>
     </Drawer>
-    <Drawer title={t("保存新密钥")} open={!!secret} onClose={() => setSecret('')} size={560}><p>{t("密钥仅本次显示。关闭后不能再次查看，请保存到安全位置。")}</p><Field label={t("新访问密钥")}><textarea readOnly value={secret} rows={3}/></Field><button onClick={() => void action.run(() => navigator.clipboard.writeText(secret), t("已复制密钥"))}>{t("复制密钥")}</button><Alert error={action.error} notice={action.notice}/></Drawer>
+    <Drawer title={t("保存新密钥")} open={!!secret} onClose={() => setSecret('')} size={560}><p>{t("密钥仅本次显示。关闭后不能再次查看，请保存到安全位置。")}</p><Field label={t("新访问密钥")}><textarea readOnly value={secret} rows={3}/></Field><button onClick={() => void action.run(() => navigator.clipboard.writeText(secret), t("已复制密钥"))}>{t("复制密钥")}</button><Alert error={action.error}/></Drawer>
   </>;
 }
 function QuotaForm() {
@@ -111,7 +111,7 @@ function QuotaForm() {
     const action = useAction();
     useEffect(() => { if (resource.data)
         setDraft(resource.data.spec); }, [resource.data]);
-    return <Panel title={t("配额管理")}><Alert error={action.error || resource.error} notice={action.notice}/><p className="hint">{t("租户内所有方案和进程共享配额；访问密钥同时受自身配额限制。每日和每分钟计数按 UTC 自然日、自然分钟重置。运行中的请求占用并发槽，结束后释放。")}</p><form onSubmit={e => { e.preventDefault(); void action.run(async () => { await put(`${root}/quota`, { revision: resource.data?.revision ?? 0, spec: draft }); resource.refresh(); }, t("配额已更新")); }}><fieldset disabled={action.busy || !resource.data}>{[['requests_per_minute', t("每分钟请求上限"), 1000000], ['requests_per_day', t("每日请求上限"), 100000000], ['concurrency', t("并发上限"), 10000]].map(([key, label, max]) => <Field key={key} label={String(label)}><input type="number" required min={1} max={Number(max)} value={draft[key] ?? ''} onChange={e => setDraft(old => ({ ...old, [key]: Number(e.target.value) }))}/></Field>)}<button className="button-primary">{t("保存配额")}</button></fieldset></form></Panel>;
+    return <Panel title={t("配额管理")}><Alert error={action.error || resource.error}/><p className="hint">{t("租户内所有方案和进程共享配额；访问密钥同时受自身配额限制。每日和每分钟计数按 UTC 自然日、自然分钟重置。运行中的请求占用并发槽，结束后释放。")}</p><form onSubmit={e => { e.preventDefault(); void action.run(async () => { await put(`${root}/quota`, { revision: resource.data?.revision ?? 0, spec: draft }); resource.refresh(); }, t("配额已更新")); }}><fieldset disabled={action.busy || !resource.data}>{[['requests_per_minute', t("每分钟请求上限"), 1000000], ['requests_per_day', t("每日请求上限"), 100000000], ['concurrency', t("并发上限"), 10000]].map(([key, label, max]) => <Field key={key} label={String(label)}><input type="number" required min={1} max={Number(max)} value={draft[key] ?? ''} onChange={e => setDraft(old => ({ ...old, [key]: Number(e.target.value) }))}/></Field>)}<button className="button-primary">{t("保存配额")}</button></fieldset></form></Panel>;
 }
 interface Policy {
     input_review: string;
@@ -129,5 +129,5 @@ export function ModelPolicyForm({ modelId, admin }: {
     const action = useAction();
     const [draft, setDraft] = useState<Policy | null>(null);
     useEffect(() => setDraft(resource.data?.spec || null), [resource.data]);
-    return <section className="gateway-extra"><h3>{t("审核与定价")}</h3><Alert error={action.error || resource.error} notice={action.notice}/><p className="hint">{t("文本敏感词规则即时生效。启用输出审核时，流式内容先完整审核后返回。价格单位为人民币，留空表示未知；费用按每次尝试的返回用量估算。")}</p>{draft && <form onSubmit={e => { e.preventDefault(); void action.run(async () => { await put(`${root}/models/${modelId}/settings`, { revision: resource.data!.revision, spec: draft }); resource.refresh(); }, t("审核与定价已保存")); }}><fieldset disabled={!admin || action.busy}>{(['input_review', 'output_review'] as const).map(key => <Field key={key} label={key === 'input_review' ? t("输入文本审核") : t("输出文本审核")}><select value={draft[key]} onChange={e => setDraft({ ...draft, [key]: e.target.value })}><option value="off">{t("关闭")}</option><option value="sensitive_words">{t("敏感词拦截")}</option></select></Field>)}{[['input_per_million', t("输入价格（元 / 百万 Token）")], ['output_per_million', t("输出价格（元 / 百万 Token）")], ['audio_per_second', t("音频价格（元 / 秒）")], ['per_thousand_characters', t("文本价格（元 / 千字符）")], ['per_page', t("识别价格（元 / 页）")]].map(([key, label]) => <Field key={key} label={label}><input type="number" min={0} step="any" value={draft.pricing[key] ?? ''} onChange={e => setDraft({ ...draft, pricing: { ...draft.pricing, [key]: e.target.value === '' ? null : e.target.value } })}/></Field>)}<button className="button-primary">{t("保存审核与定价")}</button></fieldset></form>}</section>;
+    return <section className="gateway-extra"><h3>{t("审核与定价")}</h3><Alert error={action.error || resource.error}/><p className="hint">{t("文本敏感词规则即时生效。启用输出审核时，流式内容先完整审核后返回。价格单位为人民币，留空表示未知；费用按每次尝试的返回用量估算。")}</p>{draft && <form onSubmit={e => { e.preventDefault(); void action.run(async () => { await put(`${root}/models/${modelId}/settings`, { revision: resource.data!.revision, spec: draft }); resource.refresh(); }, t("审核与定价已保存")); }}><fieldset disabled={!admin || action.busy}>{(['input_review', 'output_review'] as const).map(key => <Field key={key} label={key === 'input_review' ? t("输入文本审核") : t("输出文本审核")}><select value={draft[key]} onChange={e => setDraft({ ...draft, [key]: e.target.value })}><option value="off">{t("关闭")}</option><option value="sensitive_words">{t("敏感词拦截")}</option></select></Field>)}{[['input_per_million', t("输入价格（元 / 百万 Token）")], ['output_per_million', t("输出价格（元 / 百万 Token）")], ['audio_per_second', t("音频价格（元 / 秒）")], ['per_thousand_characters', t("文本价格（元 / 千字符）")], ['per_page', t("识别价格（元 / 页）")]].map(([key, label]) => <Field key={key} label={label}><input type="number" min={0} step="any" value={draft.pricing[key] ?? ''} onChange={e => setDraft({ ...draft, pricing: { ...draft.pricing, [key]: e.target.value === '' ? null : e.target.value } })}/></Field>)}<button className="button-primary">{t("保存审核与定价")}</button></fieldset></form>}</section>;
 }

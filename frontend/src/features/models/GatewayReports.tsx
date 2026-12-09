@@ -80,7 +80,7 @@ export function GatewayReports({ mode }: {
     const summary = stats.data?.summary;
     const modelRows = (stats.data?.models || []).slice((modelPage - 1) * 10, modelPage * 10);
     return <Panel title={mode === 'logs' ? t("调用日志") : t("监控与费用")}>
-    <Alert error={action.error || calls.error || stats.error} notice={action.notice}/>
+    <Alert error={action.error || calls.error || stats.error}/>
     <div className="gateway-date-toolbar"><Field label={t("开始日期（UTC）")}><input type="date" value={from} onChange={e => { setFrom(e.target.value); setPage(1); setModelPage(1); }}/></Field><Field label={t("结束日期（UTC）")}><input type="date" value={to} onChange={e => { setTo(e.target.value); setPage(1); setModelPage(1); }}/></Field><button className="secondary" onClick={() => { calls.refresh(); stats.refresh(); }}>{t("刷新")}</button></div>{!valid && <Alert error={t("请选择有效日期范围，最多 366 天")}/>}
     {mode === 'logs' ? <>
       <div className="gateway-toolbar"><SearchField aria-label={t("搜索调用日志")} value={query} placeholder={t("搜索调用 ID、方案名称、能力或错误码")} onChange={e => { setQuery(e.target.value); setPage(1); }}/><select aria-label={t("调用状态")} value={status} onChange={e => { setStatus(e.target.value); setPage(1); }}><option value="all">{t("全部状态")}</option>{Object.entries(statusName()).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select><button disabled={!calls.data?.items.length} onClick={() => exportCsv(t("模型调用日志.csv"), [[t("时间"), t("调用 ID"), t("方案"), t("状态"), t("耗时 ms"), t("估算费用 CNY"), t("错误码")], ...calls.data!.items.map(call => [call.created_at, call.id, call.profile_name, call.status, call.duration_ms, call.estimated_cost, call.error_code])])}>{t("导出当前页")}</button></div>

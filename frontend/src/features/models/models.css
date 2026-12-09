@@ -137,3 +137,4 @@
 .model-gateway .gateway-playground { gap:14px; }
 .model-gateway .gateway-playground > form,
 .model-gateway .gateway-playground-output { padding:14px; border-radius:var(--sk-r-lg); border:1px solid var(--sk-line); background:var(--sk-card-soft); }
+

@@ -51,7 +51,7 @@ export function AllowedHostsPanel() {
     }, t('白名单已更新'));
 
     return <Panel title={t('出站主机')}>
-    <Alert error={loadError || action.error} notice={action.notice}/>
+    <Alert error={loadError || action.error}/>
     {data && <>
       {!data.enabled && <p role="status" className="hint">{t('界面维护未启用，请部署方设置 AGENT_MODEL_GATEWAY_UI_ALLOWED_HOSTS=true。')}</p>}
       <h3>{t('部署白名单（环境变量维护，只读）')}</h3>

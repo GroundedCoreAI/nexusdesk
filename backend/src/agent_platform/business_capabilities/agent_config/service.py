@@ -259,26 +259,29 @@ class AgentProfilePatch(BaseModel):
 
 
 class AgentProfileSuggest(BaseModel):
-    """The short core fields the create wizard collects before asking for a draft."""
+    """The one-line brief the create wizard hands to the model."""
 
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
 
-    name: str = Field(min_length=1, max_length=100)
-    job_title: str = Field(default="", max_length=128)
-    job_description: str = Field(default="", max_length=4000)
+    # 设计图里 AI 生成是「一句自然语言 → 整套员工信息」，与早期「名称+描述 → 行为指令」
+    # 的方向相反：操作者往往只有模糊意图，让他先起名再让 AI 补全反而是额外负担。
+    brief: str = Field(min_length=1, max_length=200)
 
 
 # The model must answer with a bare JSON object: the wizard pre-fills form fields from
 # it, so prose or a fenced code block would have to be stripped by guesswork.
+# 字段长度对齐前端表单上限：名称 100、岗位名称 128、职责/范围 300、行为指令 4000。
 _SUGGEST_SYSTEM = (
-    "你是企业 AI 员工配置助手。用户给出 AI 员工的名称、岗位名称和一句话岗位描述，"
-    "你据此补全三项配置。严格只输出一个 JSON 对象，不要输出任何解释或代码块围栏。\n"
+    "你是企业 AI 员工配置助手。用户用一句自然语言描述想创建的 AI 员工，"
+    "你据此补全整套员工信息。严格只输出一个 JSON 对象，不要输出任何解释或代码块围栏。\n"
     "字段：\n"
+    "- name：员工名称，20 字以内，形如「AI 客服专员」。\n"
+    "- job_title：岗位名称，12 字以内。\n"
+    "- job_description：岗位职责，说明主要工作内容与职责，300 字以内。\n"
+    "- work_scope：工作范围，说明服务边界与擅长领域，300 字以内。\n"
     "- system_prompt：给该 AI 员工的行为指令，说明它扮演的角色、思考与回答方式，"
     "200 字以内，用第二人称。\n"
-    "- job_description：完整的岗位职责说明，200 字以内。\n"
-    "- work_scope：该员工负责处理的工作范围与边界，200 字以内。\n"
-    "三项都必须用简体中文填写，不得为空。"
+    "五项都必须用简体中文填写，不得为空。"
 )
 
 
@@ -304,7 +307,7 @@ def _parse_suggestion(content: str) -> dict[str, str]:
     if not isinstance(parsed, dict):
         raise DomainError("model_suggestion_invalid", 502)
     fields = {}
-    for key in ("system_prompt", "job_description", "work_scope"):
+    for key in ("name", "job_title", "job_description", "work_scope", "system_prompt"):
         value = parsed.get(key)
         if not isinstance(value, str) or not value.strip():
             raise DomainError("model_suggestion_invalid", 502)
@@ -518,16 +521,14 @@ class AgentService:
             )
         return {"departments": departments, "owners": owners}
 
-    async def suggest_profile(
-        self, tenant: str, gateway, name: str, job_title: str, job_description: str
-    ) -> dict[str, str]:
-        """Draft the long-form profile fields from the short ones the operator typed.
+    async def suggest_profile(self, tenant: str, gateway, brief: str) -> dict[str, str]:
+        """Draft a whole employee profile from the operator's one-line brief.
 
-        The create wizard only asks for a name and a one-line job description; the
-        behaviour prompt, the full job description and the work scope are generated
-        here so the operator does not have to write them. Everything returned is a
-        draft the wizard pre-fills and the operator may still edit — nothing is
-        persisted by this call.
+        The create wizard asks for a single natural-language sentence; the name, job
+        title, job description, work scope and behaviour prompt are all generated here
+        so the operator does not have to invent them. Everything returned is a draft
+        the wizard pre-fills and the operator may still edit — nothing is persisted by
+        this call.
 
         The model is the tenant's first published ``chat`` profile whose published
         snapshot is backed by a real provider. Demo-protocol connections are skipped:
@@ -566,17 +567,7 @@ class AgentService:
             ChatRequest(
                 messages=[
                     Message(role="system", content=_SUGGEST_SYSTEM),
-                    Message(
-                        role="user",
-                        content=json.dumps(
-                            {
-                                "name": name,
-                                "job_title": job_title,
-                                "job_description": job_description,
-                            },
-                            ensure_ascii=False,
-                        ),
-                    ),
+                    Message(role="user", content=brief),
                 ]
             ),
         )

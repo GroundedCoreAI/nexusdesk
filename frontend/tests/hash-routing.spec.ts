@@ -110,17 +110,15 @@ test('work intake edits preserve unsaved configuration', async ({ page }) => {
   await expect(page.getByLabel('AI 员工名称')).toHaveValue('未保存的配置名称');
 });
 
-test('employee creation wizard saves the draft and the profile before opening the overview', async ({ page }) => {
+test('employee creation saves the draft and the profile before opening the overview', async ({ page }) => {
   await page.goto('/#/employees');
   await page.getByRole('button', { name: '创建 AI 员工' }).click();
   await expect(page).toHaveURL(/#\/employees\/new\/wizard$/);
   await page.getByLabel('AI 员工名称').fill('新员工');
   await page.getByLabel('员工编号').fill('EMP-21');
-  await page.getByRole('button', { name: '下一步' }).click();
+  // 创建页已收敛为单页：组织字段并入基础信息，没有步骤条也没有「下一步」，
+  // 能力配置留到详情页补全，因此填完基础信息即可保存草稿。
   await expect(page.getByLabel('人工负责人')).toBeVisible();
-  await page.getByRole('button', { name: '下一步' }).click();
-  await expect(page.getByLabel('行为指令')).toBeVisible();
-  await page.getByRole('button', { name: '下一步' }).click();
   const profileRequest = page.waitForRequest(request =>
     request.method() === 'PATCH' && request.url().endsWith('/agents/agent-1/profile'));
   await page.getByRole('button', { name: '保存草稿' }).click();

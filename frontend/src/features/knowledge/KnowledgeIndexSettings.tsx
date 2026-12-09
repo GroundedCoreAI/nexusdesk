@@ -58,7 +58,6 @@ export function KnowledgeIndexSettings({ workspace, onSaved }: Props) {
 
   return <Space orientation="vertical" size={16} className="kl-index-settings">
     {action.error && <Alert type="error" showIcon title={action.error} />}
-    {action.notice && <Alert type="success" showIcon title={action.notice} />}
     <Descriptions column={1} items={[
       { key: 'embedding', label: t('向量化模型'), children: <KnowledgeEmbeddingSummary workspace={workspace} /> },
       { key: 'mode', label: t('knowledgeIndex.mode'), children: t(modeLabels[workspace.settings?.mode ?? 'keyword']) },
