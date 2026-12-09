@@ -14,6 +14,7 @@ from pydantic import ValidationError
 from sqlalchemy.exc import SQLAlchemyError
 
 from agent_platform.applications.business_registry import BusinessRegistry
+from agent_platform.applications.platform.application import register_platform_routes
 from agent_platform.applications.platform_runtime.runtime_composition import runtime_services
 from agent_platform.applications.platform_runtime.worker_heartbeat import serve_heartbeats
 from agent_platform.applications.security_audit import (
@@ -30,18 +31,6 @@ from agent_platform.core_platform.authorization.emergency import (
     EmergencyAdapters,
     EmergencyGovernance,
 )
-from agent_platform.core_platform.platform_services.access_control.routes import (
-    router as access_control_router,
-)
-from agent_platform.core_platform.platform_services.identity.local_routes import (
-    router as local_auth_router,
-)
-from agent_platform.core_platform.platform_services.model_gateway.management_routes import (
-    router as gateway_management_router,
-)
-from agent_platform.core_platform.platform_services.model_gateway.routes import (
-    router as model_router,
-)
 from agent_platform.core_platform.platform_services.persistence.audit_context import (
     AuditContextMiddleware,
 )
@@ -55,7 +44,6 @@ from agent_platform.core_platform.platform_services.tenant_isolation.service imp
     ScopeError,
     persisted_scope,
 )
-from agent_platform.core_platform.tool_gateway.routes import router as tool_workspace_router
 from agent_platform.extension_contracts import BusinessScope
 
 logger = logging.getLogger(__name__)
@@ -333,14 +321,10 @@ def create_app(
     async def list_businesses() -> list[dict[str, str]]:
         return business_registry.catalog()
 
-    # These routers are platform-wide. Business-owned routes are mounted by
-    # BusinessRegistry below, which lets the group entrypoint add a second
-    # business without copying Runtime lifecycle code.
-    app.include_router(local_auth_router, prefix="/api/v1")
-    app.include_router(tool_workspace_router, prefix="/api/v1")
-    app.include_router(access_control_router, prefix="/api/v1")
-    app.include_router(gateway_management_router, prefix="/api/v1")
-    app.include_router(model_router, prefix="/api/v1")
+    # Platform routes are mounted once at the API root; business-owned routes
+    # are then added under their own prefix by the registry. A new business
+    # inherits the whole platform API without re-registering any of it.
+    register_platform_routes(app)
     business_registry.register_routes(app)
 
     @app.exception_handler(RequestValidationError)
