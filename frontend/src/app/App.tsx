@@ -16,7 +16,6 @@ import { DownOutlined, MenuFoldOutlined, MenuUnfoldOutlined } from '@ant-design/
 import { type CapabilityObservability, setToken, token } from '../shared/api/client';
 import { Alert, Empty, Field, Panel, Role, useResource } from '../shared/components/ui';
 import type { UiExtensionManifest, UiNavigationItem } from '../contracts';
-import { EmployeesPage } from '../features/agents/EmployeesPage';
 import { EmployeeTeamsPage } from '../features/agents/EmployeeTeamsPage';
 import { AgentsPage } from '../features/agents/AgentsPage';
 import { ServiceAppsPage } from '../features/service-apps/ServiceAppsPage';
@@ -39,7 +38,7 @@ import { MembersPage, RolesPage, SecurityPage } from '../features/access-control
 import { ConsoleSidebar, getConsoleSections, type SpaceId } from './ConsoleSidebar';
 import { ConsoleSearch, type ConsoleSearchItem } from './ConsoleSearch';
 const OpenPlatformPage = lazy(() => import('../features/open-platform/OpenPlatformPage').then(module => ({ default: module.OpenPlatformPage })));
-const sections = () => ([['overview', t("平台总览")], ['enterprise', t("企业总工作台")], ['finance', t("AI 财务运营")], ['sales', t("AI 销售")], ['development', t("AI 研发")], ['conversations', t("会话工作台")], ['service-apps', t("服务应用")], ['employees', t('AI 员工管理')], ['employee-teams', t('员工团队')], ['agents', t("Agent 管理")], ['models', t("模型网关")], ['knowledge', t("知识库")], ['tools', t("连接器中心")], ['skills', t("Skill 能力库")], ['handoff', t("人工协同")], ['tickets', t("服务工单")], ['memory', t("客户管理")], ['open-platform', t("开放平台")], ['evaluation', t("质量大盘")], ['observability', t("运行与审计")], ['access', t("访问与策略")], ['members', t("成员管理")], ['roles', t("角色与权限")], ['system-settings', t('systemSettings.title')], ['security', t("会话与安全")], ['extensions', t("插件平台")]] as const);
+const sections = () => ([['overview', t("平台总览")], ['enterprise', t("企业总工作台")], ['finance', t("AI 财务运营")], ['sales', t("AI 销售")], ['development', t("AI 研发")], ['conversations', t("会话工作台")], ['service-apps', t("服务应用")], ['employees', t('AI 员工管理')], ['employee-teams', t('员工团队')], ['models', t("模型网关")], ['knowledge', t("知识库")], ['tools', t("连接器中心")], ['skills', t("Skill 能力库")], ['handoff', t("人工协同")], ['tickets', t("服务工单")], ['memory', t("客户管理")], ['open-platform', t("开放平台")], ['evaluation', t("质量大盘")], ['observability', t("运行与审计")], ['access', t("访问与策略")], ['members', t("成员管理")], ['roles', t("角色与权限")], ['system-settings', t('systemSettings.title')], ['security', t("会话与安全")], ['extensions', t("插件平台")]] as const);
 type Page = ReturnType<typeof sections>[number][0] | 'approvals';
 
 interface ResolvedUiNavigation extends UiNavigationItem {
@@ -114,7 +113,7 @@ function Shell({ reset }: {
         router.navigate(id === 'enterprise' ? '/enterprise' : id === 'customer-service' ? '/overview' : `/${id}`);
     }
     useEffect(() => {
-        if (page !== 'agents') {
+        if (page !== 'employees') {
             if (page !== 'skills') leaveGuard.current = null;
             setAgentWorkspace(false);
             if (window.innerWidth < 992) setCollapsed(true);
@@ -157,7 +156,7 @@ function Shell({ reset }: {
         title: group === 'approval' ? t('审批工作') : group,
         ids,
     }));
-  const pages: Partial<Record<Page, ReactNode>> = { enterprise: <EnterpriseWorkspacePage />, finance: <SpacePlaceholderPage kind="finance" />, sales: <SpacePlaceholderPage kind="sales" />, development: <SpacePlaceholderPage kind="development" />, 'service-apps': <ServiceAppsPage route={router.path} onNavigate={router.navigate}/>, 'open-platform': <OpenPlatformPage route={router.path} onNavigate={router.navigate}/>, models: <ModelsPage routeSection={router.path.split('/')[2] as ModelSection} onNavigate={section => router.navigate(`/models/${section}`)}/>, overview: <OverviewPage onAskAssistant={text => setAssistantRequest({ text })} />, conversations: <ConversationsPage route={router.path} onNavigate={router.navigate} />, employees: <EmployeesPage route={router.path} navigate={router.navigate}/>, 'employee-teams': <EmployeeTeamsPage route={router.path} onNavigate={router.navigate} />, agents: <AgentsPage route={router.path} onNavigate={router.navigate} onConfigureModels={() => navigate('models', 'profiles')} onWorkspaceChange={workspaceChanged} onGuardChange={guard => { leaveGuard.current = guard; }}/>, knowledge: <KnowledgePage routeSection={router.path.split('/')[2] as KnowledgeSection} libraryId={router.path.startsWith(knowledgeLibraryPrefix) ? router.path.slice(knowledgeLibraryPrefix.length).split('/')[0] : undefined} importing={router.path.endsWith('/import')} onLibrary={(id, importing) => router.navigate(knowledgeLibraryPrefix + id + (importing ? '/import' : ''))} creating={router.path === knowledgeCreatePath} onCreate={() => router.navigate(knowledgeCreatePath)} onNavigate={section => router.navigate(`/knowledge/${section}`)} />, skills: <SkillsPage route={router.path} onNavigate={router.navigate} onGuardChange={guard => { leaveGuard.current = guard; }} />, tools: <ToolsPage route={router.path} onNavigate={router.navigate}/>, handoff: <HandoffPage />, tickets: <TicketsPage />, memory: <MemoryPage route={router.path} onNavigate={router.navigate} />, evaluation: <QualityPage onNavigate={router.navigate} />, observability: <ObservabilityPage />, access: <><Access onChange={reset}/><GovernancePanel /><StaffPanel /></>, members: <MembersPage />, roles: <RolesPage />, 'system-settings': role === 'admin' ? <SystemSettingsPage value={systemSettings} onSave={saveSystemSettings} onNavigate={router.navigate} /> : undefined, security: <SecurityPage />, extensions: <ExtensionsPage /> };
+  const pages: Partial<Record<Page, ReactNode>> = { enterprise: <EnterpriseWorkspacePage />, finance: <SpacePlaceholderPage kind="finance" />, sales: <SpacePlaceholderPage kind="sales" />, development: <SpacePlaceholderPage kind="development" />, 'service-apps': <ServiceAppsPage route={router.path} onNavigate={router.navigate}/>, 'open-platform': <OpenPlatformPage route={router.path} onNavigate={router.navigate}/>, models: <ModelsPage routeSection={router.path.split('/')[2] as ModelSection} onNavigate={section => router.navigate(`/models/${section}`)}/>, overview: <OverviewPage onAskAssistant={text => setAssistantRequest({ text })} />, conversations: <ConversationsPage route={router.path} onNavigate={router.navigate} />, 'employee-teams': <EmployeeTeamsPage route={router.path} onNavigate={router.navigate} />, employees: <AgentsPage route={router.path} onNavigate={router.navigate} onConfigureModels={() => navigate('models', 'profiles')} onWorkspaceChange={workspaceChanged} onGuardChange={guard => { leaveGuard.current = guard; }}/>, knowledge: <KnowledgePage routeSection={router.path.split('/')[2] as KnowledgeSection} libraryId={router.path.startsWith(knowledgeLibraryPrefix) ? router.path.slice(knowledgeLibraryPrefix.length).split('/')[0] : undefined} importing={router.path.endsWith('/import')} onLibrary={(id, importing) => router.navigate(knowledgeLibraryPrefix + id + (importing ? '/import' : ''))} creating={router.path === knowledgeCreatePath} onCreate={() => router.navigate(knowledgeCreatePath)} onNavigate={section => router.navigate(`/knowledge/${section}`)} />, skills: <SkillsPage route={router.path} onNavigate={router.navigate} onGuardChange={guard => { leaveGuard.current = guard; }} />, tools: <ToolsPage route={router.path} onNavigate={router.navigate}/>, handoff: <HandoffPage />, tickets: <TicketsPage />, memory: <MemoryPage route={router.path} onNavigate={router.navigate} />, evaluation: <QualityPage onNavigate={router.navigate} />, observability: <ObservabilityPage />, access: <><Access onChange={reset}/><GovernancePanel /><StaffPanel /></>, members: <MembersPage />, roles: <RolesPage />, 'system-settings': role === 'admin' ? <SystemSettingsPage value={systemSettings} onSave={saveSystemSettings} onNavigate={router.navigate} /> : undefined, security: <SecurityPage />, extensions: <ExtensionsPage /> };
     const extensionPage = extensionNavigation.find(item => item.id === page);
     const pageContent = extensionPage ? uiFeatureRenderers[extensionPage.feature]?.() : pages[page];
     const serviceAppsShell = page === 'service-apps';
@@ -178,7 +177,7 @@ function Shell({ reset }: {
         }
       }
     }
-    const searchHeader = workspaceShell || ['skills', 'models', 'tools', 'agents', 'employees', 'employee-teams', 'knowledge'].includes(page);
+    const searchHeader = workspaceShell || ['skills', 'models', 'tools', 'employees', 'employee-teams', 'knowledge'].includes(page);
     const headerDescription = {
       memory: t("查看客户档案与记忆，处理待确认的写入。"),
       tickets: t("跟进每一个问题，记录每一次处理。"),
@@ -190,7 +189,7 @@ function Shell({ reset }: {
       approvals: t("处理待审批请求，查看决策记录。"),
     } as Partial<Record<Page, string>>;
     const illustratedAvatar = page === 'skills' || workspaceShell;
-    return <Role.Provider value={role}><Layout className={`console-layout ${page === 'agents' ? 'agents-shell' : page === 'tools' ? 'tools-shell' : page === 'open-platform' ? 'open-platform-shell' : ''} ${page === 'skills' ? 'skills-shell' : ''} ${page === 'models' ? 'models-shell' : ''} ${page === 'knowledge' ? 'knowledge-shell' : ''} ${workspaceShell ? 'overview-shell' : ''} ${page === 'enterprise' ? 'enterprise-shell' : ''} ${serviceAppsShell ? 'service-apps-shell' : ''} ${serviceApplicationWorkspace ? 'service-app-workspace' : ''} ${agentWorkspace ? 'agent-focus' : ''}`}>
+    return <Role.Provider value={role}><Layout className={`console-layout ${page === 'employees' ? 'agents-shell' : page === 'tools' ? 'tools-shell' : page === 'open-platform' ? 'open-platform-shell' : ''} ${page === 'skills' ? 'skills-shell' : ''} ${page === 'models' ? 'models-shell' : ''} ${page === 'knowledge' ? 'knowledge-shell' : ''} ${workspaceShell ? 'overview-shell' : ''} ${page === 'enterprise' ? 'enterprise-shell' : ''} ${serviceAppsShell ? 'service-apps-shell' : ''} ${serviceApplicationWorkspace ? 'service-app-workspace' : ''} ${agentWorkspace ? 'agent-focus' : ''}`}>
     {mobile && !collapsed && <button type="button" className="console-sidebar-mask" aria-label={t("收起导航")} onClick={() => setCollapsed(true)}/>}
     <Layout.Sider className="console-sider" theme="dark" width={184} collapsedWidth={mobile ? 0 : 72} collapsed={collapsed} breakpoint="lg" onBreakpoint={setCollapsed} trigger={null}>
       <ConsoleSidebar

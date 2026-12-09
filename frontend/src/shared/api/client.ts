@@ -453,11 +453,23 @@ export interface ExecutionConfigFlags {
   allowed_codex_versions?: string[];
   codex_version_catalogue?: CodexVersionCatalogueEntry[];
 }
-export interface Agent { created_by?: string | null; industry?:string; tags?:string[]; is_example?:boolean; updated_at?: string; created_at?: string; id: string; name: string; description: string; draft: AgentConfig; draft_revision: number; published_version: number | null; archived?: boolean }
+export interface AgentProfile {
+    department_name?: string | null;
+    owner_name?: string | null;
+    employee_no: string | null;
+    job_title: string | null;
+    job_description: string | null;
+    department_namespace: string | null;
+    department_id: string | null;
+    owner_id: string | null;
+    work_scope: string | null;
+    work_status?: 'working' | 'idle' | 'error' | null;
+}
+export interface Agent { team_names?: string[]; profile?: AgentProfile | null; work_enabled?: boolean; created_by?: string | null; industry?:string; tags?:string[]; is_example?:boolean; updated_at?: string; created_at?: string; id: string; name: string; description: string; draft: AgentConfig; draft_revision: number; published_version: number | null; archived?: boolean }
 export interface KnowledgeBase { id: string; name: string; document_count: number; enabled: boolean }
 export interface Tool { revision?: number; published_version?: number; id: string; name: string; enabled: boolean; source: string; display_name?: string | null; relative_path?: string | null; archived?: boolean; spec: Record<string, unknown> }
-export interface Conversation { deleted_agent?: { id: string; name: string; published_version: number | null } | null; source?: "business" | "playground"; last_message?: string | null; revision?: number; id: string; external_id: string; mode: string; agent_id: string | null; assigned_to: string | null; customer_id?: string | null; updated_at: string }
-export interface Run { id: string; conversation_id: string; status: string; error_code: string | null; created_at: string; output?: string; ttfc_ms?: number | null }
+export interface Conversation { deleted_agent?: { id: string; name: string; published_version: number | null } | null; source?: "business" | "playground"; last_message?: string | null; revision?: number; id: string; external_id: string; mode: string; agent_id: string | null; assigned_to: string | null; customer_id?: string | null; updated_at: string; run_count?: number; failed_count?: number; last_run_status?: string | null }
+export interface Run { id: string; conversation_id: string; status: string; error_code: string | null; created_at: string; output?: string; ttfc_ms?: number | null; duration?: number | null }
 export interface Message { id: string; seq: number; role: string; content: string; created_at: string; run_id?: string | null }
 export interface Action { id: string; status: string; payload: { title: string; description: string }; expires_at: string }
 export interface ConversationDetail extends Conversation { messages: Message[]; runs: Run[]; actions: Action[] }

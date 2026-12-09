@@ -116,7 +116,7 @@ export function ApprovalPage() {
   );
 
   return <div className="approval-workspace">
-    <Alert error={action.error || rows.error || detail.error || audit.error || actor.error} notice={action.notice} />
+    <Alert error={action.error || rows.error || detail.error || audit.error || actor.error} />
     {operator && <Panel title={t('创建审批申请')}>
       <div className="approval-create-form">
         <Field label={t('审批标题')}>

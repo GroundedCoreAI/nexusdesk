@@ -26,6 +26,53 @@ export interface ModelResource {
 type Kind = 'connections' | 'models' | 'profiles';
 type Workspace = Kind | 'playground' | 'logs' | 'monitor' | 'allowed_hosts' | ManagementSection;
 const root = '/model-gateway';
+
+/** Probe result. ``error_code`` names the failing stage; ``detail`` carries the
+ *  upstream facts (HTTP status, transport exception) that make it actionable. */
+interface ProbeResult {
+    status: string;
+    error_code?: string | null;
+    demo: boolean;
+    duration_ms: number;
+    detail?: { http_status?: number; reason?: string } | null;
+}
+
+/** Map a failed probe to the sentence that names the actual cause.
+ *
+ *  The old code showed one catch-all line for every failure, so a missing key
+ *  file, a wrong API key and an unreachable host all looked identical and the
+ *  operator had to guess. Each code below points at a different fix. */
+function probeFailureText(result: ProbeResult): string {
+    const status = result.detail?.http_status;
+    switch (result.error_code) {
+        case 'model_credential_key_missing':
+            return t('连接不可用：凭据主密钥文件不存在。若是全新部署，保存一次连接即可自动生成；若文件曾存在，请联系运维恢复它。');
+        case 'model_credential_key_invalid':
+            return t('连接不可用：凭据主密钥文件已损坏，无法解析。请恢复正确的密钥文件，已保存的密钥在恢复前都无法解密。');
+        case 'model_credential_key_unavailable':
+            return t('连接不可用：凭据主密钥文件存在但无法读取，请检查文件权限与磁盘状态。');
+        case 'model_credential_decryption_failed':
+            return t('连接不可用：已保存的密钥无法解密，可能与当前主密钥不匹配，请重新填写密钥。');
+        case 'model_credential_binding_mismatch':
+            return t('连接不可用：已保存的密钥属于其他服务地址或协议，请重新填写密钥。');
+        case 'model_credential_unavailable':
+            return t('连接不可用：凭据引用的环境变量未设置，请检查该环境变量后重试。');
+        case 'model_probe_http_status':
+            if (status === 401 || status === 403) return t('连接不可用：模型服务拒绝了凭据（HTTP {{v0}}），请检查密钥是否有效、是否已过期。', { v0: status });
+            if (status === 404) return t('连接不可用：模型服务返回 404，服务地址路径可能有误，请确认地址是否需要带 /v1 等前缀。');
+            if (status === 429) return t('连接不可用：模型服务限流（HTTP 429），请稍后重试或检查账户额度。');
+            if (status && status >= 500) return t('连接不可用：模型服务自身异常（HTTP {{v0}}），请稍后重试。', { v0: status });
+            return t('连接不可用：模型服务返回 HTTP {{v0}}，请检查服务地址与凭据。', { v0: status ?? '?' });
+        case 'model_probe_timeout':
+            return t('连接不可用：5 秒内未收到模型服务响应，请检查网络连通性或服务地址是否正确。');
+        case 'model_probe_unreachable':
+            return t('连接不可用：无法与模型服务建立连接（DNS 解析失败、连接被拒绝或证书校验失败），请检查服务地址与网络。');
+        case 'model_probe_failed':
+            return t('连接不可用：请求模型服务时发生传输错误，请检查服务地址与网络后重试。');
+        default:
+            return t('连接不可用，请检查地址、凭据与主机白名单');
+    }
+}
 const templates = (): Record<Kind, object> => ({
     connections: { name: t('演示连接'), protocol: 'demo', base_url: '', credential_ref: null, concurrency: 8 },
     models: { name: t('演示 Chat'), connection_id: '', model_name: '', operations: ['chat'], tool_calling: true },
@@ -178,8 +225,7 @@ export function ModelsPage({ routeSection = 'models', onNavigate }: {
         setEditor(pretty(draft));
     }
     async function select(row: ModelResource) { setApiKey(''); setClearKey(false); setCredentialRef(String(row.spec.credential_ref || '')); setCredentialMode(row.spec.credential_ref ? 'environment' : 'direct'); setSelected(row); setEditor(pretty(editorSpec(kind, row.spec))); setEditorOpen(true); setVersions([]); setVersions(kind === 'profiles' ? await api(`${root}/profiles/${row.id}/versions`) : []); }
-    // Shared by the drawer button and the list action so both report identically.
-    async function probeConnection(row: ModelResource) { try { const result = await post<{ status: string; demo: boolean; duration_ms: number }>(`${root}/connections/${row.id}/probe`); if (result.status !== 'available') { messageApi.error(t("连接不可用，请检查地址、凭据与主机白名单")); return; } messageApi.success(result.demo ? t("连接可用（演示协议，未发起真实请求）· {{v0}} ms", { v0: result.duration_ms }) : t("连接可用 · {{v0}} ms", { v0: result.duration_ms })); } catch (error) { messageApi.error(errorText(error instanceof Error ? error.message : String(error))); } }
+    async function probeConnection(row: ModelResource) { try { const result = await post<ProbeResult>(`${root}/connections/${row.id}/probe`); if (result.status !== 'available') { messageApi.error(probeFailureText(result)); return; } messageApi.success(result.demo ? t("连接可用（演示协议，未发起真实请求）· {{v0}} ms", { v0: result.duration_ms }) : t("连接可用 · {{v0}} ms", { v0: result.duration_ms })); } catch (error) { messageApi.error(errorText(error instanceof Error ? error.message : String(error))); } }
     // Same endpoint the drawer uses; clears the editor only if it showed that row.
     async function removeResource(row: ModelResource) { await api(`${root}/resources/${kind}/${row.id}?revision=${row.revision}`, { method: 'DELETE' }); if (selected?.id === row.id) { setEditorOpen(false); setSelected(null); } refresh(); }
     function navigate(next: Workspace) { onNavigate(next); }
@@ -207,7 +253,7 @@ export function ModelsPage({ routeSection = 'models', onNavigate }: {
     return <div className="model-gateway">
     {contextHolder}
     <ResourceHero title={t("模型网关")} description={t("统一接入模型服务，管理模型能力与发布方案")} icon={<AppstoreOutlined />} art="/assets/models/gateway-hero.svg" />
-    {!editorOpen && <Alert error={action.error || list.error || connections.error || models.error || profiles.error} notice={action.notice}/>}
+    {!editorOpen && <Alert error={action.error || list.error || connections.error || models.error || profiles.error}/>}
     {profiles.data && !profiles.error && !profiles.data.some(row => row.enabled && row.published_version && row.spec.operation === 'chat') && <AntAlert showIcon type="info" style={{marginBottom: 16}} title={t('尚未配置可用的对话模型')} description={t('平台可以先启动。请添加供应商连接和 Chat 模型，发布配置方案后绑定到 Agent，即可开始对话。')} />}
     <div className="gateway-nav" aria-label={t("模型网关功能")}>{(['models', 'connections', 'profiles', 'playground', 'logs', 'monitor', ...(admin ? ['allowed_hosts', 'access_keys', 'sensitive_words', 'alert_rules', 'quota'] : [])] as Workspace[]).map(k => <button aria-pressed={workspace === k} className={workspace === k ? 'active' : ''} key={k} disabled={action.busy} onClick={() => navigate(k)}>{labels()[k]}</button>)}<button className="gateway-refresh" aria-label={t("刷新资源")} onClick={refresh}><ReloadOutlined /></button></div>
     {managing && <div className={`gateway-catalog ${kind === 'models' ? 'with-filters' : ''}`}>
@@ -221,7 +267,7 @@ export function ModelsPage({ routeSection = 'models', onNavigate }: {
     <div className="gateway-pagination"><span>{t("共 ")}{list.data?.total ?? 0}{t(" 条资源")}</span><Pagination current={currentPage} pageSize={12} total={list.data?.total ?? 0} showSizeChanger={false} onChange={setPage} showTotal={total => t("筛选结果 {{v0}} 条", { v0: total })}/></div>
     </div></div>}
     <Drawer title={selected ? `${admin ? t("编辑") : t("查看")} · ${selected.name}` : t("新建{{v0}}", { v0: resourceNames()[kind] })} open={editorOpen} onClose={() => setEditorOpen(false)} size={560} className="gateway-editor" destroyOnHidden>
-    <Alert error={action.error} notice={action.notice}/>
+    <Alert error={action.error}/>
       {kind === 'connections' && blockedHost && <div className="gateway-fields">
         <p className="hint">{t('该主机未在允许列表中：{{v0}}', { v0: blockedHost })}</p>
         <div className="actions"><button type="button" className="secondary" disabled={action.busy} onClick={() => void action.run(async () => { await post(`${root}/allowed-hosts`, { host: blockedHost }); }, t('已允许该主机，请重新保存渠道。'))}>{t('允许此主机后重试')}</button></div>

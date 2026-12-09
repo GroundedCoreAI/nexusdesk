@@ -87,7 +87,7 @@ export function ExtensionsPage() {
     }
 
     return <div className="extensions-page">
-        <Alert error={action.error || status.error || config.error || versions.error} notice={action.notice} />
+        <Alert error={action.error || status.error || config.error || versions.error} />
         <Panel title={t('插件平台')} action={<span className="hint">{t('状态自动刷新')}</span>}>
             <p className="hint">{t('插件配置在平台范围生效，修改和回滚都会留下审计记录。')}</p>
             <table>

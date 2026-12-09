@@ -313,7 +313,7 @@ export function AgentEvaluationPanel({ agentId, publishedVersion, disabled = fal
     ];
 
     return <>
-        <Alert error={profiles.error || models.error || connections.error || cases.error || reports.error || latestReports.error || trend.error || action.error} notice={action.notice}/>
+        <Alert error={profiles.error || models.error || connections.error || cases.error || reports.error || latestReports.error || trend.error || action.error}/>
         <div className="agent-evaluation-overview">
             <div>
                 <span className="agent-nav-eyebrow">{t("评测概览")}</span>
@@ -382,7 +382,7 @@ export function AgentEvaluationPanel({ agentId, publishedVersion, disabled = fal
             </Space>}>
                 <p className="hint">{t("业务工具全部使用模拟结果，不会调用真实业务接口。真实模型模式仍会调用模型并消耗额度。")}</p>
                 <p className="hint">{t("先下载模板，填写后导入；同名的用例会被覆盖，新名称会新增。")}</p>
-                <Alert error={importDetail} notice={importNotice}/>
+                <Alert error={importDetail} inlineNotice={importNotice}/>
                 <Table<EvaluationCase>
                     className="agent-evaluation-table agent-evaluation-case-table"
                     rowKey="id"

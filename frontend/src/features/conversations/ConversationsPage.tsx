@@ -210,7 +210,7 @@ function ConversationWorkbench({ agentId, focus, onBack }: {
 
   return (
     <>
-      <Alert error={action.error || conversations.error || detail.error || agents.error} notice={action.notice} />
+      <Alert error={action.error || conversations.error || detail.error || agents.error} />
       <div className="conversation-workspace">
         <ConversationSidebar
           conversations={conversations.data?.items || null}

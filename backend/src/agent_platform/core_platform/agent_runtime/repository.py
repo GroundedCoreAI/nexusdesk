@@ -198,6 +198,14 @@ class RunRepository:
             async with transaction(self.engine, connection) as conn:
                 # Serialize only short admission transactions, across API replicas.
                 await conn.execute(text("SELECT pg_advisory_xact_lock(71432019)"))
+                agent = config.get("agent")
+                if isinstance(agent, dict) and "work_enabled" in agent:
+                    enabled = await conn.scalar(
+                        text("SELECT work_enabled FROM agents WHERE tenant_id=:tenant AND id=:id"),
+                        {"tenant": tenant, "id": UUID(str(agent["id"]))},
+                    )
+                    if enabled is not True:
+                        raise DomainError("agent_work_disabled", 409)
                 # Legacy unbound submissions also run against historical schemas
                 # during migration checks. Persist binding columns only for a
                 # trusted identity, in the same transaction as the queued run.

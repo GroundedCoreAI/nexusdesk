@@ -25,7 +25,7 @@ test('unconfigured model guides setup, allows draft saving and blocks publishing
   // assert the durable inline one (same pattern as gateway-fullstack.spec.ts).
   await expect(page.locator('.alert.error').filter({ hasText: '请先选择已发布的 Chat 配置方案' })).toBeVisible();
   expect(mutations).toEqual([]);
-  await page.getByLabel('Agent 名称').fill('草稿助手');
+  await page.getByLabel('AI 员工名称').fill('草稿助手');
   await page.getByRole('button', { name: /保\s*存/, exact: true }).click();
   await expect.poll(() => mutations).toEqual(['/agents/agent-1']);
   await page.getByRole('button', { name: '前往模型网关配置', exact: true }).click();

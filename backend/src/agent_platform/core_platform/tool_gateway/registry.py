@@ -33,6 +33,13 @@ PUBLISHED_DATABASE_TOOLS = """
 """
 
 
+def _tool_credential_error(error: DomainError) -> DomainError:
+    # Keep the Tool API contract when the shared vault reports more specific key errors.
+    if error.code in {"model_credential_key_missing", "model_credential_key_invalid"}:
+        return DomainError("tool_credential_key_unavailable", error.status)
+    return DomainError(error.code.replace("model_", "tool_"), error.status)
+
+
 class ToolRegistry:
     def __init__(self, engine, settings, file_specs):
         self.engine, self.settings = engine, settings
@@ -66,7 +73,7 @@ class ToolRegistry:
                 self.credential_binding(spec),
             )
         except DomainError as exc:
-            raise DomainError(exc.code.replace("model_", "tool_"), exc.status) from None
+            raise _tool_credential_error(exc) from None
         return json.loads(value)
 
     async def save_credentials(self, c, tenant, tid, body, previous=None, collection=False):
@@ -109,7 +116,7 @@ class ToolRegistry:
                     create=existing["n"] == 0,
                 )
             except DomainError as exc:
-                raise DomainError(exc.code.replace("model_", "tool_"), exc.status) from None
+                raise _tool_credential_error(exc) from None
             spec.credential_id = uuid4()
             spec.stored_headers = list(headers)
             await execute(

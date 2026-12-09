@@ -234,6 +234,7 @@ class ConversationService:
         q="",
         page=1,
         page_size=12,
+        status="all",
         scope: BusinessScope | None = None,
         *,
         run_identity: RunIdentity | None = None,
@@ -254,6 +255,7 @@ class ConversationService:
             "source": source,
             "q": q,
             "pattern": "%" + q + "%",
+            "status": status,
         }
         where += (
             " AND ((authorization_owner_id IS NULL AND source <> 'playground') OR "
@@ -262,6 +264,14 @@ class ConversationService:
         params.update(
             bound_owner=run_identity.principal_id if run_identity else None,
             bound_workspace=run_identity.workspace_id if run_identity else None,
+        )
+        # "Only failed" is raised from run level to conversation level: a session
+        # qualifies when any of its runs failed, so the row still shows the whole
+        # session and the expanded runs show which attempt actually broke.
+        where += (
+            " AND (:status='all' OR EXISTS (SELECT 1 FROM runtime_runs rr"
+            " WHERE rr.conversation_id=runtime_conversations.id AND rr.tenant_id=:t"
+            " AND rr.status='failed'))"
         )
         async with self.engine.connect() as c:
             required(
@@ -284,7 +294,15 @@ class ConversationService:
                 """SELECT id,external_id,mode,agent_id,agent_version,application_id,
                 application_version,source,created_at,updated_at,
                 (SELECT content FROM conversation_messages WHERE conversation_id=runtime_conversations.id
-                 ORDER BY seq DESC LIMIT 1) AS last_message
+                 ORDER BY seq DESC LIMIT 1) AS last_message,
+                (SELECT count(*) FROM runtime_runs r
+                 WHERE r.conversation_id=runtime_conversations.id AND r.tenant_id=:t) AS run_count,
+                (SELECT count(*) FROM runtime_runs r
+                 WHERE r.conversation_id=runtime_conversations.id AND r.tenant_id=:t
+                   AND r.status='failed') AS failed_count,
+                (SELECT r.status FROM runtime_runs r
+                 WHERE r.conversation_id=runtime_conversations.id AND r.tenant_id=:t
+                 ORDER BY r.created_at DESC LIMIT 1) AS last_run_status
                 FROM runtime_conversations WHERE """
                 + where
                 + " ORDER BY updated_at DESC,id DESC LIMIT :lim OFFSET :off",
@@ -478,7 +496,8 @@ class ConversationService:
             )
             row["runs"] = await many(
                 c,
-                """SELECT id,status,output,error_code,created_at,cancel_requested FROM runtime_runs
+                """SELECT id,status,output,error_code,created_at,cancel_requested,
+                extract(epoch FROM finished_at - started_at)::float8 AS duration FROM runtime_runs
                 WHERE conversation_id=:id AND tenant_id=:t AND """
                 + scope_sql
                 + """

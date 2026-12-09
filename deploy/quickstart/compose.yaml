@@ -61,9 +61,9 @@ services:
       # same key in deploy/quickstart/.env to add providers without editing this
       # file (compose interpolates that file for every ${...} below).
       AGENT_MODEL_GATEWAY_ALLOWED_HOSTS: '${AGENT_MODEL_GATEWAY_ALLOWED_HOSTS:-["localhost","127.0.0.1","api.openai.com","api.anthropic.com","generativelanguage.googleapis.com","api.deepseek.com","ark.cn-beijing.volces.com","dashscope.aliyuncs.com","api.moonshot.cn","open.bigmodel.cn","api.hunyuan.cloud.tencent.com","api.xiaomimimo.com"]}'
-      # Opt in to console-managed egress hosts (public HTTPS only). Off by
-      # default; the deployment list above remains authoritative.
-      AGENT_MODEL_GATEWAY_UI_ALLOWED_HOSTS: ${AGENT_MODEL_GATEWAY_UI_ALLOWED_HOSTS:-false}
+      # Opt in to console-managed egress hosts (public HTTPS only). On by
+      # default; rows added in the console are additive to the list above.
+      AGENT_MODEL_GATEWAY_UI_ALLOWED_HOSTS: ${AGENT_MODEL_GATEWAY_UI_ALLOWED_HOSTS:-true}
       AGENT_TENANT_ID: local
       # Extra names and IP addresses for the self-signed certificate, so a browser
       # reaching the demo over a LAN address gets a name match. Comma-separated,

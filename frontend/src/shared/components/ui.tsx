@@ -65,7 +65,6 @@ export function useResource<T>(path: string | null, interval = 0) {
 export function useAction() {
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState('');
-    const [notice, setNotice] = useState('');
     const guard = useRef(false);
     async function run(action: () => Promise<void>, message = t("已保存")) {
         if (guard.current)
@@ -73,13 +72,11 @@ export function useAction() {
         guard.current = true;
         setBusy(true);
         setError('');
-        setNotice('');
         try {
             await action();
-            setNotice(message);
-            // Raised alongside the inline notice: the toast surfaces the outcome
-            // immediately, the inline line stays on screen afterwards. An empty
-            // message means the caller reports its own way, so stay quiet.
+            // 成功只走全局 Message：内联成功条会长期占住页面顶部一整行，
+            // 和几秒后自动消失的 toast 表达的是同一件事。空 message 表示调用方
+            // 自己汇报结果（如导入明细），此时保持安静。
             if (message)
                 toast.success(message);
         }
@@ -95,15 +92,15 @@ export function useAction() {
     }
     function clear() { if (!guard.current) {
         setError('');
-        setNotice('');
     } }
-    return { busy, error, notice, run, clear };
+    return { busy, error, run, clear };
 }
-export function Alert({ error, notice }: {
+export function Alert({ error, inlineNotice }: {
     error?: string;
-    notice?: string;
+    /** 成功提示默认走全局 Message；只有需要常驻的明细（如导入结果）才传这里。 */
+    inlineNotice?: string;
 }) {
-    return <>{error && <p role="alert" className="alert error">{errorText(error)}</p>}{notice && <p role="status" className="alert success">{notice}</p>}</>;
+    return <>{error && <p role="alert" className="alert error">{errorText(error)}</p>}{inlineNotice && <p role="status" className="alert success">{inlineNotice}</p>}</>;
 }
 export function Empty({ children = t("暂无记录") }: {
     children?: ReactNode;

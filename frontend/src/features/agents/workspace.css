@@ -26,6 +26,9 @@
 .agent-topbar strong { font-size: 15px; font-weight: 600; max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .agent-topbar .agent-name-edit { height: 26px; min-width: 26px; padding-inline: 4px; color: #9298a4; }
 .agent-topbar .agent-name-edit:not(:disabled):hover { color: var(--ui-accent); }
+/* 概览页不再渲染「基本信息」卡，名称改在 topbar 内联编辑。 */
+.agent-topbar .agent-name-input { height: 26px; min-width: 180px; max-width: 320px; padding: 0 8px; font-size: 14px; font-weight: 600; color: inherit; background: #fcfcfe; border: 1px solid #e6e8ef; border-radius: 7px; outline: none; transition: border-color .15s; }
+.agent-topbar .agent-name-input:focus { border-color: var(--ui-accent); }
 .agent-topbar .ant-btn { height: 36px; padding-inline: 14px; font-size: 13px; box-shadow: none; }
 .agent-topbar .ant-btn-text { color: #737988; padding-inline: 4px; }
 .agent-topbar .ant-btn-primary { padding-inline: 22px; box-shadow: 0 3px 8px var(--ui-accent)1c; }
@@ -125,7 +128,6 @@
 .agent-message.user .agent-message-bubble { background: #f0edfc; border-color: #ebe6fb; color: #575076; }
 .agent-records { background: #fafbfc; }
 .agent-records .ant-table-wrapper { background: #fff; border: 1px solid var(--workspace-line); border-radius: 10px; }
-.agent-records-heading h2 { font-size: var(--nexus-section); }
 .agent-workspace > .alert { font-size: 12px; padding: 10px 28px; border: 0; border-bottom: 1px solid #e7efe9; }
 .agent-workspace > .alert.success { background: #f1f8f4; color: #628572; }
 .agent-evaluation-banner {
@@ -431,3 +433,271 @@
 @media(max-width:600px) { .agent-memory-advanced .agent-memory-grid { grid-template-columns:minmax(0,1fr); } .agent-memory-summary { flex-wrap:wrap; } }
 .agent-editor-workspace .agent-config-form { counter-reset:setting; }
 .agent-editor-workspace .agent-config-form fieldset { counter-reset:none; }
+
+.employee-overview-back { padding: 4px 10px 0; }
+.employee-overview { flex: 1; min-height: 0; overflow-y: auto; }
+.employee-overview-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  padding: 12px 10px 20px;
+}
+.employee-overview-grid .ant-descriptions-item-content {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 760px) {
+  .employee-overview-grid { grid-template-columns: minmax(0, 1fr); }
+}
+
+.employee-detail-scroll { flex: 1; min-height: 0; overflow: auto; padding: 12px 10px; }
+.employee-detail-scroll > .ant-card + .ant-card { margin-top: 12px; }
+.employee-create-footer { padding: 12px 20px; }
+.employee-create-footer { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 8px; padding-inline-end: 86px; }
+/* 创建页是双栏（基础信息 + AI 生成面板），需要比单列表单更宽的容器。
+   必须同时给 width:100%——表单是 .agent-capability-scroll（flex 容器）里的 flex item，
+   宽度由内容决定，只写 max-width 不会让它变宽。少了 width 时 margin-inline:auto 会把
+   剩余空间全部吃成外边距，实测表单缩回 545px、两侧各留 341px 空白。
+   选择器要带 .agent-editor-workspace .agent-capability-scroll 前缀：下面那条
+   max-width:1280px 的规则是 (0,3,0)，只写 .agent-config-form[data-wizard-step] 是
+   (0,2,0) 会被压掉。 */
+.agent-editor-workspace .agent-capability-scroll .agent-config-form[data-wizard-step] {
+  width: 100%;
+  max-width: 1280px;
+  margin-inline: auto;
+}
+/* 创建页的 topbar 是纯装饰：名称已经在下面的表单里可填，标题栏再占 78px 只是把
+   表单往下推。用 :has() 从 work-area 反查表单上的 data-wizard-step，把标题栏压到
+   一行高，把省下的高度让给表单。返回列表按钮仍在，不影响退出。 */
+.agent-editor-workspace .agent-work-area:has(.agent-config-form[data-wizard-step]) .agent-topbar {
+  min-height: 0;
+  padding: 6px 13px;
+  margin-top: 4px;
+}
+.agent-editor-workspace .agent-work-area:has(.agent-config-form[data-wizard-step]) .agent-topbar .ant-avatar { display: none; }
+.agent-editor-workspace .agent-work-area:has(.agent-config-form[data-wizard-step]) .agent-topbar-copy p { display: none; }
+.agent-editor-workspace .agent-work-area:has(.agent-config-form[data-wizard-step]) .employee-overview-back { padding: 2px 10px 0; }
+.agent-config-form[data-wizard-step] .agent-section-heading { min-height: 26px; margin-bottom: 6px; }
+.agent-config-form[data-wizard-step] .agent-section-description { margin: -2px 0 10px; line-height: 1.5; }
+/* 创建页双栏：左侧基础信息表单，右侧 AI 生成面板。
+   设计图里两者并排——AI 生成是「填一句描述就得到整套信息」的捷径，与手填表单同等
+   重要，不该被折叠进表单里的一个小按钮。 */
+.wizard-basic-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.55fr) minmax(280px, 1fr);
+  gap: 16px;
+  align-items: start;
+}
+.wizard-basic-main, .wizard-ai-panel { min-width: 0; }
+.wizard-basic-card, .wizard-ai-card { padding: 14px 16px; }
+.wizard-basic-card .field, .wizard-ai-card .field { margin-bottom: 12px; }
+.wizard-basic-card .field:last-child, .wizard-ai-card .field:last-child { margin-bottom: 0; }
+/* 名称 / 员工编号 / 岗位名称 / 所属部门 四个单行字段两两并排。 */
+.wizard-field-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0 14px;
+}
+/* 字数统计：设计图里贴在输入框右下角，用绝对定位避免多占一行高度。 */
+.wizard-char-count {
+  display: block;
+  margin-top: -18px;
+  text-align: end;
+  font-size: 11px;
+  color: #8e94a2;
+  pointer-events: none;
+}
+.wizard-avatar-row { display: flex; align-items: center; gap: 12px; }
+.wizard-ai-card { display: flex; flex-direction: column; gap: 10px; }
+.wizard-ai-card .wizard-char-count { margin-top: -22px; }
+.wizard-ai-examples { display: flex; flex-direction: column; gap: 6px; margin-top: 4px; }
+.wizard-ai-examples-head { display: flex; align-items: center; justify-content: space-between; }
+.wizard-ai-examples-head strong { font-size: 12px; color: #3d4351; }
+.wizard-ai-example {
+  text-align: start;
+  padding: 8px 10px;
+  border: 1px solid #e6e8ef;
+  border-radius: 8px;
+  background: #fcfcfe;
+  font-size: 12px;
+  color: #3d4351;
+  cursor: pointer;
+}
+.wizard-ai-example:hover { border-color: var(--workspace-accent); color: var(--workspace-accent); }
+@media (max-width: 1080px) {
+  .wizard-basic-layout { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 760px) {
+  .wizard-field-grid { grid-template-columns: minmax(0, 1fr); }
+}
+/* 页脚：取消贴左，上一步/下一步贴右。 */
+.employee-create-footer-gap { flex: 1; }
+/* 创建页只渲染基础信息双栏：组织字段已并入基础信息，模型/提示词/工具/知识库/记忆
+   在 TSX 里对创建页直接不渲染，因此不再需要按步骤显隐的规则。 */
+.agent-card-employee-meta { margin-block: 4px; color: var(--sk-muted); overflow-wrap: anywhere; }
+
+/* grid-template-rows 必须显式锁定：行默认为 auto 时，子项 .agent-chat 的 height:100%
+   相对一个尚未确定的 grid area，百分比无法解析，浏览器改按内容算行高——实测行高被算成
+   900px（视口高），而容器只有 647px，输入框被推到 989px 处、落在视口外看不见。
+   minmax(0, 1fr) 把行高锁到容器高度，百分比才有确定基准。 */
+.employee-test-chat { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); grid-template-rows: minmax(0, 1fr); height: 100%; }
+.employee-test-chat.is-single { display: block; }
+.employee-test-trace { min-height: 0; overflow: auto; padding: 12px; border-inline-start: 1px solid var(--sk-line); }
+.employee-test-trace h2 { margin-block: 0 12px; font-size: var(--nexus-section); }
+@media (max-width: 760px) {
+  .employee-test-chat:not(.is-single) { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(280px, 2fr) minmax(110px, 1fr); }
+  .employee-test-trace { border-inline-start: 0; border-block-start: 1px solid var(--sk-line); }
+}
+
+.agent-capability-scroll { overflow-y: auto; min-width: 0; padding: 12px 14px; }
+.agent-capability-scroll[hidden], .employee-test-workspace[hidden] { display: none; }
+.employee-test-workspace { flex: 1; min-height: 0; margin: 10px; }
+/* margin 必须显式归零：基础规则 `.agent-config-form { margin: 0 auto }` 在这里没被覆盖，
+   而 .agent-capability-scroll 是 flex 容器，表单作为 flex item 宽度由内容决定，
+   `margin: 0 auto` 会把全部剩余空间吃成左右外边距——实测向导页表单被压到 233px、
+   两侧各留 497px 空白。详情页靠 is-capability-grid 的 display:grid 撑满所以不受影响，
+   向导页没有这个类，必须在这里补 margin。 */
+.agent-editor-workspace .agent-capability-scroll .agent-config-form { max-width: 1280px; margin: 0; padding: 0 0 16px; }
+.agent-capability-scroll .agent-execution-merged {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+  gap: 12px;
+}
+.agent-capability-scroll .agent-execution-merged > .alert { grid-column: 1 / -1; }
+.agent-capability-scroll #agent-model { counter-increment: none; }
+.agent-capability-scroll #agent-model .agent-execution-card { counter-increment: setting; }
+.employee-overview-basic { grid-column: 1 / -1; }
+.employee-overview-basic fieldset { min-width: 0; border: 0; padding: 0; }
+.employee-overview-basic h2 { font-size: var(--nexus-section); margin-block: 0 10px; }
+@media (max-width: 760px) {
+  .agent-capability-scroll .agent-execution-merged { grid-template-columns: minmax(0, 1fr); }
+}
+
+.agent-editor-workspace .is-capability-grid .agent-config-form {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+  max-width: none;
+}
+.is-capability-grid .agent-config-form > :not(fieldset, section),
+.is-capability-grid #agent-model { grid-column: 1 / -1; }
+.agent-editor-workspace .is-capability-grid fieldset {
+  display: contents;
+}
+.agent-editor-workspace .is-capability-grid :is(.agent-execution-card, #agent-tools, #agent-knowledge, #agent-prompt, #agent-memory, #agent-runtime) {
+  min-width: 0;
+  margin: 0;
+  padding: 16px;
+  border: 1px solid var(--sk-line);
+  border-radius: var(--sk-r-lg);
+  background: var(--sk-card);
+  scroll-margin-top: 4px;
+}
+.agent-editor-workspace .is-capability-grid .agent-config-form h2 { margin: 0 0 12px; }
+.agent-editor-workspace .is-capability-grid .agent-section-heading h2 { margin: 0; }
+.agent-editor-workspace .is-capability-grid .agent-section-heading { min-height: 30px; }
+.agent-editor-workspace .is-capability-grid h2::before { content: none; }
+@media (max-width: 760px) {
+  .agent-editor-workspace .is-capability-grid .agent-config-form { grid-template-columns: minmax(0, 1fr); }
+}
+
+.agent-editor-workspace .is-capability-grid #agent-model {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+.agent-editor-workspace .is-capability-grid .agent-execution-merged {
+  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+  gap: 14px;
+}
+.agent-execution-options { display: grid; min-width: 0; gap: 14px; }
+.agent-execution-options p { margin-block: 6px 0; }
+.is-capability-grid .agent-model-picker-fields {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(96px, 132px);
+  align-items: end;
+  gap: 12px;
+}
+.is-capability-grid .agent-model-picker-fields .field { min-width: 0; margin: 0; }
+.is-capability-grid .agent-model-picker-fields .ant-input-number { width: 100%; }
+.is-capability-grid .agent-model-picker-actions { display: flex; flex-wrap: wrap; gap: 4px 12px; }
+@media (max-width: 760px) {
+  .agent-editor-workspace .is-capability-grid .agent-execution-merged,
+  .is-capability-grid .agent-model-picker-fields { grid-template-columns: minmax(0, 1fr); }
+}
+.is-capability-grid :is(#agent-prompt, #agent-memory) { grid-column: 1 / -1; }
+
+/* 能力配置顶部三卡并排：模型配置 / 执行引擎 / 回复语言。字段标签内联到左侧，
+   去掉嵌套灰卡与分隔线，把原先占掉大半屏的纵向堆叠压成一行。 */
+.agent-editor-workspace .is-capability-grid .agent-execution-merged {
+  grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr) minmax(0, 1fr);
+  gap: 12px;
+  align-items: stretch;
+}
+/* 让执行引擎与回复语言直接成为父级网格的列，而不是先堆成一列再占一格。 */
+.agent-editor-workspace .is-capability-grid .agent-execution-options { display: contents; }
+.agent-editor-workspace .is-capability-grid .agent-execution-merged > :is(.agent-execution-card, #agent-runtime) {
+  margin: 0;
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+.agent-editor-workspace .is-capability-grid .agent-execution-merged h2 {
+  margin: 0;
+  font-size: 13px;
+  line-height: 20px;
+}
+/* 卡片内不再套灰底子卡 */
+.agent-editor-workspace .is-capability-grid .agent-execution-merged :is(.agent-setting-card, .agent-model-picker) {
+  background: transparent;
+  border: 0;
+  padding: 0;
+  box-shadow: none;
+}
+/* 标签左置、控件右置：一行一个字段 */
+.agent-editor-workspace .is-capability-grid .agent-execution-merged .field {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+.agent-editor-workspace .is-capability-grid .agent-execution-merged .field > span {
+  margin: 0;
+  white-space: nowrap;
+}
+.agent-editor-workspace .is-capability-grid .agent-execution-merged .ant-input-number { width: 100%; }
+.agent-editor-workspace .is-capability-grid .agent-execution-merged :is(.agent-execution-hint, .agent-muted, p) {
+  margin: 0;
+  font-size: 11px;
+  line-height: 1.6;
+}
+.agent-editor-workspace .is-capability-grid .agent-execution-merged .agent-model-picker-fields {
+  grid-template-columns: minmax(0, 1fr) minmax(150px, 190px);
+  gap: 10px 14px;
+}
+.agent-editor-workspace .is-capability-grid .agent-execution-merged .agent-model-picker-actions {
+  margin-top: 2px;
+  gap: 0 8px;
+}
+.agent-editor-workspace .is-capability-grid .agent-execution-merged .agent-model-picker-actions .text-button {
+  padding-inline: 4px;
+  min-height: 24px;
+  font-size: 12px;
+}
+/* 中等宽度：模型配置独占一行，引擎与回复语言并排 */
+@media (max-width: 1180px) {
+  .agent-editor-workspace .is-capability-grid .agent-execution-merged {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .agent-editor-workspace .is-capability-grid .agent-execution-merged > #agent-model-settings {
+    grid-column: 1 / -1;
+  }
+}

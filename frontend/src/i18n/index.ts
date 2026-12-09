@@ -111,9 +111,23 @@ export function errorText(message:string) {
 
     tool_credential_reentry_required:'接口地址或鉴权请求头已改变，请重新输入密钥后保存。',
     tool_credential_key_unavailable:'无法读取密钥加密文件，请检查服务端密钥库配置。',
+    // Credential vault faults. A missing key file, a corrupt one and an
+    // unreadable one each need a different operator action, and a stored secret
+    // that no longer decrypts is a fourth case again.
+    model_credential_key_missing:'凭据主密钥文件不存在。若是全新部署，保存一次连接即可自动生成；若文件曾存在，请联系运维恢复它。',
+    model_credential_key_invalid:'凭据主密钥文件已损坏，无法解析。请恢复正确的密钥文件，已保存的密钥在恢复前都无法解密。',
+    model_credential_key_unavailable:'凭据主密钥文件存在但无法读取，请检查文件权限与磁盘状态。',
+    model_credential_decryption_failed:'已保存的密钥无法解密，可能与当前主密钥不匹配，请重新填写密钥。',
+    model_credential_binding_mismatch:'已保存的密钥属于其他服务地址或协议，请重新填写密钥。',
+    model_credential_unavailable:'凭据引用的环境变量未设置，请检查该环境变量后重试。',
     agent_model_required:'请先选择已发布的 Chat 配置方案；没有可选方案时，请前往模型网关配置并发布。',
     model_not_configured:'尚未配置对话模型，请在模型网关发布 Chat 配置方案并绑定到 Agent。',
     agent_not_found:'该智能体已不存在，请关闭弹窗并刷新列表。',
+    agent_work_disabled:'employeeProfile.disabled',
+    agent_employee_no_conflict:'employeeProfile.duplicate',
+    agent_employee_no_required:'employeeProfile.numberRequired',
+    agent_profile_department_invalid:'employeeProfile.invalidDepartment',
+    agent_profile_owner_invalid:'employeeProfile.invalidOwner',
     agent_archived:'此 Agent 已归档，请返回列表恢复后编辑。',
     agent_not_published:'请先保存并发布 Agent',
     database_unavailable:'无法连接后端或读取权限：',
@@ -132,6 +146,9 @@ export function errorText(message:string) {
     agent_revision_conflict:'智能体已被修改或恢复，请关闭弹窗并刷新列表后重新操作。',
     draft_revision_conflict:'智能体已被修改或恢复，请关闭弹窗并刷新列表后重新操作。',
     model_address_not_allowed:'服务地址不在部署允许的主机列表中，请联系管理员将该主机加入 AGENT_MODEL_GATEWAY_ALLOWED_HOSTS。',
+    // AI 生成档案草稿的两个失败码：都属于「生成不可用」，提示后照常手动填写即可。
+    model_profile_unavailable:'没有可用于 AI 生成的模型方案，请先在模型网关发布一个 Chat 方案，或手动填写以下内容。',
+    model_suggestion_invalid:'AI 返回的内容无法解析，请重试或手动填写。',
     invalid_model_address:'模型服务地址无效，请检查 URL 格式（需为 http 或 https，且不带查询参数或账号密码）。',
     model_connection_requires_https:'该模型服务地址要求使用 https，仅本机回环地址允许 http。',
     model_host_management_disabled:'界面维护未启用，请部署方设置 AGENT_MODEL_GATEWAY_UI_ALLOWED_HOSTS=true。',

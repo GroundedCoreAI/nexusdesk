@@ -358,7 +358,7 @@ async function recordsStayOpen(page: import('@playwright/test').Page, language =
   await expect(recordsEntry).toBeVisible();
   await expect(recordsEntry).toBeEnabled();
   await recordsEntry.click();
-  await expect(page.locator('.agent-records-heading')).toContainText(local('对话记录'));
+  await expect(page.locator('.agent-toolbar')).toBeVisible();
   // The stored conversation is listed and opens.
   const recordLink = page.getByRole('button', { name: RECORD.external_id, exact: true });
   await expect(recordLink).toBeVisible();
@@ -376,7 +376,7 @@ async function recordsStayOpen(page: import('@playwright/test').Page, language =
 
 test('P3-FE-01 (M1) an old draft opens without default-filled fields or dirty state', async ({ page }) => {
   const harness = await open(page, {});
-  await expect(page.getByLabel('Agent 名称')).toHaveValue('售后服务助手');
+  await expect(page.getByLabel('AI 员工名称')).toHaveValue('售后服务助手');
   await expect(section(page)).toBeVisible();
   // The engine triple is a wire identity, never a field a customer has to read.
   await expect(page.getByLabel('Engine 三元组')).toHaveCount(0);
@@ -391,7 +391,7 @@ test('P3-FE-01 (M1) an old draft opens without default-filled fields or dirty st
 test('P3-FE-02 a legal new execution config saves, and re-saving adds no churn', async ({ page }) => {
   const harness = await open(page, {});
   // Make one edit so the save button has something to persist.
-  await page.getByLabel('Agent 简介').fill('一次合法的执行配置');
+  await page.getByLabel('AI 员工简介').fill('一次合法的执行配置');
   await page.getByRole('button', { name: '保存草稿', exact: true }).click();
   await expect.poll(() => harness.saves.length).toBe(1);
   const saved = harness.saves[0].config as Record<string, unknown>;
@@ -474,7 +474,7 @@ const DUPLICATE_META = { ...CREDENTIAL_META, credential_ref: 'bbbbbbbb-bbbb-4bbb
 
 test('P7-UI-01 a Codex save carries neither legacy React aliases nor a react block', async ({ page }) => {
   const harness = await open(page, { draft: codexDraft() });
-  await page.getByLabel('Agent 简介').fill('触发一次保存');
+  await page.getByLabel('AI 员工简介').fill('触发一次保存');
   await page.getByRole('button', { name: '保存草稿', exact: true }).click();
   await expect.poll(() => harness.saves.length).toBe(1);
   const config = harness.saves[0].config as Record<string, unknown>;
@@ -500,7 +500,7 @@ test('P7-UI-02 switching React -> Codex -> React -> Codex loses nothing', async 
   await expect(page.getByLabel('Chat 模型方案')).toHaveValue('6f6f6f6f-6f6f-4f6f-8f6f-6f6f6f6f6f6f');
   await choose('代码任务（命令行）');
   await expect(page.getByLabel('Codex 版本')).toHaveCount(0);
-  await page.getByLabel('Agent 简介').fill('保存时自动纠正 Codex 版本');
+  await page.getByLabel('AI 员工简介').fill('保存时自动纠正 Codex 版本');
   await page.getByRole('button', { name: '保存草稿', exact: true }).click();
   await expect.poll(() => harness.saves.length).toBe(1);
   const config = harness.saves[0].config as Record<string, unknown>;
@@ -510,7 +510,7 @@ test('P7-UI-02 switching React -> Codex -> React -> Codex loses nothing', async 
 
 test('P7-UI-03 (bug 1) a structured 422 names each field instead of a vague sentence', async ({ page }) => {
   const harness = await open(page, { saveStatus: 422, saveError: FIELD_422 });
-  await page.getByLabel('Agent 简介').fill('触发一次保存');
+  await page.getByLabel('AI 员工简介').fill('触发一次保存');
   await page.getByRole('button', { name: '保存草稿', exact: true }).click();
   await expect.poll(() => harness.saves.length).toBe(1);
   const alert = page.locator('.agent-workspace > .alert.error');
@@ -565,7 +565,7 @@ test('UI-03 a valid platform credential is bound automatically without a custome
     draft: codexDraft(),
     credentials: { items: [CREDENTIAL_META] },
   });
-  await page.getByLabel('Agent 简介').fill('自动绑定凭据');
+  await page.getByLabel('AI 员工简介').fill('自动绑定凭据');
   await page.getByRole('button', { name: '保存草稿', exact: true }).click();
   await expect.poll(() => harness.saves.length).toBe(1);
   const codex = (harness.saves[0].config as Record<string, unknown>).codex as Record<string, unknown>;
@@ -614,7 +614,7 @@ test('UI-06 a capable gateway profile stays selectable', async ({ page }) => {
   await expect(page.locator('.ant-select-item-option-content', { hasText: '线上方案 · v3' })).toBeVisible();
   await page.locator('.ant-select-item-option-content', { hasText: '线上方案 · v3' }).click();
   await expect(section(page).getByText('暂无可用于代码任务的模型方案：模型网关连接尚未配置运行凭据或工具调用能力，请联系管理员。')).toHaveCount(0);
-  await page.getByLabel('Agent 简介').fill('绑定可用的模型方案');
+  await page.getByLabel('AI 员工简介').fill('绑定可用的模型方案');
   await page.getByRole('button', { name: '保存草稿', exact: true }).click();
   await expect.poll(() => harness.saves.length).toBe(1);
   const codex = (harness.saves[0].config as Record<string, unknown>).codex as Record<string, unknown>;
@@ -624,7 +624,7 @@ test('UI-06 a capable gateway profile stays selectable', async ({ page }) => {
 
 test('UI-07 the credential-invalid error points at configuration instead of a removed picker', async ({ page }) => {
   await open(page, { saveStatus: 409, saveError: 'codex_credential_invalid' });
-  await page.getByLabel('Agent 简介').fill('触发一次发布拒绝');
+  await page.getByLabel('AI 员工简介').fill('触发一次发布拒绝');
   await page.getByRole('button', { name: '保存草稿', exact: true }).click();
   await expect(section(page).locator('[role="alert"]')).toContainText(
     'Codex 运行凭据无效或未配置，发布已阻止，请联系管理员核对凭据库或模型网关连接配置。');
@@ -633,7 +633,7 @@ test('UI-07 the credential-invalid error points at configuration instead of a re
 
 test('P3-FE-11 a rejected save points at the offending execution field', async ({ page }) => {
   await open(page, { saveStatus: 409 });
-  await page.getByLabel('Agent 简介').fill('触发一次保存');
+  await page.getByLabel('AI 员工简介').fill('触发一次保存');
   await page.getByRole('button', { name: '保存草稿', exact: true }).click();
   await expect(section(page).locator('[role="alert"]')).toContainText('所选 Engine 未注册或已停用，无法预览或发布。');
 });
@@ -881,7 +881,7 @@ test('I161-01 (issue #161) engine round trip keeps the React Chat binding throug
   await page.getByRole('button', { name: '发布', exact: true }).click();
   await expect.poll(() => harness.calls.filter(call => call === 'POST /agents/agent-1/publish').length).toBe(1);
   await page.reload();
-  await expect(page.getByLabel('Agent 名称', { exact: true })).toBeVisible();
+  await expect(page.getByLabel('AI 员工名称', { exact: true })).toBeVisible();
   await expect(page.getByLabel('Chat 模型方案')).toHaveValue(PROFILE);
 });
 
@@ -920,7 +920,7 @@ test('I162-03 a stale codex version is corrected to the allowlist on save', asyn
     draft: codexDraft({ codex: { ...CODEX_BLOCK, version: '0.150.0' } }),
     flags: { ...FLAGS, allowed_codex_versions: ['0.169.0'] },
   });
-  await page.getByLabel('Agent 简介').fill('保存时自动纠正 Codex 版本');
+  await page.getByLabel('AI 员工简介').fill('保存时自动纠正 Codex 版本');
   await page.getByRole('button', { name: '保存草稿', exact: true }).click();
   await expect.poll(() => harness.saves.length).toBe(1);
   expect(((harness.saves[0].config as Record<string, unknown>).codex as Record<string, unknown>).version).toBe('0.169.0');
@@ -931,7 +931,7 @@ test('I162-04 an empty allowlist fabricates no version (fail-closed)', async ({ 
     draft: codexDraft({ codex: { ...CODEX_BLOCK, version: '' } }),
     flags: { ...FLAGS, allowed_codex_versions: [] },
   });
-  await page.getByLabel('Agent 简介').fill('空白名单不得编造版本');
+  await page.getByLabel('AI 员工简介').fill('空白名单不得编造版本');
   await page.getByRole('button', { name: '保存草稿', exact: true }).click();
   await expect.poll(() => harness.saves.length).toBe(1);
   expect(((harness.saves[0].config as Record<string, unknown>).codex as Record<string, unknown>).version).toBe('');

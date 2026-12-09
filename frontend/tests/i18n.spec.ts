@@ -37,18 +37,19 @@ test('language switch preserves draft, reply policy and hash; preference survive
     return route.fulfill({json:[]});
   });
   await page.goto('/#/agents/i18n-agent/config');
-  await page.getByLabel('Agent 名称',{exact:true}).fill('未保存的用户名称');
+  await page.getByLabel('AI 员工名称',{exact:true}).fill('未保存的用户名称');
   await switchLanguage(page, '.agent-topbar', 'English');
-  await expect(page.getByLabel('Agent name',{exact:true})).toHaveValue('未保存的用户名称');
-  await expect(page.getByLabel('Industry',{exact:true})).toHaveValue('gaming');
-  await expect(page).toHaveURL(/#\/agents\/i18n-agent\/config$/);
+  await expect(page.getByLabel('AI employee name',{exact:true})).toHaveValue('未保存的用户名称');
+  await expect(page).toHaveURL(/#\/employees\/i18n-agent\/config$/);
   await page.getByLabel('Response language',{exact:true}).selectOption('zh-TW');
   await page.getByRole('button',{name:'Save draft',exact:true}).click();
   await expect.poll(()=>saved?.config.reply_language).toBe('zh-TW');
-  expect(saved.industry).toBe('gaming');expect(saved.tags).toEqual(['knowledge']);
+  // 行业 / 用途标签 / 案例数据已从控制台移除：保存体不再携带这三个字段，
+  // 后端按 model_fields_set 保留原值。
+  expect(saved.industry).toBeUndefined();expect(saved.tags).toBeUndefined();expect(saved.is_example).toBeUndefined();
   await page.reload();
   await expect(page.locator('html')).toHaveAttribute('lang','en');
-  await expect(page.getByLabel('Agent name',{exact:true})).toHaveValue('未保存的用户名称');
+  await expect(page.getByLabel('AI employee name',{exact:true})).toHaveValue('未保存的用户名称');
   await switchLanguage(page, '.agent-topbar', '繁體中文');
   await expect(page.getByRole('button',{name:'保存草稿',exact:true})).toBeVisible();
   await page.setViewportSize({width:390,height:844});
@@ -68,12 +69,11 @@ for(const [browserLanguage,expected] of [['en-US','en'],['zh-HK','zh-TW'],['zh-C
  });
 }
 
-test('live filters retain stable codes across languages and refresh',async({page})=>{
+test('list cards render without runtime errors across languages',async({page})=>{
  await mockAuthenticatedPage(page,filterAgent);
- await page.goto('/#/agents?industry=gaming&tag=after_sales');
+ await page.goto('/#/employees');
  await expect(page.locator('.agent-card')).toHaveCount(1);
  await switchLanguage(page, '.console-header', 'English');
- await expect(page.getByRole('button',{name:'Industry：Gaming',exact:true})).toHaveAttribute('aria-pressed','true');
  await expect(page.locator('.agent-card')).toHaveCount(1);
  await page.reload();await expect(page.locator('.console-header .language-switch')).toContainText('English');
  await page.screenshot({path:'test-results/i18n-agents-english.png',fullPage:true});
@@ -94,18 +94,15 @@ for (const language of ['en','hi']) test(`${language} pages render without runti
  expect(errors).toEqual([]);
 });
 
-test('Hindi filters preserve codes, refresh preference and fit mobile',async({page})=>{
+test('Hindi list renders, preserves preference and fits mobile',async({page})=>{
  await mockAuthenticatedPage(page,filterAgent);
- await page.goto('/#/agents?industry=gaming&tag=after_sales');
+ await page.goto('/#/employees');
  await expect(page.locator('.agent-card')).toHaveCount(1);
  await switchLanguage(page, '.console-header', 'हिन्दी');
  await expect(page.locator('.console-header h1')).toHaveText('एजेंट');
- await expect(page.getByRole('button',{name:'उद्योग：गेमिंग',exact:true})).toHaveAttribute('aria-pressed','true');
- await expect(page.locator('.agent-card')).toHaveCount(1);
  await expect(page.locator('.agent-card')).toContainText('玩家客服助手');
  await page.reload();
  await expect(page.locator('html')).toHaveAttribute('lang','hi');
- await expect(page).toHaveURL(/industry=gaming&tag=after_sales$/);
  await expect(page.locator('.agent-pagination')).toContainText('कुल: 1');
  await page.screenshot({path:'test-results/i18n-hindi-list.png',fullPage:true});
  await page.setViewportSize({width:390,height:844});
@@ -127,9 +124,9 @@ test('Hindi workspace preserves unsaved content and saves independent reply lang
   return route.fulfill({json:[]});
  });
  await page.goto('/#/agents/hindi-agent/config');
- await page.getByLabel('Agent 名称',{exact:true}).fill('未保存的名字');
+ await page.getByLabel('AI 员工名称',{exact:true}).fill('未保存的名字');
  await switchLanguage(page, '.agent-topbar', 'हिन्दी');
- await expect(page.getByLabel('एजेंट का नाम',{exact:true})).toHaveValue('未保存的名字');
+ await expect(page.getByLabel('एआई कर्मचारी का नाम',{exact:true})).toHaveValue('未保存的名字');
  await page.getByLabel('उत्तर की भाषा',{exact:true}).selectOption('hi');
  await page.getByRole('button',{name:'ड्राफ़्ट सहेजें',exact:true}).click();
  await expect.poll(()=>saved?.config.reply_language).toBe('hi');
@@ -144,5 +141,5 @@ test('Hindi workspace preserves unsaved content and saves independent reply lang
  await page.screenshot({path:'test-results/i18n-hindi-workspace-mobile.png',fullPage:true});
  await switchLanguage(page, '.agent-topbar', 'English');
  await expect(page.getByLabel('Response language',{exact:true})).toHaveValue('hi');
- await expect(page.getByLabel('Agent name',{exact:true})).toHaveValue('未保存的名字');
+ await expect(page.getByLabel('AI employee name',{exact:true})).toHaveValue('未保存的名字');
 });

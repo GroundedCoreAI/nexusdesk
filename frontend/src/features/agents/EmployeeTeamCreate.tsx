@@ -1,9 +1,11 @@
 import { useState } from 'react';
+import { Alert } from '../../shared/components/ui';
 import { AppstoreOutlined, CheckOutlined, ArrowLeftOutlined, ArrowRightOutlined, BarChartOutlined, BookOutlined, CodeOutlined, CustomerServiceOutlined, EditOutlined, InfoCircleOutlined, ProfileOutlined, SafetyCertificateOutlined } from '@ant-design/icons';
 import { Button, Checkbox, Collapse, Dropdown, Input, Radio, Select, Steps } from 'antd';
-import type { Team } from './EmployeeTeamsPage';
+import { t } from '../../i18n/index';
+import type { TeamCandidate, TeamDetail, TeamDraft, TeamOptions } from './employeeTeamTypes';
 import { EmployeeTeamMembers, type MemberSelection } from './EmployeeTeamMembers';
-import { EmployeeTeamOwner, defaultOwnerPermissions, type OwnerKind } from './EmployeeTeamOwner';
+import { EmployeeTeamOwner, type OwnerKind } from './EmployeeTeamOwner';
 import './employee-team-create.css';
 
 const stages = [
@@ -17,56 +19,84 @@ const icons = [CustomerServiceOutlined, AppstoreOutlined, BarChartOutlined, Code
 const appDescriptions = ['客户咨询、订单查询、售后与投诉处理', '报销审核、对账处理、财务分析', '线索跟进、客户管理、销售分析', '需求分析、代码生成、测试与文档', '文档处理、知识问答、企业内助'];
 const channels = ['Web 在线客服', '移动 App', '微信公众号', '企业微信', '电话客服', '邮件服务'];
 const slaOptions = ['标准服务（首次响应 ≤ 30s）', '快速服务（首次响应 ≤ 10s）', '人工跟进（首次响应 ≤ 5min）'];
-const accessOptions = ['使用已绑定应用的知识库、连接器和数据源', '仅使用已绑定应用的知识库', '仅限团队自身资源'];
 const iconLabels = ['客服','财务','销售','研发','分析','知识','风控','通用'];
 
-export function EmployeeTeamCreate({ apps, onCancel, onCreate }: {
-  apps: string[]; onCancel: () => void; onCreate: (team: Omit<Team, 'id'>) => void;
+export function EmployeeTeamCreate({ apps, options, initial, busy, error, onCancel, onCreate }: {
+  apps: string[];
+  options: TeamOptions;
+  initial?: TeamDetail;
+  busy: boolean;
+  error: string;
+  onCancel: () => void;
+  onCreate: (team: TeamDraft) => void;
 }) {
+  const settings = initial?.settings;
   const [step, setStep] = useState(0);
-  const [name, setName] = useState('');
-  const [identifier, setIdentifier] = useState('');
-  const [description, setDescription] = useState('');
-  const [type, setType] = useState('业务团队');
-  const [icon, setIcon] = useState(0);
-  const [selectedDuties, setDuties] = useState<string[]>([]);
-  const [appIds, setAppIds] = useState<number[]>([]);
-  const [selectedChannels, setChannels] = useState(channels.slice(0, 3));
-  const [scenes, setScenes] = useState(duties.slice(0, 4));
-  const [sla, setSla] = useState(slaOptions[0]);
-  const [access, setAccess] = useState(accessOptions[0]);
-  const [selection, setSelection] = useState<MemberSelection>({ members: [], executor: '', collaboration: '各司其职' });
-  const memberNames = selection.members.map(member => member.name);
-  const [ownerKind, setOwnerKind] = useState<OwnerKind>('ai');
-  const [aiOwner, setAiOwner] = useState('');
-  const [humanOwner, setHumanOwner] = useState('');
-  const [ownerPermissions, setOwnerPermissions] = useState(defaultOwnerPermissions);
+  const [name, setName] = useState(initial?.name ?? '');
+  const [identifier, setIdentifier] = useState(initial?.identifier ?? '');
+  const [description, setDescription] = useState(initial?.description ?? '');
+  const [type, setType] = useState(settings?.type || '业务团队');
+  const [icon, setIcon] = useState(settings?.icon ?? 0);
+  const [selectedDuties, setDuties] = useState<string[]>(settings?.duties ?? []);
+  const [appIds, setAppIds] = useState<number[]>(settings?.app_ids ?? []);
+  const [selectedChannels, setChannels] = useState(settings?.channels ?? channels.slice(0, 3));
+  const [scenes, setScenes] = useState(settings?.scope ? settings.scope.split('、') : duties.slice(0, 4));
+  const [sla, setSla] = useState(settings?.sla || slaOptions[0]);
+  const candidates: TeamCandidate[] = options.agents.map(agent => ({
+    id: agent.id, name: agent.name, role: agent.job_title || t('aiTeams.member'),
+    responsibility: (agent.job_description ?? '').slice(0, 100),
+    tag: agent.employee_no || '',
+    available: agent.work_enabled && !!agent.published_version,
+  }));
+  const [selection, setSelection] = useState<MemberSelection>({
+    members: initial?.members.map(member => ({
+      id: member.agent_id, name: member.name, role: member.role, responsibility: member.responsibility,
+      tag: '', available: !member.archived && member.work_enabled && !!member.published_version,
+    })) ?? [],
+    executor: initial?.default_agent_id ?? '',
+  });
+  const memberIds = selection.members.map(member => member.id);
+  const [ownerKind, setOwnerKind] = useState<OwnerKind>(initial?.owner_user_id ? 'human' : 'ai');
+  const [aiOwner, setAiOwner] = useState(initial?.owner_agent_id ?? '');
+  const [humanOwner, setHumanOwner] = useState(initial?.owner_user_id ?? '');
   const owner = ownerKind === 'ai' ? aiOwner : humanOwner;
   const Icon = icons[icon];
   const validIdentifier = !identifier.trim() || /^[a-z0-9]+(?:[-_][a-z0-9]+)*$/i.test(identifier.trim());
-  const canContinue = [Boolean(name.trim() && description.trim() && validIdentifier), type === '通用团队' || appIds.length > 0, selection.members.length > 0, Boolean(owner)][step];
+  const canContinue = [Boolean(name.trim() && description.trim() && validIdentifier), type === '通用团队' || appIds.length > 0, selection.members.length > 0 && selection.members.every(member => member.role.trim())
+    && selection.members.some(member => member.id === selection.executor && member.available),
+    ownerKind === 'ai' ? memberIds.includes(owner) : options.owners.some(user => user.id === owner)][step];
 
   function advance() {
-    if (!canContinue) return;
+    if (!canContinue || busy) return;
     if (step < stages.length - 1) {
-      if (step === 2 && !memberNames.includes(aiOwner)) setAiOwner(memberNames[0] ?? '');
+      if (step === 2 && !memberIds.includes(aiOwner)) setAiOwner(memberIds[0] ?? '');
       setStep(step + 1);
       return;
     }
-    const orderedMembers = selection.members.map(({name: member, role, responsibility}) => [member, role, responsibility, '调试中', '0']);
-    onCreate({ name: name.trim(), identifier: identifier.trim(), description: description.trim(), type, icon, duties: selectedDuties, appIds, app: appIds[0] ?? apps.length - 1, scope: scenes.join('、') || description.trim(), channels: selectedChannels, sla, dataAccess: access, owner, ownerKind, ownerPermissions, mine: owner === '张晓雯', memberRows: orderedMembers, members: orderedMembers.length, tasks: '0', status: '调试中', executor: selection.executor, collaboration: selection.collaboration });
+    onCreate({
+      name: name.trim(), identifier: identifier.trim() || null, description: description.trim(),
+      settings: { type, icon, duties: selectedDuties, app_ids: appIds, scope: scenes.join('、'),
+        channels: selectedChannels, sla },
+      members: selection.members.map(member => ({
+        agent_id: member.id, role: member.role.trim(), responsibility: member.responsibility.trim(),
+      })),
+      owner_agent_id: ownerKind === 'ai' ? owner : null,
+      owner_user_id: ownerKind === 'human' ? owner : null,
+      default_agent_id: selection.executor,
+    });
 
   }
 
   return <section className="employee-teams etc">
     <header className="et-hero etc-hero"><div>
-      <div><Button type="text" aria-label="返回员工团队" icon={<ArrowLeftOutlined/>} onClick={onCancel}/> AI 员工 / <Button type="link" onClick={onCancel}>员工团队</Button> / 创建员工团队</div>
-      <h1>创建员工团队</h1><p>通过四个步骤完成团队创建，组织 AI 员工并明确分工协作</p>
+      <div><Button type="text" aria-label="返回员工团队" icon={<ArrowLeftOutlined/>} onClick={onCancel}/> AI 员工 / <Button type="link" onClick={onCancel}>员工团队</Button> / {initial ? t("aiTeams.edit") : "创建员工团队"}</div>
+      <h1>{initial ? t("aiTeams.edit") : "创建员工团队"}</h1><p>通过四个步骤完成团队创建，组织 AI 员工并明确分工协作</p>
     </div></header>
     <div className="etc-layout">
       <div className="etc-main">
         <div className="etd-panel etc-steps"><Steps current={step} items={stages.map(([title]) => ({title}))}/></div>
         <form className="etd-panel etc-form" onSubmit={event => { event.preventDefault(); advance(); }}>
+          <Alert error={error}/>
           <h2>{stages[step][0]} <small><b>*</b>为必填项</small></h2>
           {step === 0 && <>
             <div className="etc-basic">
@@ -106,24 +136,23 @@ export function EmployeeTeamCreate({ apps, onCancel, onCreate }: {
             </div>
             <Collapse className="etc-advanced" defaultActiveKey={['advanced']} items={[{key:'advanced',label:'高级配置（可选）',children:<div className="etc-advanced-fields">
               <label><strong>服务 SLA</strong><Select aria-label="服务 SLA" value={sla} onChange={setSla} options={slaOptions.map(value => ({label:value,value}))}/></label>
-              <label><strong>业务数据权限</strong><Select aria-label="业务数据权限" value={access} onChange={setAccess} options={accessOptions.map(value => ({label:value,value}))}/></label>
             </div>}]}/>
           </>}
-          {step === 2 && <EmployeeTeamMembers value={selection} onChange={setSelection}/>}
+          {step === 2 && <EmployeeTeamMembers value={selection} onChange={setSelection} candidates={candidates}/>}
           {step === 3 && <EmployeeTeamOwner kind={ownerKind} onKindChange={setOwnerKind} owner={owner}
             onOwnerChange={ownerKind === 'ai' ? setAiOwner : setHumanOwner}
-            members={selection.members} permissions={ownerPermissions} onPermissionsChange={setOwnerPermissions}/>}
+            members={selection.members} owners={options.owners}/>}
           <footer>
             <Button onClick={onCancel}>取消</Button>
             {step > 0 && <Button onClick={() => setStep(step - 1)}>上一步：{stages[step - 1][0]}</Button>}
-            <Button type="primary" htmlType="submit" disabled={!canContinue}>{step === 3 ? <>完成创建 <CheckOutlined/></> : <>下一步：{stages[step + 1][0]} <ArrowRightOutlined/></>}</Button>
+            <Button type="primary" htmlType="submit" loading={busy} disabled={!canContinue}>{step === 3 ? <>{initial ? t("保存") : "完成创建"} <CheckOutlined/></> : <>下一步：{stages[step + 1][0]} <ArrowRightOutlined/></>}</Button>
           </footer>
         </form>
       </div>
       <aside className="etc-aside">
         <div className="etc-art" aria-hidden="true"><i/><i/><i/><img src="/assets/skills/skill-guide-robot.png" alt=""/></div>
         <article className="etd-panel"><h2>创建流程</h2><ol>{stages.map(([title,hint],index) => <li key={title} data-current={index === step}><span data-completed={index < step}>{index < step ? "✓" : index+1}</span><div><strong>{title}</strong><small>{hint}</small></div></li>)}</ol></article>
-        <article className="etd-panel"><h2><InfoCircleOutlined/> {step === 1 ? '业务绑定说明' : step === 2 ? '成员选择建议' : step === 3 ? '负责人说明' : '创建提示'}</h2>{step === 1 ? <ul><li>可选择一个或多个业务应用。</li><li>服务渠道决定团队对外提供服务的入口。</li><li>服务场景明确团队的工作范围。</li><li>通过 SLA 和业务数据权限设置响应目标与数据访问范围。</li></ul> : step === 2 ? <ul><li>建议根据团队职责选择 3–8 名核心成员。</li><li>为每位成员设置明确的岗位和职责。</li><li>默认执行员工须从已选成员中指定。</li><li>可按团队工作方式选择协作策略。</li></ul> : step === 3 ? <ul><li>负责人负责团队协同、任务分配和运行监督。</li><li>可选择已加入团队的 AI 员工或模拟企业员工。</li><li>为负责人配置所需的团队内管理权限。</li></ul> : <ul><li>在「AI 员工管理」中创建可供选择的团队成员。</li><li>团队可绑定一个或多个业务应用。</li><li>根据业务分工设置团队职责。</li><li>创建后可在团队详情查看协作策略和资源权限。</li></ul>}</article>
+        <article className="etd-panel"><h2><InfoCircleOutlined/> {step === 1 ? '业务绑定说明' : step === 2 ? '成员选择建议' : step === 3 ? '负责人说明' : '创建提示'}</h2>{step === 1 ? <ul><li>可选择一个或多个业务应用。</li><li>服务渠道决定团队对外提供服务的入口。</li><li>服务场景明确团队的工作范围。</li><li>通过 SLA 记录响应目标。</li></ul> : step === 2 ? <ul><li>建议根据团队职责选择 3–8 名核心成员。</li><li>为每位成员设置明确的岗位和职责。</li><li>默认执行员工须从已选成员中指定。</li></ul> : step === 3 ? <ul><li>负责人负责团队协同、任务分配和运行监督。</li><li>可选择已加入团队的 AI 员工或企业目录中的员工。</li></ul> : <ul><li>在「AI 员工管理」中创建可供选择的团队成员。</li><li>团队可绑定一个或多个业务应用。</li><li>根据业务分工设置团队职责。</li><li>创建后可在团队详情派发任务和查看执行记录。</li></ul>}</article>
       </aside>
     </div>
   </section>;

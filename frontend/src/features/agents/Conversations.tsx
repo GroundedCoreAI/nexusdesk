@@ -3,7 +3,7 @@ import { errorText, t } from '../../i18n/index';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Avatar, Button, Empty, Input, Modal, Pagination, Select, Space, Spin, Table, Tag } from 'antd';
 import { PlusOutlined, RobotOutlined, SendOutlined, ToolOutlined } from '@ant-design/icons';
-import { api, post, type Agent, type Conversation, type ConversationDetail, type Message } from '../../shared/api/client';
+import { api, post, type Agent, type Conversation, type ConversationDetail, type Message, type Run } from '../../shared/api/client';
 import { Alert, Badge, answerRound, time, Trace, useAccess, useAction, useResource, useRunStream } from '../../shared/components/ui';
 import { type PageResult } from './AgentsPage';
 function Messages({ detail, follow = false, pending = '', reasoning = '', liveRunId = '', onTrace }: {
@@ -35,8 +35,8 @@ function Messages({ detail, follow = false, pending = '', reasoning = '', liveRu
     }
     return <div className="agent-messages" ref={scroller}><Alert error={action.error}/>{more && messages.length > 0 && <Button className="agent-load-history" type="text" loading={action.busy} onClick={() => void action.run(loadOlder, '')}>{t("加载更早消息")}</Button>}{messages.length === 0 && !pending && <Empty description={t("暂无消息")}/>}{messages.map(message => <div key={message.id} className={`agent-message ${message.role}`}><div className="agent-message-meta">{{ user: t("用户"), assistant: 'Agent', human: t("人工客服"), system: t("系统") }[message.role]} · {time(message.created_at)}</div><div className="agent-message-bubble">{message.content}</div>{message.role === 'assistant' && message.run_id && <div className="agent-message-trace"><Button type="text" size="small" icon={<ToolOutlined aria-hidden/>} aria-label={t("查看运行轨迹")} title={t("查看运行轨迹")} onClick={() => onTrace(message.run_id || '')}/></div>}</div>)}{pending ? <div className="agent-message assistant"><div className="agent-message-meta">Agent · {t("正在生成回答\u2026")}</div>{reasoning ? <details open><summary>{t("思维链")}</summary><pre className="mono">{reasoning}</pre></details> : null}<div className="agent-message-bubble">{pending}</div>{liveRunId && <div className="agent-message-trace"><Button type="text" size="small" icon={<ToolOutlined aria-hidden/>} aria-label={t("查看运行轨迹")} title={t("查看运行轨迹")} onClick={() => onTrace(liveRunId)}/></div>}</div> : null}<div ref={bottom}/></div>;
 }
-export function AgentChat({ agent, previewAction }: {
-    agent: Agent | null; previewAction?: ReactNode;
+export function AgentChat({ agent, previewAction, inlineTrace = false }: {
+    agent: Agent | null; previewAction?: ReactNode; inlineTrace?: boolean;
 }) {
     const [cid, setCid] = useState('');
     const [input, setInput] = useState('');
@@ -47,7 +47,7 @@ export function AgentChat({ agent, previewAction }: {
     const detail = useResource<ConversationDetail>(cid ? `/conversations/${cid}` : null, 1500);
     const active = detail.data?.runs.find(r => ['queued', 'running'].includes(r.status));
     const currentRun = detail.data?.runs[0];
-    const available = !!agent?.published_version && !agent.archived && operator;
+    const available = !!agent?.published_version && !agent.archived && agent.work_enabled !== false && operator;
     useEffect(() => { if (pendingRun && detail.data?.runs.some(r => r.id === pendingRun && !['queued', 'running'].includes(r.status)))
         setPendingRun(''); }, [pendingRun, detail.data]);
     const busy = !!active || !!pendingRun;
@@ -73,7 +73,7 @@ export function AgentChat({ agent, previewAction }: {
         setInput('');
         detail.refresh();
     }
-    return <div className="agent-chat"><div className="agent-chat-heading"><div><strong><RobotOutlined />{t("调试与预览")}</strong><p>{agent?.published_version ? t("当前使用发布版本 v{{v0}} \u00B7 草稿修改不影响本次试聊", { v0: agent.published_version }) : t("发布后即可开始试聊")}</p></div><Space wrap>{previewAction}<Button type="text" icon={<PlusOutlined aria-hidden/>} disabled={busy || action.busy} onClick={() => { setCid(''); setPendingRun(''); setInput(''); action.clear(); }}>{t("新会话")}</Button></Space></div>
+    return <div className={inlineTrace ? "employee-test-chat" : "employee-test-chat is-single"}><div className="agent-chat"><div className="agent-chat-heading"><div><strong><RobotOutlined />{t("调试与预览")}</strong><p>{agent?.work_enabled === false ? t('employeeProfile.disabled') : agent?.published_version ? t("当前使用发布版本 v{{v0}} \u00B7 草稿修改不影响本次试聊", { v0: agent.published_version }) : t("发布后即可开始试聊")}</p></div><Space wrap>{previewAction}<Button type="text" icon={<PlusOutlined aria-hidden/>} disabled={busy || action.busy} onClick={() => { setCid(''); setPendingRun(''); setInput(''); setTraceRun(''); action.clear(); }}>{t("新会话")}</Button></Space></div>
     <Alert error={action.error.includes('agent_model_required') ? t("已发布版本尚未配置模型，请在 Agent 配置中选择模型方案并重新发布。") : action.error || detail.error}/>{detail.error && <Button onClick={detail.refresh}>{t("重试加载")}</Button>}
     {!cid ? <div className="agent-chat-welcome"><Avatar size={72} shape="square" icon={<RobotOutlined aria-hidden/>}/><h2>{agent?.name || t("你的 Agent")}</h2><p>{t("从一个问题开始，看看 Agent 如何回应。")}</p><div className="agent-chat-suggestions">{[t("介绍一下你能做什么"), t("我需要你的帮助")].map(text => <Button key={text} disabled={!available} onClick={() => setInput(text)}>{text}<span aria-hidden>↗</span></Button>)}</div></div> : detail.data ? <Messages key={cid} detail={detail.data} follow pending={live?.text || ''} reasoning={live?.reasoning || ''} liveRunId={active?.id || pendingRun} onTrace={setTraceRun}/> : <div className="agent-chat-welcome"><Spin /></div>}
     {busy && <div className="agent-run-state"><Space><Spin size="small"/><span>{active?.status === 'queued' ? t("正在排队\u2026") : t("正在生成回答\u2026")}</span></Space><Button type="text" disabled={action.busy} onClick={() => void action.run(async () => { await post(`/runs/${active?.id || pendingRun}/cancel`); detail.refresh(); }, '')}>{t("停止生成")}</Button></div>}
@@ -86,23 +86,52 @@ export function AgentChat({ agent, previewAction }: {
         if (canSend && input.trim())
             void action.run(send, '');
     } }}/><div><span>{t("Enter 发送 ")}<span className="agent-composer-divider">·</span>{t(" Shift + Enter 换行")}</span><Button type="primary" htmlType="submit" aria-label={t("发送试聊消息")} shape="circle" icon={<SendOutlined aria-hidden/>} disabled={!canSend || !input.trim()} loading={action.busy}/></div></form><p className="agent-chat-disclaimer">{t("试聊使用实际模型与工具，回答内容请核实。")}</p>
-    <Modal open={!!traceRun} width={920} title={t("运行详情")} onCancel={() => setTraceRun('')} footer={<Button onClick={() => setTraceRun('')}>{t("关闭")}</Button>}><Trace runId={traceRun}/></Modal>
-  </div>;
+    <Modal open={!inlineTrace && !!traceRun} width={920} title={t("运行详情")} onCancel={() => setTraceRun('')} footer={<Button onClick={() => setTraceRun('')}>{t("关闭")}</Button>}><Trace runId={traceRun}/></Modal>
+  </div>{inlineTrace && <aside className="employee-test-trace">
+    <h2>{t("运行详情")}</h2>
+    {traceRun || active?.id || pendingRun || currentRun?.id
+      ? <Trace runId={traceRun || active?.id || pendingRun || currentRun?.id || ''}/>
+      : <Empty description={t("暂无记录")}/>}
+  </aside>}</div>;
+}
+/**
+ * Runs of a single conversation, loaded when its row is expanded. The
+ * conversation detail endpoint already returns `runs[]`, so merging the
+ * execution and failure views into the session list needs no new API — only
+ * the per-run duration had to be added on the server.
+ */
+function ConversationRuns({ conversationId, onTrace }: {
+    conversationId: string;
+    onTrace: (runId: string) => void;
+}) {
+    const detail = useResource<ConversationDetail>(`/conversations/${conversationId}`);
+    if (detail.loading) return <Spin/>;
+    if (detail.error) return <Alert error={detail.error}/>;
+    const runs = detail.data?.runs || [];
+    if (!runs.length) return <p className="agent-muted">{t("该会话没有运行记录")}</p>;
+    return <Table<Run> rowKey="id" size="small" pagination={false} dataSource={runs} scroll={{ x: 640 }} columns={[
+        { title: 'Run ID', dataIndex: 'id', render: (id: string) => <Button className="agent-record-link" type="link" onClick={() => onTrace(id)} title={id}>{id}</Button> },
+        { title: t("状态"), dataIndex: 'status', width: 110, render: (value: string) => <Badge value={value}/> },
+        { title: t("错误码"), dataIndex: 'error_code', width: 220, render: (value: string | null) => value ? errorText(value) : '—' },
+        { title: t("耗时"), dataIndex: 'duration', width: 110, render: (value: number | null) => value == null ? '—' : value.toFixed(2) + ' s' },
+        { title: t("创建时间"), dataIndex: 'created_at', width: 190, render: (value: string) => time(value) },
+    ]}/>;
 }
 export function AgentRecords({ agentId }: {
     agentId: string;
 }) {
     const [source, setSource] = useState('all');
+    const [status, setStatus] = useState('all');
     const [query, setQuery] = useState('');
     const [search, setSearch] = useState('');
     const [page, setPage] = useState(1);
     const [pageSize, setPageSize] = useState(12);
     const [selected, setSelected] = useState<Conversation | null>(null);
     const [traceRun, setTraceRun] = useState('');
-    const rows = useResource<PageResult<Conversation>>(`/agents/${agentId}/conversations?source=${source}&q=${encodeURIComponent(search)}&page=${page}&page_size=${pageSize}`);
+    const rows = useResource<PageResult<Conversation>>(`/agents/${agentId}/conversations?source=${source}&status=${status}&q=${encodeURIComponent(search)}&page=${page}&page_size=${pageSize}`);
     const detail = useResource<ConversationDetail>(selected ? `/conversations/${selected.id}` : null, selected ? 3000 : 0);
     useEffect(() => { const timer = setTimeout(() => { setSearch(query); setPage(1); }, 300); return () => clearTimeout(timer); }, [query]);
-    return <><div className="agent-records"><div className="agent-records-heading"><div><h2>{t("对话记录")}</h2><p className="agent-muted">{t("查看当前 Agent 的试聊与业务会话")}</p></div>{selected && <Button onClick={() => setSelected(null)}>{t("返回会话列表")}</Button>}</div><Alert error={rows.error || detail.error}/>
-  {!selected ? <><div className="agent-toolbar"><Select aria-label={t("会话来源")} value={source} onChange={v => { setSource(v); setPage(1); }} options={[{ value: 'all', label: t("全部来源") }, { value: 'playground', label: t("试聊") }, { value: 'business', label: t("业务会话") }]}/><SearchField aria-label={t("搜索会话")} placeholder={t("搜索会话标识")} value={query} maxLength={128} onChange={e => setQuery(e.target.value)}/><Button onClick={rows.refresh}>{t("刷新")}</Button></div><Table rowKey="id" loading={rows.loading} dataSource={rows.data?.items || []} pagination={false} scroll={{ x: 760 }} locale={{ emptyText: t("暂无对话记录") }} columns={[{ title: t("会话"), dataIndex: 'external_id', width: 250, render: (value: string, row: Conversation) => <Button className="agent-record-link" type="link" onClick={() => setSelected(row)} title={value}>{value}</Button> }, { title: t("最近消息"), dataIndex: 'last_message', ellipsis: true, render: (value: string) => value || t("暂无消息") }, { title: t("来源"), dataIndex: 'source', width: 100, render: (value: string) => <Tag color={value === 'playground' ? 'purple' : 'blue'}>{value === 'playground' ? t("试聊") : t("业务")}</Tag> }, { title: t("状态"), dataIndex: 'mode', width: 110, render: (value: string) => <Badge value={value}/> }, { title: t("最近消息时间"), dataIndex: 'updated_at', width: 190, render: (value: string) => time(value) }]}/><Pagination className="agent-pagination" current={page} pageSize={pageSize} total={rows.data?.total || 0} showSizeChanger pageSizeOptions={[12, 24, 48]} showTotal={total => t("总共 {{v0}} 条", { v0: total })} onChange={(p, size) => { setPage(size === pageSize ? p : 1); setPageSize(size); }}/></> : <div className="agent-record-detail"><div className="agent-record-meta"><strong>{selected.external_id}</strong><Tag>{selected.source === 'playground' ? t("试聊") : t("业务会话")}</Tag><Badge value={detail.data?.mode || selected.mode}/></div>{detail.data ? <Messages key={selected.id} detail={detail.data} onTrace={setTraceRun}/> : <Spin />}{detail.error && <Button onClick={detail.refresh}>{t("重试加载")}</Button>}</div>}
+    return <><div className="agent-records">{selected && <div className="agent-records-heading"><Button onClick={() => setSelected(null)}>{t("返回会话列表")}</Button></div>}<Alert error={rows.error || detail.error}/>
+  {!selected ? <><div className="agent-toolbar"><Select aria-label={t("会话来源")} value={source} onChange={v => { setSource(v); setPage(1); }} options={[{ value: 'all', label: t("全部来源") }, { value: 'playground', label: t("试聊") }, { value: 'business', label: t("业务会话") }]}/><Select aria-label={t("运行状态")} value={status} onChange={v => { setStatus(v); setPage(1); }} options={[{ value: 'all', label: t("全部状态") }, { value: 'failed', label: t("仅看失败") }]}/><SearchField aria-label={t("搜索会话")} placeholder={t("搜索会话标识")} value={query} maxLength={128} onChange={e => setQuery(e.target.value)}/><Button onClick={rows.refresh}>{t("刷新")}</Button></div><Table<Conversation> rowKey="id" loading={rows.loading} dataSource={rows.data?.items || []} pagination={false} scroll={{ x: 900 }} locale={{ emptyText: t("暂无对话记录") }} expandable={{ expandedRowRender: (row: Conversation) => <ConversationRuns conversationId={row.id} onTrace={setTraceRun}/> }} columns={[{ title: t("会话"), dataIndex: 'external_id', width: 250, render: (value: string, row: Conversation) => <Button className="agent-record-link" type="link" onClick={() => setSelected(row)} title={value}>{value}</Button> }, { title: t("最近消息"), dataIndex: 'last_message', ellipsis: true, render: (value: string) => value || t("暂无消息") }, { title: t("来源"), dataIndex: 'source', width: 100, render: (value: string) => <Tag color={value === 'playground' ? 'purple' : 'blue'}>{value === 'playground' ? t("试聊") : t("业务")}</Tag> }, { title: t("状态"), dataIndex: 'mode', width: 110, render: (value: string) => <Badge value={value}/> }, { title: t("运行"), key: 'runs', width: 150, render: (_: unknown, row: Conversation) => row.run_count ? <Space size={4} wrap><span>{t("{{v0}} 次运行", { v0: row.run_count })}</span>{row.failed_count ? <Tag color="red">{t("{{v0}} 次失败", { v0: row.failed_count })}</Tag> : null}</Space> : <span className="agent-muted">{t("无运行")}</span> }, { title: t("末次运行"), dataIndex: 'last_run_status', width: 120, render: (value: string | null) => value ? <Badge value={value}/> : '—' }, { title: t("最近消息时间"), dataIndex: 'updated_at', width: 190, render: (value: string) => time(value) }]}/><Pagination className="agent-pagination" current={page} pageSize={pageSize} total={rows.data?.total || 0} showSizeChanger pageSizeOptions={[12, 24, 48]} showTotal={total => t("总共 {{v0}} 条", { v0: total })} onChange={(p, size) => { setPage(size === pageSize ? p : 1); setPageSize(size); }}/></> : <div className="agent-record-detail"><div className="agent-record-meta"><strong>{selected.external_id}</strong><Tag>{selected.source === 'playground' ? t("试聊") : t("业务会话")}</Tag><Badge value={detail.data?.mode || selected.mode}/></div>{detail.data ? <Messages key={selected.id} detail={detail.data} onTrace={setTraceRun}/> : <Spin />}{detail.error && <Button onClick={detail.refresh}>{t("重试加载")}</Button>}</div>}
   </div><Modal open={!!traceRun} width={920} title={t("运行详情")} onCancel={() => setTraceRun('')} footer={<Button onClick={() => setTraceRun('')}>{t("关闭")}</Button>}><Trace runId={traceRun}/></Modal></>;
 }

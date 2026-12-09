@@ -57,9 +57,9 @@ test('knowledge, publication, conversation, confirmed ticket, handoff and evalua
   await page.getByPlaceholder('输入一个真实的客户问题').fill('发货');
   await page.getByRole('button', { name: '测试检索' }).click();
   await expect(page.locator('.knowledge-result-card').first()).toContainText('48 小时');
-  await nav('Agent 管理');
-  await page.getByRole('button', { name: '新增 Agent' }).click();
-  await page.getByLabel('Agent 名称', { exact: true }).fill(agent);
+  await nav('员工管理');
+  await page.getByRole('button', { name: '创建 AI 员工' }).click();
+  await page.getByLabel('AI 员工名称', { exact: true }).fill(agent);
   await page.getByLabel('Chat 模型方案').selectOption(profile.id);
   await page.locator('#agent-knowledge').getByRole('button', { name: '添加' }).click();
   await page.getByLabel(kb, { exact: true }).check();
@@ -99,14 +99,14 @@ test('knowledge, publication, conversation, confirmed ticket, handoff and evalua
   await nav('人工协同');
   const card = page.locator('.service-card').filter({ hasText: conversation });
   await card.getByRole('button', { name: '接管', exact: true }).click();
-  await expect(card.getByRole('button', { name: '结束并恢复 Agent' })).toBeVisible();
+  await expect(card.getByRole('button', { name: '结束并恢复 AI 员工' })).toBeVisible();
   await page.goto(`/#/conversations/${agentId}`);
   await page.getByRole('button').filter({ hasText: conversation }).click();
   await page.getByLabel('消息内容').fill('人工客服已为您核查配送信息。');
   await page.getByRole('button', { name: '人工回复', exact: true }).click();
   await expect(page.locator('.c-message.is-human')).toContainText('人工客服已为您核查');
   await nav('人工协同');
-  await card.getByRole('button', { name: '结束并恢复 Agent' }).click();
+  await card.getByRole('button', { name: '结束并恢复 AI 员工' }).click();
   await expect(page.getByRole('status')).toContainText('已恢复');
   // Evaluation moved into the agent workspace; the outer 质量大盘 only aggregates it.
   await page.goto(`/#/agents/${agentId}/evaluation`);

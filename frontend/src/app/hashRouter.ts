@@ -7,11 +7,11 @@ export type KnowledgeSection = typeof knowledgeSections[number];
 export const knowledgeLibraryPrefix = '/knowledge/manage/library/';
 export const employeeTeamCreatePath = '/employee-teams/create';
 export const knowledgeCreatePath = '/knowledge/manage/create';
-const pages = ['overview', 'enterprise', 'finance', 'sales', 'development', 'conversations', 'service-apps', 'employee-teams', 'employees', 'agents', 'knowledge', 'tools', 'skills', 'handoff', 'tickets', 'memory', 'open-platform', 'evaluation', 'observability', 'access', 'members', 'roles', 'security', 'system-settings', 'extensions', 'approvals'];
+const pages = ['overview', 'enterprise', 'finance', 'sales', 'development', 'conversations', 'service-apps', 'employee-teams', 'employees', 'knowledge', 'tools', 'skills', 'handoff', 'tickets', 'memory', 'open-platform', 'evaluation', 'observability', 'access', 'members', 'roles', 'security', 'system-settings', 'extensions', 'approvals'];
 export function normalizeRoute(value: string) {
   const [base, query] = value.split('?');
   const path = normalizePath(base);
-  const keepsQuery = path.startsWith('/agents')
+  const keepsQuery = (path === '/employees' || path.startsWith('/employees/'))
     || path.startsWith('/conversations')
     || path.startsWith('/memory')
     || path.startsWith('/skills')
@@ -20,12 +20,18 @@ export function normalizeRoute(value: string) {
 }
 function normalizePath(value: string) {
   const path = value.replace(/^#/, '').replace(/\/+$/, '') || '/overview';
+  if (path === '/employees/create' || path === '/employees/new/wizard') return '/employees/new/wizard';
+  // The prototype used local-only numeric IDs and a simulated test screen.
+  if (/^\/employees\/(?:test|\d+)$/.test(path)) return '/employees';
+  if (path === '/agents' || path.startsWith('/agents/')) {
+    return normalizePath('/employees' + path.slice('/agents'.length));
+  }
   if (path === '/login') return path;
   if (path === '/channels') return '/open-platform/channels';
   if (path === '/open-platform/channels') return path;
   if (/^\/knowledge\/manage\/library\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(?:\/import)?$/.test(path)) return path;
-  if (/^\/employee-teams\/\d+$/.test(path)) return path;
-  if (/^\/employees\/(?:create|test|\d+)$/.test(path)) return path;
+  if (/^\/employee-teams\/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}(?:\/edit)?$/i.test(path)) return path;
+  if (/^\/employee-teams\/\d+$/.test(path)) return '/employee-teams';
   if (path === employeeTeamCreatePath) return path;
   if (path === knowledgeCreatePath) return path;
   if (path === '/knowledge') return '/knowledge/manage';
@@ -45,9 +51,12 @@ function normalizePath(value: string) {
   if (/^\/open-platform\/[0-9a-f-]+\/(settings|integrations|channels|embed|webhook|keys|docs|debug|logs)$/.test(path)) return path;
   if (path === '/open-platform/identity') return path;
   if (path === '/models') return '/models/models';
-  if (path === '/agents/new') return '/agents/new/config';
-  if (path === '/agents/new/conversations') return '/agents/new/config';
-  if (/^\/agents\/[^/?#]+\/(config|conversations|evaluation|usage)$/.test(path)) return path;
+  if (path === '/employees/new') return '/employees/new/config';
+  if (path === '/employees/new/conversations') return '/employees/new/config';
+  if (/^\/employees\/[^/?#]+$/.test(path)) return path + '/overview';
+  // The resources and permissions tab was removed; keep old links on the overview tab.
+  if (/^\/employees\/[^/?#]+\/usage$/.test(path)) return path.replace(/\/usage$/, '/overview');
+  if (/^\/employees\/[^/?#]+\/(overview|config|conversations|evaluation|analysis|memory|test)$/.test(path)) return path;
   if (modelSections.some(section => path === `/models/${section}`)) return path;
   return '/overview';
 }
