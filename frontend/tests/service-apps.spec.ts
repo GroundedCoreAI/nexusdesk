@@ -1418,23 +1418,6 @@ test('published applications must be taken offline before archiving, and archive
     await expect(page.getByText('应用已恢复', { exact: true })).toBeVisible();
 });
 
-test('agent usage view reads service application references from the application list', async ({ page }) => {
-    const requests: string[] = [];
-    await mockConsole(page, requests);
-
-    await page.goto('/#/agents/agent-1/usage');
-    await expect(page.getByRole('button', { name: '服务应用', exact: true })).toBeVisible();
-    await expect(page.getByText('被服务应用引用', { exact: true })).toBeVisible();
-    await expect(page.getByText('购物消费服务应用', { exact: true })).toBeVisible();
-    await expect(page.getByText('标准订单服务', { exact: true })).toBeVisible();
-
-    expect(requests.some(item => item.includes('/service-apps?page=1&page_size=100'))).toBeTruthy();
-
-    await page.getByRole('button', { name: '打开应用', exact: true }).first().click();
-    await expect(page).toHaveURL(/#\/service-apps\/consumer-service$/);
-});
-
-
 test('governed experience uses the discovered release and hides revoked copied routes', async ({ page }) => {
     const requests: string[] = [];
     const access = { release_id: '0a2a4d82-0b81-404d-8a40-ba3d8cc184cd' as string | null };

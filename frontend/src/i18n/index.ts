@@ -116,6 +116,7 @@ export function errorText(message:string) {
     agent_not_found:'该智能体已不存在，请关闭弹窗并刷新列表。',
     agent_work_disabled:'employeeProfile.disabled',
     agent_employee_no_conflict:'employeeProfile.duplicate',
+    agent_employee_no_required:'employeeProfile.numberRequired',
     agent_profile_department_invalid:'employeeProfile.invalidDepartment',
     agent_profile_owner_invalid:'employeeProfile.invalidOwner',
     agent_archived:'此 Agent 已归档，请返回列表恢复后编辑。',

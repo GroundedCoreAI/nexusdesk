@@ -54,7 +54,9 @@ function normalizePath(value: string) {
   if (path === '/employees/new') return '/employees/new/config';
   if (path === '/employees/new/conversations') return '/employees/new/config';
   if (/^\/employees\/[^/?#]+$/.test(path)) return path + '/overview';
-  if (/^\/employees\/[^/?#]+\/(overview|config|conversations|evaluation|analysis|usage|memory|test)$/.test(path)) return path;
+  // The resources and permissions tab was removed; keep old links on the overview tab.
+  if (/^\/employees\/[^/?#]+\/usage$/.test(path)) return path.replace(/\/usage$/, '/overview');
+  if (/^\/employees\/[^/?#]+\/(overview|config|conversations|evaluation|analysis|memory|test)$/.test(path)) return path;
   if (modelSections.some(section => path === `/models/${section}`)) return path;
   return '/overview';
 }

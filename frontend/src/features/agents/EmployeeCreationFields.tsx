@@ -40,9 +40,10 @@ export function EmployeeCreationFields({ profile, onChange, organization = false
   return <>
     {(['employee_no', 'job_title', 'job_description', 'work_scope'] as const).map((field, index) => {
       const label = t(['employeeProfile.number', 'employeeProfile.jobTitle', 'employeeProfile.duties', 'employeeProfile.scope'][index]);
-      return <Field key={field} label={label}>
+      const required = field === 'employee_no';
+      return <Field key={field} label={required ? `${label} *` : label}>
         <Input.TextArea value={profile[field] ?? ''} aria-label={label} rows={index < 2 ? 1 : 3}
-          maxLength={[64, 128, 4000, 4000][index]} onChange={event => onChange({ ...profile, [field]: event.target.value })}/>
+          required={required} maxLength={[64, 128, 4000, 4000][index]} onChange={event => onChange({ ...profile, [field]: event.target.value })}/>
       </Field>;
     })}
   </>;

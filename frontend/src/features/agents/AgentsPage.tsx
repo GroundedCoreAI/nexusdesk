@@ -3,7 +3,7 @@ import { StatusLabel } from '../../shared/components/StatusLabel';
 import {consoleTheme} from '../../styles/theme';
 import { t, number, dateTime, errorText } from '../../i18n/index';
 import { useEffect, useRef, useState } from 'react';
-import { Avatar, Button, Card, Checkbox, ConfigProvider, Descriptions, Drawer, Steps, Dropdown, Empty, InputNumber, Modal, Pagination, Radio, Segmented, Select, Space, Spin, Switch, Tag, Tooltip } from 'antd';
+import { Avatar, Button, Card, Checkbox, ConfigProvider, Descriptions, Drawer, Steps, Dropdown, Empty, Input, InputNumber, Modal, Pagination, Radio, Segmented, Select, Space, Spin, Switch, Tag, Tooltip } from 'antd';
 import { AppstoreOutlined, ArrowLeftOutlined, BookOutlined, ClockCircleOutlined, CustomerServiceOutlined, FileTextOutlined, UnorderedListOutlined, EditOutlined, ExperimentOutlined, FullscreenExitOutlined, FullscreenOutlined, HistoryOutlined, MoreOutlined, PlusOutlined, ReloadOutlined, RobotOutlined, SaveOutlined, SendOutlined } from '@ant-design/icons';
 import { api, patch, post, put, currentReactBinding, engineUsesPlatformModel, normalizeExecutionForEngine, readExecution, type Agent, type AgentConfig, type AgentProfile, type EvaluationReportPage, type ExecutionConfigFlags, type KnowledgeBase, type MemoryConfigCaps, type ReactExecutionConfig, type Tool } from '../../shared/api/client';
 import { Alert, Field, time, toast, useAccess, useAction, useResource } from '../../shared/components/ui';
@@ -98,95 +98,6 @@ interface Props {
     onWorkspaceChange: (active: boolean) => void;
     onGuardChange: (guard: ((destination?: string) => boolean) | null) => void;
 }
-interface AgentApplicationReference {
-    id: string;
-    key: string;
-    name: string;
-    status: string;
-    origin: 'user' | 'example';
-    published_version: number | null;
-    agent_id?: string | null;
-    agent?: {
-        id?: string;
-    } | null;
-}
-function applicationStatusLabel(status: string) {
-    if (status === 'draft') return t("草稿");
-    if (status === 'review') return t("待发布");
-    if (status === 'published') return t("已发布");
-    if (status === 'offline') return t("已下线");
-    return status;
-}
-function AgentApplicationReferences({
-    agentId,
-    onOpenApplication,
-    onConfigure,
-}: {
-    agentId: string;
-    onOpenApplication: (path: string) => void;
-    onConfigure: () => void;
-}) {
-    const references = useResource<PageResult<AgentApplicationReference>>(
-        agentId ? '/service-apps?page=1&page_size=100' : null,
-    );
-    const items = (references.data?.items || []).filter(application =>
-        (application.agent?.id || application.agent_id) === agentId,
-    );
-    return <div className="agent-evaluation-view">
-        <div className="agent-setting-card">
-            <div className="agent-section-heading">
-                <div>
-                    <span className="agent-nav-eyebrow">{t("服务应用")}</span>
-                    <h2>{t("被服务应用引用")}</h2>
-                    <p className="agent-section-description">
-                        {t("查看引用当前智能体的服务应用，并可进入应用详情。")}
-                    </p>
-                </div>
-                <Space>
-                    <Button disabled={references.loading} onClick={references.refresh}>
-                        {t("刷新")}
-                    </Button>
-                    <Button onClick={onConfigure}>{t("Agent 配置")}</Button>
-                </Space>
-            </div>
-            <Alert error={references.error}/>
-            {references.data && references.data.total > references.data.items.length && <p className="agent-muted">
-                {t("仅展示最近 100 个服务应用；如需确认全部引用，请到服务应用目录查看。")}
-            </p>}
-            <Spin spinning={references.loading}>
-                {items.length
-                    ? <div style={{ display: 'grid', gap: 12, marginTop: 18 }}>
-                        {items.map(application => <Card
-                            key={application.id || application.key}
-                            size="small"
-                            title={<span>{application.name}</span>}
-                            extra={<Tag color={application.origin === 'example' ? 'purple' : 'blue'}>
-                                {application.origin === 'example' ? t("标准案例") : t("我的应用")}
-                            </Tag>}
-                        >
-                            <Space direction="vertical" size={8}>
-                                <span className="mono muted">{application.key}</span>
-                                <Space wrap>
-                                    <Tag color={application.status === 'published' ? 'green' : 'gold'}>
-                                        {applicationStatusLabel(application.status)}
-                                    </Tag>
-                                    <span>{application.published_version ? `v${application.published_version}` : t("未发布")}</span>
-                                </Space>
-                                <Button
-                                    type="link"
-                                    style={{ paddingInline: 0 }}
-                                    onClick={() => onOpenApplication(`/service-apps/${application.key}`)}
-                                >
-                                    {t("打开应用")}
-                                </Button>
-                            </Space>
-                        </Card>)}
-                    </div>
-                    : <Empty description={t("该智能体尚未被服务应用引用。")}/>}
-            </Spin>
-        </div>
-    </div>;
-}
 export function AgentsPage({ onWorkspaceChange, onGuardChange, onConfigureModels, route, onNavigate }: Props) {
     const { admin } = useAccess();
     const action = useAction();
@@ -230,6 +141,9 @@ export function AgentsPage({ onWorkspaceChange, onGuardChange, onConfigureModels
     const view = wizard ? 'config' : routeSection === 'conversations' ? 'records' : routeSection;
     const [wizardStep, setWizardStep] = useState(0);
     const [wizardProfile, setWizardProfile] = useState<Partial<AgentProfile>>({});
+    // 岗位职责是唯一对外的职责字段（agents.description 已不对前端暴露），
+    // 概览页直接可编辑，保存走 PATCH /agents/{id}/profile。
+    const [dutiesDraft, setDutiesDraft] = useState<{ job_description: string; work_scope: string } | null>(null);
     const [routeError, setRouteError] = useState('');
     const [loadRevision, setLoadRevision] = useState(0);
     function setView(next: string) {
@@ -308,7 +222,7 @@ export function AgentsPage({ onWorkspaceChange, onGuardChange, onConfigureModels
         e.preventDefault();
         e.returnValue = '';
     } }; window.addEventListener('beforeunload', listener); return () => window.removeEventListener('beforeunload', listener); }, [dirty, action.busy]);
-    function apply(agent: Agent) { const draft = withRememberedBinding(agent.id, withMemoryDefaults(agent.draft)); setSelected(previous => previous?.id === agent.id ? { ...previous, ...agent } : agent); setName(agent.name); setDescription(agent.description); setConfig(draft); setIndustry(agent.industry || ''); setTags(agent.tags || []); setIsExample(!!agent.is_example); setPreset(null); setMemoryDraft(null); setSaved(JSON.stringify({ name: agent.name, description: agent.description, config: draft, industry: agent.industry || '', tags: agent.tags || [], is_example: !!agent.is_example })); setSavedAt(agent.updated_at || ''); }
+    function apply(agent: Agent) { const draft = withRememberedBinding(agent.id, withMemoryDefaults(agent.draft)); setSelected(previous => previous?.id === agent.id ? { ...previous, ...agent } : agent); setName(agent.name); setDescription(agent.description); setDutiesDraft(null); setConfig(draft); setIndustry(agent.industry || ''); setTags(agent.tags || []); setIsExample(!!agent.is_example); setPreset(null); setMemoryDraft(null); setSaved(JSON.stringify({ name: agent.name, description: agent.description, config: draft, industry: agent.industry || '', tags: agent.tags || [], is_example: !!agent.is_example })); setSavedAt(agent.updated_at || ''); }
     function updateMemoryDraft(changes: Partial<ReturnType<typeof memorySettings>>) {
         setMemoryDraft(current => current && { ...current, ...changes });
     }
@@ -444,6 +358,14 @@ export function AgentsPage({ onWorkspaceChange, onGuardChange, onConfigureModels
             void action.run(async () => { throw new Error(t("请至少选择一种记忆类型")); }, '');
             return;
         }
+        // 统一以 AI 员工维度组织 agent：向导建档必须填工号。
+        // 必须在 save() 之前拦截，否则会先落一个没有档案的裸 Agent。
+        if (wizard && !wizardProfile.employee_no?.trim()) {
+            setWizardStep(0);
+            requestAnimationFrame(() => document.getElementById('employee-create-profile')?.scrollIntoView({ block: 'start' }));
+            void action.run(async () => { throw new Error(t('employeeProfile.numberRequired')); }, '');
+            return;
+        }
         const overCap = memoryOverCap();
         if (overCap && !window.confirm(overCap))
             return;
@@ -495,6 +417,20 @@ export function AgentsPage({ onWorkspaceChange, onGuardChange, onConfigureModels
     }
 
     async function archive(agent: Agent) { await patch(`/agents/${agent.id}/archive`, { archived: !agent.archived, revision: agent.draft_revision }); rows.refresh(); refreshStats(); }
+    function saveDuties() {
+        if (!selected || !dutiesDraft)
+            return;
+        const agentId = selected.id;
+        void action.run(async () => {
+            const profile = await patch<AgentProfile>(`/agents/${agentId}/profile`, {
+                job_description: dutiesDraft.job_description.trim() || null,
+                work_scope: dutiesDraft.work_scope.trim() || null,
+            });
+            setSelected(previous => previous && previous.id === agentId ? { ...previous, profile } : previous);
+            setDutiesDraft(null);
+            rows.refresh();
+        }, t('employeeProfile.dutiesSaved'));
+    }
     function deleteAgent() {
         if (!deleteTarget || !admin)
             return;
@@ -551,7 +487,7 @@ export function AgentsPage({ onWorkspaceChange, onGuardChange, onConfigureModels
     {!admin && <p className="agent-muted">{t("当前为只读角色，可查看配置和对话记录。")}</p>}
     <Alert error={rows.error || action.error} notice={action.notice}/>{rows.error && <Button onClick={rows.refresh}>{t("重新加载")}</Button>}
     <Spin spinning={rows.loading}><div className={`agent-card-grid is-${catalogView}`}>{displayedAgents.map((agent, index) => <Card key={agent.id} className={`agent-card ui-card-interactive ${agent.archived ? 'is-archived' : ''}`}>
-      <button className="agent-card-main" onClick={() => open(agent)} aria-label={t('employeeDetail.open {{v0}}', { v0: agent.name })}><span className={`agent-card-icon tone-${index % 4}`} aria-hidden="true">{agent.tags?.includes('knowledge') ? <BookOutlined /> : agent.tags?.includes('operations') ? <FileTextOutlined /> : agent.tags?.some(tag => tag === 'consulting' || tag === 'after_sales') ? <CustomerServiceOutlined /> : <RobotOutlined />}</span><div className="agent-card-body"><div className="agent-card-title"><h2 title={agent.name}>{agent.name}</h2><StatusLabel status={agent.archived ? 'archived' : agent.published_version ? 'published' : 'unpublished'}>{agent.archived ? t("已归档") : agent.published_version ? t("已发布") : t("未发布")}</StatusLabel></div><p>{agent.description || t("这个 Agent 还没有填写介绍")}</p></div></button>
+      <button className="agent-card-main" onClick={() => open(agent)} aria-label={t('employeeDetail.open {{v0}}', { v0: agent.name })}><span className={`agent-card-icon tone-${index % 4}`} aria-hidden="true">{agent.tags?.includes('knowledge') ? <BookOutlined /> : agent.tags?.includes('operations') ? <FileTextOutlined /> : agent.tags?.some(tag => tag === 'consulting' || tag === 'after_sales') ? <CustomerServiceOutlined /> : <RobotOutlined />}</span><div className="agent-card-body"><div className="agent-card-title"><h2 title={agent.name}>{agent.name}</h2><StatusLabel status={agent.archived ? 'archived' : agent.published_version ? 'published' : 'unpublished'}>{agent.archived ? t("已归档") : agent.published_version ? t("已发布") : t("未发布")}</StatusLabel></div><p>{agent.profile?.job_description || t("这个员工还没有填写岗位职责")}</p></div></button>
       <div className="agent-classification">{agent.industry && <span className="agent-chip">{industryLabel(agent.industry)}</span>}{agent.tags?.map(tag => <span className="agent-chip" key={tag}>{purposeLabel(tag)}</span>)}{agent.is_example && <span className="agent-chip is-example">{t("案例")}</span>}</div>
       {(agent.profile?.employee_no || agent.profile?.job_title || agent.profile?.department_name || agent.team_names?.length) ? (
         <div className="agent-card-employee-meta">
@@ -584,12 +520,11 @@ export function AgentsPage({ onWorkspaceChange, onGuardChange, onConfigureModels
     const employeeTabs = [
         ['overview', t('employeeDetail.overview')],
         ['config', t('employeeDetail.capabilities')],
-        ['usage', t('employeeDetail.resources')],
         ['memory', t('employeeDetail.memory')],
         ['records', t('employeeDetail.records')],
         ['analysis', t('employeeDetail.analytics')],
     ];
-    const basicSection = (<section id="agent-basic"><h2>{t("基本信息")}</h2><div className="agent-setting-card agent-basic-fields"><Field label={t("名称")}><input ref={nameInput} aria-label={t("Agent 名称")} required maxLength={100} value={name} onChange={e => setName(e.target.value)}/></Field><Field label={t("所属行业")}><select aria-label={t("所属行业")} value={industry} onChange={e => setIndustry(e.target.value)}><option value="">{t("未分类")}</option>{INDUSTRIES.map(v => <option key={v} value={v}>{industryLabel(v)}</option>)}</select></Field><Field label={t("简介")}><textarea aria-label={t("Agent 简介")} rows={2} maxLength={1000} value={description} onChange={e => setDescription(e.target.value)} placeholder={t("介绍这个 Agent 的职责和擅长的工作")}/></Field></div><div className="agent-setting-card"><Field label={t("用途标签")}><Select mode="multiple" virtual={false} aria-label={t("用途标签")} value={tags} onChange={setTags} options={PURPOSES.map(v => ({ value: v, label: purposeLabel(v) }))} disabled={!admin || action.busy || selected?.archived} style={{ width: '100%' }} placeholder={t("选择用途标签")}/></Field><Checkbox checked={isExample} disabled={!admin || action.busy || selected?.archived} onChange={e => setIsExample(e.target.checked)}>{t("案例数据")}</Checkbox></div></section> );
+    const basicSection = (<section id="agent-basic"><h2>{t("基本信息")}</h2><div className="agent-setting-card agent-basic-fields"><Field label={t("名称")}><input ref={nameInput} aria-label={t("Agent 名称")} required maxLength={100} value={name} onChange={e => setName(e.target.value)}/></Field><Field label={t("所属行业")}><select aria-label={t("所属行业")} value={industry} onChange={e => setIndustry(e.target.value)}><option value="">{t("未分类")}</option>{INDUSTRIES.map(v => <option key={v} value={v}>{industryLabel(v)}</option>)}</select></Field></div><div className="agent-setting-card"><Field label={t("用途标签")}><Select mode="multiple" virtual={false} aria-label={t("用途标签")} value={tags} onChange={setTags} options={PURPOSES.map(v => ({ value: v, label: purposeLabel(v) }))} disabled={!admin || action.busy || selected?.archived} style={{ width: '100%' }} placeholder={t("选择用途标签")}/></Field><Checkbox checked={isExample} disabled={!admin || action.busy || selected?.archived} onChange={e => setIsExample(e.target.checked)}>{t("案例数据")}</Checkbox></div></section> );
     const promptSection = (<section id="agent-prompt"><h2>{t("行为指令")}</h2><p className="agent-section-description">{t("告诉 Agent 应该扮演什么角色、如何思考和回答。")}</p><div className="agent-setting-card agent-prompt-card"><textarea aria-label={t("行为指令")} required maxLength={16000} rows={6} value={config.system_prompt} onChange={e => setConfig({ ...config, system_prompt: e.target.value })} placeholder={t("描述角色、任务目标与回答要求\u2026")}/><div className="agent-input-footer"><span>{t("清晰的指令有助于获得稳定的回答")}</span><span>{number(config.system_prompt.length)} / 16,000</span></div></div></section> );
     const replyLanguage = (<section id="agent-runtime"><h2>{t("回复语言")}</h2><div className="agent-setting-card"><Field label={t("回复语言")}><select aria-label={t("回复语言")} value={config.reply_language || 'auto'} onChange={e => setConfig({ ...config, reply_language: e.target.value as AgentConfig['reply_language'] })}><option value="auto">{t("跟随用户语言")}</option><option value="zh-CN">{t("简体中文")}</option><option value="zh-TW">{t("繁體中文")}</option><option value="en">English</option><option value="hi">हिन्दी</option></select></Field><p className="agent-muted">{t("回复语言独立于界面语言，保存并发布后生效。")}</p></div></section> );
     const memorySection = (<section id="agent-memory">
@@ -615,7 +550,7 @@ export function AgentsPage({ onWorkspaceChange, onGuardChange, onConfigureModels
     </div>
     <header className="agent-topbar"><div className="agent-topbar-identity"><Avatar size={46} shape="square" icon={<RobotOutlined />} /><div className="agent-topbar-copy"><Space wrap size={6}><Tooltip title={t("修改名称")}><strong title={name || t("新建 Agent")}>{name || t("新建 Agent")}</strong></Tooltip><Button className="agent-name-edit" type="text" size="small" aria-label={t("修改名称")} disabled={formDisabled} icon={<EditOutlined aria-hidden/>} onClick={editName}/><StatusLabel status={selected?.archived ? 'archived' : selected?.published_version ? 'published' : 'unpublished'}>{selected?.archived ? t("已归档") : selected?.published_version ? t("已发布 v{{v0}}", { v0: selected.published_version }) : t("未发布")}</StatusLabel><span className={`agent-save-state ${dirty ? 'is-dirty' : ''}`}>{dirty ? t("有未保存修改") : savedAt ? t("已保存 {{v0}}", { v0: time(savedAt) }) : t("尚未保存")}</span></Space>{view === 'overview' && selected && (selected.profile?.employee_no || selected.profile?.job_title) &&
       <p>{[selected.profile?.employee_no, selected.profile?.job_title].filter(Boolean).join(' · ')}</p>}
-    {description.trim() && <p title={description}>{description}</p>}</div></div><Space className="agent-topbar-actions" wrap>
+    {selected?.profile?.job_description && <p title={selected.profile.job_description}>{selected.profile.job_description}</p>}</div></div><Space className="agent-topbar-actions" wrap>
       {!wizard && selected && view !== 'test' && <Button icon={<ExperimentOutlined />} onClick={() => { setPreviewExpanded(false); setView('test'); }}>{t('employeeDetail.test')}</Button>}
       {view === 'test' && <Button onClick={() => setView('config')}>{t('employeeDetail.capabilities')}</Button>}
       {!wizard && selected && !selected.archived && admin && selected.work_enabled !== undefined &&
@@ -648,11 +583,32 @@ export function AgentsPage({ onWorkspaceChange, onGuardChange, onConfigureModels
             { key: 'updated', label: t("最近更新"), children: selected.updated_at ? dateTime(selected.updated_at) : '—' },
           ]} />
         </Card>
-        <Card title={t('employeeProfile.duties')}>
-          <Descriptions column={1} size="small" items={[
-            { key: 'duties', label: t('employeeProfile.duties'), children: selected.profile?.job_description || '—' },
-            { key: 'scope', label: t('employeeProfile.scope'), children: selected.profile?.work_scope || '—' },
-          ]} />
+        <Card title={t('employeeProfile.duties')} extra={dutiesDraft
+          ? <Space>
+              <Button disabled={action.busy} onClick={() => setDutiesDraft(null)}>{t("取消")}</Button>
+              <Button type="primary" disabled={action.busy} onClick={saveDuties}>{t("保存")}</Button>
+            </Space>
+          : <Button type="link" disabled={formDisabled} onClick={() => setDutiesDraft({
+              job_description: selected.profile?.job_description ?? '',
+              work_scope: selected.profile?.work_scope ?? '',
+            })}>{t("编辑")}</Button>}>
+          {dutiesDraft
+            ? <fieldset disabled={formDisabled} className="agent-basic-fields">
+                <Field label={t('employeeProfile.duties')}>
+                  <Input.TextArea aria-label={t('employeeProfile.duties')} rows={4} maxLength={4000}
+                    value={dutiesDraft.job_description}
+                    onChange={event => setDutiesDraft({ ...dutiesDraft, job_description: event.target.value })}/>
+                </Field>
+                <Field label={t('employeeProfile.scope')}>
+                  <Input.TextArea aria-label={t('employeeProfile.scope')} rows={3} maxLength={4000}
+                    value={dutiesDraft.work_scope}
+                    onChange={event => setDutiesDraft({ ...dutiesDraft, work_scope: event.target.value })}/>
+                </Field>
+              </fieldset>
+            : <Descriptions column={1} size="small" items={[
+                { key: 'duties', label: t('employeeProfile.duties'), children: selected.profile?.job_description || '—' },
+                { key: 'scope', label: t('employeeProfile.scope'), children: selected.profile?.work_scope || '—' },
+              ]} />}
         </Card>
         <Card title={t('employeeDetail.summary')} extra={<Button type="link" onClick={() => setView('config')}>{t("查看配置")}</Button>}>
           <Descriptions column={1} size="small" items={[
@@ -703,15 +659,6 @@ export function AgentsPage({ onWorkspaceChange, onGuardChange, onConfigureModels
     {(view === 'evaluation' || view === 'analysis') && selected && <EmployeeActivity key={selected.id + view} kind="evaluation" agentId={selected.id} analysis={view === 'analysis'}>
       <div className="agent-evaluation-view"><AgentEvaluationPanel key={selected.id} agentId={selected.id} publishedVersion={selected.published_version} disabled={!!selected.archived}/></div>
     </EmployeeActivity>}
-    {view === 'usage' && selected && <div className="employee-detail-scroll">
-      <Card title={t('employeeDetail.configuredResources')}>
-        <Descriptions column={1} size="small" items={[
-          { key: 'tools', label: t("工具"), children: selected.draft.tool_names?.join(' · ') || '—' },
-          { key: 'knowledge', label: t("知识库"), children: selected.draft.knowledge_base_ids?.map(id => bases.data?.find(base => base.id === id)?.name ?? id).join(' · ') || '—' },
-        ]}/>
-      </Card>
-      <AgentApplicationReferences agentId={selected.id} onOpenApplication={path => onNavigate(path)} onConfigure={() => setView('config')}/>
-    </div>}
     {view === 'memory' && selected && <div className="employee-detail-scroll">
       <Card title={t('employeeDetail.memory')}>{memorySection}</Card>
     </div>}

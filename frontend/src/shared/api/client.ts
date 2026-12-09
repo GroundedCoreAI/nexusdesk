@@ -463,6 +463,7 @@ export interface AgentProfile {
     department_id: string | null;
     owner_id: string | null;
     work_scope: string | null;
+    work_status?: 'working' | 'idle' | 'error' | null;
 }
 export interface Agent { team_names?: string[]; profile?: AgentProfile | null; work_enabled?: boolean; created_by?: string | null; industry?:string; tags?:string[]; is_example?:boolean; updated_at?: string; created_at?: string; id: string; name: string; description: string; draft: AgentConfig; draft_revision: number; published_version: number | null; archived?: boolean }
 export interface KnowledgeBase { id: string; name: string; document_count: number; enabled: boolean }

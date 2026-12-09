@@ -251,6 +251,7 @@ class AgentProfilePatch(BaseModel):
     department_id: UUID | None = None
     owner_id: UUID | None = None
     work_scope: str | None = Field(default=None, max_length=4000)
+    work_status: Literal["working", "idle", "error"] | None = None
 
 
 class AgentService:
@@ -488,6 +489,10 @@ class AgentService:
                     values.update(
                         {key: current[key] for key in values.keys() - patch.model_fields_set}
                     )
+                # 统一以 AI 员工维度组织 agent：首次建档必须带工号。
+                # 已有档案的部分更新不强制，避免打断只改 work_scope 之类的调用。
+                if not current and not values["employee_no"]:
+                    raise DomainError("agent_employee_no_required", 422)
                 namespace, department = values["department_namespace"], values["department_id"]
                 if (namespace is None) != (department is None):
                     raise DomainError("agent_profile_department_invalid", 422)
@@ -523,14 +528,15 @@ class AgentService:
                     c,
                     """INSERT INTO agent_profiles AS p
                        (tenant_id,agent_id,employee_no,job_title,job_description,
-                        department_namespace,department_id,owner_id,work_scope)
+                        department_namespace,department_id,owner_id,work_scope,work_status)
                        VALUES (:t,:id,:employee_no,:job_title,:job_description,
-                               :department_namespace,:department_id,:owner_id,:work_scope)
+                               :department_namespace,:department_id,:owner_id,:work_scope,:work_status)
                        ON CONFLICT (agent_id) DO UPDATE SET
                          employee_no=EXCLUDED.employee_no, job_title=EXCLUDED.job_title,
                          job_description=EXCLUDED.job_description, work_scope=EXCLUDED.work_scope,
                          department_namespace=EXCLUDED.department_namespace,
                          department_id=EXCLUDED.department_id, owner_id=EXCLUDED.owner_id,
+                         work_status=EXCLUDED.work_status,
                          updated_at=now()
                        RETURNING (to_jsonb(p) - ARRAY['agent_id','tenant_id']) || jsonb_build_object(
                          'department_name', (
@@ -572,7 +578,7 @@ class AgentService:
                 ),
                 "agent_not_found",
             )
-            await audit(c, tenant, actor, "agent.work_status_updated", aid, enabled=enabled)
+            await audit(c, tenant, actor, "agent.work_enabled_updated", aid, enabled=enabled)
             return {"work_enabled": row["work_enabled"]}
 
     async def catalog(
@@ -636,6 +642,8 @@ class AgentService:
                 c,
                 """SELECT agents.*,
                    (SELECT jsonb_build_object('employee_no',p.employee_no,'job_title',p.job_title,
+                                              'job_description',p.job_description,
+                                              'work_status',p.work_status,
                                               'department_name',d.external_id)
                     FROM agent_profiles p LEFT JOIN directory_nodes d ON d.tenant_id=p.tenant_id
                       AND d.namespace=p.department_namespace AND d.id=p.department_id
@@ -746,7 +754,9 @@ class AgentService:
                 change["field"]: {"from": change["published"], "to": change["draft"]}
                 for change in config_changes
             }
-            for field in ("name", "description"):
+            # description 已不再对前端暴露（统一以 agent_profiles.job_description 表达职责），
+            # 从差异对比中去掉，避免产出 from:'' to:'' 之类的噪音。
+            for field in ("name",):
                 if old_values[field] != getattr(body, field):
                     changes[field] = {
                         "from": old_values[field],

@@ -44,7 +44,7 @@ export function EmployeeTeamCreate({ apps, options, initial, busy, error, onCanc
   const [sla, setSla] = useState(settings?.sla || slaOptions[0]);
   const candidates: TeamCandidate[] = options.agents.map(agent => ({
     id: agent.id, name: agent.name, role: agent.job_title || t('aiTeams.member'),
-    responsibility: (agent.job_description || agent.description).slice(0, 100),
+    responsibility: (agent.job_description ?? '').slice(0, 100),
     tag: agent.employee_no || '',
     available: agent.work_enabled && !!agent.published_version,
   }));
