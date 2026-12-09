@@ -4,6 +4,7 @@ import { ApartmentOutlined, ArrowLeftOutlined, ArrowRightOutlined, BarChartOutli
 import brandGlyph from '../../frontend/public/images/nexusdesk-mark.png';
 import '../../frontend/src/styles/typography-tokens.css';
 import './style.css';
+import { LoginPage } from './features/login/LoginPage';
 
 const people = [
   { name:'AI 法务顾问', role:'法务', description:'合同审查、合规风险识别与法律条款解读。', icon:SafetyCertificateOutlined, color:'#095dff' },
@@ -134,4 +135,16 @@ function Preview({file,onClose,onDownload}:{file:{name:string;text:string};onClo
   return <dialog ref={dialog} onCancel={onClose} aria-label={file.name}><h2>{file.name}</h2><pre>{file.text}</pre><div className="actions"><button onClick={onClose}>关闭</button><button className="primary" onClick={onDownload}>下载</button></div></dialog>;
 }
 
-createRoot(document.getElementById('root')!).render(<App/>);
+function Entry() {
+  const [isLogin, setIsLogin] = useState(() => currentPath() === '/login');
+
+  useEffect(() => {
+    const updateRoute = () => setIsLogin(currentPath() === '/login');
+    window.addEventListener('hashchange', updateRoute);
+    return () => window.removeEventListener('hashchange', updateRoute);
+  }, []);
+
+  return isLogin ? <LoginPage /> : <App />;
+}
+
+createRoot(document.getElementById('root')!).render(<Entry/>);
