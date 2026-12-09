@@ -21,6 +21,7 @@ from agent_platform.core_platform.platform_services.tenant_isolation.service imp
     DEFAULT_BUSINESS_ID,
     ScopeError,
     resolve_scope,
+    scope_predicate,
 )
 from agent_platform.extension_contracts import BusinessScope
 
@@ -134,3 +135,12 @@ def test_stub_registry_keeps_platform_api_without_any_business():
     )
 
     assert stub.default_business_id is None
+
+
+def test_sql_scope_predicate_without_a_business_is_rejected():
+    scope = BusinessScope(tenant_id=TENANT, business_id=None, workspace_id="default")
+
+    with pytest.raises(ScopeError) as error:
+        scope_predicate(scope)
+
+    assert error.value.code == "business_scope_required"

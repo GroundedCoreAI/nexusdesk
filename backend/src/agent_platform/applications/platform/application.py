@@ -12,6 +12,7 @@ from agent_platform.applications.platform.routes import (
     channel,
     evaluation,
     extensions,
+    identity,
     knowledge,
     observability,
     tool_gateway,
@@ -53,6 +54,7 @@ def register_platform_routes(app: FastAPI, api_prefix: str = "/api/v1") -> None:
 
     # Identity, organization and access control.
     app.include_router(identity_router, prefix=api_prefix)
+    app.include_router(identity.router, prefix=api_prefix)
     app.include_router(access_control_router, prefix=api_prefix)
 
     # Model gateway and tool gateway.

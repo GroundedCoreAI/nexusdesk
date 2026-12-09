@@ -19,6 +19,7 @@ FIXTURE = Path(__file__).parent / "fixtures" / "production_routes.txt"
 
 PLATFORM_ROOTS = (
     "/api/v1/agents",
+    "/api/v1/me",
     "/api/v1/ai-teams",
     "/api/v1/tools",
     "/api/v1/knowledge-bases",
