@@ -167,4 +167,13 @@ async def test_tool_secret_validation_binding_and_missing_key(platform, tmp_path
         assert (await gateway._send(spec.name, {}))["error"] == "tool_credential_key_unavailable"
     replaced = await client.put(f"/api/v1/tools/{tid}", json={**body, "revision": 1})
     assert replaced.status_code == 503 and not key.exists()
+    assert replaced.json()["detail"] == "tool_credential_key_unavailable"
+    assert secret not in replaced.text
+
+    key.touch()
+    with pytest.raises(DomainError, match="tool_credential_key_unavailable"):
+        await registry.credential_headers(settings.tenant_id, spec)
+    replaced = await client.put(f"/api/v1/tools/{tid}", json={**body, "revision": 1})
+    assert replaced.status_code == 503 and key.read_bytes() == b""
+    assert replaced.json()["detail"] == "tool_credential_key_unavailable"
     assert secret not in replaced.text
