@@ -14,6 +14,10 @@ export function EmployeeCreationFields({ profile, onChange, organization = false
   organization?: boolean;
 }) {
   const directory = useResource<DirectoryOptions>(organization ? '/agents/profile/options' : null);
+  // departmentKey 保留 namespace：directory_nodes 主键是 (tenant_id, namespace, id)，
+  // 不同目录源可能存在同名部门，必须靠 namespace 区分。但 label 只展示部门名——
+  // namespace 是内部数据源标识（当前 mock 数据是 "mock-org"），拼进 label 只会挤掉
+  // 真正的部门名。将来接入多个目录源时，应改用 Select 分组而非拼字符串。
   const departmentKey = (namespace: string, id: string) => JSON.stringify([namespace, id]);
   if (organization) return <>
     <Alert error={directory.error}/>
@@ -23,7 +27,7 @@ export function EmployeeCreationFields({ profile, onChange, organization = false
         value={profile.department_id && profile.department_namespace
           ? departmentKey(profile.department_namespace, profile.department_id) : undefined}
         options={directory.data?.departments?.map(item => ({
-          value: departmentKey(item.namespace, item.id), label: item.namespace + ' / ' + item.external_id,
+          value: departmentKey(item.namespace, item.id), label: item.external_id,
         }))}
         onChange={value => {
           const [department_namespace, department_id] = value ? JSON.parse(value) as [string, string] : [null, null];
