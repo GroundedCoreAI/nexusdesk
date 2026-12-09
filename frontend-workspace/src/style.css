@@ -28,7 +28,12 @@ a{color:inherit;text-decoration:none}
 .recent button>span:nth-child(2){min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .recent .badge{margin-left:auto}
 .sidebar-foot{margin-top:auto;display:grid;gap:14px;border-top:1px solid #cfdaec;padding:15px 10px 0}
-.sidebar-foot>div{display:flex;align-items:center;gap:8px}
+.sidebar-account{display:flex;align-items:center;gap:8px;min-width:0}
+.sidebar-account-name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600}
+.sidebar .sidebar-sign-out{display:grid;place-items:center;flex:none;width:34px;height:34px;padding:0;border-color:transparent;background:transparent;color:var(--muted);font-size:16px}
+.sidebar .sidebar-sign-out .anticon{margin:0}
+.sidebar .sidebar-sign-out:hover:not(:disabled){background:#dce9ff;color:#084ccc}
+.sidebar-sign-out-error{color:#a33d35;font-size:var(--type-meta)}
 .main{position:relative;min-width:0}
 .home{background:radial-gradient(ellipse at 48% 42%,#fff 0%,#edf4fd 65%,#e0ecfc 100%);overflow:hidden;isolation:isolate}
 .home::before,.home::after{content:'';position:absolute;z-index:-1;pointer-events:none;width:90%;height:200px;border-radius:50%;transform:rotate(-19deg);background:linear-gradient(15deg,transparent,#a9ccff65);left:-37%;top:-135px}
@@ -86,6 +91,7 @@ tr:last-child td{border-bottom:0}
 .conversation{display:flex;flex-direction:column;gap:16px;min-height:calc(100dvh - 68px)}
 .conversation header{display:flex;align-items:center;gap:12px;padding-bottom:14px;border-bottom:1px solid var(--line)}
 .conversation header>.anticon{font-size:24px}
+.conversation header .new-chat{margin-left:auto;white-space:nowrap}
 .conversation .composer{margin-top:auto}
 .messages{display:grid;gap:16px}
 .message{display:grid;grid-template-columns:auto minmax(0,1fr);gap:12px}

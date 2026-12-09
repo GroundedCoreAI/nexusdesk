@@ -154,10 +154,21 @@
   gap: calc(15 * var(--u));
 }
 .login-options {
-  justify-content: space-between;
+  justify-content: flex-start;
   margin: calc(27 * var(--u)) 0 calc(35 * var(--u));
   color: var(--muted-login);
 }
+.login-error {
+  margin: 0 0 calc(22 * var(--u));
+  padding: calc(14 * var(--u)) calc(20 * var(--u));
+  border: 1px solid #f5c2c2;
+  border-radius: calc(11 * var(--u));
+  background: #fdf2f2;
+  color: #b3261e;
+  font-size: calc(19 * var(--u));
+  line-height: 1.5;
+}
+.login-submit:disabled { background: #9dbcf5; border-color: #9dbcf5; cursor: default; }
 .login-options input {
   width: calc(27 * var(--u));
   height: calc(27 * var(--u));

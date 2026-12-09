@@ -1,0 +1,60 @@
+.person.employee-card {
+  grid-template-columns: auto minmax(0, 1fr);
+  grid-template-rows: 1fr auto;
+  gap: 14px;
+  padding: 16px;
+  border-radius: 16px;
+}
+
+.employee-card .avatar {
+  width: 48px;
+  height: 48px;
+  border-radius: 13px;
+  background: #e8f0ff;
+  font-size: 24px;
+}
+
+.employee-card .heading {
+  overflow: hidden;
+  color: #101d3b;
+  font-size: var(--nexus-section);
+  font-weight: 700;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.employee-card .employee-card-copy { min-height: 66px; }
+
+.employee-card .employee-card-copy p {
+  display: -webkit-box;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.employee-card footer { padding-top: 11px; }
+
+.employee-card-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: #08754a;
+  font-size: var(--type-label);
+}
+
+.employee-card-status::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.employee-card-status.is-disabled { color: var(--muted); }
+
+.employee-card footer .primary {
+  min-height: 34px;
+  padding: 4px 11px;
+  border-radius: 10px;
+}

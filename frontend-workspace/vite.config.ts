@@ -4,6 +4,9 @@ import { defineConfig, searchForWorkspaceRoot } from 'vite';
 export default defineConfig({
   base: '/workspace/',
   server: {
+    proxy: {
+      '/api': process.env.VITE_API_TARGET || 'http://127.0.0.1:8000',
+    },
     fs: {
       allow: [
         searchForWorkspaceRoot(process.cwd()),
