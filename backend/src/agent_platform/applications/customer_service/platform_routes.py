@@ -766,11 +766,12 @@ async def agent_catalog(
     mine_only: bool = False,
     department_id: UUID | None = None,
     team_id: UUID | None = None,
+    archived_only: bool = False,
 ):
     return await business(request).agents.catalog(
         user.tenant,
         q,
-        include_archived,
+        include_archived or archived_only,
         status,
         page,
         page_size,
@@ -780,6 +781,7 @@ async def agent_catalog(
         created_by=user.actor if mine_only else None,
         department_id=department_id,
         team_id=team_id,
+        archived_only=archived_only,
     )
 
 

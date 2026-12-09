@@ -595,10 +595,20 @@ class AgentService:
         created_by=None,
         department_id: UUID | None = None,
         team_id: UUID | None = None,
+        archived_only=False,
     ):
+        """Paged agent catalog.
+
+        include_archived widens the result to archived rows as well;
+        archived_only narrows it to archived rows exclusively (the console's
+        「仅看已归档」 toggle). archived_only implies include_archived, so
+        callers only need to pass archived_only=True.
+        """
+        include_archived = include_archived or archived_only
         scope_sql, scope_params = resource_scope_clause()
         where = (
             """tenant_id=:t AND (:archived OR NOT archived)
+            AND (NOT :archived_only OR archived)
             AND (:q='' OR name ILIKE :pattern OR EXISTS (
                 SELECT 1 FROM agent_profiles p WHERE p.agent_id=agents.id
                   AND p.tenant_id=agents.tenant_id AND p.employee_no ILIKE :pattern
@@ -622,6 +632,7 @@ class AgentService:
         params = {
             "t": tenant,
             "archived": include_archived,
+            "archived_only": archived_only,
             "q": q,
             "pattern": "%" + q + "%",
             "status": status,
