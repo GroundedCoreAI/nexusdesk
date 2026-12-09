@@ -73,6 +73,20 @@ class BusinessRegistry:
                 matches.append((len(prefix), application.business_id))
         return max(matches)[1] if matches else None
 
+    @property
+    def default_business_id(self) -> str | None:
+        """The business that owns root paths, declared by registration.
+
+        Only a registry with a single root-mounted business has a default. A
+        multi-business registry never claims root paths implicitly, so callers
+        must state the business they act for.
+        """
+
+        if len(self._applications) != 1:
+            return None
+        (application,) = self._applications.values()
+        return application.business_id if application.route_prefix == "" else None
+
     def catalog(self) -> list[dict[str, str]]:
         return [
             {

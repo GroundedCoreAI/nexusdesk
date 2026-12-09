@@ -280,9 +280,16 @@ def create_app(
     @app.middleware("http")
     async def private_identity_responses(request: Request, call_next: Any):
         try:
+            # Business scope resolution order: the mounted business prefix
+            # wins, an explicit header is next, and only a single-business
+            # registry may claim root paths. No other implicit default exists.
             scope = BusinessScope(
                 tenant_id=settings.tenant_id,
-                business_id=business_registry.resolve_business_id(request.url.path),
+                business_id=(
+                    business_registry.resolve_business_id(request.url.path)
+                    or request.headers.get("X-Business-ID")
+                    or business_registry.default_business_id
+                ),
                 workspace_id=request.headers.get("X-Workspace-ID"),
             )
         except ValidationError:
