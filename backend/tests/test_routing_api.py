@@ -97,7 +97,7 @@ class FakeCustomer:
 def isolate_conversation_authorization(monkeypatch):
     # These tests exercise routing contracts; ownership uses PostgreSQL in Phase 0 tests.
     monkeypatch.setattr(
-        "agent_platform.applications.customer_service.platform_routes.verify_conversation_access",
+        "agent_platform.applications.customer_service.customer_routes.verify_conversation_access",
         AsyncMock(),
     )
 
