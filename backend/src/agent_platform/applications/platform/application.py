@@ -1,13 +1,21 @@
 """Cross-domain platform routes that do not belong to any business application.
 
-Only routers whose owning module already lives outside
-``applications.customer_service`` are mounted here. Handlers that still carry
-customer-service semantics (agents, teams, runtime, governance, memory,
-approval, open platform) stay in the business registrant until they are split.
+Platform capabilities (AI employees and teams, tools, knowledge, evaluation,
+channels, extensions, observability) are mounted at the API root for every
+entrypoint. Business applications only register their own domain routes.
 """
 
 from fastapi import FastAPI
 
+from agent_platform.applications.platform.routes import (
+    agent_config,
+    channel,
+    evaluation,
+    extensions,
+    knowledge,
+    observability,
+    tool_gateway,
+)
 from agent_platform.business_capabilities.knowledge.routes import router as knowledge_router
 from agent_platform.business_capabilities.skill_library.routes import (
     router as skill_library_router,
@@ -57,9 +65,16 @@ def register_platform_routes(app: FastAPI, api_prefix: str = "/api/v1") -> None:
     app.include_router(knowledge_router, prefix=api_prefix)
     app.include_router(skill_library_router, prefix=api_prefix)
     app.include_router(skill_templates_router, prefix=api_prefix)
+    app.include_router(agent_config.router, prefix=api_prefix)
+    app.include_router(knowledge.router, prefix=api_prefix)
+    app.include_router(tool_gateway.router, prefix=api_prefix)
+    app.include_router(evaluation.router, prefix=api_prefix)
+    app.include_router(channel.router, prefix=api_prefix)
 
     # Platform operations.
     app.include_router(monitoring_router, prefix=api_prefix)
+    app.include_router(observability.router, prefix=api_prefix)
+    app.include_router(extensions.router, prefix=api_prefix)
 
 
 __all__ = ["register_platform_routes"]

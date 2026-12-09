@@ -21,10 +21,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from pydantic import SecretStr, ValidationError
 
-from agent_platform.applications.customer_service.platform_routes import router
-from agent_platform.applications.platform.routes.agent_config import (
-    router as agent_config_router,
-)
+from agent_platform.applications.platform.routes.agent_config import router
 from agent_platform.core_platform.agent_execution.adapters.react.adapter import ReactAdapter
 from agent_platform.core_platform.agent_execution.capability.resolver import CapabilityResolver
 from agent_platform.core_platform.agent_execution.orchestration.orchestrator import (
@@ -202,7 +199,7 @@ def test_flags_dto_is_strict_extra_forbid_and_frozen() -> None:
     route = next(
         (
             r
-            for r in agent_config_router.routes
+            for r in router.routes
             if getattr(r, "path", None) == "/agents/execution-config-flags"
         ),
         None,

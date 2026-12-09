@@ -43,7 +43,7 @@ from test_agent_execution_phase3_wiring import (
     build_registry,
 )
 
-from agent_platform.applications.customer_service.platform_routes import router
+from agent_platform.applications.platform.routes.agent_config import router
 from agent_platform.applications.platform_runtime import runtime_composition
 from agent_platform.applications.platform_runtime.react_adapter_factory import ReactAdapterFactory
 from agent_platform.core_platform.agent_execution.capability.ports import (

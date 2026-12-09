@@ -1,35 +1,18 @@
 """Aggregated customer-service HTTP surface.
 
-The capability modules live in ``applications.platform.routes``; this module
-keeps the historical paths and mount order used by the entrypoints.
+Customer-service owns only its domain routes now; the capability modules that
+used to live here are mounted by ``applications.platform.register_platform_routes``
+at the API root. This module keeps the historical business-prefix surface and
+the channel ingress router used by the entrypoints.
 """
 
 from fastapi import APIRouter
 
 from agent_platform.applications.customer_service import customer_routes
-from agent_platform.applications.platform.routes import (
-    agent_config,
-    channel,
-    evaluation,
-    extensions,
-    knowledge,
-    observability,
-    tool_gateway,
-)
 from agent_platform.applications.platform.routes.ingress import ingress
 
 router = APIRouter()
 
-for _module in (
-    customer_routes,
-    extensions,
-    agent_config,
-    tool_gateway,
-    knowledge,
-    channel,
-    observability,
-    evaluation,
-):
-    router.include_router(_module.router)
+router.include_router(customer_routes.router)
 
 __all__ = ["ingress", "router"]
