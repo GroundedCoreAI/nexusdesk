@@ -132,6 +132,8 @@ export function AgentsPage({ onWorkspaceChange, onGuardChange, onConfigureModels
     const view = wizard ? 'config' : routeSection === 'conversations' ? 'records' : routeSection;
     const [wizardStep, setWizardStep] = useState(0);
     const [wizardProfile, setWizardProfile] = useState<Partial<AgentProfile>>({});
+    const [suggesting, setSuggesting] = useState(false);
+    const [suggestError, setSuggestError] = useState('');
     // 岗位职责是唯一对外的职责字段（agents.description 已不对前端暴露），
     // 概览页直接可编辑，保存走 PATCH /agents/{id}/profile。
     const [dutiesDraft, setDutiesDraft] = useState<{ job_description: string; work_scope: string } | null>(null);
@@ -326,6 +328,39 @@ export function AgentsPage({ onWorkspaceChange, onGuardChange, onConfigureModels
             onNavigate(`/employees/${agent.id}/config${suffix}`, true);
         return agent;
     }
+    // 向导只收核心信息（名称 + 一句话岗位描述），行为指令 / 岗位职责 / 工作范围由模型补全。
+    // 生成结果只是预填草稿：每个字段仍可手改，失败也只提示、不阻断手动填写与创建——
+    // 没有可用模型方案时后端返回 model_profile_unavailable，此时照常手动填即可。
+    async function suggestProfile() {
+        if (!name.trim() || suggesting)
+            return;
+        setSuggesting(true);
+        setSuggestError('');
+        try {
+            const draft = await post<{ system_prompt: string; job_description: string; work_scope: string }>(
+                '/agents/suggest-profile',
+                {
+                    name: name.trim(),
+                    job_title: wizardProfile.job_title?.trim() || '',
+                    job_description: wizardProfile.job_description?.trim() || '',
+                },
+            );
+            setConfig(current => ({ ...current, system_prompt: draft.system_prompt }));
+            setWizardProfile(current => ({
+                ...current,
+                job_description: draft.job_description,
+                work_scope: draft.work_scope,
+            }));
+        }
+        catch (error) {
+            // post() throws `Error("<status> · <detail>")`, which errorText maps to a readable
+            // sentence; anything else falls back to the generic failure copy.
+            setSuggestError(errorText(error instanceof Error ? error.message : String(error)) || t("AI 生成失败，请手动填写"));
+        }
+        finally {
+            setSuggesting(false);
+        }
+    }
     function submit(publish = false) {
         if (!name.trim() || !config.system_prompt.trim()) {
             if (wizard) setWizardStep(name.trim() ? 2 : 0);
@@ -365,14 +400,8 @@ export function AgentsPage({ onWorkspaceChange, onGuardChange, onConfigureModels
             void action.run(async () => { throw new Error(t("请至少选择一种记忆类型")); }, '');
             return;
         }
-        // 统一以 AI 员工维度组织 agent：向导建档必须填工号。
-        // 必须在 save() 之前拦截，否则会先落一个没有档案的裸 Agent。
-        if (wizard && !wizardProfile.employee_no?.trim()) {
-            setWizardStep(0);
-            requestAnimationFrame(() => document.getElementById('employee-create-profile')?.scrollIntoView({ block: 'start' }));
-            void action.run(async () => { throw new Error(t('employeeProfile.numberRequired')); }, '');
-            return;
-        }
+        // 工号不再由向导收集：后端在首次建档时自动分配下一个可用工号（EMP-####），
+        // 需要调整时到详情页改。这里只把用户填了的档案字段发出去。
         const overCap = memoryOverCap();
         if (overCap && !window.confirm(overCap))
             return;
@@ -484,6 +513,17 @@ export function AgentsPage({ onWorkspaceChange, onGuardChange, onConfigureModels
             {enabled && status === 'error' && <StatusLabel tone="danger">{t("运行异常")}</StatusLabel>}
         </>;
     }
+    // 卡片上的发布态徽标只渲染「已归档」与「未发布」两种，「已发布」已按产品要求
+    // 从列表隐藏：列表是运营视角，关心的是这个员工现在能不能接单（work_enabled /
+    // work_status），发布与否属于配置视角，详情页 topbar 与概览页「发布状态」仍可查。
+    // 这里仅是不渲染，published_version 仍是运行时硬依赖，字段与后端 API 均未改动。
+    function cardPublishBadge(agent: Agent) {
+        if (agent.archived)
+            return <StatusLabel status="archived">{t("已归档")}</StatusLabel>;
+        if (!agent.published_version)
+            return <StatusLabel status="unpublished">{t("未发布")}</StatusLabel>;
+        return null;
+    }
     function showValue(field: string, value: unknown) { if (value == null)
         return t("未设置"); if (Array.isArray(value))
         return value.map(id => field === 'knowledge_base_ids' ? bases.data?.find(b => b.id === id)?.name || id : id).join('、') || t("无"); if (field === 'model_profile_id')
@@ -502,7 +542,7 @@ export function AgentsPage({ onWorkspaceChange, onGuardChange, onConfigureModels
     {!admin && <p className="agent-muted">{t("当前为只读角色，可查看配置和对话记录。")}</p>}
     <Alert error={rows.error || action.error} notice={action.notice}/>{rows.error && <Button onClick={rows.refresh}>{t("重新加载")}</Button>}
     <Spin spinning={rows.loading}><div className="agent-card-grid">{displayedAgents.map((agent, index) => <Card key={agent.id} className={`agent-card ui-card-interactive ${agent.archived ? 'is-archived' : ''}`}>
-      <button className="agent-card-main" onClick={() => open(agent)} aria-label={t('employeeDetail.open {{v0}}', { v0: agent.name })}><span className={`agent-card-icon tone-${index % 4}`} aria-hidden="true"><RobotOutlined /></span><div className="agent-card-body"><div className="agent-card-title"><h2 title={agent.name}>{agent.name}</h2><span className="agent-card-badges"><StatusLabel status={agent.archived ? 'archived' : agent.published_version ? 'published' : 'unpublished'}>{agent.archived ? t("已归档") : agent.published_version ? t("已发布") : t("未发布")}</StatusLabel>{workBadges(agent)}</span></div><p>{agent.profile?.job_description || t("这个员工还没有填写岗位职责")}</p></div></button>
+      <button className="agent-card-main" onClick={() => open(agent)} aria-label={t('employeeDetail.open {{v0}}', { v0: agent.name })}><span className={`agent-card-icon tone-${index % 4}`} aria-hidden="true"><RobotOutlined /></span><div className="agent-card-body"><div className="agent-card-title"><h2 title={agent.name}>{agent.name}</h2><span className="agent-card-badges">{cardPublishBadge(agent)}{workBadges(agent)}</span></div><p>{agent.profile?.job_description || t("这个员工还没有填写岗位职责")}</p></div></button>
       {(agent.profile?.employee_no || agent.profile?.job_title || agent.profile?.department_name || agent.team_names?.length) ? (
         <div className="agent-card-employee-meta">
           {[agent.profile?.employee_no, agent.profile?.job_title, agent.profile?.department_name, ...(agent.team_names ?? [])].filter(Boolean).join(' · ')}
@@ -639,7 +679,12 @@ export function AgentsPage({ onWorkspaceChange, onGuardChange, onConfigureModels
     <div className={targetId === 'new' ? 'agent-config-view agent-capability-scroll' : 'agent-config-view agent-capability-scroll is-capability-grid'} hidden={view !== 'config'}>
     <form ref={form} onSubmit={e => { e.preventDefault(); if (!wizard) submit(); }} className="agent-config-form" data-wizard-step={wizard ? wizardStep : undefined}><Alert error={models.error || tools.error || bases.error}/>{!admin && <p className="agent-muted">{t("当前为只读角色")}</p>}{selected?.archived && <p className="agent-muted">{t("此 Agent 已归档，请返回列表恢复后编辑。")}</p>}<fieldset disabled={!admin || action.busy || selected?.archived}>
     {(wizard || targetId === 'new') && basicSection}
-    {wizard && <section id="employee-create-profile"><h2>{t('employeeProfile.title')}</h2><div className="agent-setting-card">
+    {wizard && <section id="employee-create-profile"><div className="agent-section-heading"><h2>{t('employeeProfile.title')}</h2>
+      <Button size="small" icon={<ExperimentOutlined aria-hidden/>} loading={suggesting} disabled={!admin || !name.trim()}
+        onClick={() => void suggestProfile()}>{t("AI 生成填写内容")}</Button></div>
+      <p className="agent-section-description">{t("填写名称和一句话岗位描述，点「AI 生成」补全行为指令、岗位职责与工作范围；生成结果均可手动修改。")}</p>
+      {suggestError && <Alert error={suggestError}/>}
+      <div className="agent-setting-card">
       <EmployeeCreationFields profile={wizardProfile} onChange={setWizardProfile}/>
     </div></section>}
     {wizard && <section id="employee-create-organization"><h2>{t('employeeDetail.organization')}</h2><div className="agent-setting-card">

@@ -4285,5 +4285,9 @@
   "knowledgeReprocess.keep": "沿用知识库配置",
   "knowledgeReprocess.scope": "切换向量化方案会更新整个知识库的草稿索引。已发布版本继续用于检索。",
   "knowledgeReprocess.done": "重新分片完成。向量或混合检索知识库将自动构建草稿索引。",
-  "knowledgeIndex.locked": "Embedding 方案和版本在创建后锁定。修改默认分片策略只用于后续导入。"
+  "knowledgeIndex.locked": "Embedding 方案和版本在创建后锁定。修改默认分片策略只用于后续导入。",
+  "employeeProfile.numberAuto": "员工编号（留空自动分配）",
+  "AI 生成填写内容": "AI 生成",
+  "填写名称和一句话岗位描述，点「AI 生成」补全行为指令、岗位职责与工作范围；生成结果均可手动修改。": "填写名称和一句话岗位描述，点「AI 生成」补全行为指令、岗位职责与工作范围；生成结果均可手动修改。",
+  "AI 生成失败，请手动填写": "AI 生成失败，请手动填写"
 }

@@ -137,6 +137,9 @@ export function errorText(message:string) {
     agent_revision_conflict:'智能体已被修改或恢复，请关闭弹窗并刷新列表后重新操作。',
     draft_revision_conflict:'智能体已被修改或恢复，请关闭弹窗并刷新列表后重新操作。',
     model_address_not_allowed:'服务地址不在部署允许的主机列表中，请联系管理员将该主机加入 AGENT_MODEL_GATEWAY_ALLOWED_HOSTS。',
+    // AI 生成档案草稿的两个失败码：都属于「生成不可用」，提示后照常手动填写即可。
+    model_profile_unavailable:'没有可用于 AI 生成的模型方案，请先在模型网关发布一个 Chat 方案，或手动填写以下内容。',
+    model_suggestion_invalid:'AI 返回的内容无法解析，请重试或手动填写。',
     invalid_model_address:'模型服务地址无效，请检查 URL 格式（需为 http 或 https，且不带查询参数或账号密码）。',
     model_connection_requires_https:'该模型服务地址要求使用 https，仅本机回环地址允许 http。',
     model_host_management_disabled:'界面维护未启用，请部署方设置 AGENT_MODEL_GATEWAY_UI_ALLOWED_HOSTS=true。',

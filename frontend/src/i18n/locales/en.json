@@ -4285,5 +4285,9 @@
   "knowledgeReprocess.keep": "Use library settings",
   "knowledgeReprocess.scope": "Changing the embedding profile rebuilds the library draft index. Search keeps using the published version.",
   "knowledgeReprocess.done": "Chunks regenerated. Vector or hybrid libraries build the draft index automatically.",
-  "knowledgeIndex.locked": "The embedding profile and version are set at creation. Default chunking changes apply to future imports."
+  "knowledgeIndex.locked": "The embedding profile and version are set at creation. Default chunking changes apply to future imports.",
+  "employeeProfile.numberAuto": "Employee number (auto-assigned if left blank)",
+  "AI 生成填写内容": "Generate with AI",
+  "填写名称和一句话岗位描述，点「AI 生成」补全行为指令、岗位职责与工作范围；生成结果均可手动修改。": "Enter a name and a one-line job description, then use \"Generate with AI\" to draft the behaviour prompt, job duties and work scope. Every generated field stays editable.",
+  "AI 生成失败，请手动填写": "AI generation failed. Please fill the fields in manually."
 }

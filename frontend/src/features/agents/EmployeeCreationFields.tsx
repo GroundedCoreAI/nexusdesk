@@ -42,12 +42,13 @@ export function EmployeeCreationFields({ profile, onChange, organization = false
     </Field>
   </>;
   return <>
+    {/* 工号留空即可：后端首次建档时自动分配下一个可用工号（EMP-####），需要调整时到详情页改。
+        岗位名称与岗位职责可由「AI 生成」补全，这里只是让用户能手动覆盖。 */}
     {(['employee_no', 'job_title', 'job_description', 'work_scope'] as const).map((field, index) => {
       const label = t(['employeeProfile.number', 'employeeProfile.jobTitle', 'employeeProfile.duties', 'employeeProfile.scope'][index]);
-      const required = field === 'employee_no';
-      return <Field key={field} label={required ? `${label} *` : label}>
+      return <Field key={field} label={field === 'employee_no' ? t('employeeProfile.numberAuto') : label}>
         <Input.TextArea value={profile[field] ?? ''} aria-label={label} rows={index < 2 ? 1 : 3}
-          required={required} maxLength={[64, 128, 4000, 4000][index]} onChange={event => onChange({ ...profile, [field]: event.target.value })}/>
+          maxLength={[64, 128, 4000, 4000][index]} onChange={event => onChange({ ...profile, [field]: event.target.value })}/>
       </Field>;
     })}
   </>;

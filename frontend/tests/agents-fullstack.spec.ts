@@ -47,7 +47,8 @@ await expect(page.locator('.agent-evaluation-view').getByText(/导入完成/)).t
  await page.screenshot({path:'test-results/agents-live-records.png',fullPage:true});
  await page.getByRole('button',{name:'返回列表',exact:true}).click();await expect(page.getByLabel('搜索 AI 员工')).toHaveValue(name);await page.getByRole('button',{name:`${name} 更多操作`}).click();await page.getByRole('menuitem',{name:'归档 AI 员工'}).click();await expect(page.getByText('暂无符合条件的 AI 员工')).toBeVisible();
  await page.getByRole('checkbox',{name:'仅看已归档'}).check();await expect(page.locator('.agent-card')).toHaveCount(1);await page.getByRole('button',{name:`${name} 更多操作`}).click();await page.getByRole('menuitem',{name:'恢复 AI 员工'}).click();await expect(page.locator('.agent-card')).toHaveCount(0);
- // 恢复后员工离开「仅看已归档」结果，取消勾选回到未归档列表再断言发布态。
- await page.getByRole('checkbox',{name:'仅看已归档'}).uncheck();await expect(page.locator('.agent-card')).toHaveCount(1);await expect(page.locator('.agent-card')).toContainText('已发布');
+ // 恢复后员工离开「仅看已归档」结果，取消勾选回到未归档列表。
+ // 卡片已不再渲染「已发布」徽标，发布态改由 footer 的版本号与「无已归档徽标」共同断言。
+ await page.getByRole('checkbox',{name:'仅看已归档'}).uncheck();await expect(page.locator('.agent-card')).toHaveCount(1);await expect(page.locator('.agent-card .agent-card-version')).toHaveText('v1');await expect(page.locator('.agent-card')).not.toContainText('已归档');
  expect(errors).toEqual([]);
 });
