@@ -455,6 +455,24 @@
 .employee-detail-scroll > .ant-card + .ant-card { margin-top: 12px; }
 .employee-create-steps, .employee-create-footer { padding: 12px 20px; }
 .employee-create-footer { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 8px; padding-inline-end: 86px; }
+/* 向导是窄表单，字段少而短：撑满 1280px 会把「员工编号」这类单行输入拉到 1100px，
+   填写时视线要横跨半个屏幕。收窄到 920px 并居中，字段密度回到可读范围。
+   只作用于向导（data-wizard-step 存在时），详情页能力配置仍是 1280px 双列网格。
+   选择器必须带上 .agent-editor-workspace .agent-capability-scroll 前缀：下面那条
+   max-width:1280px 的规则是 (0,3,0)，只写 .agent-config-form[data-wizard-step] 是
+   (0,2,0) 会被它压掉——收窄不生效。同理 margin-inline:auto 也要靠同前缀才赢得过 margin:0。 */
+.agent-editor-workspace .agent-capability-scroll .agent-config-form[data-wizard-step] { max-width: 920px; margin-inline: auto; }
+/* 员工档案四个字段：编号/岗位名称是短字段并排，岗位职责/工作范围是长文本占满整行。 */
+.agent-config-form[data-wizard-step] #employee-create-profile .agent-setting-card {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0 12px;
+}
+.agent-config-form[data-wizard-step] #employee-create-profile .agent-setting-card > .field:nth-child(n+3) { grid-column: 1 / -1; }
+@media (max-width: 760px) {
+  .agent-config-form[data-wizard-step] #employee-create-profile .agent-setting-card { grid-template-columns: minmax(0, 1fr); }
+  .agent-config-form[data-wizard-step] #employee-create-profile .agent-setting-card > .field:nth-child(n+3) { grid-column: auto; }
+}
 .agent-config-form[data-wizard-step="0"] :is(#agent-model,#agent-prompt,#agent-tools,#agent-knowledge,#agent-memory,#agent-runtime,#employee-create-organization,#employee-create-permissions),
 .agent-config-form[data-wizard-step="1"] :is(#agent-basic,#employee-create-profile,#agent-model,#agent-prompt,#agent-tools,#agent-knowledge,#agent-memory,#agent-runtime,#employee-create-permissions),
 .agent-config-form[data-wizard-step="2"] :is(#agent-basic,#employee-create-profile,#employee-create-organization,#employee-create-permissions),
@@ -473,7 +491,12 @@
 .agent-capability-scroll { overflow-y: auto; min-width: 0; padding: 12px 14px; }
 .agent-capability-scroll[hidden], .employee-test-workspace[hidden] { display: none; }
 .employee-test-workspace { flex: 1; min-height: 0; margin: 10px; }
-.agent-editor-workspace .agent-capability-scroll .agent-config-form { max-width: 1280px; padding: 0 0 16px; }
+/* margin 必须显式归零：基础规则 `.agent-config-form { margin: 0 auto }` 在这里没被覆盖，
+   而 .agent-capability-scroll 是 flex 容器，表单作为 flex item 宽度由内容决定，
+   `margin: 0 auto` 会把全部剩余空间吃成左右外边距——实测向导页表单被压到 233px、
+   两侧各留 497px 空白。详情页靠 is-capability-grid 的 display:grid 撑满所以不受影响，
+   向导页没有这个类，必须在这里补 margin。 */
+.agent-editor-workspace .agent-capability-scroll .agent-config-form { max-width: 1280px; margin: 0; padding: 0 0 16px; }
 .agent-capability-scroll .agent-execution-merged {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
