@@ -18,6 +18,14 @@ from agent_platform.applications.group.main import create_app as create_group_ap
 FIXTURE = Path(__file__).parent / "fixtures" / "production_routes.txt"
 
 PLATFORM_ROOTS = (
+    "/api/v1/agents",
+    "/api/v1/ai-teams",
+    "/api/v1/tools",
+    "/api/v1/knowledge-bases",
+    "/api/v1/evaluation",
+    "/api/v1/channels",
+    "/api/v1/extensions",
+    "/api/v1/observability",
     "/api/v1/auth/local",
     "/api/v1/model-gateway",
     "/api/v1/tool-workspace",
@@ -103,3 +111,19 @@ def test_no_duplicate_method_and_path_in_any_entrypoint():
     for app in (create_production_app(), create_group_app()):
         inventory = route_inventory(app)
         assert len(inventory) == len(set(inventory))
+
+
+def test_group_entrypoint_keeps_only_customer_routes_under_the_business_prefix():
+    paths = _paths(route_inventory(create_group_app()))
+
+    assert _has_root(paths, "/api/v1/customer-service/tickets")
+    assert _has_root(paths, "/api/v1/customer-service/conversations")
+    assert not _has_root(paths, "/api/v1/tickets")
+    assert not _has_root(paths, "/api/v1/conversations")
+
+
+def test_group_entrypoint_serves_platform_capabilities_at_the_root():
+    paths = _paths(route_inventory(create_group_app()))
+
+    for root in ("/api/v1/agents", "/api/v1/ai-teams", "/api/v1/tools", "/api/v1/knowledge-bases"):
+        assert _has_root(paths, root), root
