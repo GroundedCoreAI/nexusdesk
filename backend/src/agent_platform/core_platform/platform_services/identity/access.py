@@ -27,7 +27,15 @@ async def _validate_business_scope(request: Request) -> None:
 
     scope = getattr(request.state, "business_scope", None)
     catalog = getattr(request.app.state, "scope_catalog", None)
-    if catalog is None or scope is None or scope.business_id is None:
+    if scope is None:
+        return
+    if scope.business_id is None:
+        # A workspace is only meaningful inside a business. Without one there
+        # is nothing to validate, so fail closed instead of skipping silently.
+        if scope.workspace_id:
+            raise HTTPException(status_code=403, detail="business_scope_required")
+        return
+    if catalog is None:
         return
     await catalog.validate(scope)
 
