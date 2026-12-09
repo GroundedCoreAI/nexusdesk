@@ -539,6 +539,7 @@ async def test_http_authenticated_binding_and_spoof_rejection(platform):
         ("POST", f"/api/v1/runs/{run}/cancel"),
         ("GET", f"/api/v1/conversations/{accepted.json()['conversation_id']}"),
         ("GET", f"/api/v1/conversations/{accepted.json()['conversation_id']}/history"),
+        ("GET", f"/api/v1/conversations/{accepted.json()['conversation_id']}/runs"),
     ):
         denied = await client.request(
             method,

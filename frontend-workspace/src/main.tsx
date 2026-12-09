@@ -4,7 +4,11 @@ import { ApartmentOutlined, ArrowLeftOutlined, ArrowRightOutlined, BarChartOutli
 import brandGlyph from '../../frontend/public/images/nexusdesk-mark.png';
 import '../../frontend/src/styles/typography-tokens.css';
 import './style.css';
-import { LoginPage } from './features/login/LoginPage';
+import { AuthGate } from './features/auth/AuthGate';
+import authCopy from './features/auth/zh-CN.json';
+import { LogoutOutlined } from '@ant-design/icons';
+import { EmployeeChat, EmployeeDirectory } from './features/employees/EmployeeDirectory';
+import type { Agent } from './shared/api/client';
 
 const people = [
   { name:'AI 法务顾问', role:'法务', description:'合同审查、合规风险识别与法律条款解读。', icon:SafetyCertificateOutlined, color:'#095dff' },
@@ -43,7 +47,20 @@ function Mark() {
 }
 function Badge({phase}:{phase:Phase}){return <span className={'badge '+phase}>{stateLabels[phase]}</span>;}
 
-function App(){
+function App({ currentUserName, signOut }: { currentUserName: string; signOut: () => Promise<void> }){
+  const [signingOut, setSigningOut] = useState(false);
+  const [signOutError, setSignOutError] = useState(false);
+  async function handleSignOut() {
+    setSigningOut(true);
+    setSignOutError(false);
+    try {
+      await signOut();
+    } catch {
+      setSignOutError(true);
+      setSigningOut(false);
+    }
+  }
+  const [chatAgent, setChatAgent] = useState<Agent>();
   const [path,setPath]=useState(currentPath);
   useEffect(()=>{const route=()=>setPath(currentPath());window.addEventListener('hashchange',route);return()=>window.removeEventListener('hashchange',route);},[]);
   const go=(next:string)=>{window.location.hash=next;};
@@ -61,7 +78,7 @@ function App(){
   const fileInput=useRef<HTMLInputElement>(null);
   const [,route,id]=path.split('/');
   const work=route==='work'?works.find(item=>item.id===id):undefined;
-  const compactHeader = Boolean(work) || ['directory', 'inbox', 'results'].includes(route);
+  const compactHeader = Boolean(work) || ['directory', 'employee-chat', 'inbox', 'results'].includes(route);
   const teamProfile=route==='teams';
   const profile=route==='people'||teamProfile?(teamProfile?teams:people)[Number(id)]:undefined;
   const count=works.filter(item=>item.phase==='review').length;
@@ -98,12 +115,21 @@ function App(){
       <div className="brand"><Mark/><div><strong>NexusDesk</strong><span>Workspace</span></div></div>
       <button className="primary new" onClick={()=>{setDraft('');setFiles([]);setExecutor('');open('/');}}><PlusOutlined/> 新建工作</button>
       <nav aria-label="工作站导航">
-        <button className={['directory','people','teams'].includes(route)?'selected':''} onClick={()=>open('/directory')}><TeamOutlined/> AI 员工与团队</button>
+        <button className={['directory','employee-chat','people','teams'].includes(route)?'selected':''} onClick={()=>open('/directory')}><TeamOutlined/> AI 员工与团队</button>
         <button className={route==='inbox'?'selected':''} onClick={()=>open('/inbox')}><CheckSquareOutlined/> 我的工作 {count>0&&<span className="number">{count}</span>}</button>
         <button className={route==='results'?'selected':''} onClick={()=>open('/results')}><FolderOpenOutlined/> 工作成果</button>
       </nav>
       <section className="recent"><h2>最近工作</h2>{works.slice(0,7).map(item=><button key={item.id} className={item===work?'selected':''} onClick={()=>open('/work/'+item.id)}><FileTextOutlined/><span>{item.title}</span>{item.phase==='review'&&<Badge phase="review"/>}</button>)}</section>
-      <div className="sidebar-foot"><a href={import.meta.env.VITE_CONSOLE_URL || (import.meta.env.DEV ? 'http://127.0.0.1:5173/' : '/')}><SettingOutlined/> 进入管理端</a><div><span className="avatar"><UserOutlined/></span> 王浩</div></div>
+      <div className="sidebar-foot"><a href={import.meta.env.VITE_CONSOLE_URL || (import.meta.env.DEV ? 'http://127.0.0.1:5173/' : '/')}><SettingOutlined/> 进入管理端</a>
+        <div className="sidebar-account">
+          <span className="avatar" aria-hidden="true"><UserOutlined/></span>
+          <span className="sidebar-account-name" title={currentUserName}>{currentUserName}</span>
+          <button className="sidebar-sign-out" type="button" disabled={signingOut}
+            aria-label={signingOut ? authCopy.loggingOut : authCopy.logout} title={signingOut ? authCopy.loggingOut : authCopy.logout}
+            onClick={() => void handleSignOut()}><LogoutOutlined aria-hidden="true" /></button>
+        </div>
+        {signOutError && <p className="sidebar-sign-out-error" role="alert">{authCopy.logoutError}</p>}
+      </div>
     </aside>
     <main className={compactHeader ? 'main compact-header' : route ? 'main' : 'main home'}>
       <div className="utility"><button className="mobile-menu" onClick={()=>setMobileNav(!mobileNav)} aria-label="切换导航">☰</button><button onClick={()=>setActivity(!activity)} aria-expanded={activity}><BellOutlined/> 工作动态</button></div>
@@ -118,11 +144,12 @@ function App(){
           </article></div></div>
         {work.notes.map((note,index)=><div className="message" key={index}><span className="avatar">王</span><div><strong>王浩</strong>{note.text&&<p>{note.text}</p>}{note.files.map(file=><div className="attachment" key={file}><FileTextOutlined/> {file}</div>)}</div></div>)}
       </div>{composer}</section>}
-      {route==='directory'&&<section className="page"><h1>AI 员工与团队</h1><p>发现适合业务场景的 AI 员工与团队。</p><div className="tabs"><button className={!directory?'active':''} onClick={()=>{setDirectory(false);setFilter('');}}><UserOutlined/> AI 员工</button><button className={directory?'active':''} onClick={()=>{setDirectory(true);setFilter('');}}><TeamOutlined/> AI 团队</button></div><div className="filters"><label><SearchOutlined/><input aria-label="搜索员工与团队" placeholder="搜索名称、岗位或能力…" value={search} onChange={event=>setSearch(event.target.value)}/></label><select aria-label="岗位角色" value={filter} onChange={event=>setFilter(event.target.value)}><option value="">岗位角色：全部</option>{Array.from(new Set((directory?teams:people).map(item=>item.role))).map(role=><option key={role}>{role}</option>)}</select></div><div className="cards">{(directory?teams:people).map((item,index)=>({item,index})).filter(({item})=>(!filter||item.role===filter)&&(item.name+item.role+item.description).includes(search.trim())).map(({item,index})=><article className="panel person" key={item.name}><span className="avatar" style={{color:item.color,background:item.color+'18'}}><item.icon/></span><div><button className="text heading" onClick={()=>open((directory?'/teams/':'/people/')+index)}>{item.name}</button><p>{item.description}</p></div><footer><span className="available">● 可用 · 在线</span><button className="primary" onClick={()=>selectExecutor(item.name)}>开始工作</button></footer></article>)}</div></section>}
+      {route==='directory'&&<section className="page"><h1>AI 员工与团队</h1><p>发现适合业务场景的 AI 员工与团队。</p><div className="tabs"><button className={!directory?'active':''} onClick={()=>{setDirectory(false);setFilter('');}}><UserOutlined/> AI 员工</button><button className={directory?'active':''} onClick={()=>{setDirectory(true);setFilter('');}}><TeamOutlined/> AI 团队</button></div>{!directory ? <EmployeeDirectory onSelect={agent => { setChatAgent(agent); open('/employee-chat/' + agent.id); }} /> : <><div className="filters"><label><SearchOutlined/><input aria-label="搜索员工与团队" placeholder="搜索名称、岗位或能力…" value={search} onChange={event=>setSearch(event.target.value)}/></label><select aria-label="岗位角色" value={filter} onChange={event=>setFilter(event.target.value)}><option value="">岗位角色：全部</option>{Array.from(new Set((directory?teams:people).map(item=>item.role))).map(role=><option key={role}>{role}</option>)}</select></div><div className="cards">{(directory?teams:people).map((item,index)=>({item,index})).filter(({item})=>(!filter||item.role===filter)&&(item.name+item.role+item.description).includes(search.trim())).map(({item,index})=><article className="panel person" key={item.name}><span className="avatar" style={{color:item.color,background:item.color+'18'}}><item.icon/></span><div><button className="text heading" onClick={()=>open((directory?'/teams/':'/people/')+index)}>{item.name}</button><p>{item.description}</p></div><footer><span className="available">● 可用 · 在线</span><button className="primary" onClick={()=>selectExecutor(item.name)}>开始工作</button></footer></article>)}</div></>}</section>}
+      {route==='employee-chat'&&id&&<EmployeeChat key={id} agentId={id} agentName={chatAgent?.id===id?chatAgent.name:undefined} onBack={()=>open('/directory')}/>}
       {profile&&<section className="page"><button className="text" onClick={()=>{setDirectory(teamProfile);open('/directory');}}><ArrowLeftOutlined/> AI 员工与团队</button><article className="panel profile"><span className="avatar" style={{color:profile.color,background:profile.color+'18'}}><profile.icon/></span><div><h1>{profile.name}</h1><p>{profile.description}</p><span className="available">● 可用</span></div><button className="primary" onClick={()=>selectExecutor(profile.name)}>{teamProfile?'委派工作':'开始对话'}</button></article><div className="profile-grid"><article className="panel"><h2>{teamProfile?'团队能做什么':'擅长的工作'}</h2><p>{profile.description}</p></article><article className="panel"><h2>{teamProfile?'成员分工':'需要的资料'}</h2><p>{teamProfile?(id==='0'?'法务顾问审查条款，合规专员评估风险，审核主管复核成果。':'数据分析师整理指标，业务专员验证结论，团队主管复核简报。'):'任务目标、期望时间及相关业务附件。'}</p></article><article className="panel"><h2>{teamProfile?'交付成果':'示例交付物'}</h2><p>{profile.role==='法务'?'合同风险清单、合同修改建议':'分析摘要、问题清单和行动建议'}</p></article></div></section>}
       {route==='inbox'&&<section className="page"><h1><CheckSquareOutlined/> 我的工作</h1><div className="tabs">{['待审核','进行中','已完成','异常'].map(status=><button key={status} className={queue===status?'active':''} onClick={()=>setQueue(status)}>{status}{status==='待审核'?' ('+count+')':''}</button>)}</div><div className="filters"><label><SearchOutlined/><input aria-label="搜索工作" placeholder="搜索工作（如合同、简报、客户）" value={search} onChange={event=>setSearch(event.target.value)}/></label></div><div className="table-wrap"><table><thead><tr>{['工作名称','执行团队 / 员工','状态','操作'].map(label=><th key={label}>{label}</th>)}</tr></thead><tbody>{works.filter(item=>item.title.includes(search.trim())&&(queue==='待审核'?item.phase==='review':queue==='已完成'?['delivered','accepted'].includes(item.phase):queue==='进行中'?item.phase==='match':false)).map(item=><tr key={item.id}><td><FileTextOutlined/> {item.title}</td><td>{item.executor}</td><td><Badge phase={item.phase}/></td><td><button onClick={()=>open('/work/'+item.id)}>返回对话</button></td></tr>)}</tbody></table></div></section>}
       {route==='results'&&<section className="page"><h1><FolderOpenOutlined/> 工作成果</h1><p>预览、下载交付物，或回到来源对话。</p><div className="filters"><label><SearchOutlined/><input aria-label="搜索成果" placeholder="搜索文件或来源任务" value={search} onChange={event=>setSearch(event.target.value)}/></label><select aria-label="文件类型" value={filter} onChange={event=>setFilter(event.target.value)}><option value="">全部类型</option><option>Markdown</option><option>文本</option></select></div><div className="table-wrap"><table><thead><tr>{['文件','来源任务','交付时间','操作'].map(label=><th key={label}>{label}</th>)}</tr></thead><tbody>{works.filter(item=>['delivered','accepted'].includes(item.phase)).flatMap(item=>results(item).filter(file=>(!filter||file.type===filter)&&(file.name+item.title).includes(search.trim())).map(file=><tr key={item.id+file.name}><td><FileTextOutlined/> {file.name}</td><td><button className="text" onClick={()=>open('/work/'+item.id)}>{item.title}</button></td><td>今天</td><td><button onClick={()=>setPreview(file)}>预览</button> <button onClick={()=>fileDownload(file)}>下载</button></td></tr>))}</tbody></table></div></section>}
-      {route&&!work&&!profile&&!['directory','inbox','results'].includes(route)&&<section className="page"><h1>工作内容不存在</h1><button onClick={()=>open('/')}>返回工作助手 <ArrowRightOutlined/></button></section>}
+      {route&&!work&&!profile&&!['directory','employee-chat','inbox','results'].includes(route)&&<section className="page"><h1>工作内容不存在</h1><button onClick={()=>open('/')}>返回工作助手 <ArrowRightOutlined/></button></section>}
     </main>
     {activity&&<aside className="activity panel"><div className="card-heading"><h2>工作动态</h2><button aria-label="关闭工作动态" onClick={()=>setActivity(false)}>×</button></div>{works.map(item=><button key={item.id} onClick={()=>{open('/work/'+item.id);setActivity(false);}}>{item.title} <Badge phase={item.phase}/></button>)}</aside>}
     {preview&&<Preview file={preview} onClose={()=>setPreview(undefined)} onDownload={()=>fileDownload(preview)}/>}
@@ -135,16 +162,6 @@ function Preview({file,onClose,onDownload}:{file:{name:string;text:string};onClo
   return <dialog ref={dialog} onCancel={onClose} aria-label={file.name}><h2>{file.name}</h2><pre>{file.text}</pre><div className="actions"><button onClick={onClose}>关闭</button><button className="primary" onClick={onDownload}>下载</button></div></dialog>;
 }
 
-function Entry() {
-  const [isLogin, setIsLogin] = useState(() => currentPath() === '/login');
-
-  useEffect(() => {
-    const updateRoute = () => setIsLogin(currentPath() === '/login');
-    window.addEventListener('hashchange', updateRoute);
-    return () => window.removeEventListener('hashchange', updateRoute);
-  }, []);
-
-  return isLogin ? <LoginPage /> : <App />;
-}
-
-createRoot(document.getElementById('root')!).render(<Entry/>);
+createRoot(document.getElementById('root')!).render(
+  <AuthGate>{(current, signOut) => <App currentUserName={current.name || current.actor} signOut={signOut} />}</AuthGate>,
+);

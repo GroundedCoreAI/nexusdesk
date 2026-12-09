@@ -1,0 +1,5 @@
+{
+  "logout": "退出登录",
+  "loggingOut": "正在退出…",
+  "logoutError": "退出登录失败，请重试。"
+}
