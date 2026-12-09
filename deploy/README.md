@@ -67,7 +67,7 @@ $ErrorActionPreference = 'Stop'
 .\nexusdesk.ps1 deploy
 ```
 
-默认内置 PostgreSQL。打开 <http://localhost:8081>，用 `admin` 和 `deploy/production/.env` 中的 `AGENT_INITIAL_ADMIN_PASSWORD` 登录，首次登录按提示改密。对外访问请由 HTTPS 反向代理接入。
+默认内置 PostgreSQL。打开 <http://localhost:8081>，用 `admin` 和 `deploy/production/.env` 中的 `AGENT_INITIAL_ADMIN_PASSWORD` 登录，首次登录按提示改密。对外访问请由 HTTPS 反向代理接入，具体做法见[生产环境 HTTPS 接入](#production-https-entry)。
 
 使用外部 PostgreSQL 时，在 `init` 之后、`deploy` 之前编辑同一个 `.env`，将 `NEXUSDESK_DATABASE_MODE` 改为 `external`，并将 `AGENT_DATABASE_URL` 改为实际连接串。
 
@@ -77,6 +77,139 @@ docker compose --env-file deploy/release.env --env-file deploy/production/.env -
 ```
 
 升级前备份 PostgreSQL 和凭据卷，保留原配置与主密钥。数据库迁移失败时，恢复需使用升级前备份。
+
+<a id="production-https-entry"></a>
+
+## 生产环境 HTTPS 接入
+
+生产镜像中的 `web` 容器只监听 `8080` 明文，**自身不含任何 TLS 配置**，这是有意设计：证书、HSTS 与安全响应头都由宿主机上的边缘代理负责（见 `deploy/production/nginx.conf` 注释）。容器依赖 `X-Forwarded-Proto` 判断真实协议，边缘代理必须显式传入 `https`，否则后端生成的跳转链接与 OAuth 回调地址会回落到 `http`。
+
+### 保持容器只监听回环
+
+`.env` 默认 `NEXUSDESK_BIND=127.0.0.1`，`web` 只映射到 `127.0.0.1:${NEXUSDESK_PORT}`。**不要为对外访问把它改成 `0.0.0.0`**：那会让管理后台以明文直接暴露公网，并绕过边缘代理的 TLS 与安全响应头。
+
+### 放通安全组
+
+边缘代理需要监听 `80`（ACME 校验与跳转）和 `443`。云厂商默认安全组通常只放通 `22`，需在控制台为实例放通：
+
+| 协议 | 端口 | 来源 |
+| --- | --- | --- |
+| TCP | 80 | 0.0.0.0/0 |
+| TCP | 443 | 0.0.0.0/0 |
+
+宿主机防火墙同样要放通（`ufw` 默认关闭；启用时执行 `sudo ufw allow 'Nginx Full'`）。只放通 80 而未放通 443 时，浏览器会被 301 重定向到打不开的 HTTPS 地址。
+
+### 配置边缘代理
+
+以下宿主机 nginx 配置与 `deploy/production/nginx.conf` 的约定一致：透传 `X-Forwarded-Proto`、不对流式响应做缓冲、保留 ACME 挑战路径。示例假设 `web` 映射在 `127.0.0.1:18081`（即 `NEXUSDESK_PORT=18081`），请换成实际值。
+
+```nginx
+map $http_upgrade $connection_upgrade {
+    default upgrade;
+    ''      close;
+}
+
+server {
+    listen 80;
+    server_name nexusdesk.example.com;
+
+    location /.well-known/acme-challenge/ {
+        root /var/www/html;
+        default_type text/plain;
+    }
+
+    location / {
+        return 301 https://$host$request_uri;
+    }
+}
+
+server {
+    listen 443 ssl http2;
+    server_name nexusdesk.example.com;
+
+    ssl_certificate     /etc/nginx/ssl/nexusdesk.crt;
+    ssl_certificate_key /etc/nginx/ssl/nexusdesk.key;
+    ssl_protocols TLSv1.2 TLSv1.3;
+    ssl_prefer_server_ciphers off;
+    ssl_session_cache shared:SSL:10m;
+    ssl_session_timeout 1d;
+    ssl_session_tickets off;
+
+    # 换成可信证书后再启用 HSTS：证书不匹配时提前开启会把浏览器锁死在 HTTPS。
+    # add_header Strict-Transport-Security "max-age=31536000" always;
+    add_header X-Content-Type-Options nosniff always;
+    add_header X-Frame-Options SAMEORIGIN always;
+    add_header Referrer-Policy strict-origin-when-cross-origin always;
+
+    server_tokens off;
+    client_max_body_size 100m;
+    client_body_timeout 60s;
+    keepalive_timeout 75s;
+
+    # 与 web 容器保持一致：/api 的 SSE 响应不能被本层缓冲，否则聊天流式输出会卡住。
+    proxy_http_version 1.1;
+    proxy_set_header Host              $host;
+    proxy_set_header X-Real-IP         $remote_addr;
+    proxy_set_header X-Forwarded-For   $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Host  $host;
+    proxy_set_header X-Forwarded-Proto https;
+    proxy_set_header Upgrade           $http_upgrade;
+    proxy_set_header Connection        $connection_upgrade;
+
+    proxy_buffering off;
+    proxy_cache off;
+    proxy_connect_timeout 10s;
+    proxy_read_timeout 650s;
+    proxy_send_timeout 650s;
+
+    location / {
+        proxy_pass http://127.0.0.1:18081;
+    }
+}
+```
+
+写入 `/etc/nginx/sites-available/nexusdesk` 并启用后校验生效：
+
+```sh
+sudo ln -sf /etc/nginx/sites-available/nexusdesk /etc/nginx/sites-enabled/nexusdesk
+sudo nginx -t && sudo systemctl reload nginx
+```
+
+### 证书
+
+**已有域名**：用 Let's Encrypt 签发，续期由 certbot 定时任务自动处理（上面的 ACME 路径即为它预留）：
+
+```sh
+sudo apt-get install -y certbot python3-certbot-nginx
+sudo certbot --nginx -d nexusdesk.example.com --redirect --agree-tos -m ops@example.com
+```
+
+**只有 IP、尚无 DNS 记录**：Let's Encrypt 不为裸 IP 签发证书，只能先用自签证书过渡，此时浏览器会提示不受信任，需手动信任或导入自签 CA。**不要长期用于正式生产。**
+
+```sh
+sudo mkdir -p /etc/nginx/ssl
+sudo openssl req -x509 -nodes -newkey rsa:2048 -sha256 -days 825 \
+  -keyout /etc/nginx/ssl/nexusdesk.key \
+  -out    /etc/nginx/ssl/nexusdesk.crt \
+  -subj   "/CN=nexusdesk.example.com" \
+  -addext "subjectAltName=DNS:nexusdesk.example.com"
+```
+
+### 验证
+
+```sh
+curl -sI http://nexusdesk.example.com | head -3                      # 期望 301 跳到 https
+curl -s  https://nexusdesk.example.com/healthz                       # 期望 200 且返回 ok
+curl -sI https://nexusdesk.example.com/ | head -3                    # 期望 200
+echo | openssl s_client -connect nexusdesk.example.com:443 2>/dev/null \
+  | grep -E 'Protocol|Cipher'                                        # 期望 TLSv1.2 或 TLSv1.3
+```
+
+反向代理与应用日志不应记录 `Authorization`、token 响应或 OAuth 回调查询参数。
+
+### 与体验镜像的差异
+
+`nexusdesk-quickstart` 与 `nexusdesk demo` 会在容器启动时生成自签证书并直接监听 TLS（见 `deploy/quickstart/nginx.conf.template`），因此可直接打开 `https://localhost:8080`。**生产 `web` 镜像不含 TLS**，两者的访问方式不可互相照搬。
 
 ## 快速体验：无需模型密钥
 
