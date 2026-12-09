@@ -12,6 +12,7 @@ from uuid import UUID, uuid4
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
+from agent_platform.core_platform.authorization.ledger import complete_decision_payload
 from agent_platform.core_platform.platform_services.identity.access import Principal
 from agent_platform.core_platform.platform_services.persistence.store import (
     DomainError,
@@ -243,7 +244,7 @@ class AclReads:
                        VALUES (:tenant,:correlation,CAST(:decision AS jsonb))""",
                     tenant=scope.tenant_id,
                     correlation=correlation,
-                    decision=json.dumps(payload),
+                    decision=json.dumps(complete_decision_payload(payload)),
                 )
         except SQLAlchemyError:
             reason = "LEDGER_WRITE_FAILED" if writing_decision else "ACL_DECISION_UNAVAILABLE"

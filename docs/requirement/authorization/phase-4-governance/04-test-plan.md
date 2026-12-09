@@ -1,7 +1,7 @@
 # Phase 4 — Governance: Test plan
 
-> Status: Draft for requirements review. Implementation and verification have not started.
-> Revised: 2026-12-05. Independent review remediation draft; owner approval remains open.
+> Status: **Fully accepted by owner JackChow on 2026-12-08 (Asia/Shanghai)** — see [07 §7](07-acceptance-report.md#owner-acceptance-verdict--phase-4-fully-accepted-2026-12-08). Production activation remains a separate approval.
+> Revised: 2026-12-05; owner T0 approval and stage acceptance both recorded 2026-12-08.
 > Created: 2026-12-05 (Asia/Shanghai)
 > Basis: [Requirements](02-requirements.md) and [technical design](03-technical-design.md).
 
@@ -29,3 +29,7 @@ Execute relevant Phase 0/1 regressions and record actual node IDs and results in
 Use the [shared decision contract](../shared-decision-contract.md) as draft evidence guidance under the architecture baseline.
 
 **Governance delegation fixture:** Give a sub-administrator authority for workspace A only. Assert governance actions within A succeed, the same calls for workspace B deny before mutation, and emergency self-approval denies even inside A.
+
+The implemented acceptance fixture uses the reviewed v1 Ticket Lookup grant evaluator for P4-IT-03 with committed operational sources. It uses the [emergency runbook](emergency-runbook.md) with injected verifier and resource checks for P4-IT-04. A browser exercise uses a controlled API to verify the console flow. The real FastAPI and PostgreSQL exercise covers the backend authorization boundary.
+
+The review follow-up adds a 60-attempt boundary burst against PostgreSQL, pure exact-window tests, fail-closed Enforce startup, registered HTTP emergency lifecycle, concurrent single-use coverage, and migration with populated previous-candidate quota and emergency history. The five lane test files under `backend/tests/test_authorization_phase4_*.py` preserve the original scenario function names.

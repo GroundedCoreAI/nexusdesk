@@ -17,6 +17,7 @@ from uuid import UUID, uuid4
 
 from sqlalchemy.exc import SQLAlchemyError
 
+from agent_platform.core_platform.authorization.governance_alerts import GovernanceAlerts
 from agent_platform.core_platform.platform_services.persistence.store import (
     execute,
     many,
@@ -171,6 +172,18 @@ class MonitoringService:
         if outcomes:
             await self._persist(outcomes)
             await self._transitions(outcomes, tenant)
+        scope = getattr(self.settings, "authorization_governance_scope", None)
+        if (
+            scope is not None
+            and scope.tenant_id == tenant
+            and getattr(self.settings, "authorization_simulation_mode", "off") == "enforce"
+        ):
+            try:
+                await GovernanceAlerts(self.engine).collect(
+                    scope, self.settings.knowledge_directory_scope
+                )
+            except SQLAlchemyError:
+                logger.error("Authorization governance alert collection failed")
         await self._close_scan(scan_id, outcomes, started)
         return {
             "scan_id": scan_id,

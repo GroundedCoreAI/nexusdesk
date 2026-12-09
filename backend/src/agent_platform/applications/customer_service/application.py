@@ -22,6 +22,7 @@ from agent_platform.core_platform.platform_services.monitoring.routes import (
 )
 
 from .execution_credential_routes import router as execution_credential_router
+from .governance_routes import router as governance_router
 from .grant_routes import router as grant_router
 from .metric_routes import router as metric_router
 from .platform_routes import ingress
@@ -41,6 +42,7 @@ def register_customer_service_routes(
     app.include_router(router, prefix=api_prefix)
     app.include_router(platform_router, prefix=api_prefix)
     app.include_router(grant_router, prefix=api_prefix)
+    app.include_router(governance_router, prefix=api_prefix)
     app.include_router(metric_router, prefix=api_prefix)
     app.include_router(knowledge_router, prefix=api_prefix)
     app.include_router(skill_library_router, prefix=api_prefix)
