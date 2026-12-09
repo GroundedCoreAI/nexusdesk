@@ -72,8 +72,8 @@ needs an explicit decision, not an incidental refactor.
 
 ## Follow-ups
 
-- `/me`, `/policy`, and `/actions` still sit in `customer_routes.py`; they are
-  platform concerns and should move with the next capability split.
+- `/policy` and `/actions` still sit in `customer_routes.py`; they are platform
+  concerns and should move with the next capability split.
 - Open platform public routes (`/openapi/v1/*`) are still registered by the
   business registrant; only the platform-wide part should move.
 - Runtime, memory, and approval routers remain business-owned until their

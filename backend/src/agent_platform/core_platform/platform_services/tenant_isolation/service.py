@@ -55,11 +55,17 @@ def persisted_scope(tenant_id: str, scope: BusinessScope | None = None) -> Busin
 
 
 def scope_predicate(scope: BusinessScope, alias: str = "") -> tuple[str, dict[str, str]]:
-    """Return SQL for a scope, omitting workspace when it was not selected."""
+    """Return SQL for a scope, omitting workspace when it was not selected.
 
+    A predicate without a business would silently filter on the compatibility
+    business, which is exactly the leak this module no longer allows.
+    """
+
+    if not scope.business_id:
+        raise ScopeError("business_scope_required", 403)
     prefix = f"{alias}." if alias else ""
     clause = f"{prefix}business_id=:scope_business"
-    params = {"scope_business": scope.business_id or DEFAULT_BUSINESS_ID}
+    params = {"scope_business": scope.business_id}
     if scope.workspace_id is not None:
         clause += f" AND {prefix}workspace_id=:scope_workspace"
         params["scope_workspace"] = scope.workspace_id
