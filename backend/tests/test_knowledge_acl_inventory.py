@@ -5,7 +5,7 @@ from pathlib import Path
 from fastapi import APIRouter
 from fastapi.routing import APIRoute
 
-from agent_platform.applications.customer_service import platform_routes
+from agent_platform.applications.platform.routes import knowledge as platform_routes
 from agent_platform.business_capabilities.knowledge import routes as workspace
 from agent_platform.business_capabilities.open_platform import routes as open_platform
 
