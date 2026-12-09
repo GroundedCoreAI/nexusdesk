@@ -157,6 +157,11 @@ class ConversationInput(Input):
     external_id: str = Field(min_length=1, max_length=128)
     agent_id: UUID | None = None
     source: Literal["business", "playground"] = "business"
+    # Where the conversation was opened. Omitted means "derive it": source
+    # playground/debug → console, a service application → application, otherwise
+    # api. Workspace clients state `workspace` explicitly because nothing else
+    # in the payload distinguishes them from an API caller.
+    channel: Literal["console", "workspace", "application", "api"] | None = None
 
 
 class MessageInput(Input):
@@ -1287,7 +1292,7 @@ async def agent_conversations(
     source: Literal["all", "business", "playground"] = "all",
     q: str = Query(default="", max_length=128),
     page: int = Query(default=1, ge=1),
-    page_size: int = Query(default=12, ge=1, le=100),
+    page_size: int = Query(default=20, ge=1, le=100),
     status: Literal["all", "failed"] = "all",
 ):
     return await business(request).conversations.agent_records(
@@ -1555,6 +1560,7 @@ async def create_conversation(body: ConversationInput, request: Request, user: O
         body.external_id,
         body.agent_id,
         source=body.source,
+        channel=body.channel,
         scope=request.state.business_scope,
         authorization_owner_id=identity.principal_id if identity else None,
     )
@@ -1572,6 +1578,26 @@ async def conversation(
         scope=request.state.business_scope,
         run_identity=runtime_identity(request, user),
     )
+
+
+@router.get("/conversations/{cid}/runs")
+async def conversation_runs(
+    cid: UUID,
+    request: Request,
+    user: Reader,
+    limit: Annotated[int, Query(ge=1, le=100)] = 20,
+):
+    """Runs only — expanded rows do not need the whole conversation payload."""
+    await verify_conversation_access(request, user, cid)
+    return {
+        "items": await business(request).conversations.runs(
+            user.tenant,
+            cid,
+            scope=request.state.business_scope,
+            run_identity=runtime_identity(request, user),
+            limit=limit,
+        )
+    }
 
 
 @router.get("/conversations/{cid}/history")

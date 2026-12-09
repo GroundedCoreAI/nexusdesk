@@ -31,6 +31,38 @@ from agent_platform.extension_contracts import BusinessScope
 
 logger = logging.getLogger(__name__)
 
+# Where a conversation was opened. `source` records why it exists (business /
+# playground / debug / open_platform), which is not the same question: a
+# workspace employee chat and a real customer chat through a service application
+# are both `business`, yet operators must be able to tell them apart.
+CONVERSATION_CHANNELS = ("console", "workspace", "application", "api")
+
+
+def derive_channel(source, application_id, external_id="") -> str:
+    """The channel a conversation belongs to when the caller did not state one.
+
+    KEEP IN SYNC with migration 0097: legacy rows (and the runtime's unbound
+    insert path) carry no channel, so reads derive the same value the backfill
+    wrote instead of rendering a blank cell.
+    """
+    if source in {"playground", "debug"}:
+        return "console"
+    if application_id is not None:
+        return "application"
+    if source == "business" and str(external_id).startswith("workspace-"):
+        # Legacy heuristic only: workspace clients now send `channel` explicitly,
+        # but rows created before that existed are still recognisable by their id.
+        return "workspace"
+    return "api"
+
+
+def resolve_channel(channel, source, application_id, external_id="") -> str:
+    value = channel or derive_channel(source, application_id, external_id)
+    if value not in CONVERSATION_CHANNELS:
+        raise DomainError("invalid_conversation_channel", 422)
+    return value
+
+
 
 async def add_message(c, cid, role, content, run_id=None):
     result = await execute(
@@ -233,7 +265,7 @@ class ConversationService:
         source="all",
         q="",
         page=1,
-        page_size=12,
+        page_size=20,
         status="all",
         scope: BusinessScope | None = None,
         *,
@@ -246,7 +278,10 @@ class ConversationService:
             + scope_sql
             + """ AND agent_id=:aid
                    AND (:source='all' OR source=:source)
-                   AND (:q='' OR external_id ILIKE :pattern)"""
+                   AND (:q='' OR external_id ILIKE :pattern
+                        OR EXISTS (SELECT 1 FROM conversation_messages cm
+                                   WHERE cm.conversation_id=runtime_conversations.id
+                                     AND cm.content ILIKE :pattern))"""
         )
         params = {
             "t": tenant,
@@ -293,6 +328,11 @@ class ConversationService:
                 c,
                 """SELECT id,external_id,mode,agent_id,agent_version,application_id,
                 application_version,source,created_at,updated_at,
+                COALESCE(channel, CASE
+                    WHEN source IN ('playground','debug') THEN 'console'
+                    WHEN application_id IS NOT NULL THEN 'application'
+                    WHEN source='business' AND left(external_id,10)='workspace-' THEN 'workspace'
+                    ELSE 'api' END) AS channel,
                 (SELECT content FROM conversation_messages WHERE conversation_id=runtime_conversations.id
                  ORDER BY seq DESC LIMIT 1) AS last_message,
                 (SELECT count(*) FROM runtime_runs r
@@ -362,6 +402,7 @@ class ConversationService:
         application_version=None,
         agent_version=None,
         authorization_owner_id: str | None = None,
+        channel: str | None = None,
     ):
         query_scope = resolve_scope(tenant, scope)
         resolved = persisted_scope(tenant, scope)
@@ -429,11 +470,13 @@ class ConversationService:
                 c,
                 """INSERT INTO runtime_conversations(
                     id,tenant_id,business_id,workspace_id,external_id,agent_id,agent_version,
-                    application_id,application_version,source,customer_id,authorization_owner_id
+                    application_id,application_version,source,customer_id,authorization_owner_id,
+                    channel
                 )
                 VALUES(
                     :id,:t,:business,:workspace,:external,:aid,:agent_version,
-                    :application_id,:application_version,:source,:customer,:authorization_owner_id
+                    :application_id,:application_version,:source,:customer,:authorization_owner_id,
+                    :channel
                 )
                 ON CONFLICT(tenant_id,business_id,workspace_id,external_id)
                 DO NOTHING RETURNING *""",
@@ -449,6 +492,7 @@ class ConversationService:
                 source=source,
                 customer=customer_id,
                 authorization_owner_id=authorization_owner_id,
+                channel=resolve_channel(channel, source, application_id, external_id),
             )
             if not row:
                 raise DomainError("conversation_exists", 409)
@@ -482,6 +526,9 @@ class ConversationService:
             if row["authorization_owner_id"] is not None:
                 check_row_owner(run_identity, row)
             row.pop("authorization_owner_id")
+            row["channel"] = row.get("channel") or derive_channel(
+                row["source"], row.get("application_id"), row["external_id"]
+            )
             row["messages"] = await many(
                 c,
                 (
@@ -494,18 +541,7 @@ class ConversationService:
                 id=cid,
                 after=after,
             )
-            row["runs"] = await many(
-                c,
-                """SELECT id,status,output,error_code,created_at,cancel_requested,
-                extract(epoch FROM finished_at - started_at)::float8 AS duration FROM runtime_runs
-                WHERE conversation_id=:id AND tenant_id=:t AND """
-                + scope_sql
-                + """
-                ORDER BY created_at DESC LIMIT 20""",
-                id=cid,
-                t=tenant,
-                **scope_params,
-            )
+            row["runs"] = await self._runs(c, cid, tenant, scope_sql, scope_params)
             row["actions"] = await many(
                 c,
                 """SELECT * FROM pending_actions WHERE conversation_id=:id
@@ -518,6 +554,51 @@ class ConversationService:
                 **scope_params,
             )
             return row
+
+    async def _runs(self, c, cid, tenant, scope_sql, scope_params, limit=20):
+        """Runs of one conversation — shared by `detail` and the light `runs` view."""
+        return await many(
+            c,
+            """SELECT id,status,output,error_code,created_at,cancel_requested,
+            extract(epoch FROM finished_at - started_at)::float8 AS duration FROM runtime_runs
+            WHERE conversation_id=:id AND tenant_id=:t AND """
+            + scope_sql
+            + """
+            ORDER BY created_at DESC LIMIT :lim""",
+            id=cid,
+            t=tenant,
+            lim=limit,
+            **scope_params,
+        )
+
+    async def runs(
+        self,
+        tenant,
+        cid,
+        scope: BusinessScope | None = None,
+        *,
+        run_identity: RunIdentity | None = None,
+        limit=20,
+    ):
+        """Lightweight runs feed: no messages, no actions, no conversation row."""
+        resolved = resolve_scope(tenant, scope)
+        scope_sql, scope_params = scope_predicate(resolved)
+        async with self.engine.connect() as c:
+            conversation = required(
+                await one(
+                    c,
+                    """SELECT authorization_owner_id,tenant_id,business_id,workspace_id
+                    FROM runtime_conversations
+                    WHERE id=:id AND tenant_id=:t AND """
+                    + scope_sql,
+                    id=cid,
+                    t=tenant,
+                    **scope_params,
+                )
+            )
+            if conversation["authorization_owner_id"] is not None:
+                check_row_owner(run_identity, conversation)
+            return await self._runs(c, cid, tenant, scope_sql, scope_params, limit)
 
     async def human_reply(
         self,
