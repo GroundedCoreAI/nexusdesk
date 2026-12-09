@@ -30,6 +30,7 @@ from agent_platform.business_capabilities.agent_config.service import (
     AgentConfig,
     AgentDraft,
     AgentProfilePatch,
+    AgentProfileSuggest,
 )
 from agent_platform.business_capabilities.channel.service import IncomingMessage
 from agent_platform.business_capabilities.customer_service.service import UNSET
@@ -1193,6 +1194,24 @@ async def agent_activity(
 @router.get("/agents/profile/options")
 async def new_agent_profile_options(request: Request, user: Admin) -> dict[str, object]:
     return await business(request).agents.profile_options(user.tenant)
+
+
+@router.post("/agents/suggest-profile")
+async def suggest_agent_profile(
+    body: AgentProfileSuggest, request: Request, user: Admin
+) -> dict[str, str]:
+    """Draft the long-form profile fields from the core ones the wizard collected.
+
+    Nothing is persisted: the wizard pre-fills its form from the answer and the
+    operator may still edit every field before creating the employee.
+    """
+    return await business(request).agents.suggest_profile(
+        user.tenant,
+        runtime(request).gateway,
+        body.name,
+        body.job_title,
+        body.job_description,
+    )
 
 
 @router.patch("/agents/{aid}/profile")

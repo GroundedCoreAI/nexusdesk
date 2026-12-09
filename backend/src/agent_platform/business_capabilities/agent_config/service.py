@@ -28,6 +28,10 @@ from agent_platform.core_platform.agent_execution.registry import (
     ProtocolDescriptor,
     ProtocolRegistry,
 )
+from agent_platform.core_platform.platform_services.model_gateway.contracts import (
+    ChatRequest,
+    Message,
+)
 from agent_platform.core_platform.platform_services.persistence.store import (
     DomainError,
     audit,
@@ -254,6 +258,60 @@ class AgentProfilePatch(BaseModel):
     work_status: Literal["working", "idle", "error"] | None = None
 
 
+class AgentProfileSuggest(BaseModel):
+    """The short core fields the create wizard collects before asking for a draft."""
+
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    name: str = Field(min_length=1, max_length=100)
+    job_title: str = Field(default="", max_length=128)
+    job_description: str = Field(default="", max_length=4000)
+
+
+# The model must answer with a bare JSON object: the wizard pre-fills form fields from
+# it, so prose or a fenced code block would have to be stripped by guesswork.
+_SUGGEST_SYSTEM = (
+    "你是企业 AI 员工配置助手。用户给出 AI 员工的名称、岗位名称和一句话岗位描述，"
+    "你据此补全三项配置。严格只输出一个 JSON 对象，不要输出任何解释或代码块围栏。\n"
+    "字段：\n"
+    "- system_prompt：给该 AI 员工的行为指令，说明它扮演的角色、思考与回答方式，"
+    "200 字以内，用第二人称。\n"
+    "- job_description：完整的岗位职责说明，200 字以内。\n"
+    "- work_scope：该员工负责处理的工作范围与边界，200 字以内。\n"
+    "三项都必须用简体中文填写，不得为空。"
+)
+
+
+def _parse_suggestion(content: str) -> dict[str, str]:
+    """Read the model's JSON answer, tolerating a fenced code block around it.
+
+    Models routinely wrap JSON in ``` fences even when told not to. A malformed answer
+    is a model failure rather than a client error, so it surfaces as
+    ``model_suggestion_invalid`` and the wizard keeps the form editable.
+    """
+    text = content.strip()
+    if text.startswith("```"):
+        text = text.split("\n", 1)[-1] if "\n" in text else text
+        text = text.rsplit("```", 1)[0]
+    text = text.strip()
+    start, end = text.find("{"), text.rfind("}")
+    if start != -1 and end > start:
+        text = text[start : end + 1]
+    try:
+        parsed = json.loads(text)
+    except (TypeError, ValueError):
+        raise DomainError("model_suggestion_invalid", 502) from None
+    if not isinstance(parsed, dict):
+        raise DomainError("model_suggestion_invalid", 502)
+    fields = {}
+    for key in ("system_prompt", "job_description", "work_scope"):
+        value = parsed.get(key)
+        if not isinstance(value, str) or not value.strip():
+            raise DomainError("model_suggestion_invalid", 502)
+        fields[key] = value.strip()
+    return fields
+
+
 class AgentService:
     def __init__(
         self,
@@ -460,6 +518,93 @@ class AgentService:
             )
         return {"departments": departments, "owners": owners}
 
+    async def suggest_profile(
+        self, tenant: str, gateway, name: str, job_title: str, job_description: str
+    ) -> dict[str, str]:
+        """Draft the long-form profile fields from the short ones the operator typed.
+
+        The create wizard only asks for a name and a one-line job description; the
+        behaviour prompt, the full job description and the work scope are generated
+        here so the operator does not have to write them. Everything returned is a
+        draft the wizard pre-fills and the operator may still edit — nothing is
+        persisted by this call.
+
+        The model is the tenant's first published ``chat`` profile whose published
+        snapshot is backed by a real provider. Demo-protocol connections are skipped:
+        they answer every prompt with a fixed placeholder, which can never satisfy the
+        JSON contract below, so picking one would turn a working tenant into a
+        permanent ``model_suggestion_invalid``.
+
+        The protocol is read from ``gateway_profile_versions.snapshot`` rather than the
+        live profile/model/connection rows: the gateway resolves a published version
+        through that frozen snapshot, so a connection that was repointed after
+        publishing must be judged by what the call will actually use. When no usable
+        profile exists, ``model_profile_unavailable`` is raised so the wizard can tell
+        the operator to configure the model gateway and fall back to manual entry.
+        """
+        async with self.engine.connect() as c:
+            row = await one(
+                c,
+                """SELECT p.id, p.published_version FROM gateway_profiles p
+                   JOIN gateway_profile_versions v
+                     ON v.profile_id = p.id AND v.version = p.published_version
+                   WHERE p.tenant_id=:t AND p.enabled AND p.published_version IS NOT NULL
+                     AND p.spec->>'operation'='chat'
+                     AND NOT EXISTS (
+                       SELECT 1 FROM jsonb_array_elements(v.snapshot->'routes') route
+                       WHERE route->'connection'->>'protocol' = 'demo'
+                     )
+                   ORDER BY p.created_at LIMIT 1""",
+                t=tenant,
+            )
+        if not row:
+            raise DomainError("model_profile_unavailable", 409)
+        result = await gateway.invoke(
+            tenant,
+            row["id"],
+            row["published_version"],
+            ChatRequest(
+                messages=[
+                    Message(role="system", content=_SUGGEST_SYSTEM),
+                    Message(
+                        role="user",
+                        content=json.dumps(
+                            {
+                                "name": name,
+                                "job_title": job_title,
+                                "job_description": job_description,
+                            },
+                            ensure_ascii=False,
+                        ),
+                    ),
+                ]
+            ),
+        )
+        return _parse_suggestion(result["payload"]["content"])
+
+    async def _next_employee_no(self, c, tenant: str) -> str:
+        """Allocate the next free ``EMP-####`` employee number for this tenant.
+
+        Creating an AI employee must not require the operator to invent an employee
+        number, so a missing one is allocated here. The advisory lock serialises
+        concurrent creates inside the tenant; the unique index on
+        ``agent_profiles.employee_no`` is still the final guard, and a caller that
+        loses that race gets ``agent_employee_no_conflict`` and can retry.
+
+        Numbers are derived from the existing rows rather than a sequence, so they
+        stay contiguous with whatever the tenant already has (including numbers that
+        were assigned by hand and do not match the ``EMP-`` shape).
+        """
+        await execute(c, "SELECT pg_advisory_xact_lock(71432020)")
+        row = await one(
+            c,
+            """SELECT COALESCE(MAX(substring(employee_no from '[0-9]+$')::int), 0) AS seq
+               FROM agent_profiles
+               WHERE tenant_id=:t AND employee_no ~ '^[A-Za-z-]*[0-9]+$'""",
+            t=tenant,
+        )
+        return f"EMP-{int(row['seq']) + 1:04d}"
+
     async def update_profile(
         self, tenant: str, actor: str, aid: UUID, patch: AgentProfilePatch
     ) -> dict[str, object]:
@@ -489,10 +634,12 @@ class AgentService:
                     values.update(
                         {key: current[key] for key in values.keys() - patch.model_fields_set}
                     )
-                # 统一以 AI 员工维度组织 agent：首次建档必须带工号。
+                # 统一以 AI 员工维度组织 agent：首次建档必须有工号。
+                # 工号缺失时由后端自动分配（见 _next_employee_no），不再强制用户填写——
+                # 创建向导只收核心信息，工号属于可后续在详情页调整的档案字段。
                 # 已有档案的部分更新不强制，避免打断只改 work_scope 之类的调用。
                 if not current and not values["employee_no"]:
-                    raise DomainError("agent_employee_no_required", 422)
+                    values["employee_no"] = await self._next_employee_no(c, tenant)
                 namespace, department = values["department_namespace"], values["department_id"]
                 if (namespace is None) != (department is None):
                     raise DomainError("agent_profile_department_invalid", 422)
