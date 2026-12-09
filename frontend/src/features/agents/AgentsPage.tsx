@@ -4,7 +4,7 @@ import {consoleTheme} from '../../styles/theme';
 import { t, number, dateTime, errorText } from '../../i18n/index';
 import { useEffect, useRef, useState } from 'react';
 import { Avatar, Button, Card, Checkbox, ConfigProvider, Descriptions, Drawer, Steps, Dropdown, Empty, Input, InputNumber, Modal, Pagination, Radio, Segmented, Select, Space, Spin, Switch, Tag, Tooltip } from 'antd';
-import { AppstoreOutlined, ArrowLeftOutlined, BookOutlined, ClockCircleOutlined, CustomerServiceOutlined, FileTextOutlined, UnorderedListOutlined, EditOutlined, ExperimentOutlined, FullscreenExitOutlined, FullscreenOutlined, HistoryOutlined, MoreOutlined, PlusOutlined, ReloadOutlined, RobotOutlined, SaveOutlined, SendOutlined } from '@ant-design/icons';
+import { AppstoreOutlined, ArrowLeftOutlined, ClockCircleOutlined, UnorderedListOutlined, EditOutlined, ExperimentOutlined, FullscreenExitOutlined, FullscreenOutlined, HistoryOutlined, MoreOutlined, PlusOutlined, ReloadOutlined, RobotOutlined, SaveOutlined, SendOutlined } from '@ant-design/icons';
 import { api, patch, post, put, currentReactBinding, engineUsesPlatformModel, normalizeExecutionForEngine, readExecution, type Agent, type AgentConfig, type AgentProfile, type EvaluationReportPage, type ExecutionConfigFlags, type KnowledgeBase, type MemoryConfigCaps, type ReactExecutionConfig, type Tool } from '../../shared/api/client';
 import { Alert, Field, time, toast, useAccess, useAction, useResource } from '../../shared/components/ui';
 import { useCatalogOptions } from '../models/useCatalogOptions';
@@ -14,7 +14,7 @@ import { AgentModelPicker } from './AgentModelPicker';
 import { ExecutionConfigSection, executionIssues } from './ExecutionConfigSection';
 import { AgentChat, AgentRecords } from './Conversations';
 import { AgentEvaluationPanel } from '../evaluation/AgentEvaluationPanel';
-import { INDUSTRIES, PURPOSES, industryLabel, purposeLabel, readFilters, filterSuffix, type Filters } from './AgentFilters';
+import { readFilters, filterSuffix, type Filters } from './AgentFilters';
 import './agents.css';
 import './workspace.css';
 export interface PageResult<T> {
@@ -118,19 +118,9 @@ export function AgentsPage({ onWorkspaceChange, onGuardChange, onConfigureModels
     if (filters.department) extra.set('department_id', filters.department);
     if (filters.team) extra.set('team_id', filters.team);
     const facets = useResource<{ departments: { id: string; name: string; namespace: string }[]; teams: { id: string; name: string }[] }>(editor ? null : '/agents/catalog/filters');
-    filters.industries.forEach(v => extra.append('industry', v));
-    filters.tags.forEach(v => extra.append('tag', v));
-    const rows = useResource<PageResult<Agent>>(`/agents/catalog?q=${encodeURIComponent(search)}&status=${status}&include_archived=${archived}&page=${page}&page_size=${pageSize}&examples_only=${filters.scope === 'examples'}&mine_only=${filters.scope === 'mine'}&${extra}`);
-    // Overview stats and per-category counts always read the unfiltered catalog
-    // (page_size=1, only `total` is consumed) so the cards don't move with the
-    // current search/filter state. They refresh together with the list.
-    const allStats = useResource<PageResult<Agent>>('/agents/catalog?page=1&page_size=1');
-    const consultingCount = useResource<PageResult<Agent>>('/agents/catalog?tag=consulting&page=1&page_size=1');
-    const afterSalesCount = useResource<PageResult<Agent>>('/agents/catalog?tag=after_sales&page=1&page_size=1');
-    const operationsCount = useResource<PageResult<Agent>>('/agents/catalog?tag=operations&page=1&page_size=1');
-    const knowledgeCount = useResource<PageResult<Agent>>('/agents/catalog?tag=knowledge&page=1&page_size=1');
-    const categoryCounts: Record<string, typeof consultingCount> = { consulting: consultingCount, after_sales: afterSalesCount, operations: operationsCount, knowledge: knowledgeCount };
-    function refreshStats() { allStats.refresh(); PURPOSES.forEach(v => categoryCounts[v]?.refresh()); }
+    // 行业 / 用途 / 案例三个筛选维度已下线：不再向后端传 industry、tag、examples_only，
+    // 走路由默认值（不筛）。列表与详情都不再读写这三个字段。
+    const rows = useResource<PageResult<Agent>>(`/agents/catalog?q=${encodeURIComponent(search)}&status=${status}&include_archived=${archived}&page=${page}&page_size=${pageSize}&mine_only=${filters.scope === 'mine'}&${extra}`);
     const catalogItems = rows.data?.items ?? [];
     const displayedAgents = catalogSort === 'default' ? catalogItems : [...catalogItems].sort((a, b) =>
         catalogSort === 'name' ? a.name.localeCompare(b.name) : (b.updated_at ?? '').localeCompare(a.updated_at ?? ''));
@@ -154,10 +144,9 @@ export function AgentsPage({ onWorkspaceChange, onGuardChange, onConfigureModels
     const [name, setName] = useState('');
     const [description, setDescription] = useState('');
     const [config, setConfig] = useState<AgentConfig>(initialConfig);
-    const [industry, setIndustry] = useState('');
-    const [tags, setTags] = useState<string[]>([]);
-    const [isExample, setIsExample] = useState(false);
-    const value = JSON.stringify({ name, description, config, industry, tags, is_example: isExample });
+    // 名称在 topbar 内联编辑：点铅笔切到输入框，回车或失焦提交。
+    const [nameEditing, setNameEditing] = useState(false);
+    const value = JSON.stringify({ name, description, config });
     const [saved, setSaved] = useState(value);
     const dirty = editor && value !== saved;
     const [savedAt, setSavedAt] = useState('');
@@ -222,7 +211,7 @@ export function AgentsPage({ onWorkspaceChange, onGuardChange, onConfigureModels
         e.preventDefault();
         e.returnValue = '';
     } }; window.addEventListener('beforeunload', listener); return () => window.removeEventListener('beforeunload', listener); }, [dirty, action.busy]);
-    function apply(agent: Agent) { const draft = withRememberedBinding(agent.id, withMemoryDefaults(agent.draft)); setSelected(previous => previous?.id === agent.id ? { ...previous, ...agent } : agent); setName(agent.name); setDescription(agent.description); setDutiesDraft(null); setConfig(draft); setIndustry(agent.industry || ''); setTags(agent.tags || []); setIsExample(!!agent.is_example); setPreset(null); setMemoryDraft(null); setSaved(JSON.stringify({ name: agent.name, description: agent.description, config: draft, industry: agent.industry || '', tags: agent.tags || [], is_example: !!agent.is_example })); setSavedAt(agent.updated_at || ''); }
+    function apply(agent: Agent) { const draft = withRememberedBinding(agent.id, withMemoryDefaults(agent.draft)); setSelected(previous => previous?.id === agent.id ? { ...previous, ...agent } : agent); setName(agent.name); setDescription(agent.description); setDutiesDraft(null); setConfig(draft); setNameEditing(false); setPreset(null); setMemoryDraft(null); setSaved(JSON.stringify({ name: agent.name, description: agent.description, config: draft })); setSavedAt(agent.updated_at || ''); }
     function updateMemoryDraft(changes: Partial<ReturnType<typeof memorySettings>>) {
         setMemoryDraft(current => current && { ...current, ...changes });
     }
@@ -254,7 +243,6 @@ export function AgentsPage({ onWorkspaceChange, onGuardChange, onConfigureModels
         if (!targetId) {
             setSelected(null);
             rows.refresh();
-            refreshStats();
             return;
         }
         if (targetId === 'new') {
@@ -264,10 +252,8 @@ export function AgentsPage({ onWorkspaceChange, onGuardChange, onConfigureModels
             setName('');
             setDescription('');
             setConfig({ ...initialConfig() });
-            setIndustry('');
-            setTags([]);
-            setIsExample(false);
-            setSaved(JSON.stringify({ name: '', description: '', config: initialConfig(), industry: '', tags: [], is_example: false }));
+            setNameEditing(false);
+            setSaved(JSON.stringify({ name: '', description: '', config: initialConfig() }));
             setSavedAt('');
             return;
         }
@@ -286,13 +272,30 @@ export function AgentsPage({ onWorkspaceChange, onGuardChange, onConfigureModels
     function editName() {
         if (formDisabled)
             return;
-        if (wizard) setWizardStep(0);
-        else if (selected && view !== 'overview') setView('overview');
+        if (wizard) {
+            setWizardStep(0);
+            requestAnimationFrame(() => requestAnimationFrame(() => {
+                document.getElementById('agent-basic')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                nameInput.current?.focus();
+                nameInput.current?.select();
+            }));
+            return;
+        }
+        // 概览页已不再渲染「基本信息」卡，名称改在 topbar 内联编辑。
+        setNameEditing(true);
         requestAnimationFrame(() => requestAnimationFrame(() => {
-            document.getElementById('agent-basic')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
             nameInput.current?.focus();
             nameInput.current?.select();
         }));
+    }
+    function commitName() {
+        setNameEditing(false);
+        if (!name.trim()) {
+            setName(selected?.name ?? '');
+            return;
+        }
+        if (selected && name.trim() !== selected.name)
+            submit();
     }
     async function save() {
         // The editor may hold both engine blocks while the user switches back
@@ -309,7 +312,10 @@ export function AgentsPage({ onWorkspaceChange, onGuardChange, onConfigureModels
         // Flags load asynchronously — read the latest loaded value at click
         // time; an empty/absent allowlist injects nothing (fail-closed).
         const wireConfig = normalizeExecutionForEngine(config, executionFlags.data?.allowed_codex_versions);
-        const body = { name: name.trim(), description: description.trim(), config: wireConfig, industry, tags, is_example: isExample };
+        // industry / tags / is_example 刻意不传：后端按 model_fields_set 判断是否更新，
+        // 不传即保留原值。若继续传空 state，会把已有员工的 is_example 全部改成 false，
+        // 而 is_example 决定会话是否做客户身份解析与长期记忆写入。
+        const body = { name: name.trim(), description: description.trim(), config: wireConfig };
         const agent = selected ? await put<Agent>(`/agents/${selected.id}`, { ...body, revision: selected.draft_revision }) : await post<Agent>('/agents', body);
         if (!selected)
             rememberReactBinding(agent.id, bindingToRemember());
@@ -394,7 +400,6 @@ export function AgentsPage({ onWorkspaceChange, onGuardChange, onConfigureModels
                     apply(await api<Agent>(`/agents/${agent.id}`));
                 }
                 rows.refresh();
-                refreshStats();
                 versions.refresh();
                 differences.refresh();
             }, publish ? t("当前配置已保存并发布") : t("草稿已保存"));
@@ -416,7 +421,7 @@ export function AgentsPage({ onWorkspaceChange, onGuardChange, onConfigureModels
         });
     }
 
-    async function archive(agent: Agent) { await patch(`/agents/${agent.id}/archive`, { archived: !agent.archived, revision: agent.draft_revision }); rows.refresh(); refreshStats(); }
+    async function archive(agent: Agent) { await patch(`/agents/${agent.id}/archive`, { archived: !agent.archived, revision: agent.draft_revision }); rows.refresh(); }
     function saveDuties() {
         if (!selected || !dutiesDraft)
             return;
@@ -439,7 +444,6 @@ export function AgentsPage({ onWorkspaceChange, onGuardChange, onConfigureModels
                 await api(`/agents/${deleteTarget.id}?revision=${deleteTarget.draft_revision}`, { method: 'DELETE' });
                 setDeleteTarget(null);
                 rows.refresh();
-                refreshStats();
             }
             catch (error) {
                 const detail = error instanceof Error ? error.message : t("删除失败，请重试。");
@@ -469,26 +473,19 @@ export function AgentsPage({ onWorkspaceChange, onGuardChange, onConfigureModels
     if (!editor)
         return <div className="agent-list-page">
     <div className="agents-category-row">
-      <div className="agents-category-bar ui-filter-options" role="group" aria-label={t("按用途筛选")}>
-        {[{ key: '', label: t("全部"), count: allStats.data?.total }, ...PURPOSES.map(v => ({ key: v, label: purposeLabel(v), count: categoryCounts[v]?.data?.total }))].map(item => {
-          const active = item.key ? (filters.tags.length === 1 && filters.tags[0] === item.key) : !filters.tags.length;
-          return <button key={item.key || 'all'} aria-pressed={active} className={active ? 'active' : ''} onClick={() => changeFilters({ tags: item.key ? [item.key] : [] })}>{item.label}{item.count != null && <span className="agents-category-count">{item.count}</span>}</button>;
-        })}
-      </div>
       <Button type="primary" icon={<PlusOutlined aria-hidden/>} disabled={!admin} className="agents-create" onClick={() => open(null)}>{t("创建 Agent")}</Button>
     </div>
-    <div className="agent-toolbar workspace-controls ui-filterbar"><SearchField aria-label={t("搜索 Agent")} placeholder={t('employeeDetail.search')} value={query} maxLength={100} onChange={e => setQuery(e.target.value)}/><Select aria-label={t("发布状态")} value={status} onChange={v => changeFilters({ status: v })} options={[{ value: 'all', label: `${t("状态")}：${t("全部")}` }, { value: 'published', label: `${t("状态")}：${t("已发布")}` }, { value: 'unpublished', label: `${t("状态")}：${t("未发布")}` }]}/><Select aria-label={t("范围")} value={filters.scope} onChange={v => changeFilters({ scope: v })} options={[{ value: 'all', label: `${t("范围")}：${t("全部")}` }, { value: 'mine', label: `${t("范围")}：${t("我创建的")}` }, { value: 'examples', label: `${t("范围")}：${t("仅看案例")}` }]}/><Select allowClear aria-label={t('employeeProfile.department')} placeholder={t('employeeProfile.department')}
+    <div className="agent-toolbar workspace-controls ui-filterbar"><SearchField aria-label={t("搜索 Agent")} placeholder={t('employeeDetail.search')} value={query} maxLength={100} onChange={e => setQuery(e.target.value)}/><Select aria-label={t("发布状态")} value={status} onChange={v => changeFilters({ status: v })} options={[{ value: 'all', label: `${t("状态")}：${t("全部")}` }, { value: 'published', label: `${t("状态")}：${t("已发布")}` }, { value: 'unpublished', label: `${t("状态")}：${t("未发布")}` }]}/><Select aria-label={t("范围")} value={filters.scope} onChange={v => changeFilters({ scope: v })} options={[{ value: 'all', label: `${t("范围")}：${t("全部")}` }, { value: 'mine', label: `${t("范围")}：${t("我创建的")}` }]}/><Select allowClear aria-label={t('employeeProfile.department')} placeholder={t('employeeProfile.department')}
         value={filters.department || undefined} onChange={department => changeFilters({ department: department ?? '' })}
         options={facets.data?.departments?.map(item => ({ label: item.namespace + ' / ' + item.name, value: item.id }))}/>
       <Select allowClear aria-label={t('团队管理')} placeholder={t('团队管理')}
         value={filters.team || undefined} onChange={team => changeFilters({ team: team ?? '' })}
         options={facets.data?.teams?.map(item => ({ label: item.name, value: item.id }))}/>
-      <Select aria-label={t("当前页排序")} value={catalogSort} onChange={setCatalogSort} options={[{ value: 'default', label: t("默认排序") },{ value: 'updated', label: t("当前页按更新时间排序") },{ value: 'name', label: t("当前页按名称排序") }]}/><Button onClick={() => { setQuery(''); changeFilters({ status: 'all', archived: false, industries: [], tags: [], scope: 'all', department: '', team: '' }); }} icon={<ReloadOutlined aria-hidden/>} aria-label={t("重置")}>{t("重置")}</Button><span className="agents-display-controls"><Segmented aria-label={t("列表")} value={catalogView} onChange={setCatalogView} options={[{ label: t("卡片视图"), value: 'grid', icon: <AppstoreOutlined /> },{ label: t("列表"), value: 'list', icon: <UnorderedListOutlined /> }]}/></span><Button className="agents-reload" icon={<ReloadOutlined />} aria-label={t("刷新")} onClick={() => rows.refresh()} loading={rows.loading} /></div>
+      <Select aria-label={t("当前页排序")} value={catalogSort} onChange={setCatalogSort} options={[{ value: 'default', label: t("默认排序") },{ value: 'updated', label: t("当前页按更新时间排序") },{ value: 'name', label: t("当前页按名称排序") }]}/><Button onClick={() => { setQuery(''); changeFilters({ status: 'all', archived: false, scope: 'all', department: '', team: '' }); }} icon={<ReloadOutlined aria-hidden/>} aria-label={t("重置")}>{t("重置")}</Button><span className="agents-display-controls"><Segmented aria-label={t("列表")} value={catalogView} onChange={setCatalogView} options={[{ label: t("卡片视图"), value: 'grid', icon: <AppstoreOutlined /> },{ label: t("列表"), value: 'list', icon: <UnorderedListOutlined /> }]}/></span><Button className="agents-reload" icon={<ReloadOutlined />} aria-label={t("刷新")} onClick={() => rows.refresh()} loading={rows.loading} /></div>
     {!admin && <p className="agent-muted">{t("当前为只读角色，可查看配置和对话记录。")}</p>}
     <Alert error={rows.error || action.error} notice={action.notice}/>{rows.error && <Button onClick={rows.refresh}>{t("重新加载")}</Button>}
     <Spin spinning={rows.loading}><div className={`agent-card-grid is-${catalogView}`}>{displayedAgents.map((agent, index) => <Card key={agent.id} className={`agent-card ui-card-interactive ${agent.archived ? 'is-archived' : ''}`}>
-      <button className="agent-card-main" onClick={() => open(agent)} aria-label={t('employeeDetail.open {{v0}}', { v0: agent.name })}><span className={`agent-card-icon tone-${index % 4}`} aria-hidden="true">{agent.tags?.includes('knowledge') ? <BookOutlined /> : agent.tags?.includes('operations') ? <FileTextOutlined /> : agent.tags?.some(tag => tag === 'consulting' || tag === 'after_sales') ? <CustomerServiceOutlined /> : <RobotOutlined />}</span><div className="agent-card-body"><div className="agent-card-title"><h2 title={agent.name}>{agent.name}</h2><StatusLabel status={agent.archived ? 'archived' : agent.published_version ? 'published' : 'unpublished'}>{agent.archived ? t("已归档") : agent.published_version ? t("已发布") : t("未发布")}</StatusLabel></div><p>{agent.profile?.job_description || t("这个员工还没有填写岗位职责")}</p></div></button>
-      <div className="agent-classification">{agent.industry && <span className="agent-chip">{industryLabel(agent.industry)}</span>}{agent.tags?.map(tag => <span className="agent-chip" key={tag}>{purposeLabel(tag)}</span>)}{agent.is_example && <span className="agent-chip is-example">{t("案例")}</span>}</div>
+      <button className="agent-card-main" onClick={() => open(agent)} aria-label={t('employeeDetail.open {{v0}}', { v0: agent.name })}><span className={`agent-card-icon tone-${index % 4}`} aria-hidden="true"><RobotOutlined /></span><div className="agent-card-body"><div className="agent-card-title"><h2 title={agent.name}>{agent.name}</h2><StatusLabel status={agent.archived ? 'archived' : agent.published_version ? 'published' : 'unpublished'}>{agent.archived ? t("已归档") : agent.published_version ? t("已发布") : t("未发布")}</StatusLabel></div><p>{agent.profile?.job_description || t("这个员工还没有填写岗位职责")}</p></div></button>
       {(agent.profile?.employee_no || agent.profile?.job_title || agent.profile?.department_name || agent.team_names?.length) ? (
         <div className="agent-card-employee-meta">
           {[agent.profile?.employee_no, agent.profile?.job_title, agent.profile?.department_name, ...(agent.team_names ?? [])].filter(Boolean).join(' · ')}
@@ -524,7 +521,9 @@ export function AgentsPage({ onWorkspaceChange, onGuardChange, onConfigureModels
         ['records', t('employeeDetail.records')],
         ['analysis', t('employeeDetail.analytics')],
     ];
-    const basicSection = (<section id="agent-basic"><h2>{t("基本信息")}</h2><div className="agent-setting-card agent-basic-fields"><Field label={t("名称")}><input ref={nameInput} aria-label={t("Agent 名称")} required maxLength={100} value={name} onChange={e => setName(e.target.value)}/></Field><Field label={t("所属行业")}><select aria-label={t("所属行业")} value={industry} onChange={e => setIndustry(e.target.value)}><option value="">{t("未分类")}</option>{INDUSTRIES.map(v => <option key={v} value={v}>{industryLabel(v)}</option>)}</select></Field></div><div className="agent-setting-card"><Field label={t("用途标签")}><Select mode="multiple" virtual={false} aria-label={t("用途标签")} value={tags} onChange={setTags} options={PURPOSES.map(v => ({ value: v, label: purposeLabel(v) }))} disabled={!admin || action.busy || selected?.archived} style={{ width: '100%' }} placeholder={t("选择用途标签")}/></Field><Checkbox checked={isExample} disabled={!admin || action.busy || selected?.archived} onChange={e => setIsExample(e.target.checked)}>{t("案例数据")}</Checkbox></div></section> );
+    // 「基本信息」卡只在新建向导里出现，且只保留名称：所属行业 / 用途标签 / 案例数据
+    // 三个分类维度已下线（方案 A），概览页改由 topbar 内联编辑名称。
+    const basicSection = (<section id="agent-basic"><h2>{t("基本信息")}</h2><div className="agent-setting-card agent-basic-fields"><Field label={t("名称")}><input ref={nameInput} aria-label={t("Agent 名称")} required maxLength={100} value={name} onChange={e => setName(e.target.value)}/></Field></div></section> );
     const promptSection = (<section id="agent-prompt"><h2>{t("行为指令")}</h2><p className="agent-section-description">{t("告诉 Agent 应该扮演什么角色、如何思考和回答。")}</p><div className="agent-setting-card agent-prompt-card"><textarea aria-label={t("行为指令")} required maxLength={16000} rows={6} value={config.system_prompt} onChange={e => setConfig({ ...config, system_prompt: e.target.value })} placeholder={t("描述角色、任务目标与回答要求\u2026")}/><div className="agent-input-footer"><span>{t("清晰的指令有助于获得稳定的回答")}</span><span>{number(config.system_prompt.length)} / 16,000</span></div></div></section> );
     const replyLanguage = (<section id="agent-runtime"><h2>{t("回复语言")}</h2><div className="agent-setting-card"><Field label={t("回复语言")}><select aria-label={t("回复语言")} value={config.reply_language || 'auto'} onChange={e => setConfig({ ...config, reply_language: e.target.value as AgentConfig['reply_language'] })}><option value="auto">{t("跟随用户语言")}</option><option value="zh-CN">{t("简体中文")}</option><option value="zh-TW">{t("繁體中文")}</option><option value="en">English</option><option value="hi">हिन्दी</option></select></Field><p className="agent-muted">{t("回复语言独立于界面语言，保存并发布后生效。")}</p></div></section> );
     const memorySection = (<section id="agent-memory">
@@ -548,7 +547,12 @@ export function AgentsPage({ onWorkspaceChange, onGuardChange, onConfigureModels
     <div className="employee-overview-back">
       <Button type="text" icon={<ArrowLeftOutlined />} onClick={back} disabled={action.busy}>{t("返回列表")}</Button>
     </div>
-    <header className="agent-topbar"><div className="agent-topbar-identity"><Avatar size={46} shape="square" icon={<RobotOutlined />} /><div className="agent-topbar-copy"><Space wrap size={6}><Tooltip title={t("修改名称")}><strong title={name || t("新建 Agent")}>{name || t("新建 Agent")}</strong></Tooltip><Button className="agent-name-edit" type="text" size="small" aria-label={t("修改名称")} disabled={formDisabled} icon={<EditOutlined aria-hidden/>} onClick={editName}/><StatusLabel status={selected?.archived ? 'archived' : selected?.published_version ? 'published' : 'unpublished'}>{selected?.archived ? t("已归档") : selected?.published_version ? t("已发布 v{{v0}}", { v0: selected.published_version }) : t("未发布")}</StatusLabel><span className={`agent-save-state ${dirty ? 'is-dirty' : ''}`}>{dirty ? t("有未保存修改") : savedAt ? t("已保存 {{v0}}", { v0: time(savedAt) }) : t("尚未保存")}</span></Space>{view === 'overview' && selected && (selected.profile?.employee_no || selected.profile?.job_title) &&
+    <header className="agent-topbar"><div className="agent-topbar-identity"><Avatar size={46} shape="square" icon={<RobotOutlined />} /><div className="agent-topbar-copy"><Space wrap size={6}>{nameEditing && !wizard && targetId !== 'new'
+      ? <input ref={nameInput} className="agent-name-input" aria-label={t("Agent 名称")} required maxLength={100} value={name}
+          onChange={e => setName(e.target.value)}
+          onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); commitName(); } else if (e.key === 'Escape') { setName(selected?.name ?? ''); setNameEditing(false); } }}
+          onBlur={commitName}/>
+      : <><Tooltip title={t("修改名称")}><strong title={name || t("新建 Agent")}>{name || t("新建 Agent")}</strong></Tooltip><Button className="agent-name-edit" type="text" size="small" aria-label={t("修改名称")} disabled={formDisabled} icon={<EditOutlined aria-hidden/>} onClick={editName}/></>}<StatusLabel status={selected?.archived ? 'archived' : selected?.published_version ? 'published' : 'unpublished'}>{selected?.archived ? t("已归档") : selected?.published_version ? t("已发布 v{{v0}}", { v0: selected.published_version }) : t("未发布")}</StatusLabel><span className={`agent-save-state ${dirty ? 'is-dirty' : ''}`}>{dirty ? t("有未保存修改") : savedAt ? t("已保存 {{v0}}", { v0: time(savedAt) }) : t("尚未保存")}</span></Space>{view === 'overview' && selected && (selected.profile?.employee_no || selected.profile?.job_title) &&
       <p>{[selected.profile?.employee_no, selected.profile?.job_title].filter(Boolean).join(' · ')}</p>}
     {selected?.profile?.job_description && <p title={selected.profile.job_description}>{selected.profile.job_description}</p>}</div></div><Space className="agent-topbar-actions" wrap>
       {!wizard && selected && view !== 'test' && <Button icon={<ExperimentOutlined />} onClick={() => { setPreviewExpanded(false); setView('test'); }}>{t('employeeDetail.test')}</Button>}
@@ -565,9 +569,6 @@ export function AgentsPage({ onWorkspaceChange, onGuardChange, onConfigureModels
     </nav>}
     {view === 'overview' && selected && <div className="employee-overview">
       <div className="employee-overview-grid">
-        <Card className="employee-overview-basic">
-          <fieldset disabled={formDisabled}>{basicSection}</fieldset>
-        </Card>
         <Card title={t('employeeProfile.title')}>
           <Descriptions column={1} size="small" items={[
             { key: 'number', label: t('employeeProfile.number'), children: selected.profile?.employee_no || '—' },
@@ -721,6 +722,6 @@ export function AgentsPage({ onWorkspaceChange, onGuardChange, onConfigureModels
       </div>}
     </Modal>
     <Drawer title={picker === 'tools' ? t('employeeDetail.selectConnectors') : t("选择知识库")} open={!!picker} onClose={() => setPicker(null)} size={460} footer={<Button type="primary" onClick={() => setPicker(null)}>{t("完成选择")}</Button>}><SearchField placeholder={t("搜索名称")} value={pickQuery} onChange={e => setPickQuery(e.target.value)}/><p className="agent-muted">{t("选择后点击顶部「保存草稿」保存绑定。")}</p><Spin spinning={tools.loading || bases.loading}>{picker === 'tools' ? tools.data?.filter(t => t.enabled && t.name.toLowerCase().includes(pickQuery.toLowerCase())).map(t => <div className="agent-picker-row" key={t.name}><Checkbox checked={config.tool_names.includes(t.name)} disabled={!config.tool_names.includes(t.name) && config.tool_names.length >= 30} onChange={() => toggle('tool_names', t.name)}>{t.name}</Checkbox><Tag>{t.source}</Tag></div>) : bases.data?.filter(b => b.enabled && b.name.toLowerCase().includes(pickQuery.toLowerCase())).map(b => <div className="agent-picker-row" key={b.id}><Checkbox checked={config.knowledge_base_ids.includes(b.id)} disabled={!config.knowledge_base_ids.includes(b.id) && config.knowledge_base_ids.length >= 30} onChange={() => toggle('knowledge_base_ids', b.id)}>{b.name}</Checkbox></div>)}</Spin></Drawer>
-    <Drawer title={t("版本历史与差异")} open={history} onClose={() => setHistory(false)} size={640}><Alert error={versions.error || differences.error || action.error} notice={action.notice}/><Spin spinning={versions.loading}><h3>{t("发布历史")}</h3>{!versions.data?.length && <Empty description={t("尚无发布版本")}/>}{versions.data?.map(v => <div className="agent-version" key={v.version}><div><strong>{t("版本 ")}{v.version}</strong>{v.version === selected?.published_version && <Tag color="green">{t("当前发布")}</Tag>}<p className="agent-muted">{time(v.created_at)}</p></div><Button disabled={!admin || action.busy || selected?.archived || v.version === selected?.published_version} onClick={() => void action.run(async () => { await post(`/agents/${selected!.id}/rollback`, { version: v.version }); setSelected(previous => previous ? { ...previous, published_version: v.version } : previous); versions.refresh(); differences.refresh(); rows.refresh(); refreshStats(); }, t("已切换发布版本，草稿保持不变"))}>{t("切换到此版本")}</Button></div>)}</Spin>{selected?.published_version && <><h3>{t("已保存草稿与当前发布版本")}</h3>{dirty && <p className="agent-muted">{t("下方比较不包含尚未保存的修改。")}</p>}{differences.data?.changes.length === 0 && <Empty description={t("配置一致")}/>}{differences.data?.changes.map(c => <div className="agent-diff" key={c.field}><strong>{labels()[c.field] || c.field}</strong><div><span>{t("发布版本")}</span><p>{showValue(c.field, c.published)}</p></div><div><span>{t("已保存草稿")}</span><p>{showValue(c.field, c.draft)}</p></div></div>)}</>}</Drawer>
+    <Drawer title={t("版本历史与差异")} open={history} onClose={() => setHistory(false)} size={640}><Alert error={versions.error || differences.error || action.error} notice={action.notice}/><Spin spinning={versions.loading}><h3>{t("发布历史")}</h3>{!versions.data?.length && <Empty description={t("尚无发布版本")}/>}{versions.data?.map(v => <div className="agent-version" key={v.version}><div><strong>{t("版本 ")}{v.version}</strong>{v.version === selected?.published_version && <Tag color="green">{t("当前发布")}</Tag>}<p className="agent-muted">{time(v.created_at)}</p></div><Button disabled={!admin || action.busy || selected?.archived || v.version === selected?.published_version} onClick={() => void action.run(async () => { await post(`/agents/${selected!.id}/rollback`, { version: v.version }); setSelected(previous => previous ? { ...previous, published_version: v.version } : previous); versions.refresh(); differences.refresh(); rows.refresh(); }, t("已切换发布版本，草稿保持不变"))}>{t("切换到此版本")}</Button></div>)}</Spin>{selected?.published_version && <><h3>{t("已保存草稿与当前发布版本")}</h3>{dirty && <p className="agent-muted">{t("下方比较不包含尚未保存的修改。")}</p>}{differences.data?.changes.length === 0 && <Empty description={t("配置一致")}/>}{differences.data?.changes.map(c => <div className="agent-diff" key={c.field}><strong>{labels()[c.field] || c.field}</strong><div><span>{t("发布版本")}</span><p>{showValue(c.field, c.published)}</p></div><div><span>{t("已保存草稿")}</span><p>{showValue(c.field, c.draft)}</p></div></div>)}</>}</Drawer>
   </div></ConfigProvider>;
 }
