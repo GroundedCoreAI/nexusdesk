@@ -21,7 +21,7 @@ agent_platform/
 - **Core Platform**: Runtime, Tool Gateway, Policy, plugin lifecycle, and shared platform services.
 - **Extension Contracts**: Tool, capability, policy, event, UI Extension, and Runtime Binding contracts.
 - **Business Capabilities**: Customer service, approval, knowledge, memory, and other domains.
-- **Applications**: API, workers, seeders, and dependency composition roots. Platform-runtime endpoints live in `applications/platform_runtime/api/` (`routes` for the HTTP surface, `schemas` for request/response models, `deps` for service-group accessors) and business endpoints live under `applications/<business>/`; `BusinessRegistry` mounts the platform surface before the business one, so both land on the same paths in a single-business entrypoint and split by prefix in a multi-business one.
+- **Applications**: API, workers, seeders, and dependency composition roots. Platform-runtime endpoints live in `applications/platform_runtime/api/` (`routes` for the HTTP surface, `schemas` for request/response models, `deps` for service-group accessors, `authorization` for platform-surface ownership checks, `execution_credentials` for the execution credential lifecycle) and business endpoints live under `applications/<business>/`. `application_factory` mounts the platform surface once before the business surfaces, including the notification centre and execution credentials; `BusinessRegistry` only mounts business surfaces, so every platform endpoint appears exactly once in both single-business and multi-business entrypoints.
 
 ## Capability and platform-service index
 

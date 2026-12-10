@@ -77,8 +77,12 @@ def test_group_entrypoint_separates_platform_from_business_surface():
 
     assert "/api/v1/agents" in paths
     assert "/api/v1/knowledge-bases" in paths
+    assert "/api/v1/notifications" in paths
+    assert "/api/v1/execution-credentials" in paths
     assert "/api/v1/customer-service/conversations" in paths
     assert "/api/v1/customer-service/agents" not in paths
+    assert "/api/v1/customer-service/notifications" not in paths
+    assert "/api/v1/customer-service/execution-credentials" not in paths
     assert "/api/v1/conversations" not in paths
 
 
@@ -98,6 +102,8 @@ def test_platform_surface_mounts_each_operation_once():
     assert entries.count("GET /api/v1/agents") == 1
     assert entries.count("POST /api/v1/agents") == 1
     assert entries.count("GET /api/v1/knowledge-bases") == 1
+    assert entries.count("GET /api/v1/notifications") == 1
+    assert entries.count("GET /api/v1/execution-credentials") == 1
 
 
 def test_business_scope_is_optional_beyond_the_existing_tenant_boundary():

@@ -17,12 +17,8 @@ from agent_platform.business_capabilities.skill_library.routes import (
 from agent_platform.business_capabilities.skill_library.routes import (
     templates_router as skill_templates_router,
 )
-from agent_platform.core_platform.platform_services.monitoring.routes import (
-    router as notifications_router,
-)
 
 from .customer_routes import router as customer_router
-from .execution_credential_routes import router as execution_credential_router
 from .governance_routes import router as governance_router
 from .grant_routes import router as grant_router
 from .metric_routes import router as metric_router
@@ -47,11 +43,9 @@ def register_customer_service_routes(
     app.include_router(skill_library_router, prefix=api_prefix)
     app.include_router(skill_templates_router, prefix=api_prefix)
     app.include_router(runtime_router, prefix=api_prefix)
-    app.include_router(execution_credential_router, prefix=api_prefix)
     app.include_router(memory_router, prefix=api_prefix)
     app.include_router(approval_router, prefix=api_prefix)
     app.include_router(service_app_router, prefix=api_prefix)
-    app.include_router(notifications_router, prefix=api_prefix)
     app.include_router(open_management, prefix=api_prefix)
     app.include_router(open_public, prefix=openapi_prefix)
 

@@ -14,6 +14,9 @@ from pydantic import ValidationError
 from sqlalchemy.exc import SQLAlchemyError
 
 from agent_platform.applications.business_registry import BusinessRegistry
+from agent_platform.applications.platform_runtime.api.execution_credentials import (
+    router as execution_credential_router,
+)
 from agent_platform.applications.platform_runtime.api.routes import ingress as platform_ingress
 from agent_platform.applications.platform_runtime.api.routes import router as platform_router
 from agent_platform.applications.platform_runtime.runtime_composition import runtime_services
@@ -43,6 +46,9 @@ from agent_platform.core_platform.platform_services.model_gateway.management_rou
 )
 from agent_platform.core_platform.platform_services.model_gateway.routes import (
     router as model_router,
+)
+from agent_platform.core_platform.platform_services.monitoring.routes import (
+    router as notifications_router,
 )
 from agent_platform.core_platform.platform_services.persistence.audit_context import (
     AuditContextMiddleware,
@@ -347,6 +353,8 @@ def create_app(
     app.include_router(model_router, prefix="/api/v1")
     app.include_router(platform_router, prefix="/api/v1")
     app.include_router(platform_ingress, prefix="/api/v1")
+    app.include_router(notifications_router, prefix="/api/v1")
+    app.include_router(execution_credential_router, prefix="/api/v1")
     business_registry.register_routes(app)
 
     @app.exception_handler(RequestValidationError)
