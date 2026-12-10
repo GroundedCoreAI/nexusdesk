@@ -11,7 +11,7 @@ from alembic.script import ScriptDirectory
 from pydantic import ValidationError
 from sqlalchemy import text
 
-from agent_platform.applications.platform.routes.execution_credentials import (
+from agent_platform.applications.customer_service.execution_credential_routes import (
     router as credential_router,
 )
 from agent_platform.core_platform.platform_services.persistence.database import create_engine

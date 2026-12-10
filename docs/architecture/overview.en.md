@@ -30,7 +30,6 @@ agent_platform/
 | Authorization | [Unified Authorization Architecture](authorization/authorization-architecture.en.md) (English summary) · [Chinese full baseline](authorization/authorization-architecture.md) |
 | AI Assistant | [Overall architecture](ai-assistant/nexusdesk-ai-assistant-v2.en.md) · [Permission and capability](ai-assistant/assistant-permission-and-capability-v2.en.md) · [Platform observability](ai-assistant/platform-observability-v2.en.md) |
 | Agent Execution | [Agent Execution Platform v2](agent-execution-platform-v2.en.md) |
-| Platform API | [Platform API Decoupling](platform-api-decoupling.md) |
 
 The English summaries are the required English documentation entry points. The Chinese files remain synchronized working versions; when either language changes, update the corresponding summary in the same pull request.
 
