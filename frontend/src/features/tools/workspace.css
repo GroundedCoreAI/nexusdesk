@@ -109,6 +109,15 @@
 .connector-count { color: var(--ui-accent); }
 .connector-table .ant-btn-link { padding-inline: 5px; }
 .connector-pagination { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-top: 22px; }
+.connector-tools-meta { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; margin: 0 0 12px; font-size: 12px; color: var(--sk-ink-2); }
+.connector-tools-meta code { background: #f2f3f7; border-radius: 4px; padding: 1px 6px; color: var(--sk-ink-2); }
+.connector-tools-table .ant-table-thead > tr > th { background: #eaf0fb; font-weight: 600; }
+.connector-tools-table .ant-table-thead > tr > th::before { display: none; }
+.connector-tools-table .ant-table-tbody > tr > td { padding-block: 9px; vertical-align: top; }
+.connector-tool-name { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.connector-tool-name strong { font-weight: 500; color: var(--sk-ink); overflow-wrap: anywhere; }
+.connector-tool-name code { font-size: 11px; color: var(--sk-ink-2); overflow-wrap: anywhere; }
+.connector-tool-desc { color: var(--sk-ink-2); line-height: 1.7; }
 @media (max-width: 760px) {
   .connector-center .rc-hero { min-height: 98px; }
   .connector-toolbar > .ui-search-field { flex-basis: 100%; max-width: none; }

@@ -1,37 +1,25 @@
+"""AI employee persistence: drafts, the catalogue, and profile records.
+
+Publishing (`publishing`), publish-time validation (`validation`) and the model
+suggestion (`suggestions`) live in their own modules and are assembled here as
+mixins. This module owns what is left: the row-level draft lifecycle and the
+profile attached to it.
+
+The value objects moved to `config_models` but are re-exported below, so the
+twenty-odd existing `from ...agent_config.service import AgentConfig` sites stay
+valid and there is still exactly one definition of each.
+"""
+
+from __future__ import annotations
+
 import json
 import logging
-from collections.abc import Mapping
-from typing import Literal, NoReturn
 from uuid import UUID, uuid4
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
+from pydantic import ValidationError
 from sqlalchemy.exc import IntegrityError
 
-from agent_platform.core_platform.agent_execution.contracts.capabilities import EngineCapabilities
-from agent_platform.core_platform.agent_execution.contracts.config import (
-    CapabilityName,
-    CodexConfig,
-    EngineIdentity,
-    ExecutionConfig,
-    ReactConfig,
-    normalize_execution_config,
-)
-from agent_platform.core_platform.agent_execution.contracts.errors import (
-    ConfigurationError,
-    ExecutionErrorCode,
-)
-from agent_platform.core_platform.agent_execution.registry import (
-    AdapterDescriptor,
-    AdapterRegistry,
-    EngineDescriptor,
-    EngineRegistry,
-    ProtocolDescriptor,
-    ProtocolRegistry,
-)
-from agent_platform.core_platform.platform_services.model_gateway.contracts import (
-    ChatRequest,
-    Message,
-)
+from agent_platform.core_platform.agent_execution.registry import AdapterRegistry
 from agent_platform.core_platform.platform_services.persistence.store import (
     DomainError,
     audit,
@@ -46,276 +34,36 @@ from agent_platform.core_platform.platform_services.tenant_isolation.service imp
 )
 
 from .classification import INDUSTRIES, TAGS
+from .config_models import (
+    MODEL_PROFILE_ENGINES,
+    AgentConfig,
+    AgentDraft,
+    AgentProfilePatch,
+    AgentProfileSuggest,
+    canonical_config_diff,
+)
+from .publishing import PublishingMixin
+from .suggestions import SuggestionMixin
+from .validation import ValidationMixin, standalone_execution_registry
 
 logger = logging.getLogger(__name__)
 
-# Engines whose configuration surface binds a platform model profile through the
-# Gateway catalog. A CLI engine owns its provider and model inside its own config
-# (09 stage-A design §3), and ``AgentConfig.normalize_execution`` already
-# normalizes the legacy model aliases to ``None`` for it, so requiring a profile
-# here would make every CLI-engine Agent unpublishable (P7 defect D-1). The set
-# is explicit rather than "anything that is not react": a new engine has to opt
-# out of the platform catalog deliberately.
-MODEL_PROFILE_ENGINES: frozenset[str] = frozenset({"react"})
+# Historical private names other modules and tests import. Aliased rather than
+# copied, so there is one implementation.
+_standalone_execution_registry = standalone_execution_registry
+
+__all__ = [
+    "MODEL_PROFILE_ENGINES",
+    "AgentConfig",
+    "AgentDraft",
+    "AgentProfilePatch",
+    "AgentProfileSuggest",
+    "AgentService",
+    "canonical_config_diff",
+]
 
 
-class AgentConfig(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    system_prompt: str = Field(min_length=1, max_length=16000)
-    tool_names: list[str] = Field(default_factory=list, max_length=30)
-    knowledge_base_ids: list[UUID] = Field(default_factory=list, max_length=30)
-    max_model_rounds: int = Field(default=6, ge=1, le=30)
-    model_profile_id: UUID | None = None
-    model_profile_version: int | None = Field(default=None, ge=1)
-    engine: EngineIdentity = Field(
-        default_factory=lambda: EngineIdentity(
-            engine_id="react", protocol_id="native", adapter_version="v1"
-        )
-    )
-    react: ReactConfig | None = None
-    codex: CodexConfig | None = None
-    disabled_capabilities: tuple[CapabilityName, ...] = Field(default=(), max_length=11)
-    reply_language: Literal["auto", "zh-CN", "zh-TW", "en", "hi"] = "auto"
-    # Agent-level switch for the rolling conversation summary. Flows through the
-    # existing draft/publish/snapshot chain, so no table change is needed.
-    summary_enabled: bool = True
-    # Agent-level read/write switches for customer memory (Phase 2, FR-6).
-    # memory_enabled gates prompt injection; memory_write gates extraction.
-    memory_enabled: bool = True
-    memory_write: bool = True
-    # Phase 5 (C-1): ``memory_enabled`` is upgraded to the customer-memory
-    # master switch, and the fields below complete the config surface. The
-    # three legacy keys above keep their names so existing snapshots stay
-    # parseable under ``extra="forbid"``; every new key has a default that is
-    # bit-compatible with the Phase 1-4 behaviour (AC-9).
-    memory_read_enabled: bool = True
-    # One of the three writable/injectable types; ``flag`` intentionally is
-    # never offered (it is a platform-governed marker, C-5).
-    memory_types: list[Literal["profile", "preference", "event"]] = [
-        "profile",
-        "preference",
-        "event",
-    ]
-    memory_search_enabled: bool = True
-    memory_write_mode: Literal["auto", "review"] = "auto"
-    # ``None`` follows the platform setting. Only the lower bound is rejected:
-    # a value above the platform ceiling is accepted and truncated to the
-    # ceiling at runtime by ``resolve_memory_config`` (agent can only tighten,
-    # C-3), matching the AC-7 "save with a warning, take effect truncated"
-    # contract.
-    memory_inject_max_items: int | None = Field(default=None, ge=1)
-    memory_search_limit: int | None = Field(default=None, ge=1)
-    memory_blacklist_auto_handoff: bool = False
-
-    @model_validator(mode="before")
-    @classmethod
-    def normalize_execution(cls, value: object) -> object:
-        if not isinstance(value, Mapping):
-            return value
-        execution_fields = {
-            "engine",
-            "react",
-            "codex",
-            "disabled_capabilities",
-            "model_profile_id",
-            "model_profile_version",
-            "max_model_rounds",
-        }
-        execution = normalize_execution_config(
-            {key: item for key, item in value.items() if key in execution_fields}
-        )
-        normalized = dict(value)
-        normalized.update(
-            engine=execution.engine,
-            react=execution.react,
-            codex=execution.codex,
-            disabled_capabilities=execution.disabled_capabilities,
-        )
-        if execution.react is not None:
-            normalized.update(
-                model_profile_id=execution.react.model_profile_id,
-                model_profile_version=execution.react.model_profile_version,
-                max_model_rounds=execution.react.max_model_rounds,
-            )
-        else:
-            normalized.update(model_profile_id=None, model_profile_version=None)
-        return normalized
-
-    def execution_config(self) -> ExecutionConfig:
-        return normalize_execution_config(
-            {
-                "engine": self.engine,
-                "react": self.react,
-                "codex": self.codex,
-                "disabled_capabilities": self.disabled_capabilities,
-            }
-        )
-
-    @field_validator("memory_types")
-    @classmethod
-    def memory_types_nonempty(cls, value):
-        if not value:
-            raise ValueError("memory_types must contain at least one type")
-        return value
-
-    @model_validator(mode="after")
-    def model_binding(self):
-        if (self.model_profile_id is None) != (self.model_profile_version is None):
-            raise ValueError("model_profile_id and model_profile_version must be set together")
-        return self
-
-
-class AgentDraft(BaseModel):
-    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
-    name: str = Field(min_length=1, max_length=100)
-    description: str = Field(default="", max_length=1000)
-    config: AgentConfig
-    industry: str = Field(default="", max_length=64)
-    tags: list[Literal["consulting", "after_sales", "operations", "knowledge"]] = Field(
-        default_factory=list, max_length=4
-    )
-    is_example: bool = False
-
-    @field_validator("industry", mode="before")
-    @classmethod
-    def industry_code(cls, value):
-        return INDUSTRIES.get(value, value) if isinstance(value, str) else value
-
-    @field_validator("tags", mode="before")
-    @classmethod
-    def tag_codes(cls, value):
-        return (
-            [TAGS.get(tag, tag) if isinstance(tag, str) else tag for tag in value]
-            if isinstance(value, list)
-            else value
-        )
-
-
-def _metadata_only_factory() -> NoReturn:
-    raise AssertionError("metadata-only AgentService registry must not resolve adapters")
-
-
-def _standalone_execution_registry() -> AdapterRegistry:
-    """Provide strict React validation for isolated service tests and scripts.
-
-    The React ``AdapterDescriptor`` below mirrors the production metadata in
-    ``applications/platform_runtime/runtime_composition._build_execution_orchestrator``;
-    ``test_react_descriptor_metadata_matches_between_standalone_and_production_registries``
-    locks the two to stay field-identical.
-    """
-
-    engines = EngineRegistry()
-    engines.register(EngineDescriptor(engine_id="react"))
-    protocols = ProtocolRegistry()
-    protocols.register(ProtocolDescriptor(protocol_id="native"))
-    registry = AdapterRegistry(engines, protocols)
-    registry.register(
-        AdapterDescriptor(
-            engine_id="react",
-            protocol_id="native",
-            adapter_version="v1",
-            config_schema=ReactConfig,
-            declared=EngineCapabilities(
-                streaming=True,
-                cancellation=True,
-                tool_calling=True,
-                native_events=True,
-            ),
-            probe_id="react-probe",
-            policy_provider_id="react-policy",
-            instruction_provider_id="react-native",
-        ),
-        _metadata_only_factory,
-    )
-    return registry
-
-
-def canonical_config_diff(
-    published: Mapping[str, object],
-    draft: Mapping[str, object],
-) -> list[dict[str, object]]:
-    """Compare normalized semantic views without persisting default completion."""
-
-    published_view = AgentConfig.model_validate(published).model_dump(mode="json")
-    draft_view = AgentConfig.model_validate(draft).model_dump(mode="json")
-    return [
-        {"field": key, "published": published_view.get(key), "draft": draft_view.get(key)}
-        for key in sorted(set(published_view) | set(draft_view))
-        if published_view.get(key) != draft_view.get(key)
-    ]
-
-
-class AgentProfilePatch(BaseModel):
-    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
-
-    employee_no: str | None = Field(default=None, min_length=1, max_length=64)
-    job_title: str | None = Field(default=None, max_length=128)
-    job_description: str | None = Field(default=None, max_length=4000)
-    department_namespace: str | None = Field(default=None, min_length=1, max_length=128)
-    department_id: UUID | None = None
-    owner_id: UUID | None = None
-    work_scope: str | None = Field(default=None, max_length=4000)
-    work_status: Literal["working", "idle", "error"] | None = None
-
-
-class AgentProfileSuggest(BaseModel):
-    """The one-line brief the create wizard hands to the model."""
-
-    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
-
-    # 设计图里 AI 生成是「一句自然语言 → 整套员工信息」，与早期「名称+描述 → 行为指令」
-    # 的方向相反：操作者往往只有模糊意图，让他先起名再让 AI 补全反而是额外负担。
-    brief: str = Field(min_length=1, max_length=200)
-
-
-# The model must answer with a bare JSON object: the wizard pre-fills form fields from
-# it, so prose or a fenced code block would have to be stripped by guesswork.
-# 字段长度对齐前端表单上限：名称 100、岗位名称 128、职责/范围 300、行为指令 4000。
-_SUGGEST_SYSTEM = (
-    "你是企业 AI 员工配置助手。用户用一句自然语言描述想创建的 AI 员工，"
-    "你据此补全整套员工信息。严格只输出一个 JSON 对象，不要输出任何解释或代码块围栏。\n"
-    "字段：\n"
-    "- name：员工名称，20 字以内，形如「AI 客服专员」。\n"
-    "- job_title：岗位名称，12 字以内。\n"
-    "- job_description：岗位职责，说明主要工作内容与职责，300 字以内。\n"
-    "- work_scope：工作范围，说明服务边界与擅长领域，300 字以内。\n"
-    "- system_prompt：给该 AI 员工的行为指令，说明它扮演的角色、思考与回答方式，"
-    "200 字以内，用第二人称。\n"
-    "五项都必须用简体中文填写，不得为空。"
-)
-
-
-def _parse_suggestion(content: str) -> dict[str, str]:
-    """Read the model's JSON answer, tolerating a fenced code block around it.
-
-    Models routinely wrap JSON in ``` fences even when told not to. A malformed answer
-    is a model failure rather than a client error, so it surfaces as
-    ``model_suggestion_invalid`` and the wizard keeps the form editable.
-    """
-    text = content.strip()
-    if text.startswith("```"):
-        text = text.split("\n", 1)[-1] if "\n" in text else text
-        text = text.rsplit("```", 1)[0]
-    text = text.strip()
-    start, end = text.find("{"), text.rfind("}")
-    if start != -1 and end > start:
-        text = text[start : end + 1]
-    try:
-        parsed = json.loads(text)
-    except (TypeError, ValueError):
-        raise DomainError("model_suggestion_invalid", 502) from None
-    if not isinstance(parsed, dict):
-        raise DomainError("model_suggestion_invalid", 502)
-    fields = {}
-    for key in ("name", "job_title", "job_description", "work_scope", "system_prompt"):
-        value = parsed.get(key)
-        if not isinstance(value, str) or not value.strip():
-            raise DomainError("model_suggestion_invalid", 502)
-        fields[key] = value.strip()
-    return fields
-
-
-class AgentService:
+class AgentService(ValidationMixin, PublishingMixin, SuggestionMixin):
     def __init__(
         self,
         engine,
@@ -324,147 +72,7 @@ class AgentService:
         adapter_registry: AdapterRegistry | None = None,
     ):
         self.engine, self.tools, self.model_catalog = engine, tools, model_catalog
-        self.adapter_registry = adapter_registry or _standalone_execution_registry()
-
-    @staticmethod
-    def parse_config(value: Mapping[str, object]) -> AgentConfig:
-        try:
-            return AgentConfig.model_validate(value)
-        except ValidationError:
-            raise DomainError("execution_configuration_invalid", 409) from None
-
-    def validate_execution(self, config: AgentConfig) -> None:
-        try:
-            self.adapter_registry.validate_config(config.execution_config())
-        except ValidationError:
-            raise DomainError("execution_configuration_invalid", 409) from None
-        except ConfigurationError as exc:
-            if exc.error.code == ExecutionErrorCode.INVALID_REQUEST:
-                raise DomainError("execution_configuration_invalid", 409) from None
-            raise DomainError("execution_engine_unavailable", 409) from None
-
-    async def validate_codex_credential(
-        self, tenant, config, c, *, workspace_id: str | None = None
-    ) -> None:
-        """Issue #165 L1: refuse to publish a broken Codex credential chain.
-
-        Historically a stale, revoked, rotated-out or wrong-scope ``credential_ref``
-        published cleanly and only failed at run time, where the Broker denial
-        degraded to the opaque ``execution_error``. Resolve the effective reference
-        (Gateway connection in the Q3 lane, the published Codex block in the
-        legacy lane), then require an existing, active, codex-scoped record with
-        at least one allowed workspace, and the Agent's own workspace when it is
-        known. Only lifecycle metadata is selected — never ``encrypted_secret``.
-        The stored reference is canonicalized from
-        the DB row so a client cannot persist a look-alike value.
-        """
-        if config.engine.engine_id != "codex" or config.codex is None:
-            return
-        reference: object | None = config.codex.credential_ref
-        if config.codex.model_profile_id is not None and self.model_catalog is not None:
-            try:
-                snapshot = await self.model_catalog.resolve(
-                    tenant, config.codex.model_profile_id, config.codex.model_profile_version, c
-                )
-                routes = snapshot["routes"]
-                connection = routes[0]["connection"] if routes else {}
-                reference = connection.get("execution_credential_ref")
-            except (DomainError, KeyError, TypeError, AttributeError, IndexError):
-                raise DomainError("codex_credential_invalid", 409) from None
-        if reference is None or not str(reference):
-            raise DomainError("codex_credential_invalid", 409)
-        try:
-            ref_uuid = UUID(str(reference))
-        except (ValueError, TypeError, AttributeError):
-            raise DomainError("codex_credential_invalid", 409) from None
-        row = await one(
-            c,
-            "SELECT credential_ref, status, allowed_engines, allowed_workspaces "
-            "FROM execution_credentials WHERE credential_ref=:ref AND tenant_id=:t "
-            "ORDER BY version DESC LIMIT 1",
-            ref=ref_uuid,
-            t=tenant,
-        )
-        if row is None:
-            raise DomainError("codex_credential_invalid", 409)
-        try:
-            status = row["status"]
-            engines = row["allowed_engines"]
-            workspaces = row["allowed_workspaces"]
-            if isinstance(engines, str):
-                engines = json.loads(engines)
-            if isinstance(workspaces, str):
-                workspaces = json.loads(workspaces)
-            engine_ids = [str(item) for item in engines]
-            workspace_ids = list(workspaces)
-            canonical_ref = str(UUID(str(row["credential_ref"])))
-        except (KeyError, TypeError, ValueError, AttributeError):
-            raise DomainError("codex_credential_invalid", 409) from None
-        if status != "active" or "codex" not in engine_ids or not workspace_ids:
-            raise DomainError("codex_credential_invalid", 409)
-        if workspace_id and str(workspace_id) not in workspace_ids:
-            raise DomainError("codex_credential_invalid", 409)
-        # ``CodexConfig`` is frozen; replace the block through the mutable
-        # business AgentConfig rather than bypassing pydantic immutability.
-        config.codex = config.codex.model_copy(update={"credential_ref": canonical_ref})
-
-    async def validate_model(self, tenant, config, c):
-        # Q3: a Codex Agent may OPT IN to a ModelGateway chat profile. The pair
-        # is optional so the legacy deployment-global lane stays publishable;
-        # when bound, every route must be a tool-calling chat model (the Codex CLI
-        # drives its turn with tools). React's MODEL_PROFILE_ENGINES requirement
-        # below is deliberately unchanged.
-        # Standalone/metadata-only services have no catalog. Skip the optional
-        # Q3 profile branch instead of dereferencing None; the legacy lane below
-        # still returns without requiring a profile.
-        if (
-            config.engine.engine_id == "codex"
-            and config.codex is not None
-            and config.codex.model_profile_id is not None
-            and self.model_catalog is not None
-        ):
-            try:
-                snapshot = await self.model_catalog.resolve(
-                    tenant, config.codex.model_profile_id, config.codex.model_profile_version, c
-                )
-                routes = snapshot["routes"]
-                valid = (
-                    snapshot["spec"]["operation"] == "chat"
-                    and bool(routes)
-                    and all(route["model"]["tool_calling"] for route in routes)
-                    # The pinned Codex CLI accepts only the Responses wire
-                    # protocol; a connection still carrying ``chat`` (removed
-                    # in Codex 0.169) would abort at run time.
-                    and all(
-                        (route.get("connection") or {}).get("codex_wire_api") in (None, "responses")
-                        for route in routes
-                    )
-                )
-            except (DomainError, KeyError, TypeError, AttributeError):
-                # A missing/disabled profile version or a malformed snapshot is a
-                # publish-time configuration error, not an internal exception.
-                valid = False
-            if not valid:
-                raise DomainError("codex_model_profile_invalid", 409)
-            return
-        if config.engine.engine_id not in MODEL_PROFILE_ENGINES:
-            # Nothing to resolve and nothing to compare: the engine's own
-            # configuration selects the model, so no Gateway profile is part of
-            # this Agent's contract. Any stray profile is already normalized
-            # away, and inventing a requirement here would silently block
-            # publish/rollback/snapshot for the whole engine.
-            return
-        if not config.model_profile_id:
-            raise DomainError("agent_model_required", 409)
-        if config.model_profile_id:
-            snapshot = await self.model_catalog.resolve(
-                tenant, config.model_profile_id, config.model_profile_version, c
-            )
-            if snapshot["spec"]["operation"] != "chat" or (
-                config.tool_names
-                and any(not r["model"]["tool_calling"] for r in snapshot["routes"])
-            ):
-                raise DomainError("agent_model_capability_mismatch")
+        self.adapter_registry = adapter_registry or standalone_execution_registry()
 
     async def list(self, tenant, q="", include_archived=False):
         scope_sql, scope_params = resource_scope_clause()
@@ -520,58 +128,6 @@ class AgentService:
                 t=tenant,
             )
         return {"departments": departments, "owners": owners}
-
-    async def suggest_profile(self, tenant: str, gateway, brief: str) -> dict[str, str]:
-        """Draft a whole employee profile from the operator's one-line brief.
-
-        The create wizard asks for a single natural-language sentence; the name, job
-        title, job description, work scope and behaviour prompt are all generated here
-        so the operator does not have to invent them. Everything returned is a draft
-        the wizard pre-fills and the operator may still edit — nothing is persisted by
-        this call.
-
-        The model is the tenant's first published ``chat`` profile whose published
-        snapshot is backed by a real provider. Demo-protocol connections are skipped:
-        they answer every prompt with a fixed placeholder, which can never satisfy the
-        JSON contract below, so picking one would turn a working tenant into a
-        permanent ``model_suggestion_invalid``.
-
-        The protocol is read from ``gateway_profile_versions.snapshot`` rather than the
-        live profile/model/connection rows: the gateway resolves a published version
-        through that frozen snapshot, so a connection that was repointed after
-        publishing must be judged by what the call will actually use. When no usable
-        profile exists, ``model_profile_unavailable`` is raised so the wizard can tell
-        the operator to configure the model gateway and fall back to manual entry.
-        """
-        async with self.engine.connect() as c:
-            row = await one(
-                c,
-                """SELECT p.id, p.published_version FROM gateway_profiles p
-                   JOIN gateway_profile_versions v
-                     ON v.profile_id = p.id AND v.version = p.published_version
-                   WHERE p.tenant_id=:t AND p.enabled AND p.published_version IS NOT NULL
-                     AND p.spec->>'operation'='chat'
-                     AND NOT EXISTS (
-                       SELECT 1 FROM jsonb_array_elements(v.snapshot->'routes') route
-                       WHERE route->'connection'->>'protocol' = 'demo'
-                     )
-                   ORDER BY p.created_at LIMIT 1""",
-                t=tenant,
-            )
-        if not row:
-            raise DomainError("model_profile_unavailable", 409)
-        result = await gateway.invoke(
-            tenant,
-            row["id"],
-            row["published_version"],
-            ChatRequest(
-                messages=[
-                    Message(role="system", content=_SUGGEST_SYSTEM),
-                    Message(role="user", content=brief),
-                ]
-            ),
-        )
-        return _parse_suggestion(result["payload"]["content"])
 
     async def _next_employee_no(self, c, tenant: str) -> str:
         """Allocate the next free ``EMP-####`` employee number for this tenant.
@@ -922,155 +478,6 @@ class AgentService:
             )
             return row
 
-    async def versions(self, tenant, aid):
-        scope_sql, scope_params = resource_scope_clause()
-        async with self.engine.connect() as c:
-            required(
-                await one(
-                    c,
-                    "SELECT id FROM agents WHERE id=:id AND tenant_id=:t" + scope_sql,
-                    id=aid,
-                    t=tenant,
-                    **scope_params,
-                )
-            )
-            return await many(
-                c, "SELECT * FROM agent_versions WHERE agent_id=:id ORDER BY version DESC", id=aid
-            )
-
-    async def publish(self, tenant, actor, aid, revision):
-        scope_sql, scope_params = resource_scope_clause()
-        async with self.engine.begin() as c:
-            agent = required(
-                await one(
-                    c,
-                    "SELECT * FROM agents WHERE id=:id AND tenant_id=:t"
-                    + scope_sql
-                    + " FOR UPDATE",
-                    id=aid,
-                    t=tenant,
-                    **scope_params,
-                )
-            )
-            if agent["draft_revision"] != revision:
-                raise DomainError("draft_revision_conflict", 409)
-            config = self.parse_config(agent["draft"])
-            self.validate_execution(config)
-            await self.validate_model(tenant, config, c)
-            # Issue #165 L1: validate the whole Codex credential chain before a
-            # version is written, so a stale/out-of-scope reference can no longer
-            # be published and only fail later as ``execution_error``.
-            await self.validate_codex_credential(
-                tenant, config, c, workspace_id=agent.get("workspace_id")
-            )
-            if agent["archived"]:
-                raise DomainError("agent_archived", 409)
-            tool_snapshot = await self.tools.resolve(tenant, config.tool_names, c)
-            for kid in config.knowledge_base_ids:
-                if not await one(
-                    c,
-                    "SELECT id FROM knowledge_bases WHERE id=:id AND tenant_id=:t"
-                    + scope_sql
-                    + " AND enabled",
-                    id=kid,
-                    t=tenant,
-                    **scope_params,
-                ):
-                    raise DomainError("knowledge_base_unavailable")
-            version = (
-                await one(
-                    c,
-                    "SELECT COALESCE(max(version),0)+1 AS n FROM agent_versions WHERE agent_id=:id",
-                    id=aid,
-                )
-            )["n"]
-            await execute(
-                c,
-                "INSERT INTO agent_versions(agent_id,version,config,tool_snapshot) VALUES(:id,:v,CAST(:config AS jsonb),CAST(:tools AS jsonb))",
-                id=aid,
-                v=version,
-                config=config.model_dump_json(),
-                tools=json.dumps(tool_snapshot),
-            )
-            await execute(
-                c,
-                "UPDATE agents SET published_version=:v,updated_at=now() WHERE id=:id",
-                id=aid,
-                v=version,
-            )
-            await audit(c, tenant, actor, "agent.published", aid, version=version)
-            return {"agent_id": aid, "version": version}
-
-    async def rollback(self, tenant, actor, aid, version):
-        scope_sql, scope_params = resource_scope_clause()
-        async with self.engine.begin() as c:
-            required(
-                await one(
-                    c,
-                    "SELECT id FROM agents WHERE id=:id AND tenant_id=:t"
-                    + scope_sql
-                    + " FOR UPDATE",
-                    id=aid,
-                    t=tenant,
-                    **scope_params,
-                )
-            )
-            target = required(
-                await one(
-                    c,
-                    "SELECT version,config FROM agent_versions WHERE agent_id=:id AND version=:v",
-                    id=aid,
-                    v=version,
-                )
-            )
-            config = self.parse_config(target["config"])
-            self.validate_execution(config)
-            await self.validate_model(tenant, config, c)
-            await execute(
-                c,
-                "UPDATE agents SET published_version=:v,updated_at=now() WHERE id=:id",
-                id=aid,
-                v=version,
-            )
-            await audit(c, tenant, actor, "agent.rolled_back", aid, version=version)
-            return {"agent_id": aid, "version": version}
-
-    async def snapshot(self, tenant, aid, c, version=None):
-        scope_sql, scope_params = resource_scope_clause(alias="a")
-        row = required(
-            await one(
-                c,
-                """SELECT a.id,v.version AS published_version,a.archived,a.is_example,a.work_enabled,v.config,v.tool_snapshot FROM agents a
-            LEFT JOIN agent_versions v ON v.agent_id=a.id AND v.version=COALESCE(CAST(:version AS integer),a.published_version)
-            WHERE a.id=:id AND a.tenant_id=:t"""
-                + scope_sql,
-                id=aid,
-                t=tenant,
-                version=version,
-                **scope_params,
-            ),
-            "agent_not_found",
-        )
-        if not row["config"]:
-            raise DomainError("agent_not_published", 409)
-        if row["archived"]:
-            raise DomainError("agent_archived", 409)
-        current = await self.tools.resolve(tenant, row["config"]["tool_names"], c)
-        specs = row["tool_snapshot"] if row["tool_snapshot"] is not None else current
-        config = self.parse_config(row["config"])
-        self.validate_execution(config)
-        await self.validate_model(tenant, config, c)
-        return {
-            "id": str(aid),
-            "version": row["published_version"],
-            "config": config.model_dump(mode="json"),
-            "tools": specs,
-            # Rides along with the run config so the runtime can keep example
-            # agents out of the memory extraction pipeline without a re-query.
-            "is_example": row["is_example"],
-            "work_enabled": row["work_enabled"],
-        }
-
     async def archive(self, tenant, actor, aid, archived, revision):
         scope_sql, scope_params = resource_scope_clause()
         async with self.engine.begin() as c:
@@ -1186,26 +593,3 @@ class AgentService:
                 preserved_conversations=len(conversations),
             )
             return {"deleted": True, "id": aid, "preserved_conversations": len(conversations)}
-
-    async def diff(self, tenant, aid, version):
-        scope_sql, scope_params = resource_scope_clause(alias="a")
-        async with self.engine.connect() as c:
-            row = required(
-                await one(
-                    c,
-                    "SELECT a.draft,v.config FROM agents a JOIN agent_versions v ON v.agent_id=a.id AND v.version=:v WHERE a.id=:id AND a.tenant_id=:t"
-                    + scope_sql,
-                    id=aid,
-                    t=tenant,
-                    v=version,
-                    **scope_params,
-                )
-            )
-            published = self.parse_config(row["config"])
-            draft = self.parse_config(row["draft"])
-            self.validate_execution(published)
-            self.validate_execution(draft)
-            return {
-                "version": version,
-                "changes": canonical_config_diff(row["config"], row["draft"]),
-            }

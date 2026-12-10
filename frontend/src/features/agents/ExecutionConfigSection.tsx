@@ -10,6 +10,7 @@ import {
   patchReactConfig,
   readExecution,
   type AgentConfig,
+  type AgentConfigSchema,
   type ExecutionConfigFlags,
   type ExecutionCredentialSummary,
 } from '../../shared/api/client';
@@ -104,6 +105,12 @@ function distinctCredentials(items: ExecutionCredentialSummary[] | null): Execut
 
 interface Props {
     config: AgentConfig;
+    /**
+     * Field catalog from `GET /agents/config-schema`. Used for the bounds and
+     * label of the fields this section renders, so the 1–30 range is not a
+     * second copy of the backend's `Field(ge=1, le=30)`.
+     */
+    schema?: AgentConfigSchema | null;
     onChange: (config: AgentConfig) => void;
     /** Null previews an unsaved draft; the endpoint accepts both (FR-5). */
     agentId: string | null;
@@ -123,7 +130,7 @@ interface Props {
     modelPicker?: ReactNode;
     replyLanguage?: ReactNode;
 }
-export function ExecutionConfigSection({ config, onChange, agentId, canEdit, busy, saveError, flags, profiles, modelPicker, replyLanguage }: Props) {
+export function ExecutionConfigSection({ config, onChange, agentId, canEdit, busy, saveError, flags, profiles, modelPicker, replyLanguage, schema }: Props) {
     useTranslation();
     const view = readExecution(config);
     const issues = executionIssues(config);
@@ -133,6 +140,9 @@ export function ExecutionConfigSection({ config, onChange, agentId, canEdit, bus
     const phase3Off = !!flags && !flags.execution_phase3_enabled;
     const misconfigured = !!flags && flags.execution_phase3_enabled && !flags.execution_orchestrator_enabled;
     const engineOptions = SUPPORTED_ENGINES.map(item => ({ value: item.engine_id, label: engineLabel(item.engine_id) }));
+    const rounds = schema?.fields.find(field => field.name === 'max_model_rounds');
+    const roundsMin = rounds?.constraints.minimum ?? 1;
+    const roundsMax = rounds?.constraints.maximum ?? 30;
     const codexReadOnly = !canEdit || busy || !phase3Entries;
 
     // Q2/Q3/Q5: neither the credential UUID nor the child PATH is a customer
@@ -214,10 +224,10 @@ export function ExecutionConfigSection({ config, onChange, agentId, canEdit, bus
       <h2>{t('employeeDetail.model')}</h2>
       {view.react && <>
         {modelPicker}
-        <Field label={t('最大模型轮次')}>
-          <InputNumber aria-label={t('最大模型轮次')} min={1} max={30} precision={0} value={view.react.max_model_rounds} disabled={!canEdit || busy} onChange={value => onChange(patchReactConfig(config, { max_model_rounds: value || 1 }))}/>
+        <Field label={t(rounds?.label_key ?? '最大模型轮次')}>
+          <InputNumber aria-label={t(rounds?.label_key ?? '最大模型轮次')} min={roundsMin} max={roundsMax} precision={0} value={view.react.max_model_rounds} disabled={!canEdit || busy} onChange={value => onChange(patchReactConfig(config, { max_model_rounds: value || roundsMin }))}/>
         </Field>
-        <p className="agent-execution-hint">{t('一次回答中最多调用模型的次数，范围 1–30。')}</p>
+        <p className="agent-execution-hint">{t('一次回答中最多调用模型的次数，范围 {{v0}}–{{v1}}。', { v0: roundsMin, v1: roundsMax })}</p>
       </>}
       {view.codex && <>
         <Field label={t('Codex 模型方案（模型网关）')}>

@@ -56,7 +56,9 @@ function normalizePath(value: string) {
   if (/^\/employees\/[^/?#]+$/.test(path)) return path + '/overview';
   // The resources and permissions tab was removed; keep old links on the overview tab.
   if (/^\/employees\/[^/?#]+\/usage$/.test(path)) return path.replace(/\/usage$/, '/overview');
-  if (/^\/employees\/[^/?#]+\/(overview|config|conversations|evaluation|analysis|memory|test)$/.test(path)) return path;
+  // The evaluation tab was removed from the employee detail page; same treatment.
+  if (/^\/employees\/[^/?#]+\/evaluation$/.test(path)) return path.replace(/\/evaluation$/, '/analysis');
+  if (/^\/employees\/[^/?#]+\/(overview|config|conversations|analysis|memory|test)$/.test(path)) return path;
   if (modelSections.some(section => path === `/models/${section}`)) return path;
   return '/overview';
 }

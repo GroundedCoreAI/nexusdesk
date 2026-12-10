@@ -41,9 +41,13 @@ def _tool_credential_error(error: DomainError) -> DomainError:
 
 
 class ToolRegistry:
-    def __init__(self, engine, settings, file_specs):
+    def __init__(self, engine, settings, file_specs, builtin_schemas=None):
         self.engine, self.settings = engine, settings
         self.file_specs = {s.name: s for s in file_specs}
+        # Model-facing schemas of the handler builtins. They live in the business
+        # layer, so the composition root injects them; the gateway only needs
+        # them to describe a builtin to an operator (`/tools`, the connector view).
+        self.builtin_schemas = dict(builtin_schemas or {})
         self.vault = CredentialVault(settings.model_credential_key_file)
 
     def local_tool_names(self) -> frozenset[str]:
