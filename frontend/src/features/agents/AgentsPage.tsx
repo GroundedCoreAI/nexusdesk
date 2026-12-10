@@ -5,15 +5,16 @@ import { t, number, dateTime, errorText } from '../../i18n/index';
 import { useEffect, useRef, useState } from 'react';
 import { Avatar, Button, Card, Checkbox, ConfigProvider, Descriptions, Drawer, Dropdown, Empty, Input, InputNumber, Modal, Pagination, Radio, Select, Space, Spin, Switch, Tag, Tooltip } from 'antd';
 import { ArrowLeftOutlined, ClockCircleOutlined, EditOutlined, ExperimentOutlined, FullscreenExitOutlined, FullscreenOutlined, HistoryOutlined, MoreOutlined, PlusOutlined, ReloadOutlined, RobotOutlined, SaveOutlined, SendOutlined } from '@ant-design/icons';
-import { api, patch, post, put, currentReactBinding, engineUsesPlatformModel, normalizeExecutionForEngine, readExecution, type Agent, type AgentConfig, type AgentProfile, type EvaluationReportPage, type ExecutionConfigFlags, type KnowledgeBase, type MemoryConfigCaps, type ReactExecutionConfig, type Tool } from '../../shared/api/client';
+import { api, patch, post, put, currentReactBinding, engineUsesPlatformModel, normalizeExecutionForEngine, readExecution, type Agent, type AgentConfig, type AgentConfigSchema, type AgentProfile, type ExecutionConfigFlags, type KnowledgeBase, type MemoryConfigCaps, type ReactExecutionConfig, type ToolCatalog } from '../../shared/api/client';
 import { Alert, Field, time, toast, useAccess, useAction, useResource } from '../../shared/components/ui';
 import { useCatalogOptions } from '../models/useCatalogOptions';
-import { EmployeeActivity } from './EmployeeActivity';
+import { ConnectorBindings } from './ConnectorBindings';
+import { ConnectorPicker } from './ConnectorPicker';
+import { EmployeeAnalytics } from './EmployeeAnalytics';
 import { CountedTextArea, EmployeeAiExamples, EmployeeAvatarField, EmployeeCreationFields, WizardOrganizationFields } from './EmployeeCreationFields';
 import { AgentModelPicker } from './AgentModelPicker';
 import { ExecutionConfigSection, executionIssues } from './ExecutionConfigSection';
 import { AgentChat, AgentRecords } from './Conversations';
-import { AgentEvaluationPanel } from '../evaluation/AgentEvaluationPanel';
 import { readFilters, filterSuffix, type Filters } from './AgentFilters';
 import './agents.css';
 import './workspace.css';
@@ -23,7 +24,6 @@ export interface PageResult<T> {
     page: number;
     page_size: number;
 }
-const initialConfig = (): AgentConfig => withMemoryDefaults({ system_prompt: t('你是一个专业、友好的智能助手。请准确理解用户需求，并提供清晰可靠的帮助。'), tool_names: ['knowledge_search', 'propose_ticket', 'memory_search'], knowledge_base_ids: [], max_model_rounds: 6, model_profile_id: null, model_profile_version: null, reply_language: "auto" });
 // A CLI-engine save is normalised by the backend so the draft it echoes back
 // has no React block and null root aliases — by design (fail-closed). The user's
 // pre-switch Chat profile therefore cannot survive on the server; keep it in
@@ -68,11 +68,45 @@ function withRememberedBinding(agentId: string | undefined, draft: AgentConfig):
         || (draft.react?.model_profile_id != null && draft.react?.model_profile_version != null);
     return hasBinding ? draft : { ...draft, reactBindingMemory: remembered };
 }
-const labels = (): Record<string, string> => ({ system_prompt: t("行为指令"), tool_names: t("工具"), knowledge_base_ids: t("知识库"), max_model_rounds: t("最大模型轮次"), model_profile_id: t("模型方案"), model_profile_version: t("模型方案版本"), reply_language: t("回复语言"), summary_enabled: t("滚动摘要"), memory_enabled: t("启用客户长期记忆"), memory_read_enabled: t("读取记忆"), memory_write: t("自动写入记忆"), memory_types: t("记忆类型"), memory_search_enabled: t("启用 memory_search 检索"), memory_write_mode: t("写入策略"), memory_inject_max_items: t("单次注入上限"), memory_search_limit: t("检索返回上限"), memory_blacklist_auto_handoff: t("黑名单客户自动转人工") });
+// Labels come from the server catalog (`label_key`), so adding a field does not
+// require a second edit in this file. Before the schema loads the map is empty
+// and callers fall back to the raw field name.
+const fieldLabels = (schema?: AgentConfigSchema | null): Record<string, string> => Object.fromEntries((schema?.fields ?? []).map(field => [field.name, t(field.label_key)]));
 type MemoryType = "profile" | "preference" | "event";
 const MEMORY_TYPES: MemoryType[] = ["profile", "preference", "event"];
 const memoryTypeLabel = (type: MemoryType) => type === 'profile' ? t("客户画像") : type === 'preference' ? t("客户偏好") : t("事件记忆");
-const withMemoryDefaults = (config: AgentConfig): AgentConfig => ({ ...config, summary_enabled: config.summary_enabled ?? true, memory_enabled: config.memory_enabled ?? true, memory_read_enabled: config.memory_read_enabled ?? true, memory_write: config.memory_write ?? true, memory_types: config.memory_types?.length ? config.memory_types : [...MEMORY_TYPES], memory_search_enabled: config.memory_search_enabled ?? true, memory_write_mode: config.memory_write_mode ?? "auto", memory_inject_max_items: config.memory_inject_max_items ?? null, memory_search_limit: config.memory_search_limit ?? null, memory_blacklist_auto_handoff: config.memory_blacklist_auto_handoff ?? false });
+// Fill only the fields an older draft is missing, using the server's idea of a
+// default. Composite blocks (engine/react/codex) are skipped: they belong to the
+// execution section and inventing one here would send a config the browser
+// cannot validate.
+const withConfigDefaults = (config: AgentConfig, schema?: AgentConfigSchema | null): AgentConfig => {
+    // AgentConfig has no index signature, so writing a server-named field needs
+    // one widening step. Every name written here came from the server's own
+    // projection of the same model, so the write is type-safe by construction.
+    const merged = { ...config } as unknown as Record<string, unknown>;
+    for (const field of schema?.fields ?? []) {
+        if (field.kind === 'composite' || field.default === undefined)
+            continue;
+        if (merged[field.name] !== undefined)
+            continue;
+        merged[field.name] = field.default;
+    }
+    if (!(merged.memory_types as unknown[] | undefined)?.length)
+        merged.memory_types = [...MEMORY_TYPES];
+    return merged as unknown as AgentConfig;
+};
+const wizardConfig = (schema?: AgentConfigSchema | null): AgentConfig => withConfigDefaults({
+    system_prompt: t('agentConfig.wizard.systemPrompt'),
+    tool_names: [...((schema?.wizard?.defaults?.tool_names as string[] | undefined) ?? [])],
+    knowledge_base_ids: [],
+    // Fallback only for the window before the catalog lands; the live value
+    // comes from `max_model_rounds.default`.
+    max_model_rounds: Number(schema?.fields.find(field => field.name === 'max_model_rounds')?.default ?? 6),
+    model_profile_id: null,
+    model_profile_version: null,
+    reply_language: 'auto',
+    ...((schema?.wizard?.defaults ?? {}) as Partial<AgentConfig>),
+}, schema);
 function memorySettings(config: AgentConfig) {
     const { summary_enabled, memory_enabled, memory_read_enabled, memory_write, memory_write_mode, memory_types,
         memory_search_enabled, memory_inject_max_items, memory_search_limit, memory_blacklist_auto_handoff } = config;
@@ -148,7 +182,7 @@ export function AgentsPage({ onWorkspaceChange, onGuardChange, onConfigureModels
     }
     const [name, setName] = useState('');
     const [description, setDescription] = useState('');
-    const [config, setConfig] = useState<AgentConfig>(initialConfig);
+    const [config, setConfig] = useState<AgentConfig>(() => wizardConfig(null));
     // 名称在 topbar 内联编辑：点铅笔切到输入框，回车或失焦提交。
     const [nameEditing, setNameEditing] = useState(false);
     const value = JSON.stringify({ name, description, config });
@@ -164,9 +198,13 @@ export function AgentsPage({ onWorkspaceChange, onGuardChange, onConfigureModels
     const form = useRef<HTMLFormElement>(null);
     const nameInput = useRef<HTMLInputElement>(null);
     const models = useCatalogOptions('profiles', editor);
-    const tools = useResource<Tool[]>(editor ? '/tools' : null);
+    const catalog = useResource<ToolCatalog>(editor ? '/agents/tool-catalog' : null);
     const bases = useResource<KnowledgeBase[]>(editor ? '/knowledge-bases' : null);
     const memoryCaps = useResource<MemoryConfigCaps>(editor ? '/agents/memory-config-caps' : null);
+    // Field catalog for the config form: labels, defaults and bounds are read
+    // from the backend's projection of AgentConfig instead of being restated
+    // here. Editor-only, like the other form resources above.
+    const configSchema = useResource<AgentConfigSchema>(editor ? '/agents/config-schema' : null);
     // Deployment switches for the Phase 3 editing entries (03 §7.4, R-25): read
     // once per editor lifetime, alongside the memory caps. A failed read leaves
     // `flags` null, and the section fails closed by hiding the entries.
@@ -201,10 +239,6 @@ export function AgentsPage({ onWorkspaceChange, onGuardChange, onConfigureModels
             draft: unknown;
         }[];
     }>(history && selected?.published_version ? `/agents/${selected.id}/diff?version=${selected.published_version}` : null);
-    const evaluationReports = useResource<EvaluationReportPage>(selected ? `/agents/${selected.id}/evaluation-reports?page=1&page_size=1` : null);
-    const latestEvaluation = evaluationReports.data?.items?.[0];
-    const latestEvaluationPassed = latestEvaluation?.results.filter(result => result.passed).length ?? 0;
-    const latestEvaluationTotal = latestEvaluation?.results.length ?? 0;
     const guard = (destination?: string) => !action.busy && (destination?.startsWith(`/employees/${targetId}/`) || (!dirty && !(wizard && Object.keys(wizardProfile).length)) || window.confirm(t("有尚未保存的修改，确定放弃修改并离开吗？")));
     useEffect(() => { onGuardChange(editor ? guard : null); });
     useEffect(() => setQuery(search), [search]);
@@ -216,7 +250,7 @@ export function AgentsPage({ onWorkspaceChange, onGuardChange, onConfigureModels
         e.preventDefault();
         e.returnValue = '';
     } }; window.addEventListener('beforeunload', listener); return () => window.removeEventListener('beforeunload', listener); }, [dirty, action.busy]);
-    function apply(agent: Agent) { const draft = withRememberedBinding(agent.id, withMemoryDefaults(agent.draft)); setSelected(previous => previous?.id === agent.id ? { ...previous, ...agent } : agent); setName(agent.name); setDescription(agent.description); setDutiesDraft(null); setConfig(draft); setNameEditing(false); setPreset(null); setMemoryDraft(null); setSaved(JSON.stringify({ name: agent.name, description: agent.description, config: draft })); setSavedAt(agent.updated_at || ''); }
+    function apply(agent: Agent) { const draft = withRememberedBinding(agent.id, withConfigDefaults(agent.draft, configSchema.data)); setSelected(previous => previous?.id === agent.id ? { ...previous, ...agent } : agent); setName(agent.name); setDescription(agent.description); setDutiesDraft(null); setConfig(draft); setNameEditing(false); setPreset(null); setMemoryDraft(null); setSaved(JSON.stringify({ name: agent.name, description: agent.description, config: draft })); setSavedAt(agent.updated_at || ''); }
     function updateMemoryDraft(changes: Partial<ReturnType<typeof memorySettings>>) {
         setMemoryDraft(current => current && { ...current, ...changes });
     }
@@ -255,9 +289,9 @@ export function AgentsPage({ onWorkspaceChange, onGuardChange, onConfigureModels
             setWizardProfile({});
             setName('');
             setDescription('');
-            setConfig({ ...initialConfig() });
+            setConfig({ ...wizardConfig(configSchema.data) });
             setNameEditing(false);
-            setSaved(JSON.stringify({ name: '', description: '', config: initialConfig() }));
+            setSaved(JSON.stringify({ name: '', description: '', config: wizardConfig(configSchema.data) }));
             setSavedAt('');
             return;
         }
@@ -378,17 +412,6 @@ export function AgentsPage({ onWorkspaceChange, onGuardChange, onConfigureModels
             requestAnimationFrame(() => document.getElementById('agent-model-settings')?.scrollIntoView({ block: 'start' }));
             void action.run(async () => { throw new Error(t("请先选择已发布的 Chat 配置方案；没有可选方案时，请前往模型网关配置并发布。")); }, '');
             return;
-        }
-        if (publish && latestEvaluation?.results.length) {
-            const failed = latestEvaluationPassed < latestEvaluationTotal;
-            const outdated = !!selected?.published_version && latestEvaluation.agent_version !== selected.published_version;
-            if (failed || outdated) {
-                const message = failed
-                    ? t("最近评测 v{{v0}} 未全部通过（{{v1}}/{{v2}}），确定继续发布吗？", { v0: latestEvaluation.agent_version, v1: latestEvaluationPassed, v2: latestEvaluationTotal })
-                    : t("最近评测对应 v{{v0}}，与当前发布版本不一致，确定继续发布吗？", { v0: latestEvaluation.agent_version });
-                if (!window.confirm(message))
-                    return;
-            }
         }
         // 创建页只收基础信息，能力配置（模型/记忆/工具）留到详情页补全：
         // 草稿允许不完整，发布时仍由详情页的同一套校验拦住。
@@ -597,7 +620,7 @@ export function AgentsPage({ onWorkspaceChange, onGuardChange, onConfigureModels
       </div>
     </section> );
     return <ConfigProvider theme={consoleTheme}><div className="agent-workspace agent-editor-workspace">
-    <Alert error={action.error || evaluationReports.error}/>
+    <Alert error={action.error}/>
     <div className="agent-workspace-body">
     <main className="agent-work-area">
     <div className="employee-overview-back">
@@ -620,7 +643,7 @@ export function AgentsPage({ onWorkspaceChange, onGuardChange, onConfigureModels
 {!wizard && <><Button icon={<HistoryOutlined aria-hidden/>} disabled={!selected} onClick={() => setHistory(true)}>{t("版本历史")}</Button><Button icon={<SaveOutlined aria-hidden/>} disabled={!admin || selected?.archived} loading={action.busy} onClick={() => submit()}>{t("保存草稿")}</Button><Button type="primary" icon={<SendOutlined aria-hidden/>} disabled={!admin || selected?.archived} loading={action.busy} onClick={() => submit(true)}>{t("发布")}</Button></>}</Space></header>
     {!wizard && selected && <nav className="agent-config-tabs employee-detail-tabs" aria-label={t('employeeDetail.navigation')}>
       {employeeTabs.map(([section, label]) => <button type="button" key={section}
-        aria-current={view === section || (view === 'evaluation' && section === 'analysis') ? 'page' : undefined} onClick={() => setView(section)}>{label}</button>)}
+        aria-current={view === section ? 'page' : undefined} onClick={() => setView(section)}>{label}</button>)}
     </nav>}
     {view === 'overview' && selected && <div className="employee-overview">
       <div className="employee-overview-grid">
@@ -675,7 +698,7 @@ export function AgentsPage({ onWorkspaceChange, onGuardChange, onConfigureModels
       </div>
     </div>}
     <div className={targetId === 'new' ? 'agent-config-view agent-capability-scroll' : 'agent-config-view agent-capability-scroll is-capability-grid'} hidden={view !== 'config'}>
-    <form ref={form} onSubmit={e => { e.preventDefault(); if (!wizard) submit(); }} className="agent-config-form" data-wizard-step={wizard ? 0 : undefined}><Alert error={models.error || tools.error || bases.error}/>{!admin && <p className="agent-muted">{t("当前为只读角色")}</p>}{selected?.archived && <p className="agent-muted">{t("此 Agent 已归档，请返回列表恢复后编辑。")}</p>}<fieldset disabled={!admin || action.busy || selected?.archived}>
+    <form ref={form} onSubmit={e => { e.preventDefault(); if (!wizard) submit(); }} className="agent-config-form" data-wizard-step={wizard ? 0 : undefined}><Alert error={models.error || catalog.error || bases.error}/>{!admin && <p className="agent-muted">{t("当前为只读角色")}</p>}{selected?.archived && <p className="agent-muted">{t("此 Agent 已归档，请返回列表恢复后编辑。")}</p>}<fieldset disabled={!admin || action.busy || selected?.archived}>
     {!wizard && targetId === 'new' && basicSection}
     {wizard && <section id="wizard-step-basic" className="wizard-basic-layout">
       <div className="wizard-basic-main">
@@ -721,11 +744,12 @@ export function AgentsPage({ onWorkspaceChange, onGuardChange, onConfigureModels
     </section>}
     {/* 创建页只收基础信息：模型/提示词/工具/知识库/记忆全部留到详情页补全。 */}
     {!wizard && <section id="agent-model" className="agent-model-runtime">
-      <ExecutionConfigSection config={config} onChange={setConfig} agentId={selected?.id ?? null} canEdit={admin && !selected?.archived} busy={action.busy} saveError={action.error} flags={executionFlags.data} profiles={models.data} replyLanguage={replyLanguage}
+      <ExecutionConfigSection config={config} onChange={setConfig} agentId={selected?.id ?? null} canEdit={admin && !selected?.archived} busy={action.busy} saveError={action.error} flags={executionFlags.data} profiles={models.data} replyLanguage={replyLanguage} schema={configSchema.data}
         modelPicker={engineUsesPlatformModel(config) ? <AgentModelPicker key={selected?.id || 'new'} config={config} onChange={setConfig} profiles={models.data} refresh={models.refresh} onConfigure={onConfigureModels} disabled={!admin || action.busy || !!selected?.archived}/> : null}/>
     </section>}
     {!wizard && promptSection}
-    {!wizard && (['tools', 'knowledge'] as const).map(kind => <section id={`agent-${kind}`} key={kind}><div className="agent-section-heading"><h2>{kind === 'tools' ? t('employeeDetail.connectors') : t("知识库")}</h2><Button type="text" icon={<PlusOutlined aria-hidden/>} disabled={!admin || action.busy || selected?.archived} onClick={() => { setPickQuery(''); setPicker(kind); }}>{t("添加")}</Button></div><div className="agent-setting-card">{(kind === 'tools' ? config.tool_names : config.knowledge_base_ids).length ? (kind === 'tools' ? config.tool_names : config.knowledge_base_ids).map(id => <div className="agent-binding" key={id}><span>{kind === 'tools' ? id : bases.data?.find(b => b.id === id)?.name || id}</span><Button type="text" disabled={!admin || action.busy || selected?.archived} onClick={() => toggle(kind === 'tools' ? 'tool_names' : 'knowledge_base_ids', id)}>{t("移除")}</Button></div>) : <div className="agent-binding-empty">{t("点击「添加」选择")}{kind === 'tools' ? t('employeeDetail.connectors') : t("可访问的知识库")}</div>}</div></section>)}
+    {!wizard && <section id="agent-tools"><div className="agent-section-heading"><h2>{t('employeeDetail.connectors')}</h2><Button type="text" icon={<PlusOutlined aria-hidden/>} disabled={!admin || action.busy || selected?.archived} onClick={() => setPicker('tools')}>{t("添加")}</Button></div><div className="agent-setting-card"><ConnectorBindings catalog={catalog.data} selected={config.tool_names} disabled={!admin || action.busy || selected?.archived} onRemove={name => toggle('tool_names', name)}/></div></section>}
+    {!wizard && <section id="agent-knowledge"><div className="agent-section-heading"><h2>{t("知识库")}</h2><Button type="text" icon={<PlusOutlined aria-hidden/>} disabled={!admin || action.busy || selected?.archived} onClick={() => { setPickQuery(''); setPicker('knowledge'); }}>{t("添加")}</Button></div><div className="agent-setting-card">{config.knowledge_base_ids.length ? config.knowledge_base_ids.map(id => <div className="agent-binding" key={id}><span>{bases.data?.find(b => b.id === id)?.name || id}</span><Button type="text" disabled={!admin || action.busy || selected?.archived} onClick={() => toggle('knowledge_base_ids', id)}>{t("移除")}</Button></div>) : <div className="agent-binding-empty">{t("点击「添加」选择")}{t("可访问的知识库")}</div>}</div></section>}
     </fieldset>
     {!wizard && view !== 'memory' && memorySection}
 
@@ -741,10 +765,8 @@ export function AgentsPage({ onWorkspaceChange, onGuardChange, onConfigureModels
       <span className="employee-create-footer-gap"/>
       <Button type="primary" loading={action.busy} disabled={!admin || !name.trim()} onClick={() => submit()}>{t('保存草稿')}</Button>
     </div>}
-    {view === 'records' && selected && <EmployeeActivity key={selected.id + '-records'} kind="records" agentId={selected.id}><AgentRecords agentId={selected.id}/></EmployeeActivity>}
-    {(view === 'evaluation' || view === 'analysis') && selected && <EmployeeActivity key={selected.id + view} kind="evaluation" agentId={selected.id} analysis={view === 'analysis'}>
-      <div className="agent-evaluation-view"><AgentEvaluationPanel key={selected.id} agentId={selected.id} publishedVersion={selected.published_version} disabled={!!selected.archived}/></div>
-    </EmployeeActivity>}
+    {view === 'records' && selected && <div className="employee-detail-scroll"><AgentRecords agentId={selected.id}/></div>}
+    {view === 'analysis' && selected && <div className="employee-detail-scroll"><EmployeeAnalytics key={selected.id} agentId={selected.id}/></div>}
     {view === 'memory' && selected && <div className="employee-detail-scroll">
       <Card title={t('employeeDetail.memory')}>{memorySection}</Card>
     </div>}
@@ -755,7 +777,7 @@ export function AgentsPage({ onWorkspaceChange, onGuardChange, onConfigureModels
       footer={(_, { OkBtn, CancelBtn }) => <div className="agent-memory-modal-footer">
         <Button disabled={formDisabled} onClick={() => {
             setPreset(null);
-            setMemoryDraft(memorySettings(withMemoryDefaults({ ...initialConfig(), memory_enabled: config.memory_enabled })));
+            setMemoryDraft(memorySettings(withConfigDefaults({ ...wizardConfig(configSchema.data), memory_enabled: config.memory_enabled }, configSchema.data)));
         }}>{t("恢复默认")}</Button><div><CancelBtn /><OkBtn /></div>
       </div>}
       onOk={() => {
@@ -806,7 +828,25 @@ export function AgentsPage({ onWorkspaceChange, onGuardChange, onConfigureModels
         </section>
       </div>}
     </Modal>
-    <Drawer title={picker === 'tools' ? t('employeeDetail.selectConnectors') : t("选择知识库")} open={!!picker} onClose={() => setPicker(null)} size={460} footer={<Button type="primary" onClick={() => setPicker(null)}>{t("完成选择")}</Button>}><SearchField placeholder={t("搜索名称")} value={pickQuery} onChange={e => setPickQuery(e.target.value)}/><p className="agent-muted">{t("选择后点击顶部「保存草稿」保存绑定。")}</p><Spin spinning={tools.loading || bases.loading}>{picker === 'tools' ? tools.data?.filter(t => t.enabled && t.name.toLowerCase().includes(pickQuery.toLowerCase())).map(t => <div className="agent-picker-row" key={t.name}><Checkbox checked={config.tool_names.includes(t.name)} disabled={!config.tool_names.includes(t.name) && config.tool_names.length >= 30} onChange={() => toggle('tool_names', t.name)}>{t.name}</Checkbox><Tag>{t.source}</Tag></div>) : bases.data?.filter(b => b.enabled && b.name.toLowerCase().includes(pickQuery.toLowerCase())).map(b => <div className="agent-picker-row" key={b.id}><Checkbox checked={config.knowledge_base_ids.includes(b.id)} disabled={!config.knowledge_base_ids.includes(b.id) && config.knowledge_base_ids.length >= 30} onChange={() => toggle('knowledge_base_ids', b.id)}>{b.name}</Checkbox></div>)}</Spin></Drawer>
-    <Drawer title={t("版本历史与差异")} open={history} onClose={() => setHistory(false)} size={640}><Alert error={versions.error || differences.error || action.error}/><Spin spinning={versions.loading}><h3>{t("发布历史")}</h3>{!versions.data?.length && <Empty description={t("尚无发布版本")}/>}{versions.data?.map(v => <div className="agent-version" key={v.version}><div><strong>{t("版本 ")}{v.version}</strong>{v.version === selected?.published_version && <Tag color="green">{t("当前发布")}</Tag>}<p className="agent-muted">{time(v.created_at)}</p></div><Button disabled={!admin || action.busy || selected?.archived || v.version === selected?.published_version} onClick={() => void action.run(async () => { await post(`/agents/${selected!.id}/rollback`, { version: v.version }); setSelected(previous => previous ? { ...previous, published_version: v.version } : previous); versions.refresh(); differences.refresh(); rows.refresh(); }, t("已切换发布版本，草稿保持不变"))}>{t("切换到此版本")}</Button></div>)}</Spin>{selected?.published_version && <><h3>{t("已保存草稿与当前发布版本")}</h3>{dirty && <p className="agent-muted">{t("下方比较不包含尚未保存的修改。")}</p>}{differences.data?.changes.length === 0 && <Empty description={t("配置一致")}/>}{differences.data?.changes.map(c => <div className="agent-diff" key={c.field}><strong>{labels()[c.field] || c.field}</strong><div><span>{t("发布版本")}</span><p>{showValue(c.field, c.published)}</p></div><div><span>{t("已保存草稿")}</span><p>{showValue(c.field, c.draft)}</p></div></div>)}</>}</Drawer>
+    <ConnectorPicker open={picker === 'tools'} catalog={catalog.data} loading={catalog.loading} selected={config.tool_names} disabled={!admin || action.busy || selected?.archived} saving={action.busy} onToggle={name => toggle('tool_names', name)} onClose={() => setPicker(null)} onSave={() => { setPicker(null); submit(); }}/>
+    <Modal title={t("选择知识库")} open={picker === 'knowledge'} onCancel={() => setPicker(null)} width={560} centered destroyOnHidden className="agent-picker-modal"
+      footer={<div className="agent-picker-footer">
+        <span className="agent-muted">{t('agentPicker.selected {{v0}} / {{v1}}', { v0: config.knowledge_base_ids.length, v1: 30 })}</span>
+        <Space size={8}>
+          <Button onClick={() => setPicker(null)}>{t('agentPicker.cancel')}</Button>
+          <Button type="primary" loading={action.busy} onClick={() => { setPicker(null); submit(); }}>{t('agentPicker.done')}</Button>
+        </Space>
+      </div>}>
+      <div className="agent-picker-bar"><SearchField placeholder={t("搜索名称")} value={pickQuery} onChange={e => setPickQuery(e.target.value)}/></div>
+      <p className="agent-muted agent-picker-hint">{t('agentPicker.saveHint')}</p>
+      <div className="agent-picker-body"><Spin spinning={bases.loading}>
+        {!bases.loading && !bases.data?.some(b => b.enabled && b.name.toLowerCase().includes(pickQuery.toLowerCase())) && <Empty description={t("没有匹配的知识库")}/>}
+        {bases.data?.filter(b => b.enabled && b.name.toLowerCase().includes(pickQuery.toLowerCase())).map(b => <label className="agent-tool-row" key={b.id}>
+          <Checkbox checked={config.knowledge_base_ids.includes(b.id)} disabled={!config.knowledge_base_ids.includes(b.id) && config.knowledge_base_ids.length >= 30} onChange={() => toggle('knowledge_base_ids', b.id)}/>
+          <span className="agent-tool-body"><span className="agent-tool-name">{b.name}</span></span>
+        </label>)}
+      </Spin></div>
+    </Modal>
+    <Drawer title={t("版本历史与差异")} open={history} onClose={() => setHistory(false)} size={640}><Alert error={versions.error || differences.error || action.error}/><Spin spinning={versions.loading}><h3>{t("发布历史")}</h3>{!versions.data?.length && <Empty description={t("尚无发布版本")}/>}{versions.data?.map(v => <div className="agent-version" key={v.version}><div><strong>{t("版本 ")}{v.version}</strong>{v.version === selected?.published_version && <Tag color="green">{t("当前发布")}</Tag>}<p className="agent-muted">{time(v.created_at)}</p></div><Button disabled={!admin || action.busy || selected?.archived || v.version === selected?.published_version} onClick={() => void action.run(async () => { await post(`/agents/${selected!.id}/rollback`, { version: v.version }); setSelected(previous => previous ? { ...previous, published_version: v.version } : previous); versions.refresh(); differences.refresh(); rows.refresh(); }, t("已切换发布版本，草稿保持不变"))}>{t("切换到此版本")}</Button></div>)}</Spin>{selected?.published_version && <><h3>{t("已保存草稿与当前发布版本")}</h3>{dirty && <p className="agent-muted">{t("下方比较不包含尚未保存的修改。")}</p>}{differences.data?.changes.length === 0 && <Empty description={t("配置一致")}/>}{differences.data?.changes.map(c => <div className="agent-diff" key={c.field}><strong>{fieldLabels(configSchema.data)[c.field] || c.field}</strong><div><span>{t("发布版本")}</span><p>{showValue(c.field, c.published)}</p></div><div><span>{t("已保存草稿")}</span><p>{showValue(c.field, c.draft)}</p></div></div>)}</>}</Drawer>
   </div></ConfigProvider>;
 }

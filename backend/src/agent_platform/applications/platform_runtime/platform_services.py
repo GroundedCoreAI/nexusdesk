@@ -51,6 +51,7 @@ from agent_platform.core_platform.tool_gateway.replay import DurableToolReplayCa
 from agent_platform.core_platform.tool_gateway.workspace import ToolWorkspace
 
 from .monitoring_checks import BUSINESS_REGISTRATIONS
+from .tool_defaults import BUILTIN_SCHEMAS
 
 
 class PlatformServices:
@@ -77,7 +78,7 @@ class PlatformServices:
         self.extensions = None
         self.contributions = contributions
         self.event_bus = DurableEventBus(engine)
-        self.tools = ToolRegistry(engine, settings, file_specs)
+        self.tools = ToolRegistry(engine, settings, file_specs, builtin_schemas=BUILTIN_SCHEMAS)
         self.ledger = ToolOperationLedger(engine)
         self.replay = DurableToolReplayCache(engine)
         self.tool_workspace = ToolWorkspace(

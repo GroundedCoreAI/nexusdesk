@@ -10,7 +10,7 @@ import inspect
 import io
 import logging
 from collections.abc import Awaitable, Callable
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime, time, timedelta, timezone
 from typing import Annotated, Literal, get_args, get_origin
 from urllib.parse import quote
 from uuid import UUID, uuid4
@@ -60,6 +60,7 @@ from agent_platform.applications.security_audit import (
     record_request_rejection,
 )
 from agent_platform.business_capabilities.agent_config import teams
+from agent_platform.business_capabilities.agent_config.catalog import config_schema
 from agent_platform.business_capabilities.agent_config.service import (
     AgentDraft,
     AgentProfilePatch,
@@ -109,6 +110,7 @@ from agent_platform.core_platform.platform_services.tenant_isolation.service imp
     resolve_scope,
     scope_predicate,
 )
+from agent_platform.core_platform.tool_gateway.catalog import build_catalog
 from agent_platform.core_platform.tool_gateway.service import ToolInput
 from agent_platform.extension_contracts import CapabilityManifest
 
@@ -590,6 +592,36 @@ async def agent_catalog_filters(request: Request, user: Reader) -> dict:
     }
 
 
+@router.get("/agents/config-schema")
+async def agent_config_schema(user: Reader):
+    """Field catalog for the agent config form.
+
+    The console used to restate every label, default and bound locally; those
+    copies drifted from ``AgentConfig`` (the wizard shipped three default tools
+    while the model shipped none). This endpoint projects the model instead, so
+    a new field reaches the form without a second edit.
+
+    Deployment-wide and tenant-agnostic, like ``memory-config-caps``: the
+    per-agent ceilings still come from that endpoint, and ``platform_caps``
+    here only names which setting bounds which field.
+    """
+    return config_schema()
+
+
+@router.get("/agents/tool-catalog")
+async def agent_tool_catalog(request: Request, user: Reader):
+    """Connector-shaped view of every capability an Agent can bind.
+
+    The console's picker consumed ``/tools``, which is a flat name list: it could
+    not tell a platform builtin from an external system, had no reason to show
+    for a row it had already filtered out, and rendered the raw ``source`` enum
+    (``builtin``/``configuration``) in a Chinese UI. Grouping by connector and
+    returning ``blocked_reason`` codes puts the truth one call away, and keeps
+    the wording in the console where the locales live.
+    """
+    return await build_catalog(tool_services(request).tools, user.tenant)
+
+
 @router.get("/agents/memory-config-caps")
 async def agent_memory_config_caps(request: Request, user: Reader):
     """Platform-side memory capability caps for the agent config form (C-6).
@@ -923,14 +955,120 @@ async def agent_detail(aid: UUID, request: Request, user: Reader):
     return await business(request).agents.get(user.tenant, aid)
 
 
+ACTIVITY_MAX_DAYS = 90
+# Day buckets are cut in the operator's timezone, not the server's: a run at
+# 23:30 local time belongs to the day the operator saw it happen, and the trend
+# labels would otherwise drift a day away from the wall clock.
+#
+# A fixed +08:00 offset rather than `ZoneInfo("Asia/Shanghai")`: the zone has
+# had no DST since 1991, and a fixed offset needs no tzdata, which minimal
+# container images and Windows interpreters do not always ship. The SQL side
+# uses the IANA name, which PostgreSQL always carries, and the two agree.
+ACTIVITY_TIMEZONE = timezone(timedelta(hours=8), "Asia/Shanghai")
+
+
+def _activity_window(days: int, start: str | None, end: str | None) -> tuple[datetime, datetime]:
+    """Resolve the analytics window as a half-open ``[start, end)`` range.
+
+    ``days`` counts back from today; an explicit ``start``/``end`` pair (both
+    ``YYYY-MM-DD``, inclusive) overrides it. The end is exclusive so the last
+    day is covered whole and the previous window abuts this one exactly.
+    """
+    today = datetime.now(ACTIVITY_TIMEZONE).date()
+    if start or end:
+        try:
+            first = date.fromisoformat(start) if start else today
+            last = date.fromisoformat(end) if end else today
+        except ValueError:
+            raise HTTPException(400, "invalid_time_range") from None
+        if first > last or last > today:
+            raise HTTPException(400, "invalid_time_range")
+        if (last - first).days + 1 > ACTIVITY_MAX_DAYS:
+            raise HTTPException(400, "invalid_time_range")
+    else:
+        first = today - timedelta(days=days - 1)
+        last = today
+    window_start = datetime.combine(first, time.min, tzinfo=ACTIVITY_TIMEZONE)
+    window_end = datetime.combine(last + timedelta(days=1), time.min, tzinfo=ACTIVITY_TIMEZONE)
+    return window_start, window_end
+
+
+def _activity_summary(row: dict | None) -> dict:
+    """Shape one window's aggregate into the payload the console renders.
+
+    ``total`` counts finished runs only (``completed + failed``); queued,
+    running and cancelled runs have no outcome to report and are excluded
+    upstream. Rates are ``None`` rather than 0 when nothing finished, so the
+    console can tell "no traffic" apart from "everything failed".
+    """
+    row = row or {}
+    completed = int(row.get("completed") or 0)
+    failed = int(row.get("failed") or 0)
+    total = completed + failed
+    avg_duration = row.get("avg_duration")
+    return {
+        "total": total,
+        "completed": completed,
+        "failed": failed,
+        "avg_duration": float(avg_duration) if avg_duration is not None else None,
+        "success_rate": completed / total if total else None,
+        "error_rate": failed / total if total else None,
+    }
+
+
+def _activity_deltas(current: dict, previous: dict) -> dict:
+    """Period-over-period change, each metric against its own previous value.
+
+    Counts and durations move as relative percentages; the two rates move in
+    percentage points, because a rate that goes 96.0% -> 96.2% changed by 0.2
+    points, not by 0.2%. A metric with no previous baseline reports ``None``,
+    which the console renders as "no comparison" instead of a fake +100%.
+    """
+
+    def relative(now: float | None, before: float | None) -> float | None:
+        if now is None or not before:
+            return None
+        return (now - before) / before * 100
+
+    def points(now: float | None, before: float | None) -> float | None:
+        if now is None or before is None:
+            return None
+        return (now - before) * 100
+
+    return {
+        "total": relative(current["total"], previous["total"]),
+        "avg_duration": relative(current["avg_duration"], previous["avg_duration"]),
+        "success_rate": points(current["success_rate"], previous["success_rate"]),
+        "error_rate": points(current["error_rate"], previous["error_rate"]),
+    }
+
+
+def _activity_trend(rows: list[dict], window_start: datetime, window_end: datetime) -> list[dict]:
+    """Dense daily series: every day in the window appears, gaps filled with 0.
+
+    A sparse series would let the chart skip quiet days and silently compress
+    the x axis, so the days are enumerated here rather than trusted from SQL.
+    """
+    by_day = {row["day"]: row for row in rows}
+    days = (window_end - window_start).days
+    trend = []
+    for offset in range(days):
+        day = (window_start + timedelta(days=offset)).date().isoformat()
+        row = by_day.get(day) or {}
+        completed = int(row.get("completed") or 0)
+        failed = int(row.get("failed") or 0)
+        trend.append({"day": day, "total": completed + failed, "completed": completed, "failed": failed})
+    return trend
+
+
 @router.get("/agents/{aid}/activity")
 async def agent_activity(
     aid: UUID,
     request: Request,
     user: Reader,
-    # Query values always arrive as strings and pydantic does not coerce them
-    # into `Literal[7, 30]`, so the enum is declared over strings and converted.
-    days: Literal["7", "30"] = "7",
+    days: int = Query(default=7, ge=1, le=ACTIVITY_MAX_DAYS),
+    start: str | None = None,
+    end: str | None = None,
     status: Literal["all", "failed"] = "all",
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=20, ge=1, le=100),
@@ -939,38 +1077,62 @@ async def agent_activity(
     identity = runtime_identity(request, user)
     agents = business(request).agents
     await agents.get(user.tenant, aid)
+    window_start, window_end = _activity_window(days, start, end)
+    span = window_end - window_start
     params = {
         **teams.scope_params(scope),
         "agent": str(aid),
         "owner": identity.principal_id if identity else None,
         "bound_workspace": identity.workspace_id if identity else None,
-        "days": int(days),
     }
-    # The window CTE is shared by both queries so the summary and the list
-    # always read the same time range and the same authorization rule.
+    # The window CTE is shared by every query so the summary, the trend and the
+    # list always read the same time range and the same authorization rule.
     activity_cte = """WITH activity AS (
                  SELECT r.id,r.status,r.error_code,r.created_at,c.source,
                    extract(epoch FROM r.finished_at - r.started_at)::float8 AS duration
                  FROM runtime_runs r JOIN runtime_conversations c ON c.id=r.conversation_id
                  WHERE r.tenant_id=:tenant AND r.business_id=:business AND r.workspace_id=:workspace
                    AND r.config->'agent'->>'id'=:agent
-                   AND r.created_at >= now() - :days * interval '1 day'
+                   AND r.created_at >= :window_start AND r.created_at < :window_end
                    AND ((c.authorization_owner_id IS NULL AND c.source <> 'playground')
                         OR (c.authorization_owner_id=:owner AND c.workspace_id=:bound_workspace))
                )"""
+    # Only finished runs count: a queued or running run has no outcome yet, and
+    # a cancelled one was abandoned rather than answered, so neither belongs in
+    # "how did this employee do". Playground stays excluded throughout.
+    summary_sql = (
+        activity_cte
+        + """
+               SELECT count(*) FILTER (WHERE source <> 'playground' AND status='completed') AS completed,
+                 count(*) FILTER (WHERE source <> 'playground' AND status='failed') AS failed,
+                 avg(duration) FILTER (WHERE source <> 'playground'
+                   AND status IN ('completed','failed')) AS avg_duration
+               FROM activity"""
+    )
     async with agents.engine.connect() as connection:
         # Summary deliberately ignores `status` and paging: it answers "how did
         # this employee do over the whole window", not "what is on this page".
         summary = await one(
+            connection, summary_sql, **params, window_start=window_start, window_end=window_end
+        )
+        previous = await one(
+            connection,
+            summary_sql,
+            **params,
+            window_start=window_start - span,
+            window_end=window_start,
+        )
+        trend_rows = await many(
             connection,
             activity_cte
             + """
-               SELECT count(*) FILTER (WHERE source <> 'playground') AS total,
+               SELECT to_char(date_trunc('day', created_at AT TIME ZONE 'Asia/Shanghai'), 'YYYY-MM-DD') AS day,
                  count(*) FILTER (WHERE source <> 'playground' AND status='completed') AS completed,
-                 count(*) FILTER (WHERE source <> 'playground' AND status='failed') AS failed,
-                 avg(duration) FILTER (WHERE source <> 'playground') AS avg_duration
-               FROM activity""",
+                 count(*) FILTER (WHERE source <> 'playground' AND status='failed') AS failed
+               FROM activity GROUP BY 1""",
             **params,
+            window_start=window_start,
+            window_end=window_end,
         )
         rows = await many(
             connection,
@@ -981,9 +1143,11 @@ async def agent_activity(
                WHERE :only_failed = false OR status='failed'
                ORDER BY created_at DESC,id LIMIT :limit OFFSET :offset""",
             **params,
+            window_start=window_start,
+            window_end=window_end,
             only_failed=status == "failed",
             limit=page_size,
-            offset=(page - 1) * page_size,
+            offset=(page - 1) * page,
         )
         # Counted separately: a window count travels with the rows, so an
         # out-of-range page would report "0 total" instead of the real number.
@@ -994,13 +1158,21 @@ async def agent_activity(
                SELECT count(*) AS total FROM activity
                WHERE :only_failed = false OR status='failed'""",
             **params,
+            window_start=window_start,
+            window_end=window_end,
             only_failed=status == "failed",
         )
-    summary = summary or {}
+    current_summary = _activity_summary(summary)
+    previous_summary = _activity_summary(previous)
     return {
-        "summary": {
-            key: summary.get(key, 0 if key != "avg_duration" else None)
-            for key in ("total", "completed", "failed", "avg_duration")
+        "summary": current_summary,
+        "previous": previous_summary,
+        "deltas": _activity_deltas(current_summary, previous_summary),
+        "trend": _activity_trend(trend_rows, window_start, window_end),
+        "window": {
+            "start": window_start.date().isoformat(),
+            "end": (window_end - timedelta(days=1)).date().isoformat(),
+            "days": (window_end - window_start).days,
         },
         "total": counted["total"] if counted else 0,
         "page": page,

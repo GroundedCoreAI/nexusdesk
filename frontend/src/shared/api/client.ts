@@ -107,6 +107,36 @@ export interface AgentConfig {
    */
   reactBindingMemory?: ReactExecutionConfig | null;
 }
+
+/**
+ * Server-owned description of the agent config form (`GET /agents/config-schema`).
+ *
+ * The console used to restate labels and defaults locally; this contract is the
+ * projection of the backend `AgentConfig`, so a new field reaches the form
+ * without a second edit. `default` is the value an empty draft takes on, not the
+ * pydantic field default — `react` in particular is expanded by a validator.
+ */
+export interface AgentConfigFieldSpec {
+  name: string;
+  group: 'behavior' | 'execution' | 'memory';
+  kind: 'text' | 'string' | 'enum' | 'boolean' | 'integer' | 'string_list' | 'uuid_list' | 'enum_list' | 'model_profile' | 'composite';
+  label_key: string;
+  order: number;
+  editable: boolean;
+  required: boolean;
+  nullable: boolean;
+  default: unknown;
+  constraints: { minimum?: number; maximum?: number; min_length?: number; max_length?: number };
+  choices: string[];
+  item_kind: string | null;
+  platform_caps: string[];
+}
+export interface AgentConfigSchema {
+  version: string;
+  groups: Array<{ key: 'behavior' | 'execution' | 'memory'; label_key: string; order: number }>;
+  fields: AgentConfigFieldSpec[];
+  wizard: { prompt_key: string; defaults: Record<string, unknown> };
+}
 /**
  * Engine triples the UI can publish. The Codex CLI descriptor is registered by
  * the server only when the Stage A gate is enabled; publishing an unregistered
@@ -468,6 +498,13 @@ export interface AgentProfile {
 export interface Agent { team_names?: string[]; profile?: AgentProfile | null; work_enabled?: boolean; created_by?: string | null; industry?:string; tags?:string[]; is_example?:boolean; updated_at?: string; created_at?: string; id: string; name: string; description: string; draft: AgentConfig; draft_revision: number; published_version: number | null; archived?: boolean }
 export interface KnowledgeBase { id: string; name: string; document_count: number; enabled: boolean }
 export interface Tool { revision?: number; published_version?: number; id: string; name: string; enabled: boolean; source: string; display_name?: string | null; relative_path?: string | null; archived?: boolean; spec: Record<string, unknown> }
+/** Why a capability cannot be bound. The console owns the wording. */
+export type ToolBlockedReason = 'tool_disabled' | 'connector_disabled' | 'connector_archived' | 'not_published';
+export interface ToolCatalogEntry { id: string; name: string; display_name: string; description: string; version: number | null; enabled: boolean; blocked_reason: ToolBlockedReason | null; warnings: string[] }
+export type ToolConnectorKind = 'builtin' | 'configured' | 'collection';
+export interface ToolConnector { id: string; kind: ToolConnectorKind; name: string | null; description: string; protocol: 'handler' | 'http'; status: 'enabled' | 'disabled' | 'archived' | 'published' | 'changed' | 'unpublished'; credential_bound: boolean; tool_count: number; available_count: number; tools: ToolCatalogEntry[] }
+/** `GET /agents/tool-catalog`: the connector axis the picker renders. */
+export interface ToolCatalog { limit: number; connectors: ToolConnector[] }
 export interface Conversation { deleted_agent?: { id: string; name: string; published_version: number | null } | null; source?: "business" | "playground"; channel?: "console" | "workspace" | "application" | "api" | null; last_message?: string | null; revision?: number; id: string; external_id: string; mode: string; agent_id: string | null; assigned_to: string | null; customer_id?: string | null; updated_at: string; run_count?: number; failed_count?: number; last_run_status?: string | null }
 export interface Run { id: string; conversation_id: string; status: string; error_code: string | null; created_at: string; output?: string; ttfc_ms?: number | null; duration?: number | null }
 export interface Message { id: string; seq: number; role: string; content: string; created_at: string; run_id?: string | null }

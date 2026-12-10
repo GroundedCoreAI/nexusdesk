@@ -1,0 +1,200 @@
+"""The publish chain: version listing, publish, rollback, snapshot and diff.
+
+These row-level state transitions share one transaction shape — lock the agent,
+validate the config being promoted, write the version — so they live together.
+A draft edit never enters this module; it belongs to ``AgentService``.
+"""
+
+from __future__ import annotations
+
+import json
+
+from agent_platform.core_platform.platform_services.persistence.store import (
+    DomainError,
+    audit,
+    execute,
+    many,
+    one,
+    required,
+)
+from agent_platform.core_platform.platform_services.tenant_isolation.service import (
+    resource_scope_clause,
+)
+
+from .config_models import canonical_config_diff
+
+
+class PublishingMixin:
+    """Requires ``engine``, ``tools`` and the validation helpers on the host."""
+
+    async def versions(self, tenant, aid):
+        scope_sql, scope_params = resource_scope_clause()
+        async with self.engine.connect() as c:
+            required(
+                await one(
+                    c,
+                    "SELECT id FROM agents WHERE id=:id AND tenant_id=:t" + scope_sql,
+                    id=aid,
+                    t=tenant,
+                    **scope_params,
+                )
+            )
+            return await many(
+                c, "SELECT * FROM agent_versions WHERE agent_id=:id ORDER BY version DESC", id=aid
+            )
+
+    async def publish(self, tenant, actor, aid, revision):
+        scope_sql, scope_params = resource_scope_clause()
+        async with self.engine.begin() as c:
+            agent = required(
+                await one(
+                    c,
+                    "SELECT * FROM agents WHERE id=:id AND tenant_id=:t"
+                    + scope_sql
+                    + " FOR UPDATE",
+                    id=aid,
+                    t=tenant,
+                    **scope_params,
+                )
+            )
+            if agent["draft_revision"] != revision:
+                raise DomainError("draft_revision_conflict", 409)
+            config = self.parse_config(agent["draft"])
+            self.validate_execution(config)
+            await self.validate_model(tenant, config, c)
+            # Issue #165 L1: validate the whole Codex credential chain before a
+            # version is written, so a stale/out-of-scope reference can no longer
+            # be published and only fail later as ``execution_error``.
+            await self.validate_codex_credential(
+                tenant, config, c, workspace_id=agent.get("workspace_id")
+            )
+            if agent["archived"]:
+                raise DomainError("agent_archived", 409)
+            tool_snapshot = await self.tools.resolve(tenant, config.tool_names, c)
+            for kid in config.knowledge_base_ids:
+                if not await one(
+                    c,
+                    "SELECT id FROM knowledge_bases WHERE id=:id AND tenant_id=:t"
+                    + scope_sql
+                    + " AND enabled",
+                    id=kid,
+                    t=tenant,
+                    **scope_params,
+                ):
+                    raise DomainError("knowledge_base_unavailable")
+            version = (
+                await one(
+                    c,
+                    "SELECT COALESCE(max(version),0)+1 AS n FROM agent_versions WHERE agent_id=:id",
+                    id=aid,
+                )
+            )["n"]
+            await execute(
+                c,
+                "INSERT INTO agent_versions(agent_id,version,config,tool_snapshot) VALUES(:id,:v,CAST(:config AS jsonb),CAST(:tools AS jsonb))",
+                id=aid,
+                v=version,
+                config=config.model_dump_json(),
+                tools=json.dumps(tool_snapshot),
+            )
+            await execute(
+                c,
+                "UPDATE agents SET published_version=:v,updated_at=now() WHERE id=:id",
+                id=aid,
+                v=version,
+            )
+            await audit(c, tenant, actor, "agent.published", aid, version=version)
+            return {"agent_id": aid, "version": version}
+
+    async def rollback(self, tenant, actor, aid, version):
+        scope_sql, scope_params = resource_scope_clause()
+        async with self.engine.begin() as c:
+            required(
+                await one(
+                    c,
+                    "SELECT id FROM agents WHERE id=:id AND tenant_id=:t"
+                    + scope_sql
+                    + " FOR UPDATE",
+                    id=aid,
+                    t=tenant,
+                    **scope_params,
+                )
+            )
+            target = required(
+                await one(
+                    c,
+                    "SELECT version,config FROM agent_versions WHERE agent_id=:id AND version=:v",
+                    id=aid,
+                    v=version,
+                )
+            )
+            config = self.parse_config(target["config"])
+            self.validate_execution(config)
+            await self.validate_model(tenant, config, c)
+            await execute(
+                c,
+                "UPDATE agents SET published_version=:v,updated_at=now() WHERE id=:id",
+                id=aid,
+                v=version,
+            )
+            await audit(c, tenant, actor, "agent.rolled_back", aid, version=version)
+            return {"agent_id": aid, "version": version}
+
+    async def snapshot(self, tenant, aid, c, version=None):
+        scope_sql, scope_params = resource_scope_clause(alias="a")
+        row = required(
+            await one(
+                c,
+                """SELECT a.id,v.version AS published_version,a.archived,a.is_example,a.work_enabled,v.config,v.tool_snapshot FROM agents a
+            LEFT JOIN agent_versions v ON v.agent_id=a.id AND v.version=COALESCE(CAST(:version AS integer),a.published_version)
+            WHERE a.id=:id AND a.tenant_id=:t"""
+                + scope_sql,
+                id=aid,
+                t=tenant,
+                version=version,
+                **scope_params,
+            ),
+            "agent_not_found",
+        )
+        if not row["config"]:
+            raise DomainError("agent_not_published", 409)
+        if row["archived"]:
+            raise DomainError("agent_archived", 409)
+        current = await self.tools.resolve(tenant, row["config"]["tool_names"], c)
+        specs = row["tool_snapshot"] if row["tool_snapshot"] is not None else current
+        config = self.parse_config(row["config"])
+        self.validate_execution(config)
+        await self.validate_model(tenant, config, c)
+        return {
+            "id": str(aid),
+            "version": row["published_version"],
+            "config": config.model_dump(mode="json"),
+            "tools": specs,
+            # Rides along with the run config so the runtime can keep example
+            # agents out of the memory extraction pipeline without a re-query.
+            "is_example": row["is_example"],
+            "work_enabled": row["work_enabled"],
+        }
+
+    async def diff(self, tenant, aid, version):
+        scope_sql, scope_params = resource_scope_clause(alias="a")
+        async with self.engine.connect() as c:
+            row = required(
+                await one(
+                    c,
+                    "SELECT a.draft,v.config FROM agents a JOIN agent_versions v ON v.agent_id=a.id AND v.version=:v WHERE a.id=:id AND a.tenant_id=:t"
+                    + scope_sql,
+                    id=aid,
+                    t=tenant,
+                    v=version,
+                    **scope_params,
+                )
+            )
+            published = self.parse_config(row["config"])
+            draft = self.parse_config(row["draft"])
+            self.validate_execution(published)
+            self.validate_execution(draft)
+            return {
+                "version": version,
+                "changes": canonical_config_diff(row["config"], row["draft"]),
+            }

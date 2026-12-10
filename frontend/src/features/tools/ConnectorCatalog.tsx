@@ -6,15 +6,22 @@ import { api } from '../../shared/api/client';
 import { ResourceHero } from '../../shared/components/ResourceHero';
 import { SearchField } from '../../shared/components/SearchField';
 import { StatusLabel } from '../../shared/components/StatusLabel';
-import { useResource } from '../../shared/components/ui';
 import { ROOT, type Collection, type Page } from './workspaceTypes';
 
 interface PlatformTool {
   id: string;
   name: string;
-  source: string;
+  display_name?: string;
+  description?: string;
   enabled: boolean;
-  spec: { description?: string };
+}
+
+interface PlatformConnector {
+  id: string;
+  kind: 'builtin' | 'configured';
+  status: string;
+  api_count: number;
+  tools: PlatformTool[];
 }
 
 interface Connector {
@@ -65,7 +72,7 @@ export function ConnectorCatalog({
   const [status, setStatus] = useState<string>();
   const [page, setPage] = useState(1);
   const [selected, setSelected] = useState<Connector>();
-  const tools = useResource<PlatformTool[]>('/tools');
+  const [platform, setPlatform] = useState<PlatformConnector[]>([]);
   const archived = status === 'archived';
 
   useEffect(() => {
@@ -78,10 +85,11 @@ export function ConnectorCatalog({
         let index = 1;
         let total: number;
         do {
-          const result = await api<Page<Collection>>(
+          const result = await api<Page<Collection> & { platform?: PlatformConnector[] }>(
             `${ROOT}/collections?page=${index}&page_size=100&archived=${archived}`, { signal: controller.signal },
           );
           items.push(...result.items);
+          if (index === 1 && !controller.signal.aborted) setPlatform(result.platform ?? []);
           total = result.total;
           index++;
           if (!result.items.length) break;
@@ -100,21 +108,13 @@ export function ConnectorCatalog({
     return () => controller.abort();
   }, [archived, revision, retry]);
 
-  const internal = tools.data?.filter(tool => tool.source === 'builtin') ?? [];
-  const configured = tools.data?.filter(tool => tool.source !== 'database' && tool.source !== 'builtin') ?? [];
-  const platformRows: Connector[] = [];
-  if (internal.length) platformRows.push({
-    id: 'platform-builtin', name: t('平台内置'), code: 'platform-builtin', description: t('提供平台内置的知识检索与客服能力。'),
-    type: 'internal', protocol: 'handler', status: internal.some(tool => tool.enabled) ? 'enabled' : 'disabled',
-    capabilities: internal.length, tools: internal,
-  });
-  if (configured.length) platformRows.push({
-    id: 'server-config', name: t('服务端配置'), code: 'server-config', description: t('由服务端配置的外部 API 能力。'),
-    type: 'external', protocol: 'http', status: configured.some(tool => tool.enabled) ? 'enabled' : 'disabled',
-    capabilities: configured.length, tools: configured,
-  });
   const rows = [
-    ...(!archived ? platformRows : []),
+    ...platform.map<Connector>(row => ({
+      id: row.id, name: row.kind === 'builtin' ? t('平台内置') : t('服务端配置'), code: row.id,
+      description: row.kind === 'builtin' ? t('提供平台内置的知识检索与客服能力。') : t('由服务端配置的外部 API 能力。'),
+      type: row.kind === 'builtin' ? 'internal' : 'external', protocol: row.kind === 'builtin' ? 'handler' : 'http',
+      status: row.status || 'enabled', capabilities: row.api_count ?? row.tools.length, tools: row.tools,
+    })),
     ...collections.map<Connector>(collection => ({
       id: collection.id, name: collection.name, code: collection.spec.name,
       description: collection.description, type: 'external', protocol: 'http',
@@ -123,7 +123,7 @@ export function ConnectorCatalog({
     })),
   ].filter(row => (!kind || kind === row.type) && (!protocol || protocol === row.protocol) && (!status || status === row.status)
     && [row.name, row.code, row.description, protocolText[row.protocol], t(protocolText[row.protocol]),
-      ...(row.tools ?? []).flatMap(tool => [tool.name, tool.spec.description ?? ''])]
+      ...(row.tools ?? []).flatMap(tool => [tool.name, tool.display_name ?? '', tool.description ?? ''])]
       .some(value => value?.toLocaleLowerCase().includes(query)));
   const currentPage = Math.min(page, Math.max(1, Math.ceil(rows.length / pageSize)));
 
@@ -149,9 +149,9 @@ export function ConnectorCatalog({
         <Button icon={<ImportOutlined />} disabled={!admin} onClick={onImport} aria-label={t('导入')} title={t('导入')} />
       </Space>
     </div>
-    {(error || tools.error) && <Alert type="error" showIcon title={error || errorText(tools.error)}
-      action={<Button onClick={() => { setRetry(value => value + 1); tools.refresh(); }}>{t('重试')}</Button>} />}
-    <Table<Connector> className="connector-table" rowKey="id" loading={loading || tools.loading} pagination={false}
+    {error && <Alert type="error" showIcon title={error}
+      action={<Button onClick={() => setRetry(value => value + 1)}>{t('重试')}</Button>} />}
+    <Table<Connector> className="connector-table" rowKey="id" loading={loading} pagination={false}
       scroll={{ x: 990 }} dataSource={rows.slice((currentPage - 1) * pageSize, currentPage * pageSize)} columns={[
         { title: t('连接器'), width: '22%', render: (_, row) => <div className="connector-identity">
           <span aria-hidden>{row.collection ? (icons[row.collection.icon] ?? <ApiOutlined />) : <CloudOutlined />}</span>
@@ -184,13 +184,23 @@ export function ConnectorCatalog({
     <div className="connector-pagination"><span>{t('共 {{count}} 个连接器', { count: rows.length })}</span>
       <Pagination current={currentPage} pageSize={pageSize} total={rows.length} showSizeChanger={false} onChange={setPage} />
     </div>
-    <Modal open={!!selected} title={selected?.name} onCancel={() => setSelected(undefined)} footer={null}>
-      <Table rowKey="id" size="small" pagination={false} dataSource={selected?.tools ?? []} columns={[
-        { title: t('名称'), dataIndex: 'name' },
-        { title: t('描述'), render: (_, tool) => tool.spec.description || '—' },
-        { title: t('状态'), render: (_, tool) => <StatusLabel status={tool.enabled ? 'enabled' : 'disabled'}>
-          {t(tool.enabled ? '已启用' : '已停用')}</StatusLabel> },
-      ]} />
+    {/* Capability names, descriptions and status do not fit the 520px default:
+        the table used to overflow the dialog and clip the status column. */}
+    <Modal open={!!selected} title={selected?.name} width={760} onCancel={() => setSelected(undefined)} footer={null}>
+      <p className="connector-tools-meta">
+        <code>{selected?.code || selected?.id}</code>
+        {selected?.description && <span>{selected.description}</span>}
+      </p>
+      <Table className="connector-tools-table" rowKey="id" size="small" pagination={false}
+        tableLayout="fixed" dataSource={selected?.tools ?? []} columns={[
+          { title: t('名称'), width: 220, render: (_, tool) => <div className="connector-tool-name">
+            <strong>{tool.display_name || tool.name}</strong>
+            {tool.display_name && tool.display_name !== tool.name && <code>{tool.name}</code>}
+          </div> },
+          { title: t('描述'), render: (_, tool) => <span className="connector-tool-desc">{tool.description || '—'}</span> },
+          { title: t('状态'), width: 96, render: (_, tool) => <StatusLabel status={tool.enabled ? 'enabled' : 'disabled'}>
+            {t(tool.enabled ? '已启用' : '已停用')}</StatusLabel> },
+        ]} />
     </Modal>
   </div>;
 }
