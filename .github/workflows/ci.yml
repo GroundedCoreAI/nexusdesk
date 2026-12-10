@@ -53,6 +53,7 @@ jobs:
     outputs:
       backend: ${{ steps.detect.outputs.backend }}
       frontend: ${{ steps.detect.outputs.frontend }}
+      migrations: ${{ steps.detect.outputs.migrations }}
     steps:
       - name: Detect changed areas
         id: detect
@@ -69,27 +70,49 @@ jobs:
           if [[ "$EVENT_NAME" != "pull_request" ]]; then
             backend=true
             frontend=true
+            migrations=true
           else
             if files=$(gh api "repos/$REPO/pulls/$PR_NUMBER/files" \
                           --paginate --jq '.[].filename' 2>/dev/null); then
               backend=false
               frontend=false
+              migrations=false
               if printf '%s\n' "$files" | grep -Eq '^(backend/|scripts/|\.github/workflows/ci\.yml)'; then
                 backend=true
               fi
               if printf '%s\n' "$files" | grep -Eq '^(frontend/|sdk/javascript/|\.github/workflows/ci\.yml)'; then
                 frontend=true
               fi
+              # The suites under backend/tests/*migration*.py replay the whole
+              # revision chain in disposable databases, so they are by far the
+              # slowest part of the backend run. They assert only on the
+              # migration scripts themselves plus the handful of application
+              # modules those scripts and alembic/env.py import, so a pull
+              # request touching none of those paths cannot change their
+              # outcome. Everything they depend on is listed here; widen it
+              # rather than risk a miss.
+              #
+              # This gate covers ONLY the *migration*.py suites. Other suites
+              # also borrow the migration_database fixture (the authorization
+              # phase suites, test_knowledge_acl_persistence, and
+              # test_codex_credential_auto_provision) but they exercise
+              # application behaviour against a migrated schema, so they stay
+              # in the always-run set.
+              if printf '%s\n' "$files" | grep -Eq '^(backend/migrations/|backend/alembic\.ini|backend/tests/[^/]*migration[^/]*\.py|backend/src/agent_platform/core_platform/platform_services/platform_settings/|backend/src/agent_platform/core_platform/platform_services/persistence/database\.py|backend/src/agent_platform/core_platform/agent_runtime/|backend/src/agent_platform/applications/platform_runtime/runtime_hooks\.py|backend/src/agent_platform/core_platform/platform_services/model_gateway/(catalog|contracts)\.py|backend/pyproject\.toml|backend/uv\.lock|\.github/workflows/ci\.yml)'; then
+                migrations=true
+              fi
             else
               # Fail safe: if the changed-file lookup breaks, run everything.
               echo "::warning::Could not list changed files; running all jobs."
               backend=true
               frontend=true
+              migrations=true
             fi
           fi
           echo "backend=$backend" >> "$GITHUB_OUTPUT"
           echo "frontend=$frontend" >> "$GITHUB_OUTPUT"
-          echo "changed areas: backend=$backend frontend=$frontend"
+          echo "migrations=$migrations" >> "$GITHUB_OUTPUT"
+          echo "changed areas: backend=$backend frontend=$frontend migrations=$migrations"
 
   backend-lint:
     name: Backend lint (ruff + architecture)
@@ -282,7 +305,16 @@ jobs:
       - name: Test
         if: needs.changes.outputs.backend == 'true' || github.event_name != 'pull_request'
         working-directory: backend
-        run: uv run pytest -q -m postgres --splits 2 --group ${{ matrix.group }}
+        run: uv run pytest -q -m postgres --ignore-glob='tests/*migration*.py' --splits 2 --group ${{ matrix.group }}
+
+      # The *migration*.py suites replay the revision chain per test and
+      # dominate this job's wall clock, so a pull request that cannot affect
+      # them skips them. Each shard still runs its own half of the remaining
+      # suites above, so the job keeps its name and still reports success.
+      - name: Test migrations
+        if: needs.changes.outputs.migrations == 'true' || github.event_name != 'pull_request'
+        working-directory: backend
+        run: uv run pytest -q -m postgres tests/*migration*.py --splits 2 --group ${{ matrix.group }}
 
   frontend:
     name: Frontend (i18n + typecheck + build)
