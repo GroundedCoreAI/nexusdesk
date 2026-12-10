@@ -6,7 +6,7 @@ from uuid import uuid4
 import pytest
 from pydantic import ValidationError
 
-from agent_platform.applications.customer_service.platform_routes import _ui_manifest_payload
+from agent_platform.applications.platform_runtime.api.routes import _ui_manifest_payload
 from agent_platform.applications.platform_runtime.runtime_composition import RuntimeServices
 from agent_platform.applications.platform_runtime.runtime_factory import RuntimeFactory
 from agent_platform.business_capabilities.approval.capability import ApprovalCapability

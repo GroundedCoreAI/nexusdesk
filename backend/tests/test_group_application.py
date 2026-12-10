@@ -51,8 +51,20 @@ def test_group_entrypoint_does_not_claim_legacy_business_root():
 def test_business_registry_resolves_longest_business_prefix():
     registry = BusinessRegistry((customer_service_application("/customer-service"),))
 
-    assert registry.resolve_business_id("/api/v1/customer-service/agents") == "customer-service"
+    assert registry.resolve_business_id("/api/v1/customer-service/conversations") == "customer-service"
     assert registry.resolve_business_id("/api/v1/model-gateway/profiles") is None
+
+
+def test_group_entrypoint_separates_platform_from_business_surface():
+    """Platform endpoints mount at the root prefix, business ones under theirs."""
+
+    paths = set(create_app().openapi()["paths"])
+
+    assert "/api/v1/agents" in paths
+    assert "/api/v1/knowledge-bases" in paths
+    assert "/api/v1/customer-service/conversations" in paths
+    assert "/api/v1/customer-service/agents" not in paths
+    assert "/api/v1/conversations" not in paths
 
 
 def test_business_scope_is_optional_beyond_the_existing_tenant_boundary():

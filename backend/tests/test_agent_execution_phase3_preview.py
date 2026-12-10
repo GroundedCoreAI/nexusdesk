@@ -5,7 +5,7 @@ Case IDs (04): P3-UT-11/12/22 (preview half), P3-IT-04/05/11/17,
 
 Two harnesses, matching the judgement each one can actually make:
 
-* the non-PostgreSQL harness mounts the real ``platform_routes.router`` and the
+* the non-PostgreSQL harness mounts the real ``platform_runtime.api.routes.router`` and the
   real ``principal`` dependency over an in-memory composition built by
   ``runtime_composition._build_execution_capability_subsystem`` with scripted
   trusted ports (R-17 live revision reads, probe/policy failures, denial
@@ -43,8 +43,8 @@ from test_agent_execution_phase3_wiring import (
     build_registry,
 )
 
-from agent_platform.applications.customer_service.platform_routes import router
 from agent_platform.applications.platform_runtime import runtime_composition
+from agent_platform.applications.platform_runtime.api.routes import router
 from agent_platform.applications.platform_runtime.react_adapter_factory import ReactAdapterFactory
 from agent_platform.core_platform.agent_execution.capability.ports import (
     PolicyRevisionScope,

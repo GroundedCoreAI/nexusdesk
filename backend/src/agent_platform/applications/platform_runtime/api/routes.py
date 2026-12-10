@@ -1,25 +1,59 @@
+"""Platform-runtime HTTP surface.
+
+These endpoints operate on the service groups assembled by
+``applications.platform_runtime`` (engine, gateway, extensions, agents,
+conversations, knowledge, channels, memory). They are mounted at the shared
+platform prefix, not under any single business prefix.
+"""
+
 import inspect
 import io
 import logging
 from collections.abc import Awaitable, Callable
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from typing import Annotated, Literal, get_args, get_origin
 from urllib.parse import quote
 from uuid import UUID, uuid4
 
 import annotated_types
-from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
+from fastapi import APIRouter, Header, HTTPException, Query, Request
 from fastapi.responses import JSONResponse, PlainTextResponse, StreamingResponse
 from jsonschema import Draft202012Validator
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import BaseModel, ValidationError
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 
 from agent_platform.applications.customer_service.authorization import (
     runtime_identity,
-    verify_conversation_access,
-    verify_handoff_access,
     verify_runtime_owner,
+)
+from agent_platform.applications.platform_runtime.api.deps import (
+    application,
+    business,
+    runtime,
+    tool_services,
+)
+from agent_platform.applications.platform_runtime.api.schemas import (
+    ArchiveInput,
+    CapabilityConfigInput,
+    CapabilityConfigRollbackInput,
+    ChannelApplicationVersionInput,
+    ChannelInput,
+    ChannelUpdateInput,
+    ChunkPreview,
+    CodexCatalogueEntryOutput,
+    DraftUpdate,
+    EnabledInput,
+    ExecutionConfigFlagsOutput,
+    ExecutionPreviewConfigSchema,
+    ExecutionPreviewFieldSchema,
+    ExecutionPreviewInput,
+    ExecutionPreviewOutput,
+    KnowledgeBaseCreateInput,
+    RevisionInput,
+    ToolDraftInput,
+    ToolSimulation,
+    VersionInput,
 )
 from agent_platform.applications.security_audit import (
     CATEGORY_AGENT_SCOPE_NOT_FOUND,
@@ -27,16 +61,14 @@ from agent_platform.applications.security_audit import (
 )
 from agent_platform.business_capabilities.agent_config import teams
 from agent_platform.business_capabilities.agent_config.service import (
-    AgentConfig,
     AgentDraft,
     AgentProfilePatch,
     AgentProfileSuggest,
 )
 from agent_platform.business_capabilities.channel.service import IncomingMessage
-from agent_platform.business_capabilities.customer_service.service import UNSET
 from agent_platform.business_capabilities.evaluation.scoring import ProfileRef, ScoringOptions
 from agent_platform.business_capabilities.evaluation.service import EvaluationCase
-from agent_platform.business_capabilities.knowledge.chunking import ChunkingPolicy, chunk_document
+from agent_platform.business_capabilities.knowledge.chunking import chunk_document
 from agent_platform.business_capabilities.knowledge.service import DocumentInput
 from agent_platform.core_platform.agent_execution.capability.resolver import (
     CapabilityResolutionRequest,
@@ -44,10 +76,8 @@ from agent_platform.core_platform.agent_execution.capability.resolver import (
 )
 from agent_platform.core_platform.agent_execution.contracts.capabilities import (
     NO_EXECUTION_RESTRICTIONS,
-    EffectiveCapabilityDecision,
     effective_capability_views,
 )
-from agent_platform.core_platform.agent_execution.contracts.config import EngineIdentity
 from agent_platform.core_platform.agent_execution.contracts.errors import (
     ConfigurationError,
     ExecutionErrorCode,
@@ -65,7 +95,6 @@ from agent_platform.core_platform.platform_services.identity.access import (
     Operator,
     Principal,
     Reader,
-    require_permission,
 )
 from agent_platform.core_platform.platform_services.persistence.store import (
     DomainError,
@@ -80,237 +109,48 @@ from agent_platform.core_platform.platform_services.tenant_isolation.service imp
     resolve_scope,
     scope_predicate,
 )
-from agent_platform.core_platform.tool_gateway.service import HttpTool, ToolInput
+from agent_platform.core_platform.tool_gateway.service import ToolInput
 from agent_platform.extension_contracts import CapabilityManifest
 
 router = APIRouter(tags=["platform"])
 ingress = APIRouter(tags=["channel-ingress"])
-
-# Evaluation workbooks are spreadsheets of names and prompts, never attachments.
-EVALUATION_WORKBOOK_BYTES = 5_000_000
-XLSX_MEDIA_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 logger = logging.getLogger(__name__)
 
-
-class Input(BaseModel):
-    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
-
-
-class NameInput(Input):
-    name: str = Field(min_length=1, max_length=100)
-
-
-class KnowledgeBaseCreateInput(NameInput):
-    chunking: ChunkingPolicy | None = None
-    embedding: ProfileRef | None = None
-    mode: Literal["keyword", "vector", "hybrid"] = "keyword"
-    description: str = Field(default="", max_length=200)
-    business: str = Field(default="", max_length=100)
-    type: str = Field(default="", max_length=100)
-
-
-class RevisionInput(Input):
-    revision: int = Field(ge=1)
-
-
-class DraftUpdate(AgentDraft):
-    revision: int = Field(ge=1)
-
-
-class VersionInput(Input):
-    version: int = Field(ge=1)
-
-
-class EnabledInput(Input):
-    enabled: bool
-
-
-class CapabilityConfigInput(Input):
-    schema_version: str = Field(default="v1", min_length=1, max_length=100)
-    config: dict[str, object] = Field(default_factory=dict)
-
-
-class CapabilityConfigRollbackInput(Input):
-    version: int = Field(ge=1)
-
-
-class ArchiveInput(RevisionInput):
-    archived: bool
-
-
-class ToolDraftInput(ToolInput):
-    revision: int = Field(ge=1)
-
-
-class ToolSimulation(Input):
-    definition: HttpTool
-    arguments: dict
-    response: dict | list | str | int | float | bool | None = None
-
-
-class ChunkPreview(Input):
-    content: str = Field(min_length=1, max_length=200000)
-    policy: ChunkingPolicy = Field(default_factory=ChunkingPolicy)
-
-
-class ConversationInput(Input):
-    external_id: str = Field(min_length=1, max_length=128)
-    agent_id: UUID | None = None
-    source: Literal["business", "playground"] = "business"
-    # Where the conversation was opened. Omitted means "derive it": source
-    # playground/debug → console, a service application → application, otherwise
-    # api. Workspace clients state `workspace` explicitly because nothing else
-    # in the payload distinguishes them from an API caller.
-    channel: Literal["console", "workspace", "application", "api"] | None = None
-
-
-class MessageInput(Input):
-    content: str = Field(min_length=1, max_length=8000)
-
-
-class HandoffInput(Input):
-    reason: str = Field(min_length=1, max_length=1000)
-
-
-class HandoffTransition(Input):
-    operation: Literal["claim", "resume", "close"]
-    assignee: str | None = Field(default=None, max_length=100)
-    revision: int | None = Field(default=None, ge=1)
-
-
-class ConversationTransition(RevisionInput):
-    operation: Literal["close", "reopen"]
-
-
-class StaffInput(NameInput):
-    role: Literal["operator", "viewer"] = "operator"
-
-
-class DecisionInput(Input):
-    approve: bool
-
-
-class TicketUpdate(Input):
-    status: Literal["open", "in_progress", "waiting_customer", "resolved", "closed"]
-    note: str = Field(default="", max_length=8000)
-    revision: int = Field(ge=1)
-    # Phase 3: marking a remark as a commitment records it in the customer's
-    # event memory (only meaningful with a non-empty note).
-    is_commitment: bool = False
-    # Phase 4 (R12): operators may set a response deadline (or clear it with
-    # an explicit null); the built-in complaint-risk rule scans this column.
-    # Omitted means "leave unchanged".
-    due_at: datetime | None = None
-
-
-class ChannelInput(NameInput):
-    application_id: UUID
-    application_version: int = Field(ge=1)
-    signing_secret_ref: str | None = Field(
-        default=None, pattern=r"^AGENT_CHANNEL_SECRET_[A-Z0-9_]+$"
-    )
-    provider: str = Field(default="generic_webhook", pattern=r"^[a-z][a-z0-9_]{0,39}$")
-    config: dict[str, object] = Field(default_factory=dict)
-    credentials: dict[str, str] = Field(default_factory=dict)
-
-
-class ChannelUpdateInput(Input):
-    config: dict[str, object] | None = None
-    credentials: dict[str, str] | None = None
-
-
-class ChannelApplicationVersionInput(Input):
-    application_version: int = Field(ge=1)
-
-
-class CodexCatalogueEntryOutput(BaseModel):
-    """One non-sensitive catalogue row (issue #162): version, source, verified.
-
-    There is deliberately no path, credential, tenant or host field here — the
-    catalogue is an informational hint, never an execution permission.
-    """
-
-    model_config = ConfigDict(extra="forbid", frozen=True)
-
-    version: str
-    source: str
-    verified: bool
-
-
-class ExecutionConfigFlagsOutput(BaseModel):
-    """Strict Phase 3 rollout flags (03 §7.4, R-25) plus Codex version metadata.
-
-    The two booleans remain verbatim deployment settings. The two added fields
-    are non-sensitive: ``allowed_codex_versions`` is the authoritative runtime
-    allowlist (empty means deny-all, exactly as the stage gate reads it) and
-    ``codex_version_catalogue`` is a TTL-cached, informational npm/installed
-    version snapshot. Model stays frozen and extra-forbid.
-    """
-
-    model_config = ConfigDict(extra="forbid", frozen=True)
-
-    execution_phase3_enabled: bool
-    execution_orchestrator_enabled: bool
-    allowed_codex_versions: list[str] = Field(default_factory=list)
-    codex_version_catalogue: list[CodexCatalogueEntryOutput] = Field(default_factory=list)
-
-
-class ExecutionPreviewInput(BaseModel):
-    """Strict preview request (03 §7.1, FR-5): a draft AgentConfig plus an
-    optional already-saved ``agent_id`` (``null`` = unsaved draft).
-
-    ``extra="forbid"`` here and on every nested model is the whole anti-
-    forgery contract: ``declared``/``available``/``effective``/
-    ``effective_capabilities``/``policy``/``policy_version``/``probe``/
-    ``tenant_id``/``actor`` and any host/workspace/policy internals are
-    rejected as unknown fields — never ignored-and-continued — so the only
-    inputs that can reach the resolver are the ones the server derives from
-    the authenticated context and Registry metadata.
-    """
-
-    model_config = ConfigDict(extra="forbid")
-
-    agent_id: UUID | None = None
-    config: AgentConfig
-
-
-class ExecutionPreviewFieldSchema(BaseModel):
-    """One public config-schema field: name/type/required/safety bounds only."""
-
-    model_config = ConfigDict(extra="forbid", frozen=True)
-
-    name: str
-    type: str
-    required: bool
-    nullable: bool = False
-    minimum: int | None = None
-    maximum: int | None = None
-
-
-class ExecutionPreviewConfigSchema(BaseModel):
-    """Registry config-schema metadata projected without schema-internal text."""
-
-    model_config = ConfigDict(extra="forbid", frozen=True)
-
-    schema_version: str
-    fields: list[ExecutionPreviewFieldSchema]
-
-
-class ExecutionPreviewOutput(BaseModel):
-    """Whitelist response (03 §7.2, R-12/R-21).
-
-    ``capabilities`` items are the reused strict DTO ``EffectiveCapabilityDecision``
-    — not a second response model — produced only by
-    ``effective_capability_views(resolution.effective)``. No Declared/Available/
-    Policy raw values, no snapshots, no probe text, no policy rules, no internal
-    ids or paths ever appear here.
-    """
-
-    model_config = ConfigDict(extra="forbid", frozen=True)
-
-    engine: EngineIdentity
-    config_schema: ExecutionPreviewConfigSchema
-    capabilities: list[EffectiveCapabilityDecision]
+EVALUATION_WORKBOOK_BYTES = 5_000_000
+
+XLSX_MEDIA_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+
+_GOV_MAX_FILTER_CHARS = 200
+
+_GOV_FENCING_REASONS = frozenset(
+    {"owner_mismatch", "stale_epoch", "lease_lost", "run_terminal", "run_missing"}
+)
+
+_GOV_FENCING_OPERATIONS = frozenset(
+    {
+        "snapshot",
+        "append",
+        "finish",
+        "heartbeat",
+        "usage",
+        "tool_replay",
+        "process",
+        "workdir",
+        "resource_release",
+    }
+)
+
+_GOV_CLEANUP_CATEGORIES = frozenset({"failed", "unconfirmed_cancel"})
+
+_GOV_USAGE_KINDS = frozenset({"chain", "duplicate"})
+
+_GOV_PARSER_CATEGORIES = frozenset(
+    {"malformed", "unknown_schema", "unknown_type", "size_limit", "critical_terminal"}
+)
+
+_GOV_CREDENTIAL_ACTIONS = frozenset(
+    {"created", "rotated", "revoked", "grant_issued", "grant_denied", "grant_used"}
+)
 
 
 def _ui_manifest_payload(manifest, user=None, extensions=None):
@@ -361,26 +201,6 @@ def _ui_manifest_payload(manifest, user=None, extensions=None):
             for route in routes
         ],
     }
-
-
-def groups(request):
-    return request.app.state.runtime.groups
-
-
-def runtime(request):
-    return groups(request).runtime
-
-
-def tool_services(request):
-    return groups(request).tools
-
-
-def business(request):
-    return groups(request).business
-
-
-def application(request):
-    return groups(request).application
 
 
 async def _audit_extension_action(
@@ -698,48 +518,6 @@ async def retry_extension_event(event_id: UUID, request: Request, user: Admin):
     return await events.retry_task(user.tenant, event_id)
 
 
-@router.get("/staff")
-async def staff(
-    request: Request,
-    user: Annotated[Principal, Depends(require_permission("credential.read"))],
-):
-    return await application(request).staff.list(user.tenant)
-
-
-@router.post("/staff", status_code=201)
-async def create_staff(
-    body: StaffInput,
-    request: Request,
-    user: Annotated[Principal, Depends(require_permission("credential.manage"))],
-):
-    return await application(request).staff.create(user.tenant, user.actor, body.name, body.role)
-
-
-@router.patch("/staff/{sid}")
-async def enable_staff(
-    sid: UUID,
-    body: EnabledInput,
-    request: Request,
-    user: Annotated[Principal, Depends(require_permission("credential.manage"))],
-):
-    return await application(request).staff.enable(user.tenant, user.actor, sid, body.enabled)
-
-
-@router.post("/conversations/{cid}/transition")
-async def conversation_transition(
-    cid: UUID, body: ConversationTransition, request: Request, user: Operator
-):
-    await verify_conversation_access(request, user, cid)
-    return await business(request).conversations.transition(
-        user.tenant,
-        user.actor,
-        cid,
-        body.operation,
-        body.revision,
-        scope=request.state.business_scope,
-    )
-
-
 @router.get("/agents")
 async def agents(
     request: Request,
@@ -874,9 +652,6 @@ async def agent_execution_config_flags(request: Request, user: Reader):
     )
 
 
-# The JSON-visible primitive types a config schema may disclose. Anything the
-# mapper does not name stays ``object``: the projection is a whitelist, and an
-# unmapped annotation only ever loses detail, never leaks internals (§7.2).
 _PREVIEW_SCHEMA_TYPES: dict[type, str] = {
     int: "integer",
     float: "number",
@@ -1531,259 +1306,6 @@ async def search(
     return await business(request).knowledge.search(user.tenant, q, [kb] if kb else None)
 
 
-@router.get("/conversations")
-async def conversations(
-    request: Request,
-    user: Reader,
-    page: Annotated[int, Query(ge=1)] = 1,
-    page_size: Annotated[int, Query(ge=1, le=100)] = 10,
-    agent_id: UUID | None = None,
-    status: Literal["all", "bot", "waiting", "human", "closed"] = "all",
-):
-    return await business(request).conversations.list_paginated(
-        user.tenant,
-        page,
-        page_size,
-        agent_id=str(agent_id) if agent_id else None,
-        status=status,
-        scope=request.state.business_scope,
-        run_identity=runtime_identity(request, user),
-    )
-
-
-@router.post("/conversations", status_code=201)
-async def create_conversation(body: ConversationInput, request: Request, user: Operator):
-    identity = runtime_identity(request, user)
-    return await business(request).conversations.create(
-        user.tenant,
-        user.actor,
-        body.external_id,
-        body.agent_id,
-        source=body.source,
-        channel=body.channel,
-        scope=request.state.business_scope,
-        authorization_owner_id=identity.principal_id if identity else None,
-    )
-
-
-@router.get("/conversations/{cid}")
-async def conversation(
-    cid: UUID, request: Request, user: Reader, after: Annotated[int, Query(ge=0)] = 0
-):
-    await verify_conversation_access(request, user, cid)
-    return await business(request).conversations.detail(
-        user.tenant,
-        cid,
-        after,
-        scope=request.state.business_scope,
-        run_identity=runtime_identity(request, user),
-    )
-
-
-@router.get("/conversations/{cid}/runs")
-async def conversation_runs(
-    cid: UUID,
-    request: Request,
-    user: Reader,
-    limit: Annotated[int, Query(ge=1, le=100)] = 20,
-):
-    """Runs only — expanded rows do not need the whole conversation payload."""
-    await verify_conversation_access(request, user, cid)
-    return {
-        "items": await business(request).conversations.runs(
-            user.tenant,
-            cid,
-            scope=request.state.business_scope,
-            run_identity=runtime_identity(request, user),
-            limit=limit,
-        )
-    }
-
-
-@router.get("/conversations/{cid}/history")
-async def conversation_history(
-    cid: UUID,
-    request: Request,
-    user: Reader,
-    before: int | None = Query(default=None, ge=1),
-    limit: int = Query(default=50, ge=1, le=200),
-):
-    await verify_conversation_access(request, user, cid)
-    return await business(request).conversations.history(
-        user.tenant,
-        cid,
-        before,
-        limit,
-        scope=request.state.business_scope,
-        run_identity=runtime_identity(request, user),
-    )
-
-
-@router.get("/conversations/{cid}/routing-decisions")
-async def routing_decisions(
-    cid: UUID,
-    request: Request,
-    user: Reader,
-    before: Annotated[str | None, Query(min_length=1)] = None,
-    limit: Annotated[int, Query(ge=1, le=200)] = 50,
-):
-    await verify_conversation_access(request, user, cid)
-    return await business(request).customer.list_routing_decisions(
-        user.tenant,
-        cid,
-        before=before,
-        limit=limit,
-        scope=request.state.business_scope,
-    )
-
-
-def _routing_summary_window(
-    since: datetime | None, until: datetime | None
-) -> tuple[datetime, datetime]:
-    if until is None:
-        end = datetime.now(UTC)
-    elif until.tzinfo is None:
-        end = until.replace(tzinfo=UTC)
-    else:
-        end = until.astimezone(UTC)
-    if since is None:
-        start = end - timedelta(days=7)
-    elif since.tzinfo is None:
-        start = since.replace(tzinfo=UTC)
-    else:
-        start = since.astimezone(UTC)
-    if start >= end or end - start > timedelta(days=31):
-        raise DomainError("invalid_time_range", 422)
-    return start, end
-
-
-@router.get("/routing-decisions/summary")
-async def routing_summary(
-    request: Request,
-    user: Reader,
-    since: datetime | None = None,
-    until: datetime | None = None,
-):
-    start, end = _routing_summary_window(since, until)
-    return await business(request).customer.routing_summary(
-        user.tenant,
-        since=start,
-        until=end,
-        scope=request.state.business_scope,
-    )
-
-
-@router.post("/conversations/{cid}/messages", status_code=202)
-async def message(cid: UUID, body: MessageInput, request: Request, user: Operator):
-    await verify_conversation_access(request, user, cid)
-    result = await business(request).customer.send(
-        user.tenant,
-        user.actor,
-        cid,
-        body.content,
-        scope=request.state.business_scope,
-        run_identity=runtime_identity(request, user),
-    )
-    if isinstance(result, dict):
-        rejected = result.get("rejected")
-        if rejected:
-            raise DomainError(str(rejected), 409)
-    return result
-
-
-@router.post("/conversations/{cid}/human-replies")
-async def human_reply(cid: UUID, body: MessageInput, request: Request, user: Operator):
-    await verify_conversation_access(request, user, cid)
-    return await business(request).conversations.human_reply(
-        user.tenant,
-        user.actor,
-        cid,
-        body.content,
-        administrator=user.role == "admin",
-        scope=request.state.business_scope,
-    )
-
-
-@router.post("/conversations/{cid}/handoffs")
-async def request_handoff(cid: UUID, body: HandoffInput, request: Request, user: Operator):
-    await verify_conversation_access(request, user, cid)
-    return await business(request).handoffs.request(
-        user.tenant,
-        user.actor,
-        cid,
-        body.reason,
-        scope=request.state.business_scope,
-    )
-
-
-@router.get("/handoffs")
-async def handoffs(request: Request, user: Reader):
-    return await business(request).handoffs.list(
-        user.tenant,
-        scope=request.state.business_scope,
-        run_identity=runtime_identity(request, user),
-    )
-
-
-@router.get("/handoffs/{hid}/context")
-async def handoff_context(hid: UUID, request: Request, user: Reader):
-    await verify_handoff_access(request, user, hid)
-    return await business(request).handoffs.context(
-        user.tenant,
-        hid,
-        scope=request.state.business_scope,
-    )
-
-
-@router.post("/handoffs/{hid}/transition")
-async def transition(hid: UUID, body: HandoffTransition, request: Request, user: Operator):
-    await verify_handoff_access(request, user, hid)
-    return await business(request).handoffs.transition(
-        user.tenant,
-        user.actor,
-        hid,
-        body.operation,
-        body.assignee,
-        body.revision,
-        administrator=user.role == "admin",
-        scope=request.state.business_scope,
-    )
-
-
-@router.post("/actions/{aid}/decision")
-async def decision(aid: UUID, body: DecisionInput, request: Request, user: Operator):
-    return await business(request).confirmation.decide(
-        user.tenant,
-        user.actor,
-        aid,
-        body.approve,
-        scope=request.state.business_scope,
-    )
-
-
-@router.get("/tickets")
-async def tickets(request: Request, user: Reader):
-    return await business(request).customer.tickets(user.tenant, scope=request.state.business_scope)
-
-
-@router.patch("/tickets/{tid}")
-async def ticket(tid: UUID, body: TicketUpdate, request: Request, user: Operator):
-    # due_at only travels when the field was sent explicitly (set or clear);
-    # an omitted field keeps the stored deadline.
-    due_at = body.due_at if "due_at" in body.model_fields_set else UNSET
-    return await business(request).customer.update_ticket(
-        user.tenant,
-        user.actor,
-        tid,
-        body.status,
-        body.note,
-        body.revision,
-        body.is_commitment,
-        due_at=due_at,
-        scope=request.state.business_scope,
-    )
-
-
 @router.get("/channels")
 async def channels(request: Request, user: Reader):
     return await business(request).channels.list(user.tenant)
@@ -2135,41 +1657,6 @@ async def effective_policy(request: Request, user: Reader):
             "tool_allowed_hosts",
         ]
     }
-
-
-# ---------------------------------------------------------------------------
-# Phase 6-2 · Execution Governance Observability (T-1 ~ T-8, R-1 ~ R-3)
-# ---------------------------------------------------------------------------
-# Every endpoint in this section is Admin-only and read-only. All rows come
-# from native SQL over the existing governance tables; no execution state is
-# mutated, no publish side effect is triggered, no Prometheus/metrics surface
-# is introduced, and no raw parser sample or Secret is ever selected.
-
-_GOV_MAX_FILTER_CHARS = 200
-_GOV_FENCING_REASONS = frozenset(
-    {"owner_mismatch", "stale_epoch", "lease_lost", "run_terminal", "run_missing"}
-)
-_GOV_FENCING_OPERATIONS = frozenset(
-    {
-        "snapshot",
-        "append",
-        "finish",
-        "heartbeat",
-        "usage",
-        "tool_replay",
-        "process",
-        "workdir",
-        "resource_release",
-    }
-)
-_GOV_CLEANUP_CATEGORIES = frozenset({"failed", "unconfirmed_cancel"})
-_GOV_USAGE_KINDS = frozenset({"chain", "duplicate"})
-_GOV_PARSER_CATEGORIES = frozenset(
-    {"malformed", "unknown_schema", "unknown_type", "size_limit", "critical_terminal"}
-)
-_GOV_CREDENTIAL_ACTIONS = frozenset(
-    {"created", "rotated", "revoked", "grant_issued", "grant_denied", "grant_used"}
-)
 
 
 def _gov_pagination(page: str | None, page_size: str | None) -> tuple[int, int, int]:

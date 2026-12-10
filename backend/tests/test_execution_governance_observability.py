@@ -12,7 +12,7 @@ import pytest
 from fastapi import FastAPI, HTTPException
 from httpx import ASGITransport, AsyncClient
 
-from agent_platform.applications.customer_service import platform_routes as pr
+from agent_platform.applications.platform_runtime.api import routes as pr
 from agent_platform.core_platform.agent_execution.events.diagnostics import (
     ParserDiagnostic,
     ParserDiagnosticSink,
