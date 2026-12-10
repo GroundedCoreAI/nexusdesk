@@ -234,7 +234,8 @@ def test_runtime_composition_uses_explicit_runtime_bindings():
 def test_migrated_routes_use_service_groups_instead_of_aggregate_attributes():
     root = Path(__file__).parents[1] / "src" / "agent_platform"
     route_files = [
-        root / "applications" / "customer_service" / "platform_routes.py",
+        root / "applications" / "platform_runtime" / "api" / "routes.py",
+        root / "applications" / "customer_service" / "customer_routes.py",
         root / "core_platform" / "platform_services" / "access_control" / "routes.py",
         root / "business_capabilities" / "knowledge" / "routes.py",
         root / "business_capabilities" / "memory" / "routes.py",
@@ -261,7 +262,7 @@ def test_confirmation_route_uses_the_runtime_confirmation_port():
         / "agent_platform"
         / "applications"
         / "customer_service"
-        / "platform_routes.py"
+        / "customer_routes.py"
     ).read_text(encoding="utf-8")
     assert "business(request).confirmation.decide" in source
     assert "business(request).customer.decide" not in source

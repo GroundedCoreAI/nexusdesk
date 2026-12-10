@@ -9,7 +9,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 from fastapi.testclient import TestClient
 
-from agent_platform.applications.customer_service.platform_routes import router
+from agent_platform.applications.customer_service.customer_routes import router
 from agent_platform.core_platform.authorization.bindings import RunIdentity
 from agent_platform.core_platform.platform_services.identity.access import Principal, principal
 from agent_platform.core_platform.platform_services.persistence.store import DomainError
@@ -97,7 +97,7 @@ class FakeCustomer:
 def isolate_conversation_authorization(monkeypatch):
     # These tests exercise routing contracts; ownership uses PostgreSQL in Phase 0 tests.
     monkeypatch.setattr(
-        "agent_platform.applications.customer_service.platform_routes.verify_conversation_access",
+        "agent_platform.applications.customer_service.customer_routes.verify_conversation_access",
         AsyncMock(),
     )
 

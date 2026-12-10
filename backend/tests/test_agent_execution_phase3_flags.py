@@ -5,7 +5,7 @@ part of P3-IT-20 (auth surface, tenant invariance, OpenAPI, no leak fields).
 
 These run at the pure ASGI level: the endpoint must only read ``settings``, so
 no PostgreSQL, no composition root and no Phase 3 subsystem are required. The
-harness mounts the real ``platform_routes.router`` and the real ``principal``
+harness mounts the real ``platform_runtime.api.routes.router`` and the real ``principal``
 dependency, but wires a tripwire runtime that explodes on anything the handler
 is not allowed to touch.
 """
@@ -21,7 +21,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from pydantic import SecretStr, ValidationError
 
-from agent_platform.applications.customer_service.platform_routes import router
+from agent_platform.applications.platform_runtime.api.routes import router
 from agent_platform.core_platform.agent_execution.adapters.react.adapter import ReactAdapter
 from agent_platform.core_platform.agent_execution.capability.resolver import CapabilityResolver
 from agent_platform.core_platform.agent_execution.orchestration.orchestrator import (
@@ -201,7 +201,7 @@ def test_flags_dto_is_strict_extra_forbid_and_frozen() -> None:
         None,
     )
     assert route is not None, (
-        "GET /agents/execution-config-flags is not registered on platform_routes"
+        "GET /agents/execution-config-flags is not registered on the platform-runtime router"
     )
     model = route.response_model
     assert model is not None, "flags route must declare a strict response_model, not a bare dict"
