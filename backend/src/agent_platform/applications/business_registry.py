@@ -32,7 +32,6 @@ class BusinessApplication:
     route_prefix: str
     register_routes: BusinessRouteRegistrar
     trusted_extension_binder: TrustedExtensionBinder | None = None
-    register_platform_routes: BusinessRouteRegistrar | None = None
 
     def __post_init__(self) -> None:
         if not self.business_id.strip():
@@ -96,19 +95,13 @@ class BusinessRegistry:
                 application.trusted_extension_binder(registry, platform)
 
     def register_routes(self, app: FastAPI) -> None:
-        """Mount platform surface first, then business surface.
+        """Mount each business surface under its own business prefix.
 
-        The platform surface operates on the runtime service groups shared by
-        every business, so it mounts exactly once at the platform prefix. The
-        business surface then mounts under its own business prefix. When a
-        deployment runs a single business at the root prefix the two collapse
-        onto the same path space, which is why the production entrypoint keeps
-        its historical paths.
+        The platform surface is mounted by the composition root
+        (``application_factory``), so it exists even when no business is
+        registered and can never be mounted twice by two businesses.
         """
 
-        for application in self._applications.values():
-            if application.register_platform_routes is not None:
-                application.register_platform_routes(app, "/api/v1", "/openapi/v1")
         for application in self._applications.values():
             application.register_routes(
                 app,

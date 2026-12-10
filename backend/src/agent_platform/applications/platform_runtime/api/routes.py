@@ -23,7 +23,7 @@ from pydantic import BaseModel, ValidationError
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 
-from agent_platform.applications.customer_service.authorization import (
+from agent_platform.applications.platform_runtime.api.authorization import (
     runtime_identity,
     verify_runtime_owner,
 )

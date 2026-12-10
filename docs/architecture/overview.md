@@ -21,7 +21,7 @@ agent_platform/
 - **Core Platform**：Runtime、Tool Gateway、Policy、插件生命周期和共享平台服务。
 - **Extension Contracts**：工具、能力、策略、事件、UI Extension 和 Runtime Binding 契约。
 - **Business Capabilities**：客服、审批、知识、记忆及其他领域能力。
-- **Applications**：API、Worker、Seed 和依赖组合入口。平台运行时接口集中在 `applications/platform_runtime/api/`（`routes` 路由面、`schemas` 请求响应模型、`deps` 服务组访问器），业务接口在各自 `applications/<business>/` 下；`BusinessRegistry` 先挂平台面、再挂业务面，因此同一套平台接口在单业务入口（`route_prefix` 为空）与多业务入口下落在同一组路径上。
+- **Applications**：API、Worker、Seed 和依赖组合入口。平台运行时接口集中在 `applications/platform_runtime/api/`（`routes` 路由面、`schemas` 请求响应模型、`deps` 服务组访问器、`authorization` 平台面属主校验、`execution_credentials` 执行凭据生命周期），业务接口在各自 `applications/<business>/` 下；`application_factory` 在挂业务面之前一次性挂平台面（含通知中心与执行凭据），`BusinessRegistry` 只挂各业务面，因此同一套平台接口在单业务入口与多业务入口下都只出现一次。
 
 ## 规划索引
 
