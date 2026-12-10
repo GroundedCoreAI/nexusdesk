@@ -24,7 +24,7 @@ NexusDesk 使用 PostgreSQL 保存业务数据与任务队列，其他服务按�
 | `AGENT_KNOWLEDGE_S3_ENDPOINT` / `AGENT_KNOWLEDGE_S3_BUCKET` | 对象存储地址与桶名 |
 | `AGENT_KNOWLEDGE_S3_ACCESS_KEY` / `AGENT_KNOWLEDGE_S3_SECRET_KEY` | 对象存储凭据 |
 | `AGENT_KNOWLEDGE_PARSER_URL` | 外部解析服务地址 |
-| `AGENT_MODEL_GATEWAY_ALLOWED_HOSTS` | 模型服务域名白名单 |
+| `AGENT_MODEL_GATEWAY_ALLOWED_HOSTS` | 模型服务域名白名单，在内置渠道主机基础上追加（不覆盖默认） |
 | `AGENT_MODEL_CREDENTIAL_KEY_FILE` | 凭据加密主密钥路径 |
 
 未配置外部解析服务时只使用本地解析能力；模型网关的 OCR 接口不能直接替代文档解析适配器。

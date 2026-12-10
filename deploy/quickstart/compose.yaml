@@ -55,12 +55,13 @@ services:
       # Synthetic demo data only, never acceptance evidence.
       AGENT_SEED_EXECUTION_GOVERNANCE_DEMO: ${NEXUSDESK_SEED_EXECUTION_GOVERNANCE_DEMO:-true}
       AGENT_MODEL_BACKEND: demo
-      # Model-gateway egress allowlist (JSON array). A custom OpenAI-compatible
-      # provider must be listed here or saving its connection answers
-      # model_address_not_allowed; ["*"] disables the hostname check. Set the
-      # same key in deploy/quickstart/.env to add providers without editing this
-      # file (compose interpolates that file for every ${...} below).
-      AGENT_MODEL_GATEWAY_ALLOWED_HOSTS: '${AGENT_MODEL_GATEWAY_ALLOWED_HOSTS:-["localhost","127.0.0.1","api.openai.com","api.anthropic.com","generativelanguage.googleapis.com","api.deepseek.com","ark.cn-beijing.volces.com","dashscope.aliyuncs.com","api.moonshot.cn","open.bigmodel.cn","api.hunyuan.cloud.tencent.com","api.xiaomimimo.com"]}'
+      # Model-gateway egress allowlist (JSON array), APPEND-ONLY: whatever is set
+      # here is merged on top of the built-in list of bundled-channel hosts, so
+      # leaving it empty still reaches every seeded channel. Add a custom
+      # OpenAI-compatible provider here (or in deploy/quickstart/.env, which this
+      # file interpolates) or saving its connection answers model_address_not_allowed;
+      # ["*"] disables the hostname check.
+      AGENT_MODEL_GATEWAY_ALLOWED_HOSTS: '${AGENT_MODEL_GATEWAY_ALLOWED_HOSTS:-[]}'
       # Opt in to console-managed egress hosts (public HTTPS only). On by
       # default; rows added in the console are additive to the list above.
       AGENT_MODEL_GATEWAY_UI_ALLOWED_HOSTS: ${AGENT_MODEL_GATEWAY_UI_ALLOWED_HOSTS:-true}

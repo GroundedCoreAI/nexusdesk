@@ -21,6 +21,27 @@ from agent_platform.extension_contracts import BusinessScope
 # configuration in which every Run is doomed to ENGINE_UNAVAILABLE.
 CODEX_CLI_MIN_MEMORY_BYTES = 1_073_741_824
 
+# Hosts every deployment may reach out of the box, one per bundled channel in
+# migrations 0017_default_channels and 0018_global_channels. Kept as a constant
+# rather than a literal default so the append-only merge below has a single
+# source of truth: tests, environment samples and the console all resolve to
+# this tuple. Private or region-specific hosts are never listed here — those are
+# deployment additions.
+BUILTIN_MODEL_GATEWAY_HOSTS: tuple[str, ...] = (
+    "localhost",
+    "127.0.0.1",
+    "api.openai.com",
+    "api.anthropic.com",
+    "generativelanguage.googleapis.com",
+    "api.deepseek.com",
+    "ark.cn-beijing.volces.com",
+    "dashscope.aliyuncs.com",
+    "api.moonshot.cn",
+    "open.bigmodel.cn",
+    "api.hunyuan.cloud.tencent.com",
+    "api.xiaomimimo.com",
+)
+
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_prefix="AGENT_", env_file=".env", extra="ignore")
@@ -435,25 +456,15 @@ class Settings(BaseSettings):
     model_base_url: str | None = None
     model_use_responses_api: bool = True
     model_max_output_tokens: int = Field(default=1024, ge=64, le=8192)
-    # Gateway egress allowlist for model connections. A single "*" entry disables
-    # the hostname check entirely (deployment opt-in for arbitrary providers);
-    # the scheme, embedded-credential, query and fragment checks in
+    # Gateway egress allowlist for model connections. ``AGENT_MODEL_GATEWAY_
+    # ALLOWED_HOSTS`` is APPENDED to the built-in list, never a replacement: a
+    # deployment declares only the extra hosts it adds and keeps working with
+    # every bundled channel out of the box. A single "*" entry still disables the
+    # hostname check entirely (deployment opt-in for arbitrary providers); the
+    # scheme, embedded-credential, query and fragment checks in
     # Catalog.validate_address still apply, and non-loopback plain http remains
-    # rejected. The default stays explicit: add the hosts a deployment uses.
-    model_gateway_allowed_hosts: list[str] = [
-        "localhost",
-        "127.0.0.1",
-        "api.openai.com",
-        "api.anthropic.com",
-        "generativelanguage.googleapis.com",
-        "api.deepseek.com",
-        "ark.cn-beijing.volces.com",
-        "dashscope.aliyuncs.com",
-        "api.moonshot.cn",
-        "open.bigmodel.cn",
-        "api.hunyuan.cloud.tencent.com",
-        "api.xiaomimimo.com",
-    ]
+    # rejected.
+    model_gateway_allowed_hosts: list[str] = list(BUILTIN_MODEL_GATEWAY_HOSTS)
     # Phase 1 of the model-gateway egress-host feature: when enabled, admins
     # may add public HTTPS hosts from the console. The deployment list above
     # stays authoritative; managed hosts are additive and are ignored entirely
@@ -632,6 +643,23 @@ class Settings(BaseSettings):
         return bool(hostname) and (
             "*" in self.tool_allowed_hosts or hostname in self.tool_allowed_hosts
         )
+
+    @field_validator("model_gateway_allowed_hosts", mode="after")
+    @classmethod
+    def append_deployment_gateway_hosts(cls, value: list[str]) -> list[str]:
+        # AGENT_MODEL_GATEWAY_ALLOWED_HOSTS is append-only. Operators declare the
+        # hosts they add and keep every bundled channel working; a stale or
+        # partial list can no longer lock a deployment out of its own seed data.
+        # The field default is not validated (pydantic skips defaults), so an
+        # unset variable still resolves to exactly BUILTIN_MODEL_GATEWAY_HOSTS.
+        merged = list(BUILTIN_MODEL_GATEWAY_HOSTS)
+        seen = set(merged)
+        for item in value:
+            host = str(item).strip().lower()
+            if host and host not in seen:
+                seen.add(host)
+                merged.append(host)
+        return merged
 
     @field_validator("tls_hosts", mode="before")
     @classmethod
