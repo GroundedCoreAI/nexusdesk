@@ -3,8 +3,6 @@
 from fastapi import FastAPI
 
 from agent_platform.applications.business_registry import BusinessApplication
-from agent_platform.applications.platform_runtime.api.routes import ingress
-from agent_platform.applications.platform_runtime.api.routes import router as platform_router
 from agent_platform.business_capabilities.approval.routes import router as approval_router
 from agent_platform.business_capabilities.customer_service.service_apps.routes import (
     router as service_app_router,
@@ -31,21 +29,6 @@ from .metric_routes import router as metric_router
 from .routes import router
 from .runtime_routes import router as runtime_router
 from .trusted_extensions import register_trusted_external_bindings
-
-
-def register_platform_routes(
-    app: FastAPI,
-    api_prefix: str,
-    openapi_prefix: str,
-) -> None:
-    """Mount the platform-runtime surface shared by every business.
-
-    These endpoints operate on service groups assembled once per process, so
-    they belong at the platform prefix rather than under a business prefix.
-    """
-
-    app.include_router(platform_router, prefix=api_prefix)
-    app.include_router(ingress, prefix=api_prefix)
 
 
 def register_customer_service_routes(
@@ -99,7 +82,6 @@ def customer_service_application(route_prefix: str = "") -> BusinessApplication:
         name="Customer Service",
         route_prefix=route_prefix,
         register_routes=register_customer_service_routes,
-        register_platform_routes=register_platform_routes,
         trusted_extension_binder=register_trusted_external_bindings,
     )
 
@@ -107,5 +89,4 @@ def customer_service_application(route_prefix: str = "") -> BusinessApplication:
 __all__ = [
     "customer_service_application",
     "register_customer_service_routes",
-    "register_platform_routes",
 ]

@@ -88,9 +88,14 @@ def test_shared_platform_runtime_does_not_import_customer_application():
     root = (
         Path(__file__).parents[1] / "src" / "agent_platform" / "applications" / "platform_runtime"
     )
+    # ``glob`` only walked the package root, so the whole ``api/`` subpackage -
+    # where this boundary used to be violated - stayed unchecked. Scan the tree
+    # and assert a floor so an empty walk can never pass silently.
+    scanned = sorted(root.rglob("*.py"))
+    assert len(scanned) > 10, f"boundary check found too few files under {root}"
     offenders = [
         str(path.relative_to(root))
-        for path in root.glob("*.py")
+        for path in scanned
         if any(
             module.startswith("agent_platform.applications.customer_service")
             for module in imported_modules(path)

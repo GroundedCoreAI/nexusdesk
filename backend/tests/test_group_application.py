@@ -1,9 +1,24 @@
+from fastapi.routing import APIRoute
 from fastapi.testclient import TestClient
 
+from agent_platform.applications.application_factory import create_app as create_platform_app
 from agent_platform.applications.business_registry import BusinessRegistry
 from agent_platform.applications.customer_service.application import customer_service_application
 from agent_platform.applications.group.main import create_app
 from agent_platform.extension_contracts import BusinessScope, ToolExecutionContext
+
+
+def mounted_entries(routes, prefix: str = "") -> list[str]:
+    """Flatten FastAPI's lazy ``_IncludedRouter`` wrappers into ``METHOD path``."""
+
+    entries: list[str] = []
+    for route in routes:
+        if type(route).__name__ == "_IncludedRouter":
+            nested = route.include_context.prefix or ""
+            entries.extend(mounted_entries(route.original_router.routes, prefix + nested))
+        elif isinstance(route, APIRoute):
+            entries.extend(f"{method} {prefix}{route.path}" for method in sorted(route.methods))
+    return entries
 
 
 def test_group_entrypoint_lists_registered_businesses():
@@ -65,6 +80,24 @@ def test_group_entrypoint_separates_platform_from_business_surface():
     assert "/api/v1/customer-service/conversations" in paths
     assert "/api/v1/customer-service/agents" not in paths
     assert "/api/v1/conversations" not in paths
+
+
+def test_platform_surface_mounts_without_any_business():
+    """The platform surface is owned by the composition root, not a business."""
+
+    paths = create_platform_app(business_registry=BusinessRegistry(())).openapi()["paths"]
+
+    assert "/api/v1/agents" in paths
+    assert "/api/v1/businesses" in paths
+    assert not any(path.startswith("/api/v1/customer-service") for path in paths)
+
+
+def test_platform_surface_mounts_each_operation_once():
+    entries = mounted_entries(create_app().routes)
+
+    assert entries.count("GET /api/v1/agents") == 1
+    assert entries.count("POST /api/v1/agents") == 1
+    assert entries.count("GET /api/v1/knowledge-bases") == 1
 
 
 def test_business_scope_is_optional_beyond_the_existing_tenant_boundary():

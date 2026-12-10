@@ -10,7 +10,7 @@ from fastapi.responses import StreamingResponse
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 
-from agent_platform.applications.customer_service.authorization import verify_runtime_owner
+from agent_platform.applications.platform_runtime.api.authorization import verify_runtime_owner
 from agent_platform.core_platform.agent_execution.events.replay import (
     resolve_cursor,
     retention_gap,

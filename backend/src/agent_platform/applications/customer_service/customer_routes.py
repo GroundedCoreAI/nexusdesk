@@ -13,10 +13,10 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, Query, Request
 
 from agent_platform.applications.customer_service.authorization import (
-    runtime_identity,
     verify_conversation_access,
     verify_handoff_access,
 )
+from agent_platform.applications.platform_runtime.api.authorization import runtime_identity
 from agent_platform.applications.platform_runtime.api.deps import (
     application,
     business,

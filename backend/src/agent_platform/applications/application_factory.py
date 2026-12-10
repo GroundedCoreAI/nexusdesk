@@ -14,6 +14,8 @@ from pydantic import ValidationError
 from sqlalchemy.exc import SQLAlchemyError
 
 from agent_platform.applications.business_registry import BusinessRegistry
+from agent_platform.applications.platform_runtime.api.routes import ingress as platform_ingress
+from agent_platform.applications.platform_runtime.api.routes import router as platform_router
 from agent_platform.applications.platform_runtime.runtime_composition import runtime_services
 from agent_platform.applications.platform_runtime.worker_heartbeat import serve_heartbeats
 from agent_platform.applications.security_audit import (
@@ -333,7 +335,9 @@ def create_app(
     async def list_businesses() -> list[dict[str, str]]:
         return business_registry.catalog()
 
-    # These routers are platform-wide. Business-owned routes are mounted by
+    # These routers are platform-wide. They are mounted here, not by a
+    # business, so a deployment that registers no business still serves the
+    # platform surface exactly once. Business-owned routes are mounted by
     # BusinessRegistry below, which lets the group entrypoint add a second
     # business without copying Runtime lifecycle code.
     app.include_router(local_auth_router, prefix="/api/v1")
@@ -341,6 +345,8 @@ def create_app(
     app.include_router(access_control_router, prefix="/api/v1")
     app.include_router(gateway_management_router, prefix="/api/v1")
     app.include_router(model_router, prefix="/api/v1")
+    app.include_router(platform_router, prefix="/api/v1")
+    app.include_router(platform_ingress, prefix="/api/v1")
     business_registry.register_routes(app)
 
     @app.exception_handler(RequestValidationError)
