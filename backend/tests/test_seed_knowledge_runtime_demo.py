@@ -1,6 +1,7 @@
 """Quickstart authorization fixtures are repeatable and preserve revocation."""
 
 import json
+from unittest.mock import AsyncMock
 from uuid import UUID
 
 import httpx
@@ -22,20 +23,32 @@ platform = _platform
 
 @pytest.mark.postgres
 @pytest.mark.asyncio
-async def test_quickstart_knowledge_runtime_seed_preserves_revoke(platform):
+@pytest.mark.parametrize("upgrade", [False, True], ids=["fresh", "existing-keyword-demo"])
+async def test_quickstart_knowledge_runtime_seed_preserves_revoke(platform, monkeypatch, upgrade):
     base, runtime, settings = platform
     engine = runtime.repository.engine
     settings.quickstart_mode = True
     await seed_default_admin(engine, settings.tenant_id)
     await seed_sample_workspace(settings)
     admin = await _member(base, "runtime-demo-admin", "admin")
+    viewer = await _member(base, "runtime-demo-viewer", "viewer")
     scope = {"tenant": settings.tenant_id}
 
-    first = await seed_knowledge_runtime_demo(runtime, settings)
+    with monkeypatch.context() as patch:
+        if upgrade:
+            patch.setattr(
+                runtime.groups.business.retrieval.vector.backend,
+                "available",
+                AsyncMock(return_value=False),
+            )
+        first = await seed_knowledge_runtime_demo(runtime, settings)
     assert first["AGENT_KNOWLEDGE_RUNTIME_ENABLED"] == "true"
     async with engine.connect() as conn:
         kb = await conn.scalar(
-            text("SELECT kb_id FROM knowledge_acl_enrollments WHERE tenant_id=:tenant"), scope
+            text("""SELECT e.kb_id FROM knowledge_acl_enrollments e
+                 JOIN knowledge_bases k ON k.id=e.kb_id
+                 WHERE e.tenant_id=:tenant AND CAST(k.spec AS jsonb)->>'seed'='quickstart-protected-knowledge-v1'"""),
+            scope,
         )
         assert isinstance(kb, UUID)
         acl = await conn.scalar(
@@ -109,6 +122,41 @@ async def test_quickstart_knowledge_runtime_seed_preserves_revoke(platform):
             assert revoked.status_code == 204, revoked.text
             assert "14 days" not in await search_demo()
 
+            assert await seed_knowledge_runtime_demo(runtime, settings) == first
+            async with engine.connect() as conn:
+                vector_kb = await conn.scalar(
+                    text("""SELECT e.kb_id FROM knowledge_acl_enrollments e
+                        JOIN knowledge_bases k ON k.id=e.kb_id
+                        JOIN knowledge_vector_indexes i ON i.kb_id=e.kb_id AND i.backend='pgvector'
+                        WHERE e.tenant_id=:tenant
+                            AND CAST(k.spec AS jsonb)->>'seed'='quickstart-protected-knowledge-vector-v1'"""),
+                    scope,
+                )
+            assert isinstance(vector_kb, UUID)
+            for mode in ("vector", "hybrid"):
+                retrieved = await client.post(
+                    "/api/v1/knowledge-workspace/search",
+                    headers=admin,
+                    json={
+                        "query": "Demo vector policy VECTOR-RESTRICTED",
+                        "kb_ids": [str(vector_kb)],
+                        "mode": mode,
+                        "top_k": 1,
+                    },
+                )
+                assert retrieved.status_code == 200, retrieved.text
+                hits = retrieved.json()["items"]
+                assert len(hits) == 1
+                assert "15 days" in hits[0]["excerpt"]
+                assert "VECTOR-RESTRICTED" not in retrieved.text
+                assert "vector" in hits[0]["channels"] and hits[0]["rerank_score"] is not None
+                ungranted = await client.post(
+                    "/api/v1/knowledge-workspace/search",
+                    headers=viewer,
+                    json={"query": "Demo vector policy", "kb_ids": [str(vector_kb)], "mode": mode},
+                )
+                assert ungranted.status_code == 200 and ungranted.json()["items"] == []
+
         assert await seed_knowledge_runtime_demo(runtime, settings) == first
         async with engine.connect() as conn:
             assert (
@@ -120,14 +168,20 @@ async def test_quickstart_knowledge_runtime_seed_preserves_revoke(platform):
             assert (
                 await conn.scalar(
                     text("""SELECT count(*) FROM knowledge_acl_bindings
-                WHERE tenant_id=:tenant AND target_kind='KB' AND subject_id='admin' AND action='SEARCH'
+                WHERE tenant_id=:tenant AND target_id=:kb AND target_kind='KB' AND subject_id='admin' AND action='SEARCH'
                     AND effect='ALLOW' AND status='ACTIVE'"""),
-                    scope,
+                    scope | {"kb": kb},
                 )
                 == 0
             )
     finally:
         async with engine.begin() as conn:
             await conn.execute(
-                text("DELETE FROM knowledge_acl_enrollments WHERE kb_id=:kb"), {"kb": kb}
+                text("DELETE FROM knowledge_vector_indexes WHERE tenant_id=:tenant"), scope
+            )
+            await conn.execute(
+                text("DELETE FROM knowledge_chunk_vectors WHERE tenant_id=:tenant"), scope
+            )
+            await conn.execute(
+                text("DELETE FROM knowledge_acl_enrollments WHERE tenant_id=:tenant"), scope
             )
