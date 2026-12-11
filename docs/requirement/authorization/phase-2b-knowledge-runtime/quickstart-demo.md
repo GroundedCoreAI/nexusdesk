@@ -27,4 +27,30 @@ docker compose -p nexusdesk-knowledge-demo -f deploy/quickstart/compose.yaml \
 4. Send another message in the same conversation. The Tool denies the search and the next answer contains neither seeded policy excerpt. Reloading the previous visible transcript can still show the answer delivered before withdrawal. The stored transcript and the model's replay history have separate behavior.
 5. Restart the same project with the same opt-in settings. The example and its scope are reused. The removed authorization stays revoked.
 
+## Vector and hybrid ACL fixture
+
+The same opt-in also seeds **Authorization demo: vector policy** on the standard pgvector Quickstart database. It publishes local demo embedding and reranking profiles. The existing **returns policy** library remains available for the separate Runtime replay scenario.
+
+Resolve the vector library ID in the disposable project:
+
+```sh
+docker compose -p nexusdesk-knowledge-demo -f deploy/quickstart/compose.yaml \
+  exec -T postgres psql -U nexusdesk -d nexusdesk -Atc \
+  "SELECT id FROM knowledge_bases WHERE tenant_id='local'
+   AND CAST(spec AS jsonb)->>'seed'='quickstart-protected-knowledge-vector-v1'"
+```
+
+With an authenticated administrator or operator session and `X-Workspace-ID: default`, call `POST /api/v1/knowledge-workspace/search` with the resolved ID:
+
+```json
+{
+  "kb_ids": ["<vector library ID>"],
+  "query": "Demo vector policy VECTOR-RESTRICTED",
+  "mode": "hybrid",
+  "top_k": 1
+}
+```
+
+Run the same request with `"mode": "vector"`. The query exactly matches the explicitly denied document. Both modes return the permitted 15-day standard policy with a rerank score and no `VECTOR-RESTRICTED` excerpt. A viewer can send the same request and receives no items. Existing Quickstart volumes acquire this separate library on their next opted-in startup. Re-running the installer preserves customized or revoked ACLs on enrolled fixtures.
+
 On the integration test server, repeat the scenario against the deployed candidate SHA using a dedicated demo instance. Keep production authorization modes and real workspaces outside this check.
