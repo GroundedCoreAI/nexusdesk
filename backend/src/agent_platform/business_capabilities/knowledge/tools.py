@@ -78,6 +78,10 @@ class KnowledgeToolContribution:
         self.retrieval = retrieval
         self.events = events
 
+    @staticmethod
+    def visible(row: dict) -> bool:
+        return callable(row.get("_protected_knowledge_search"))
+
     def handlers(self, row, emit) -> tuple[_KnowledgeToolHandler, ...]:
         return (
             _KnowledgeToolHandler(
@@ -88,6 +92,8 @@ class KnowledgeToolContribution:
 
     async def _search(self, request, row, emit) -> ToolExecutionResult:
         params = KnowledgeSearchInput.model_validate(request.arguments)
+        if protected_search := row.get("_protected_knowledge_search"):
+            return await protected_search(params.query, emit)
         agent = row.get("config", {}).get("agent") or {}
         config = agent.get("config") or {}
         knowledge_base_ids = [UUID(str(item)) for item in config.get("knowledge_base_ids", ())]

@@ -451,6 +451,7 @@ def _runtime_fingerprint_exclude_fields() -> set[str]:
         "authorization_mode",
         "authorization_readiness_id",
         "authorization_context_ttl_seconds",
+        "knowledge_runtime_enabled",
         "assistant_profile_mode",
         "assistant_profile_scope",
         "skill_query_contract_scope",
@@ -1586,12 +1587,12 @@ async def runtime_services(
                 enterprise=groups.application.open_platform.enterprise,
             )
             profiles = AssistantProfiles(engine, settings, groups.business.agents)
-            knowledge_check = KnowledgeRunGuard(engine, settings)
+            knowledge_check = KnowledgeRunGuard(engine, settings, groups.business.retrieval)
 
-            async def protected_run_check(row: Mapping, binding: RunBinding | None) -> None:
+            async def protected_run_check(row: Mapping, binding: RunBinding | None) -> Mapping:
                 await profiles.check_run(row, binding)
                 await skill_query.check_run(row, binding)
-                await knowledge_check(row, binding)
+                return await knowledge_check(row, binding)
 
             admission = RuntimeAdmission(
                 engine,

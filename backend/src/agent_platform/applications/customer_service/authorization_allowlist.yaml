@@ -13,3 +13,16 @@ resources:
     review_status: approved
     approved_by: JackChow
     effective_date: 2026-12-05
+  - key: tool:knowledge.search
+    tool_version: "v1"
+    capability: knowledge
+    invocation_name: knowledge_search
+    binding: builtin:knowledge.knowledge_search
+    required_iam_permission: knowledge.read
+    scope: protected_knowledge_runtime_pilot
+    action: INVOKE
+    effect: ALLOW
+    roles: []
+    review_status: scoped_pilot
+    approved_by: null
+    effective_date: null

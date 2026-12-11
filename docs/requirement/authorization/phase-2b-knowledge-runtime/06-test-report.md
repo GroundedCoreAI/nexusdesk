@@ -1,6 +1,6 @@
 # Knowledge Phase 2B — Verification and partial test report
 
-> Status: Scoped HTTP retrieval verified locally. Runtime, Tool and quickstart acceptance remain open.
+> Status: HTTP retrieval merged. Protected Runtime, Tool and seeded demo verified in local PostgreSQL integration tests and an isolated HTTPS quickstart instance. Integration-server verification remains pending.
 > Created: 2026-12-11 (Asia/Shanghai).
 > Basis: Integration `4003ac3`, the review checklist supplied in `overall-functional-review.md`, and the original [Phase 2 requirements](../phase-2-knowledge-acl/02-requirements.md), [test plan](../phase-2-knowledge-acl/04-test-plan.md) and [acceptance plan](../phase-2-knowledge-acl/05-acceptance-plan.md).
 
@@ -25,6 +25,21 @@
 - **Combined settings and live decision evidence.** `tests/test_authorization_phase_3_profiles.py::test_published_profiles_and_runtime_tool_boundary` passed with Tool enforce, Profile enforce, scoped Knowledge ACL and Explorer configured together. Profile admission was allowed, the ungranted Tool did not reach the handler, and an admin could see the two metadata-only decisions through Explorer. The test does not run a protected Knowledge Tool.
 - **Browser and static checks.** Two governance Chromium tests passed against controlled API responses. Ruff and the architecture gate passed. A clean database upgraded to the single integration migration head.
 
+## 2026-12-11 re-review and protected Runtime implementation
+
+The updated review was checked against integration `a48a4dd`, with a clean PostgreSQL 17 database migrated to the single head `0098_runtime_worker_probes`. The existing HTTP vector scope from GAP-2B-01 remains the baseline.
+
+| Requirement | Evidence on the candidate |
+|---|---|
+| P2B-IT-02 / GAP-2B-02 | The real Worker and ReAct engine passed a protected turn, an authorized replay, a retry after ACL revocation and a new follow-up after revocation. The next captured model payload omitted the protected answer. The test also revoked between Tool completion and the next model invocation and observed zero subsequent provider calls. A pre-existing unverified summary was omitted. |
+| P2B-IT-03 / GAP-2B-03 | Exact `tool:knowledge.search` requires the pilot scope and an explicit grant. Missing grant and pre-dispatch ledger failure exposed no protected text. A disallowed document sharing the same search term was absent from the Tool output and model input. The protected retrieval event recorded only source identifiers and versions. |
+| P2B-CM-01/02 | The protected configuration defaults off. Unsupported consumers continue to refuse protected execution. Existing authorization, Knowledge ACL, Runtime binding and Profile regressions passed with the pilot regression. |
+| P2B-IT-04 / GAP-2B-04 | The [quickstart demo](quickstart-demo.md) installs two synthetic documents and a published demo Agent. An ASGI test follows the employee conversation create/send API, runs the real demo model and verifies the allowed excerpt, denied excerpt, revocation, and seed rerun without regranting. |
+
+The authorization and Knowledge regression selection passed 129 tests. The final focused run passed nine tests. Ruff, the architecture gate and Compose configuration checks passed.
+
+An isolated Compose project started and passed a live HTTPS test using the employee conversation APIs and the real demo model. The permitted excerpt reached the response, the denied excerpt and source text were absent from the observability trace, and the next reply after revoke contained no protected content. Running the seeder again inside the same container left one revoked administrator SEARCH binding and zero active replacements. The local image build used increased package-download timeouts after the stock build timed out fetching the pinned package installer.
+
 ## Open acceptance evidence
 
-No stage verdict was recorded. Protected replay and Tool authorization need positive and negative live Worker/model evidence. Quickstart examples and test-server functional validation follow the phase acceptance. No production activation was performed.
+Functional evidence is scoped to authenticated direct native ReAct. Provider checkpoints, the execution orchestrator, linked customer-memory conversations and application Runtime remain closed to protected disclosure. The new pilot installs no migration. Formal stage sign-off and an integration-server API/UI run against the published candidate remain pending.

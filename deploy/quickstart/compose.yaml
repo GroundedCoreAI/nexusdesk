@@ -54,6 +54,8 @@ services:
       # NEXUSDESK_SEED_EXECUTION_GOVERNANCE_DEMO=false for a clean panel.
       # Synthetic demo data only, never acceptance evidence.
       AGENT_SEED_EXECUTION_GOVERNANCE_DEMO: ${NEXUSDESK_SEED_EXECUTION_GOVERNANCE_DEMO:-true}
+      # Opt in only on an isolated demo. This pilot uses the direct ReAct worker.
+      AGENT_SEED_KNOWLEDGE_RUNTIME_DEMO: ${NEXUSDESK_SEED_KNOWLEDGE_RUNTIME_DEMO:-false}
       AGENT_MODEL_BACKEND: demo
       # Model-gateway egress allowlist (JSON array), APPEND-ONLY: whatever is set
       # here is merged on top of the built-in list of bundled-channel hosts, so

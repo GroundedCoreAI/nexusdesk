@@ -11,16 +11,11 @@ from agent_platform.core_platform.platform_services.identity.directory import (
     ScopedDirectoryBinding,
 )
 from agent_platform.core_platform.platform_services.persistence.store import one
-from agent_platform.extension_contracts import BusinessScope
 
 
 class AclDirectory:
     def __init__(self, engine: AsyncEngine, activation: ScopedDirectoryBinding) -> None:
-        self.scope = BusinessScope(
-            tenant_id=activation.tenant,
-            business_id=activation.business_id,
-            workspace_id=activation.workspace_id,
-        )
+        self.scope = activation.scope
         self.binding = activation.binding()
         self.repository = DirectoryRepository(
             engine, max_age=timedelta(seconds=activation.max_age_seconds)

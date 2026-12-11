@@ -17,6 +17,9 @@ from agent_platform.business_capabilities.customer_service.service_apps.runtime 
     authorized_tool_names,
 )
 from agent_platform.business_capabilities.evaluation.service import MockTools
+from agent_platform.business_capabilities.knowledge.runtime_authorization import (
+    ProtectedKnowledgeModel,
+)
 from agent_platform.core_platform.agent_execution.contracts.config import EngineIdentity
 from agent_platform.core_platform.agent_execution.contracts.instructions import (
     InstructionInput,
@@ -297,11 +300,19 @@ class RuntimeFactory:
             emit,
             skill_check=self.skill_check,
         )
-        return RuntimeEngine(
-            self.bound_model(snapshot, tools.schemas, row["id"]),
-            tools,
-            self.effective(snapshot),
-        )
+        model = self.bound_model(snapshot, tools.schemas, row["id"])
+        effective = self.effective(snapshot)
+        if protected := row.get("_knowledge_runtime"):
+            if protected.omitted_messages:
+                await emit("authorization.replay.omitted", {"messages": protected.omitted_messages})
+            return RuntimeEngine(
+                ProtectedKnowledgeModel(model, protected),
+                tools,
+                effective,
+                history_metadata=protected.history_metadata,
+                trace_tool_arguments=False,
+            )
+        return RuntimeEngine(model, tools, effective)
 
     @staticmethod
     def _scoped_snapshot(snapshot: dict, knowledge_base_ids: tuple[str, ...]) -> dict:

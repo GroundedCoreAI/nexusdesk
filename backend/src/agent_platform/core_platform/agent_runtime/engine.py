@@ -1,6 +1,7 @@
 import asyncio
 import json
 import time
+from collections.abc import Callable
 from typing import TypedDict
 
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage, ToolMessage
@@ -31,8 +32,18 @@ def _clip(value, limit: int = 800) -> str:
 
 
 class RuntimeEngine:
-    def __init__(self, model, tools, settings):
+    def __init__(
+        self,
+        model,
+        tools,
+        settings,
+        *,
+        history_metadata: Callable[[], dict[str, object]] | None = None,
+        trace_tool_arguments: bool = True,
+    ):
         self.model, self.tools, self.settings = model, tools, settings
+        self.history_metadata = history_metadata
+        self.trace_tool_arguments = trace_tool_arguments
         graph = StateGraph(RunState)
         graph.add_node("model", self._model)
         graph.add_node("tools", self._tools)
@@ -136,7 +147,7 @@ class RuntimeEngine:
                     "name": call["name"],
                     "call_id": call["id"],
                     "round": state["rounds"],
-                    "args": _clip(call["args"]),
+                    **({"args": _clip(call["args"])} if self.trace_tool_arguments else {}),
                 },
             )
             tool_started = time.monotonic()
@@ -345,12 +356,14 @@ class RuntimeEngine:
                     "configurable": {"emit": emit},
                 },
             )
+        metadata = self.history_metadata() if self.history_metadata else {}
         new_history = [
             *kept,
-            {"role": "user", "content": message},
+            {"role": "user", "content": message, **metadata},
             {
                 "role": "assistant",
                 "content": result["output"],
+                **metadata,
                 **(
                     {
                         "reasoning_content": result["messages"][-1].additional_kwargs[
