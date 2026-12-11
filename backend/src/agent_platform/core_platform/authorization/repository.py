@@ -88,11 +88,13 @@ class GrantRepository:
         | None = None,
         resolve_access: Callable[[AsyncConnection, BusinessScope, str, str, str], Awaitable[None]]
         | None = None,
+        tool_pilot_scope: BusinessScope | None = None,
     ) -> None:
         self.engine = engine
         self.resolve_skill = resolve_skill
         self.resolve_metric = resolve_metric
         self.resolve_access = resolve_access
+        self.tool_pilot_scope = tool_pilot_scope
 
     @staticmethod
     async def _role(connection: AsyncConnection, tenant: str, user_id: str) -> str | None:
@@ -155,7 +157,9 @@ class GrantRepository:
         self, connection: AsyncConnection, scope: BusinessScope, grant: GrantInput
     ) -> None:
         if grant.resource_type == "TOOL":
-            resolve_query_resource(grant.resource_id, grant.resource_version)
+            resource = resolve_query_resource(grant.resource_id, grant.resource_version)
+            if resource.enforce_only and scope != self.tool_pilot_scope:
+                raise DomainError("RESOURCE_UNAVAILABLE", 404)
         elif grant.resource_type in {"APPLICATION", "TAB"}:
             if self.resolve_access is None:
                 raise DomainError("RESOURCE_UNAVAILABLE", 404)
@@ -328,7 +332,7 @@ class GrantRepository:
                 (
                     await conn.execute(
                         text("""SELECT u.id AS principal, u.tenant_id, u.role, coalesce(r.revision,0) AS revision,
-                      (:resource_type <> 'TOOL' OR coalesce(r.ticket_lookup_enabled,true)) AS resource_enabled,
+                      (:key <> 'tool:customer.ticket.lookup' OR coalesce(r.ticket_lookup_enabled,true)) AS resource_enabled,
                       g.id, g.effect, g.business_id, g.workspace_id
                     FROM enterprise_users u
                     LEFT JOIN tenant_authorization_revisions r ON r.tenant_id=u.tenant_id

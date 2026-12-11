@@ -356,6 +356,14 @@ def render_nginx_config(settings):
     return authority
 
 
+async def configure_knowledge_runtime_demo(settings: Settings) -> dict[str, str]:
+    from agent_platform.applications.platform_runtime.runtime_composition import runtime_services
+    from agent_platform.applications.seed_knowledge_runtime_demo import seed_knowledge_runtime_demo
+
+    async with runtime_services(settings) as runtime:
+        return await seed_knowledge_runtime_demo(runtime, settings)
+
+
 def main(mode):
     if mode == "quickstart":
         # Still generated even though nothing injects it any more: a configured
@@ -408,6 +416,8 @@ def main(mode):
         seed_sample_skills()
     if settings.seed_execution_governance_demo:
         seed_execution_governance()
+    if os.environ.get("AGENT_SEED_KNOWLEDGE_RUNTIME_DEMO", "false").lower() == "true":
+        os.environ.update(asyncio.run(configure_knowledge_runtime_demo(settings)))
     authority = render_nginx_config(settings)
     print(
         "NexusDesk quickstart: https://localhost:8080 — local demonstration only\n"

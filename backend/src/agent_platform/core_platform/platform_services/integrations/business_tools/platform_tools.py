@@ -131,6 +131,7 @@ class PlatformTools:
             and (resource := QUERY_RESOURCES.get((definition.capability, definition.name)))
             is not None
             and resource.enabled
+            and (not resource.enforce_only or self.authorization_ledger.mode == "enforce")
             and self._capability_enabled(definition.name)
             and definition.name in self._visible_tool_names
         ]
@@ -216,6 +217,7 @@ class PlatformTools:
             if (
                 resource is None
                 or not resource.enabled
+                or (resource.enforce_only and mode != "enforce")
                 or name not in self._visible_tool_names
                 or not self._capability_enabled(name)
             ):

@@ -7,6 +7,7 @@ from types import MappingProxyType
 from agent_platform.core_platform.platform_services.persistence.store import DomainError
 
 RESOURCE_KEY = re.compile(r"tool:[a-z0-9_-]+(?:\.[a-z0-9_-]+)+")
+KNOWLEDGE_QUERY_RESOURCE = "tool:knowledge.search"
 
 
 @dataclass(frozen=True, slots=True)
@@ -15,12 +16,16 @@ class QueryResource:
     permission: str
     version: str = "v1"
     enabled: bool = True
+    enforce_only: bool = False
 
 
 QUERY_RESOURCES = MappingProxyType(
     {
         ("customer-service", "ticket_lookup"): QueryResource(
             "tool:customer.ticket.lookup", "ticket.read"
+        ),
+        ("knowledge", "knowledge_search"): QueryResource(
+            KNOWLEDGE_QUERY_RESOURCE, "knowledge.read", enforce_only=True
         ),
     }
 )

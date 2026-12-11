@@ -5,7 +5,7 @@ ARG NGINX_IMAGE=nginx:1.28-alpine
 # time: the runtime ships the native binary and never carries a Node runtime.
 # The binary itself is statically linked against musl, so the Debian *build*
 # image choice does not constrain the base image that runs it.
-ARG CODEX_BUILD_IMAGE=node:22-slim-bookworm
+ARG CODEX_BUILD_IMAGE=node:22-bookworm-slim
 # Pin the exact CLI version. npm publishes platform builds as separate versions
 # of the same package (`@openai/codex@<version>-linux-x64`), so a release can
 # exist without a linux-x64 build (0.177.1 does). npm silently skips a missing

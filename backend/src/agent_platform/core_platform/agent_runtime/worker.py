@@ -45,7 +45,8 @@ class RuntimeWorker:
         orchestrator=None,
         cleanup_confirmation=None,
         *,
-        protected_run_check: Callable[[Mapping, RunBinding | None], Awaitable[None]] | None = None,
+        protected_run_check: Callable[[Mapping, RunBinding | None], Awaitable[Mapping | None]]
+        | None = None,
     ):
         self.repository, self.runtime, self.settings = repository, runtime, settings
         self.fingerprint = fingerprint
@@ -199,7 +200,9 @@ class RuntimeWorker:
                     if binding.principal_id != row.get("conversation_authorization_owner_id"):
                         raise DomainError("RUN_SCOPE_CONFLICT", 403)
                 if self.protected_run_check is not None:
-                    await self.protected_run_check(row, binding)
+                    prepared = await self.protected_run_check(row, binding)
+                    if prepared is not None:
+                        row = prepared
             except DomainError as exc:
                 authorization_denied = True
                 try:
@@ -378,17 +381,17 @@ class RuntimeWorker:
             reset_scope(scope_token)
 
     async def _customer_memory(self, row):
-        if self.memory is None:
+        if self.memory is None or row.get("_skip_memory"):
             return None
         return await self.memory.customer_memory(row, self.settings)
 
     def _summary_message(self, row):
-        if self.memory is None:
+        if self.memory is None or row.get("_skip_memory"):
             return None
         return self.memory.render_summary(row.get("summary"))
 
     def _memory_context(self, row, dropped):
-        if self.memory is None:
+        if self.memory is None or row.get("_skip_memory"):
             return None
         return self.memory.memory_context(row, dropped, self.settings)
 

@@ -16,7 +16,7 @@ platform = _platform
         ("tool:customer.ticket%2elookup", "v1", "RESOURCE_KEY_INVALID"),
         ("tool:customer.ticket.*", "v1", "RESOURCE_KEY_INVALID"),
         ("tool:customer.ticket.lookup\n", "v1", "RESOURCE_KEY_INVALID"),
-        ("tool:knowledge.search", "v1", "RESOURCE_UNAVAILABLE"),
+        ("tool:knowledge.list", "v1", "RESOURCE_UNAVAILABLE"),
     ],
 )
 def test_exact_query_resource_rejects_invalid_candidates(key, version, reason):
@@ -325,12 +325,30 @@ async def test_authenticated_seed_and_live_shadow(platform):
 def test_packaged_seed_matches_approved_manifest():
     from pathlib import Path
 
+    import yaml
+
+    from agent_platform.core_platform.authorization.resources import QUERY_RESOURCES
+
     root = Path(__file__).resolve().parents[2]
     approved = root / "docs/requirement/authorization/phase-1-query-tool-grants/allowlist.yaml"
     packaged = root / (
         "backend/src/agent_platform/applications/customer_service/authorization_allowlist.yaml"
     )
-    assert packaged.read_bytes() == approved.read_bytes()
+    reviewed = yaml.safe_load(packaged.read_text(encoding="utf-8"))
+    seeded = [item for item in reviewed["resources"] if item["review_status"] == "approved"]
+    assert seeded == yaml.safe_load(approved.read_text(encoding="utf-8"))["resources"]
+    assert {item["key"] for item in reviewed["resources"]} == {
+        resource.resource_id for resource in QUERY_RESOURCES.values()
+    }
+    for item in reviewed["resources"]:
+        resource = QUERY_RESOURCES[item["capability"], item["invocation_name"]]
+        assert (resource.resource_id, resource.version, resource.permission) == (
+            item["key"],
+            item["tool_version"],
+            item["required_iam_permission"],
+        )
+        if resource.enforce_only:
+            assert item["review_status"] == "scoped_pilot" and item["roles"] == []
 
 
 @pytest.mark.parametrize(

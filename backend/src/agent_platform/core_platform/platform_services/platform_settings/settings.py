@@ -536,6 +536,7 @@ class Settings(BaseSettings):
     knowledge_parser_url: str | None = None
     knowledge_mineru_api_token: SecretStr | None = None
     knowledge_acl_mode: Literal["off", "shadow", "enforce"] = "off"
+    knowledge_runtime_enabled: bool = False
     knowledge_directory_scope: ScopedDirectoryBinding | None = None
     knowledge_parser_mode: Literal["internal", "external"] | None = None
     knowledge_internal_parser_formats: list[str] = Field(
@@ -712,6 +713,15 @@ class Settings(BaseSettings):
     def validate_authorization_mode(self):
         if self.authorization_mode == "enforce" and self.authorization_readiness_id is None:
             raise ValueError("ENFORCE_NOT_READY")
+        if self.knowledge_runtime_enabled and (
+            self.authorization_mode != "enforce"
+            or self.knowledge_acl_mode != "enforce"
+            or self.knowledge_directory_scope is None
+            or self.knowledge_directory_scope.tenant != self.tenant_id
+            or self.execution_orchestrator_enabled
+            or self.execution_phase3_enabled
+        ):
+            raise ValueError("PROTECTED_KNOWLEDGE_RUNTIME_NOT_READY")
         if self.assistant_profile_mode != "off":
             scope = self.assistant_profile_scope
             if (

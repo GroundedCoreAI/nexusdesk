@@ -1,6 +1,6 @@
 # Knowledge Phase 2B — Technical design
 
-> Status: Proposed for design review.
+> Status: Scoped HTTP retrieval merged. Protected Runtime and Tool implementation in progress.
 > Created: 2026-12-09 (Asia/Shanghai).
 > Basis: [Requirements](02-requirements.md), [Phase 2 design](../phase-2-knowledge-acl/03-technical-design.md) and integration `4003ac3`.
 
@@ -28,7 +28,13 @@ Bind `tool:knowledge.search` to the exact reviewed built-in definition and `know
 
 Preserve source identifiers and versions using a server-owned provenance representation. Capture provenance for the complete protected turn, including assistant derivatives. Strip unverifiable or revoked protected turns from replay and omit affected summaries. Apply the same validation before the next model call inside a Run and on worker recovery. Treat memory and provider checkpoints as separate consumers; close unsupported pathways before admitting a protected Run. Legacy history associated with the pilot conversation requires conservative omission when its provenance cannot be established. Keep foreign and unprotected paths on their existing handler contract.
 
-The current migration head is `0097_conversation_channel`. Protected pgvector search uses the existing scoped snapshots and link versions. Check the migration allocation register against the latest integration head before adding durable replay storage. Keep new state additive and preserve history and decisions on feature rollback.
+### Runtime design revision, 2026-12-11
+
+Use the existing conversation history JSON for server-owned source references. Attach the union of inherited and newly disclosed sources to the complete user and assistant pair. Reuse the durable, fenced Run event ledger for protected Tool provenance and replay omission signals. Keep summaries and customer-memory processing out of the pilot. Filter old unmarked history and omit revoked pairs before native ReAct instruction assembly. Keep the protected adapter limited to authenticated direct ReAct with the exact pilot scope and enrolled libraries. For other consumers strip marked pairs and suppress summary and memory for that transition.
+
+Bind the ReAct model invocation to a fresh Knowledge disclosure permit and the exact published version of each source. If a permission changes between Tool completion and model handoff, refuse that model call. Keep protected Tool audit events limited to source identifiers and versions. Suppress protected-turn Tool argument traces and streaming deltas. Persist the final answer through the existing owned conversation path.
+
+The current migration head is `0098_runtime_worker_probes`. The existing JSON and event records support the additive provenance fields without a schema migration.
 
 ## Rollout and examples
 

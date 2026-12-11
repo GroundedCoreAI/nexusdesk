@@ -19,6 +19,8 @@ from pydantic import (
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
+from agent_platform.extension_contracts import BusinessScope
+
 DirectoryKind = Literal["ORGANIZATION", "DEPARTMENT"]
 
 
@@ -54,6 +56,12 @@ class ScopedDirectoryBinding(DirectoryBinding):
     business_id: OpaqueId
     workspace_id: OpaqueId
     max_age_seconds: int = Field(gt=0)
+
+    @property
+    def scope(self) -> BusinessScope:
+        return BusinessScope(
+            tenant_id=self.tenant, business_id=self.business_id, workspace_id=self.workspace_id
+        )
 
     def binding(self) -> DirectoryBinding:
         return DirectoryBinding(tenant=self.tenant, namespace=self.namespace, stream=self.stream)
