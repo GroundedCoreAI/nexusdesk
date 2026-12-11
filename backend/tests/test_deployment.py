@@ -448,6 +448,41 @@ def test_quickstart_serves_https_and_production_leaves_tls_outside():
     assert "https://localhost:$port" in (ROOT / "nexusdesk.ps1").read_text(encoding="utf-8")
 
 
+def test_standalone_demo_key_paths_are_writable_by_the_runtime_user():
+    dockerfile = (ROOT / "Dockerfile").read_text(encoding="utf-8")
+    standalone = dockerfile.split("FROM quickstart AS demo-standalone", 1)[1]
+    env_block = standalone.split("\nUSER nexusdesk", 1)[0]
+    for setting in (
+        "AGENT_MODEL_CREDENTIAL_KEY_FILE=/data/credentials/master.key",
+        "AGENT_EXECUTION_CREDENTIAL_KEY_FILE=/data/credentials/execution.key",
+        "AGENT_EXECUTION_WORKDIR_ROOT=/data/execution",
+    ):
+        assert setting in env_block
+    # A relative default would resolve under /app, which the runtime user
+    # cannot write; every bootstrap-created file must live under /data.
+    assert "AGENT_EXECUTION_CREDENTIAL_KEY_FILE=data/" not in env_block
+    assert "chown -R nexusdesk:nexusdesk /data" in dockerfile
+
+
+def test_bootstrap_failure_keeps_traceback_and_redacts_secrets(monkeypatch):
+    secret = "sk-standalone-diagnostic-secret-1234"
+    monkeypatch.setenv("AGENT_MODEL_API_KEY", secret)
+
+    def fail():
+        raise PermissionError(f"cannot write {secret} under data/credentials")
+
+    try:
+        fail()
+    except PermissionError as exc:
+        rendered = bootstrap.redacted_traceback(exc)
+
+    assert "Traceback (most recent call last)" in rendered
+    assert "PermissionError" in rendered
+    assert "data/credentials" in rendered
+    assert secret not in rendered
+    assert "[REDACTED]" in rendered
+
+
 def test_healthcheck_matches_the_quickstart_scheme():
     healthcheck = (ROOT / "deploy/container/healthcheck.py").read_text(encoding="utf-8")
     assert 'url = "https://127.0.0.1:8080/api/v1/ready"' in healthcheck
