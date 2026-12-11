@@ -5,6 +5,7 @@ import os
 import secrets
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 from sqlalchemy import text
@@ -96,6 +97,72 @@ async def wait_database(settings):
         await engine.dispose()
 
 
+EXECUTION_KEY_BYTES = 32
+
+
+def ensure_execution_credential_key(existing_credentials, key_file):
+    """Create the execution installation key when the deployment has none.
+
+    The runtime vault reads this file as raw HKDF input and deliberately never
+    creates it (02 FR-1/FR-11): a missing key must fail closed instead of being
+    invented behind an operator's back at request time. Deployment initialization
+    is the one place allowed to mint it, exactly as ``CredentialVault(create=True)``
+    does for master.key, so a fresh deployment can store its first execution
+    credential without an undocumented manual step.
+
+    An existing key is never replaced. Ciphertext written under a lost key is
+    unrecoverable, so a deployment that already has credentials and no key is
+    told to restore it rather than silently orphan every stored secret. An empty
+    file carries no ciphertext either way and is treated as absent.
+
+    Returns True only when this call created the key.
+    """
+    path = Path(key_file)
+    try:
+        current = path.read_bytes()
+    except FileNotFoundError:
+        current = b""
+    except OSError:
+        # Present but unreadable (permissions, or the path is a directory):
+        # distinct from missing, and never something to overwrite.
+        raise RuntimeError(
+            "Execution credential key exists but is unreadable; fix its permissions before deployment"
+        ) from None
+    if current:
+        return False
+    if existing_credentials:
+        raise RuntimeError(
+            "Existing execution credentials require the original execution.key; restore it before deployment"
+        )
+    path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    # Atomic and non-replacing, mirroring CredentialVault: a concurrent
+    # bootstrap that wins the link must leave one agreed key, not half of each.
+    descriptor, temporary = tempfile.mkstemp(dir=path.parent, prefix=".execution-key-")
+    try:
+        with os.fdopen(descriptor, "wb") as stream:
+            stream.write(secrets.token_bytes(EXECUTION_KEY_BYTES))
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.chmod(temporary, 0o600)
+        try:
+            os.link(temporary, path)
+        except FileExistsError:
+            # An empty file left by an aborted initialization still occupies the
+            # path. Replacing it is safe -- it holds no ciphertext -- but a real
+            # key written by a concurrent bootstrap must win instead.
+            if path.stat().st_size:
+                return False
+            os.replace(temporary, path)
+    finally:
+        try:
+            os.unlink(temporary)
+        except FileNotFoundError:
+            pass
+    if len(path.read_bytes()) != EXECUTION_KEY_BYTES:
+        raise RuntimeError("Execution credential key could not be written")
+    return True
+
+
 async def initialize_key(settings):
     engine = create_engine(settings)
     try:
@@ -105,11 +172,18 @@ async def initialize_key(settings):
                     "SELECT (SELECT count(*) FROM gateway_credentials) + (SELECT count(*) FROM tool_credentials)"
                 )
             )
+            execution_credentials = await connection.scalar(
+                text("SELECT count(*) FROM execution_credentials")
+            )
         if existing and not settings.model_credential_key_file.exists():
             raise RuntimeError(
                 "Existing encrypted credentials require the original master.key; restore it before deployment"
             )
         CredentialVault(settings.model_credential_key_file).cipher(create=True)
+        if ensure_execution_credential_key(
+            execution_credentials, settings.execution_credential_key_file
+        ):
+            print("Created the execution credential key.", flush=True)
     finally:
         await engine.dispose()
 
