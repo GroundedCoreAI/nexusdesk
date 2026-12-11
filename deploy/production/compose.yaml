@@ -51,6 +51,37 @@ x-backend: &backend
   cap_drop:
     - ALL
 services:
+  # One-shot preparation of the execution root. Docker creates a fresh named
+  # volume as root:root 0755, while ensure_execution_root() requires the root to
+  # be owned by the platform uid and be exactly 0700 (03 §4.5; the fail-closed
+  # check is pinned by test_execution_root_verification_rejects_symlink_and_
+  # loose_mode). mkdir cannot apply that mode to an already-existing mount point
+  # and uid 10001 cannot chown it, so the shape is established here, once, as
+  # root, before the single Host process assembles. Idempotent by construction:
+  # it runs on every `up` and converges on the same state.
+  execution-volume-init:
+    <<: *backend
+    # Overrides the anchor's nexusdesk user and its cap_drop: ALL. chown needs
+    # CAP_CHOWN, chmod on a path the process does not own needs CAP_FOWNER, and
+    # walking 0700 run directories owned by 10001 needs CAP_DAC_OVERRIDE.
+    # Nothing else is added back.
+    user: "0:0"
+    cap_drop: []
+    cap_add:
+      - CHOWN
+      - FOWNER
+      - DAC_OVERRIDE
+    restart: "no"
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        chown -R ${NEXUSDESK_RUNTIME_UID:-10001}:${NEXUSDESK_RUNTIME_GID:-10001} /data/execution &&
+        chmod 0700 /data/execution
+    # YAML merge replaces whole keys, so the anchor's credentials volume is
+    # deliberately not carried here: this service touches the execution root
+    # only.
+    volumes:
+      - execution_data:/data/execution
   migrate:
     <<: *backend
     restart: "no"
@@ -98,9 +129,12 @@ services:
       # NEXUSDESK_RUNTIME_HOST_ID in .env for multi-environment deployments.
       AGENT_EXECUTION_RUNTIME_HOST_ID: ${NEXUSDESK_RUNTIME_HOST_ID:-production-runtime}
       AGENT_EXECUTION_WORKDIR_ROOT: /data/execution
-      # The Phase 4 master switch stays off by default; enablement is a
-      # rollout decision (03 §8), never a side effect of deploying the volume.
-      AGENT_EXECUTION_RUNTIME_HOST_ENABLED: ${AGENT_EXECUTION_RUNTIME_HOST_ENABLED:-false}
+      # This service is the one execution root, so it reads the deployment pair
+      # rather than the shared AGENT_EXECUTION_RUNTIME_HOST_ENABLED value: that
+      # base stays false in .env so the API and the other workers (which must
+      # own no Host) never assemble one, and a true would make Settings reject
+      # them for an empty host id (08 R-7).
+      AGENT_EXECUTION_RUNTIME_HOST_ENABLED: ${NEXUSDESK_RUNTIME_HOST_ENABLED:-true}
       # Phase 6. Fail-closed defaults; override per environment via .env.
       AGENT_EXECUTION_UNTRUSTED_TENANTS_ENABLED: ${AGENT_EXECUTION_UNTRUSTED_TENANTS_ENABLED:-false}
       AGENT_EXECUTION_SANDBOX_REQUIRED: ${AGENT_EXECUTION_SANDBOX_REQUIRED:-true}
@@ -124,6 +158,11 @@ services:
     command: [python, -m, agent_platform.applications.worker]
     depends_on:
       migrate:
+        condition: service_completed_successfully
+      # The root shape is a precondition, not a race: a worker that starts
+      # before the volume is 0700-owned-by-10001 fails the first Run with
+      # workdir_owner_mismatch / workdir_root_invalid and stays broken.
+      execution-volume-init:
         condition: service_completed_successfully
   channel-worker:
     <<: *backend

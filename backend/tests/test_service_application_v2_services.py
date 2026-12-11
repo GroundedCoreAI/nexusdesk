@@ -498,6 +498,10 @@ async def test_channels_pin_a_published_application_version(platform):
 
 async def test_conversation_run_and_trace_capture_application_context(platform):
     client, services, settings = platform
+    from test_access_control import activate, invite
+
+    member = await invite(client, "trace-owner", "operator")
+    _, owner_headers = await activate(client, "trace-owner", member["temporary_password"])
     agent, _ = await create_agent(client)
     application = await create_published_application(client, agent)
     channel_response = await client.post(
@@ -567,8 +571,11 @@ WHERE run_id=:run
     assert trace["agent_version"] == 1
     assert trace["trace"]["application_key"] == application["key"]
 
+    # Playground rows are only creatable by a human principal, so the excluded
+    # row this test needs is opened by the signed-in owner.
     playground = await client.post(
         "/api/v1/conversations",
+        headers=owner_headers,
         json={
             "external_id": "playground-" + uuid4().hex,
             "agent_id": agent["id"],

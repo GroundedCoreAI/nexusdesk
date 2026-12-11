@@ -374,6 +374,9 @@ def test_deployment_topologies_and_no_secret_copy():
         "knowledge-worker",
         "memory-worker",
         "mock-business",
+        # One-shot root-shape preparation for the execution volume; it exits
+        # before the runtime worker starts (see the Phase 4 deployment test).
+        "execution-volume-init",
     }
     # Production keeps the demo upstream on the internal network only; it must
     # never publish a host port, and real deployments remove it before go-live.

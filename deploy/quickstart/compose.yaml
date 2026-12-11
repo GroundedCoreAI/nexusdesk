@@ -71,23 +71,25 @@ services:
       # for example NEXUSDESK_TLS_HOSTS=192.168.1.50,nexusdesk.test
       AGENT_TLS_HOSTS: ${NEXUSDESK_TLS_HOSTS:-}
       AGENT_EMBEDDED_WORKER: "true"
-      # Opt in explicitly for the embedded Worker; default remains legacy execution.
-      AGENT_EXECUTION_ORCHESTRATOR_ENABLED: ${AGENT_EXECUTION_ORCHESTRATOR_ENABLED:-false}
+      # This demo image ships the Codex CLI, so quickstart runs the Phase 2/3/4
+      # execution lane by default: that is what makes a Codex engine selectable
+      # on first login instead of after a deployment ritual. Production keeps
+      # every one of these switches off (deploy/production/.env.example); the
+      # fail-closed matrix itself is unchanged, quickstart just opts in, and any
+      # value can still be cleared per deployment.
+      AGENT_EXECUTION_ORCHESTRATOR_ENABLED: ${AGENT_EXECUTION_ORCHESTRATOR_ENABLED:-true}
       # Phase 3 capability/config editing entries, snapshots and the preview
       # endpoint. Enabling it requires the orchestrator switch too; phase3-on
-      # with orchestrator-off is a deployment misconfiguration the console
-      # warns about (03 §7.4, R-25). Both default to false so the console keeps
-      # the read-only execution view until a deployment opts in.
-      AGENT_EXECUTION_PHASE3_ENABLED: ${AGENT_EXECUTION_PHASE3_ENABLED:-false}
-      # Phase 4 Runtime Host stays off by default (FR-10). The Host subsystem
-      # assembles ONLY when a stable AGENT_EXECUTION_RUNTIME_HOST_ID is set for
-      # the process that owns the execution root; quickstart leaves it unset,
-      # so no Host, no loops and no directories are constructed at all
-      # (08 R-7). Setting the id plus flipping this switch is the deliberate
-      # trial path. The default 5s+5s cancel/kill windows fit the 45s
-      # stop_grace_period below; raising execution_process_* values requires
-      # raising that grace too (03 §4.3).
-      AGENT_EXECUTION_RUNTIME_HOST_ENABLED: ${AGENT_EXECUTION_RUNTIME_HOST_ENABLED:-false}
+      # with orchestrator-off is a deployment misconfiguration the console warns
+      # about (03 §7.4, R-25), so the two travel together in every direction.
+      AGENT_EXECUTION_PHASE3_ENABLED: ${AGENT_EXECUTION_PHASE3_ENABLED:-true}
+      # Phase 4 Runtime Host. The Host subsystem assembles ONLY when a stable
+      # AGENT_EXECUTION_RUNTIME_HOST_ID is set for the process that owns the
+      # execution root (08 R-7), so the switch and the id are pinned as a pair
+      # below. The default 5s+5s cancel/kill windows fit the 45s
+      # stop_grace_period; raising execution_process_* values requires raising
+      # that grace too (03 §4.3).
+      AGENT_EXECUTION_RUNTIME_HOST_ENABLED: ${AGENT_EXECUTION_RUNTIME_HOST_ENABLED:-true}
       AGENT_EXECUTION_WORKDIR_ROOT: /data/execution
       AGENT_EXECUTION_PROCESS_CANCEL_GRACE_SECONDS: "5"
       AGENT_EXECUTION_PROCESS_KILL_TIMEOUT_SECONDS: "5"
@@ -101,25 +103,35 @@ services:
       AGENT_EXECUTION_EVENT_RETENTION_DAYS: ${AGENT_EXECUTION_EVENT_RETENTION_DAYS:-30}
       AGENT_EXECUTION_EVENT_CLEANUP_ENABLED: ${AGENT_EXECUTION_EVENT_CLEANUP_ENABLED:-false}
       AGENT_EXECUTION_PARSER_RAW_SAMPLE_ENABLED: ${AGENT_EXECUTION_PARSER_RAW_SAMPLE_ENABLED:-false}
-      # Phase 5 Codex stays fail-closed. The codex engine registration is only
-      # enabled when a deployment records the Stage A unlock decision and pins
-      # BOTH a trusted CLI version allowlist and a trusted tenant allowlist;
-      # either list empty means the registration stays disabled (05 §4). Stage B
-      # (app-server) has no implementation in this phase and remains hardwired
-      # off in the composition, so no switch is offered for it. A real codex
-      # execution additionally needs the CLI binary inside this image.
+      # Phase 5 Codex is ON in quickstart because this image ships the CLI (see
+      # the Dockerfile `codex-cli` stage): the Stage A decision is recorded here
+      # for the demo tenant, and both allowlists name exactly what the image
+      # contains. The gate is unchanged — clearing either list, pinning another
+      # version, or leaving AGENT_CODEX_CLI_EXECUTABLE_PATH empty still fails
+      # closed (05 §4). Stage B (app-server) has no implementation in this phase
+      # and remains hardwired off in the composition, so no switch is offered.
       # AGENT_CODEX_PATH_ENV IS read by the backend (Q5): the composition root
       # passes it into the Codex adapter, which uses it as the single effective
       # child PATH, overriding the per-Agent codex.path_env even for Agents that
       # were published before this change. Changing it requires a backend restart.
-      AGENT_CODEX_CLI_ENABLED: ${AGENT_CODEX_CLI_ENABLED:-false}
-      AGENT_CODEX_STAGE_A_VERIFIED: ${AGENT_CODEX_STAGE_A_VERIFIED:-false}
-      AGENT_CODEX_ALLOWED_VERSIONS: "${AGENT_CODEX_ALLOWED_VERSIONS:-[]}"
-      AGENT_CODEX_TRUSTED_TENANTS: "${AGENT_CODEX_TRUSTED_TENANTS:-[]}"
-      AGENT_CODEX_PATH_ENV: ${AGENT_CODEX_PATH_ENV:-/usr/local/bin:/usr/bin:/bin}
-      # P4/G4 trusted target: empty by default, so no executable is allowlisted.
-      # Set the absolute in-container CLI path only with the full Stage A gate.
-      AGENT_CODEX_CLI_EXECUTABLE_PATH: ${AGENT_CODEX_CLI_EXECUTABLE_PATH:-}
+      # The defaults repeat the image ENV rather than hiding it: a compose
+      # `environment:` entry always wins over the image value, so leaving them
+      # at the old `/usr/local/bin:/usr/bin:/bin` + empty path would make the
+      # bundled CLI invisible to the adapter.
+      AGENT_CODEX_CLI_ENABLED: ${AGENT_CODEX_CLI_ENABLED:-true}
+      AGENT_CODEX_STAGE_A_VERIFIED: ${AGENT_CODEX_STAGE_A_VERIFIED:-true}
+      # Must equal the CLI version the image was built with. A concentrated
+      # test pins this default against the Dockerfile ARG, because a mismatch
+      # only surfaces at Run time as `incompatible`.
+      AGENT_CODEX_ALLOWED_VERSIONS: '${AGENT_CODEX_ALLOWED_VERSIONS:-["0.177.0"]}'
+      # The demo tenant is AGENT_TENANT_ID below (`local`), which is also the
+      # tenant the seeded admin belongs to.
+      AGENT_CODEX_TRUSTED_TENANTS: '${AGENT_CODEX_TRUSTED_TENANTS:-["local"]}'
+      AGENT_CODEX_PATH_ENV: ${AGENT_CODEX_PATH_ENV:-/opt/nexusdesk/codex/bin:/usr/local/bin:/usr/bin:/bin}
+      # P4/G4 trusted target: defaults to the CLI bundled in this image. Data
+      # only — it still registers nothing until the Stage A gate above opens.
+      # Set the full Stage A gate before pointing this anywhere else.
+      AGENT_CODEX_CLI_EXECUTABLE_PATH: ${AGENT_CODEX_CLI_EXECUTABLE_PATH:-/opt/nexusdesk/codex/bin/codex}
       # P5/G6: deployment-owned provider metadata for the key-free config.toml.
       # Only variable NAMES are configured here; no key value ever enters the
       # app container environment or this compose file.
@@ -132,16 +144,16 @@ services:
       # this file or in any container env var. ModelGateway-bound Agents derive
       # their reference from the connection instead. Requires a backend restart.
       AGENT_CODEX_CREDENTIAL_REF: ${AGENT_CODEX_CREDENTIAL_REF:-}
-      # D-3: the CLI target is a Node process, so the generic 512 MiB RLIMIT_AS
-      # kills it before the first turn. Raise this together with the switches
-      # above (>= 1073741824 required, 2147483648 recommended); the app refuses
-      # to start a Codex-enabled deployment below the floor.
-      AGENT_EXECUTION_RESOURCE_MEMORY_BYTES: ${AGENT_EXECUTION_RESOURCE_MEMORY_BYTES:-536870912}
-      # Runtime Host identity: empty by default so the Host subsystem never
-      # assembles (08 R-7). Set it together with the switch above, e.g.
-      # AGENT_EXECUTION_RUNTIME_HOST_ID=quickstart-runtime, as the deliberate
-      # trial path the comment above describes.
-      AGENT_EXECUTION_RUNTIME_HOST_ID: ${AGENT_EXECUTION_RUNTIME_HOST_ID:-}
+      # The settings validator refuses a fully staged Codex lane below 1 GiB
+      # RLIMIT_AS, so this default is the floor and not a tuning knob. D-3
+      # measured it against the Node-based CLI (V8 reserves a large code range);
+      # the bundled binary is a native executable, but the floor is still
+      # enforced and 2 GiB stays the recommendation once tools get heavy.
+      AGENT_EXECUTION_RESOURCE_MEMORY_BYTES: ${AGENT_EXECUTION_RESOURCE_MEMORY_BYTES:-1073741824}
+      # Runtime Host identity, pinned together with the switch above: without
+      # it the Host subsystem never assembles (08 R-7), the trusted-target
+      # registry stays empty and every Codex Run is refused before spawn.
+      AGENT_EXECUTION_RUNTIME_HOST_ID: ${AGENT_EXECUTION_RUNTIME_HOST_ID:-quickstart-runtime}
       AGENT_WORKER_CONCURRENCY: "2"
       AGENT_DATABASE_POOL_SIZE: "5"
       AGENT_REQUIRE_PASSWORD_CHANGE: "false"
@@ -154,12 +166,15 @@ services:
       AGENT_TOOL_ALLOW_PRIVATE_NETWORKS: "true"
     volumes:
       - app_data:/data
-      # P5/G6 narrow, read-only CLI mounts. Defaults are an empty in-repo
-      # placeholder, not a host home; point the two variables at explicit
-      # absolute directories only when enabling the demo CLI. Never mount
-      # ~/.codex, auth.json, .env or the whole /home/nexus.
-      - ${NEXUSDESK_CODEX_BIN_DIR:-./codex-empty}:/opt/nexusdesk/codex/bin:ro
-      - ${NEXUSDESK_CODEX_NODE_DIR:-./codex-empty}:/opt/nexusdesk/codex/node:ro
+      # P5/G6 narrow, read-only CLI override. The bundled CLI already lives in
+      # the image under /opt/nexusdesk/codex/{bin,vendor}; these two mounts
+      # land on a SEPARATE `override/` directory so an empty default cannot
+      # shadow the bundled `/opt/nexusdesk/codex/bin`. To run a different
+      # build, point the two variables at explicit absolute host directories
+      # and set AGENT_CODEX_CLI_EXECUTABLE_PATH (plus PATH_ENV) at the override
+      # paths. Never mount ~/.codex, auth.json, .env or the whole /home/nexus.
+      - ${NEXUSDESK_CODEX_BIN_DIR:-./codex-empty}:/opt/nexusdesk/codex/override/bin:ro
+      - ${NEXUSDESK_CODEX_NODE_DIR:-./codex-empty}:/opt/nexusdesk/codex/override/node:ro
     depends_on:
       postgres:
         condition: service_healthy

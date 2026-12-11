@@ -5,7 +5,7 @@ import { t, number, dateTime, errorText } from '../../i18n/index';
 import { useEffect, useRef, useState } from 'react';
 import { Avatar, Button, Card, Checkbox, ConfigProvider, Descriptions, Drawer, Dropdown, Empty, Input, InputNumber, Modal, Pagination, Radio, Select, Space, Spin, Switch, Tag, Tooltip } from 'antd';
 import { ArrowLeftOutlined, ClockCircleOutlined, EditOutlined, ExperimentOutlined, FullscreenExitOutlined, FullscreenOutlined, HistoryOutlined, MoreOutlined, PlusOutlined, ReloadOutlined, RobotOutlined, SaveOutlined, SendOutlined } from '@ant-design/icons';
-import { api, patch, post, put, currentReactBinding, engineUsesPlatformModel, normalizeExecutionForEngine, readExecution, type Agent, type AgentConfig, type AgentConfigSchema, type AgentProfile, type ExecutionConfigFlags, type KnowledgeBase, type MemoryConfigCaps, type ReactExecutionConfig, type ToolCatalog } from '../../shared/api/client';
+import { api, patch, post, put, currentReactBinding, engineUsesPlatformModel, normalizeExecutionForEngine, readExecution, type Agent, type AgentConfig, type AgentConfigSchema, type AgentProfile, type KnowledgeBase, type MemoryConfigCaps, type ReactExecutionConfig, type ToolCatalog } from '../../shared/api/client';
 import { Alert, Field, time, toast, useAccess, useAction, useResource } from '../../shared/components/ui';
 import { useCatalogOptions } from '../models/useCatalogOptions';
 import { ConnectorBindings } from './ConnectorBindings';
@@ -208,7 +208,6 @@ export function AgentsPage({ onWorkspaceChange, onGuardChange, onConfigureModels
     // Deployment switches for the Phase 3 editing entries (03 §7.4, R-25): read
     // once per editor lifetime, alongside the memory caps. A failed read leaves
     // `flags` null, and the section fails closed by hiding the entries.
-    const executionFlags = useResource<ExecutionConfigFlags>(editor ? '/agents/execution-config-flags' : null);
     const caps = memoryCaps.data;
     const formDisabled = !admin || action.busy || !!selected?.archived;
     const summaryPlatformOff = caps ? !caps.summary_enabled : false;
@@ -347,7 +346,7 @@ export function AgentsPage({ onWorkspaceChange, onGuardChange, onConfigureModels
         // here so every saved draft (new or stale) carries a legal version.
         // Flags load asynchronously — read the latest loaded value at click
         // time; an empty/absent allowlist injects nothing (fail-closed).
-        const wireConfig = normalizeExecutionForEngine(config, executionFlags.data?.allowed_codex_versions);
+        const wireConfig = normalizeExecutionForEngine(config, configSchema.data?.codex?.allowed_versions);
         // industry / tags / is_example 刻意不传：后端按 model_fields_set 判断是否更新，
         // 不传即保留原值。若继续传空 state，会把已有员工的 is_example 全部改成 false，
         // 而 is_example 决定会话是否做客户身份解析与长期记忆写入。
@@ -744,7 +743,7 @@ export function AgentsPage({ onWorkspaceChange, onGuardChange, onConfigureModels
     </section>}
     {/* 创建页只收基础信息：模型/提示词/工具/知识库/记忆全部留到详情页补全。 */}
     {!wizard && <section id="agent-model" className="agent-model-runtime">
-      <ExecutionConfigSection config={config} onChange={setConfig} agentId={selected?.id ?? null} canEdit={admin && !selected?.archived} busy={action.busy} saveError={action.error} flags={executionFlags.data} profiles={models.data} replyLanguage={replyLanguage} schema={configSchema.data}
+      <ExecutionConfigSection config={config} onChange={setConfig} agentId={selected?.id ?? null} canEdit={admin && !selected?.archived} busy={action.busy} saveError={action.error} profiles={models.data} replyLanguage={replyLanguage} schema={configSchema.data}
         modelPicker={engineUsesPlatformModel(config) ? <AgentModelPicker key={selected?.id || 'new'} config={config} onChange={setConfig} profiles={models.data} refresh={models.refresh} onConfigure={onConfigureModels} disabled={!admin || action.busy || !!selected?.archived}/> : null}/>
     </section>}
     {!wizard && promptSection}

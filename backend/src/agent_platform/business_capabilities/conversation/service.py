@@ -411,6 +411,13 @@ class ConversationService:
             raise DomainError("invalid_conversation_source", 422)
         if source == "playground" and not agent_id:
             raise DomainError("playground_agent_required", 422)
+        # Playground rows are read through the ownership gate, and that gate has
+        # no "unowned means shared" fallback for this source: a playground row
+        # whose owner stays NULL can be created but never reopened. Service
+        # tokens and service credentials resolve no principal, so refuse the
+        # creation instead of leaving an orphaned conversation behind.
+        if source == "playground" and not authorization_owner_id:
+            raise DomainError("playground_owner_required", 403)
         if application_id is not None and (
             application_version is None or agent_id is None or agent_version is None
         ):

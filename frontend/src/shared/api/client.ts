@@ -15,6 +15,7 @@ export interface ReactExecutionConfig {
 /** Typed Stage A Codex settings. `credential_ref` is a UUID reference, never a key. */
 export interface CodexExecutionConfig {
   protocol: 'cli_exec' | 'app_server';
+  session_mode?: 'ephemeral';
   version: string;
   executable: string;
   timeout_seconds: number;
@@ -133,6 +134,15 @@ export interface AgentConfigFieldSpec {
 }
 export interface AgentConfigSchema {
   version: string;
+  codex?: {
+    unavailable_reason:
+      | 'execution_service_unavailable'
+      | 'tenant_not_allowed'
+      | 'codex_adapter_unavailable'
+      | 'no_verified_worker'
+      | null;
+    allowed_versions: string[];
+  };
   groups: Array<{ key: 'behavior' | 'execution' | 'memory'; label_key: string; order: number }>;
   fields: AgentConfigFieldSpec[];
   wizard: { prompt_key: string; defaults: Record<string, unknown> };
@@ -153,6 +163,7 @@ const DEFAULT_REACT: ReactExecutionConfig = { model_profile_id: null, model_prof
 // `normalizeExecutionForEngine`. An empty allowlist leaves it empty (fail-closed).
 export const DEFAULT_CODEX: CodexExecutionConfig = {
   protocol: 'cli_exec', version: '', executable: 'codex', timeout_seconds: 600,
+  session_mode: 'ephemeral',
   approval_mode: 'never', sandbox_mode: 'read-only', credential_ref: null,
   path_env: '/usr/local/bin:/usr/bin:/bin',
   model_profile_id: null, model_profile_version: null,

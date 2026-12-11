@@ -390,6 +390,10 @@ class AdapterRegistry:
             )
         return descriptor, factory, triple
 
+    def descriptors(self) -> tuple[AdapterDescriptor, ...]:
+        """List registered adapters, including disabled entries."""
+        return tuple(descriptor for descriptor, _ in self._registrations.values())
+
     def metadata(
         self,
         engine_id: str,

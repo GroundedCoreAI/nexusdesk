@@ -108,11 +108,27 @@ def test_unknown_protocol_combinations_are_rejected(protocol: str) -> None:
     }
 
 
-def test_cli_registration_requires_a_runtime_host_to_be_enabled() -> None:
-    """With no Host seam the descriptor stays disabled even when configured."""
+def test_registration_follows_the_deployment_gate_not_the_local_host() -> None:
+    """Admitting the engine is a deployment fact, not a property of this process.
+
+    The production API owns no Runtime Host (08 R-7 / AC-12) yet it is the only
+    process the console and the publish path ask. Tying the flag to the local
+    Host made that answer permanently ``ADAPTER_DISABLED`` whatever the
+    deployment configured, so a heartbeat could never make the engine selectable.
+    """
     registry = _registry(_settings(**_ENABLED_CODEX))
-    assert _error_code(lambda: registry.metadata("codex", "cli_exec", "v1")) is (
-        ExecutionErrorCode.ADAPTER_DISABLED
+    assert registry.metadata("codex", "cli_exec", "v1").protocol_id == "cli_exec"
+
+
+def test_construction_still_refuses_without_a_host() -> None:
+    """The relaxed flag must not become a way to launch an unsupervised CLI.
+
+    Registration is allowed anywhere; a factory without its Host refuses, which
+    the registry surfaces as a safe catalog error rather than a 500.
+    """
+    registry = _registry(_settings(**_ENABLED_CODEX))
+    assert _error_code(lambda: registry.resolve("codex", "cli_exec", "v1")) is (
+        ExecutionErrorCode.ADAPTER_FACTORY_FAILED
     )
 
 
