@@ -6,6 +6,7 @@ import secrets
 import subprocess
 import sys
 import tempfile
+import traceback
 from pathlib import Path
 
 from sqlalchemy import text
@@ -429,14 +430,42 @@ def main(mode):
     os.execvp("supervisord", ["supervisord", "-c", "/app/deploy/supervisord.conf"])
 
 
+# Values of these variables are credentials or connection strings: never let
+# traceback formatting echo them, even when a failure happens deep in a driver.
+_SECRET_ENV_NAMES = (
+    "AGENT_DATABASE_URL",
+    "AGENT_API_TOKEN",
+    "AGENT_OPERATOR_API_TOKEN",
+    "AGENT_VIEWER_API_TOKEN",
+    "AGENT_MODEL_API_KEY",
+    "AGENT_KNOWLEDGE_MINERU_API_TOKEN",
+    "AGENT_MILVUS_TOKEN",
+    "AGENT_KNOWLEDGE_S3_ACCESS_KEY",
+    "AGENT_KNOWLEDGE_S3_SECRET_KEY",
+    "AGENT_SKILL_S3_ACCESS_KEY",
+    "AGENT_SKILL_S3_SECRET_KEY",
+)
+
+
+def redacted_traceback(exc):
+    """Format the real traceback with credential values removed."""
+    rendered = "".join(traceback.format_exception(type(exc), exc, exc.__traceback__))
+    for name in _SECRET_ENV_NAMES:
+        value = os.environ.get(name)
+        if value and len(value) >= 4:
+            rendered = rendered.replace(value, "[REDACTED]")
+    return rendered
+
+
 if __name__ == "__main__":
     try:
         main(sys.argv[1])
-    except Exception as exc:  # noqa: BLE001 -- redact deployment secrets from diagnostics
+    except Exception as exc:  # noqa: BLE001 -- diagnostics keep the cause, not credentials
         print(
             "Deployment initialization failed: "
             + (str(exc) if isinstance(exc, RuntimeError) else type(exc).__name__)
             + ". See deployment README.",
             file=sys.stderr,
         )
+        print(redacted_traceback(exc), file=sys.stderr)
         sys.exit(1)
