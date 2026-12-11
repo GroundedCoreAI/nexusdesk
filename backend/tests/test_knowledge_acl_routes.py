@@ -20,6 +20,150 @@ platform = _platform
 pytestmark = [pytest.mark.postgres, pytest.mark.asyncio]
 
 
+@pytest.mark.parametrize("mode", ["vector", "hybrid"])
+async def test_protected_pgvector_filters_before_ranking_and_reranking(platform, monkeypatch, mode):
+    from agent_platform.core_platform.platform_services.identity.directory import (
+        ScopedDirectoryBinding,
+    )
+    from agent_platform.core_platform.platform_services.model_gateway.contracts import EmbedRequest
+
+    client, runtime, settings = platform
+    admin = await invite(client, "protected-vector-admin", "admin")
+    _, headers = await activate(client, "protected-vector-admin", admin["temporary_password"])
+    headers["X-Workspace-ID"] = "default"
+    kb = (await client.post("/api/v1/knowledge-bases", json={"name": "Protected vector"})).json()[
+        "id"
+    ]
+    documents = []
+    for name in ("allowed", "denied"):
+        response = await client.post(
+            f"/api/v1/knowledge-bases/{kb}/documents",
+            json={"title": name, "content": f"retrieval fixture {name}"},
+        )
+        assert response.status_code == 201, response.text
+        documents.append(response.json()["id"])
+    settings.knowledge_acl_mode = "enforce"
+    settings.knowledge_directory_scope = ScopedDirectoryBinding(
+        tenant=settings.tenant_id,
+        namespace="fixture",
+        stream="main",
+        business_id="customer-service",
+        workspace_id="default",
+        max_age_seconds=60,
+    )
+    scope = {"tenant": settings.tenant_id, "kb": UUID(kb)}
+    engine = runtime.repository.engine
+    profile = str(uuid4())
+    collection = f"protected-{kb}"
+    async with engine.begin() as conn:
+        await conn.execute(
+            text("""INSERT INTO knowledge_acl_revisions
+            (tenant_id,business_id,workspace_id) VALUES (:tenant,'customer-service','default')"""),
+            scope,
+        )
+        await conn.execute(
+            text("""INSERT INTO knowledge_acl_enrollments
+            (kb_id,tenant_id,business_id,workspace_id,disposition_id)
+            VALUES (:kb,:tenant,'customer-service','default',gen_random_uuid())"""),
+            scope,
+        )
+        await conn.execute(
+            text("UPDATE knowledge_links SET published_version=draft_version WHERE kb_id=:kb"),
+            scope,
+        )
+        await conn.execute(
+            text("""INSERT INTO knowledge_chunks(id,document_id,version,ordinal,content,terms)
+                SELECT gen_random_uuid(),l.document_id,l.published_version,n,
+                       'retrieval fixture denied',to_tsvector('simple','retrieval fixture denied')
+                FROM knowledge_links l CROSS JOIN generate_series(100,104) AS n
+                WHERE l.kb_id=:kb AND l.document_id=:denied"""),
+            scope | {"denied": UUID(documents[1])},
+        )
+        await conn.execute(
+            text("""UPDATE knowledge_bases SET published_settings=
+            jsonb_build_object('rerank',jsonb_build_object('id',CAST(:profile AS text),'version',1))
+            WHERE id=:kb"""),
+            scope | {"profile": profile},
+        )
+        await conn.execute(
+            text("""INSERT INTO knowledge_vector_indexes
+            (kb_id,tenant_id,business_id,workspace_id,collection_name,profile_id,profile_version,dimension,backend)
+            VALUES (:kb,:tenant,'customer-service','default',:collection,:profile,1,2,'pgvector')"""),
+            scope | {"collection": collection, "profile": UUID(profile)},
+        )
+        await conn.execute(
+            text("""INSERT INTO knowledge_chunk_vectors
+            (collection_name,chunk_id,tenant_id,business_id,workspace_id,kb_id,dimension,embedding)
+            SELECT :collection,ch.id,:tenant,'customer-service','default',:kb,2,
+                CAST(CASE WHEN ch.document_id=:denied THEN '[1,0]' ELSE '[0,1]' END AS vector)
+            FROM knowledge_chunks ch JOIN knowledge_links l ON l.document_id=ch.document_id
+            WHERE l.kb_id=:kb AND ch.version=l.published_version"""),
+            scope | {"collection": collection, "denied": UUID(documents[1])},
+        )
+    for kind, target, effect in (("KB", kb, "ALLOW"), ("DOCUMENT", documents[1], "DENY")):
+        result = await client.post(
+            f"{ROOT}/acl/bindings",
+            headers=headers | {"Idempotency-Key": str(uuid4())},
+            json={
+                "target_kind": kind,
+                "target_id": target,
+                "subject_type": "ROLE",
+                "subject_id": "admin",
+                "action": "SEARCH",
+                "effect": effect,
+            },
+        )
+        assert result.status_code == 201, result.text
+
+    reranked = []
+    embedded = []
+
+    async def invoke(tenant, profile_id, version, request):
+        if isinstance(request, EmbedRequest):
+            embedded.append(request.inputs[0].text)
+            return {"payload": {"vectors": [{"id": "query", "vector": [1.0, 0.0]}]}}
+        reranked.extend(candidate.text for candidate in request.candidates)
+        return {
+            "payload": {
+                "results": [{"id": candidate.id, "score": 1.0} for candidate in request.candidates]
+            }
+        }
+
+    retrieval = runtime.groups.business.retrieval
+    monkeypatch.setattr(retrieval.gateway, "invoke", invoke)
+    monkeypatch.setattr(retrieval.vector.gateway, "invoke", invoke)
+    try:
+        body = {"kb_ids": [kb], "query": "retrieval", "mode": mode, "top_k": 1, "candidates": 5}
+        response = await client.post(f"{ROOT}/search", headers=headers, json=body)
+        assert response.status_code == 200, response.text
+        items = response.json()["items"]
+        assert [item["document_id"] for item in items] == documents[:1]
+        assert "vector" in items[0]["channels"]
+        assert reranked == ["retrieval fixture allowed"]
+        assert embedded == ["retrieval"]
+
+        async with engine.begin() as conn:
+            await conn.execute(
+                text("DELETE FROM knowledge_chunk_vectors WHERE kb_id=:kb"),
+                scope,
+            )
+        stale = await client.post(f"{ROOT}/search", headers=headers, json=body)
+        assert stale.status_code == 409
+        assert stale.json()["detail"] == "ACL_VECTOR_SNAPSHOT_UNAVAILABLE"
+
+        monkeypatch.setattr(retrieval.vector.backend, "name", "milvus")
+        unsupported = await client.post(f"{ROOT}/search", headers=headers, json=body)
+        assert unsupported.status_code == 422
+        assert unsupported.json()["detail"] == "ACL_SEARCH_MODE_UNAVAILABLE"
+        assert embedded == ["retrieval"]
+        assert reranked == ["retrieval fixture allowed"]
+    finally:
+        async with engine.begin() as conn:
+            for table in ("knowledge_vector_indexes", "knowledge_acl_enrollments"):
+                await conn.execute(text(f"DELETE FROM {table} WHERE kb_id=:kb"), scope)
+            await conn.execute(text("DELETE FROM knowledge_chunk_vectors WHERE kb_id=:kb"), scope)
+
+
 async def test_acl_http_path_precedence_revoke_and_metadata_only_ledger(platform, monkeypatch):
     client, runtime, settings = platform
     member = await invite(client, "phase-two-test-admin", "admin")

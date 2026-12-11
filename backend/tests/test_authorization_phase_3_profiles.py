@@ -183,7 +183,27 @@ async def test_published_profiles_and_runtime_tool_boundary(platform, monkeypatc
 
     # Use the real API/DB startup check. Remove only the test operator's grant
     # after preparing readiness. No grant is created by allowing the profile.
-    enforce = _settings(settings, "enforce", authorization_mode="enforce")
+    scope = {
+        "tenant_id": settings.tenant_id,
+        "business_id": "customer-service",
+        "workspace_id": "default",
+    }
+    enforce = _settings(
+        settings,
+        "enforce",
+        authorization_mode="enforce",
+        authorization_explorer_mode="enforce",
+        authorization_governance_scope=scope,
+        knowledge_acl_mode="enforce",
+        knowledge_directory_scope={
+            "tenant": settings.tenant_id,
+            "business_id": "customer-service",
+            "workspace_id": "default",
+            "namespace": "profile-pilot",
+            "stream": "main",
+            "max_age_seconds": 60,
+        },
+    )
     app = create_app(enforce)
     async with (
         app.router.lifespan_context(app),
@@ -260,6 +280,22 @@ async def test_published_profiles_and_runtime_tool_boundary(platform, monkeypatc
         completed = await client.get(f"{RUNS}/{run_id}", headers=operator)
         assert completed.json()["status"] == "completed"
         assert completed.json()["output"] == "Synthetic output"
+
+        explorer = "/api/v1/authorization/governance/decisions"
+        decisions = await client.get(explorer, headers=admin)
+        assert decisions.status_code == 200, decisions.text
+        assert any(
+            item["action"] == "ADMIT"
+            and item["correlation_id"] == str(run_id)
+            and item["decision"] == "allow"
+            for item in decisions.json()["items"]
+        )
+        assert any(
+            item["action"] == "INVOKE" and item["reason_code"] == "GRANT_DENY"
+            for item in decisions.json()["items"]
+        )
+        assert SYNTHETIC_MESSAGE not in decisions.text
+        assert (await client.get(explorer, headers=operator)).status_code == 404
 
         # A queued profile run is fenced before model construction if
         # publication changed after its original authorized submission.
