@@ -3,7 +3,10 @@
 import hashlib
 import json
 import logging
-from uuid import uuid4
+from typing import Any
+from uuid import UUID, uuid4
+
+from sqlalchemy.ext.asyncio import AsyncConnection
 
 from agent_platform.core_platform.platform_services.model_gateway.contracts import EmbedRequest
 from agent_platform.core_platform.platform_services.persistence.store import (
@@ -18,9 +21,10 @@ from agent_platform.core_platform.platform_services.tenant_isolation.service imp
     resource_scope_clause,
     resource_scope_values,
 )
+from agent_platform.extension_contracts import BusinessScope
 
 from .acl_legacy import LEGACY_DOCUMENT, require_legacy_libraries
-from .vector_backends import build_backend
+from .vector_backends import build_backend, literal
 
 
 class VectorIndex:
@@ -31,6 +35,114 @@ class VectorIndex:
     async def ensure_backend(self):
         if not await self.backend.available():
             raise DomainError(self.backend.unavailable_code, 503)
+
+    async def protected_snapshot(
+        self, connection: AsyncConnection, scope: BusinessScope, kb_id: UUID
+    ) -> dict[str, Any]:
+        if self.backend.name != "pgvector":
+            raise DomainError("ACL_SEARCH_MODE_UNAVAILABLE", 422)
+        snapshot = await one(
+            connection,
+            """SELECT collection_name,backend,profile_id,profile_version,dimension
+               FROM knowledge_vector_indexes
+               WHERE kb_id=:kb AND tenant_id=:tenant_id AND business_id=:business_id
+                  AND workspace_id=:workspace_id
+                  AND to_regclass('knowledge_chunk_vectors') IS NOT NULL FOR SHARE""",
+            kb=kb_id,
+            **scope.model_dump(),
+        )
+        if not snapshot or snapshot["backend"] != "pgvector" or snapshot["dimension"] < 1:
+            raise DomainError("ACL_VECTOR_SNAPSHOT_UNAVAILABLE", 409)
+        return dict(snapshot)
+
+    async def protected_vectors(
+        self,
+        connection: AsyncConnection,
+        scope: BusinessScope,
+        kb_id: UUID,
+        documents: list[UUID],
+        snapshot: dict[str, Any],
+    ) -> None:
+        """Refuse a snapshot missing any enabled chunk in the authorized publication."""
+        missing = await one(
+            connection,
+            """SELECT 1 FROM knowledge_links l
+               JOIN knowledge_chunks ch ON ch.document_id=l.document_id
+                   AND ch.version=l.published_version
+               LEFT JOIN knowledge_chunk_vectors v ON v.chunk_id=ch.id
+                   AND v.collection_name=:collection AND v.kb_id=:kb
+                   AND v.tenant_id=:tenant_id AND v.business_id=:business_id
+                   AND v.workspace_id=:workspace_id AND v.dimension=:dimension
+               WHERE l.kb_id=:kb AND l.enabled AND ch.enabled
+                   AND l.document_id=ANY(CAST(:documents AS uuid[])) AND v.chunk_id IS NULL
+               LIMIT 1""",
+            kb=kb_id,
+            documents=documents,
+            collection=snapshot["collection_name"],
+            dimension=snapshot["dimension"],
+            **scope.model_dump(),
+        )
+        if missing:
+            raise DomainError("ACL_VECTOR_SNAPSHOT_UNAVAILABLE", 409)
+
+    async def embed_protected_query(self, tenant: str, query: str, snapshot: dict[str, Any]) -> str:
+        reply = await self.gateway.invoke(
+            tenant,
+            snapshot["profile_id"],
+            snapshot["profile_version"],
+            EmbedRequest(inputs=[{"id": "query", "text": query}]),
+        )
+        vectors = reply["payload"]["vectors"]
+        if len(vectors) != 1 or vectors[0]["id"] != "query":
+            raise DomainError("ACL_VECTOR_SNAPSHOT_UNAVAILABLE", 409)
+        vector = vectors[0]["vector"]
+        if len(vector) != snapshot["dimension"]:
+            raise DomainError("ACL_VECTOR_SNAPSHOT_UNAVAILABLE", 409)
+        return literal(vector)
+
+    async def rank_protected(
+        self,
+        connection: AsyncConnection,
+        scope: BusinessScope,
+        kb_id: UUID,
+        documents: list[UUID],
+        snapshot: dict[str, Any],
+        vector: str,
+        limit: int,
+        budget: int,
+    ) -> list[dict[str, Any]]:
+        return await many(
+            connection,
+            """WITH allowed AS MATERIALIZED (
+                   SELECT ch.id, v.embedding
+                   FROM knowledge_links l
+                   JOIN knowledge_chunks ch ON ch.document_id=l.document_id
+                       AND ch.version=l.published_version
+                   JOIN knowledge_chunk_vectors v ON v.chunk_id=ch.id
+                       AND v.collection_name=:collection AND v.kb_id=:kb
+                       AND v.tenant_id=:tenant_id AND v.business_id=:business_id
+                       AND v.workspace_id=:workspace_id AND v.dimension=:dimension
+                   WHERE l.kb_id=:kb AND l.enabled AND ch.enabled
+                       AND l.document_id=ANY(CAST(:documents AS uuid[]))
+                       AND length(ch.content)<=:budget
+               ), ranked AS (
+                   SELECT id,1-(embedding <=> CAST(:vector AS vector)) AS score
+                   FROM allowed ORDER BY score DESC NULLS LAST,id LIMIT :limit
+               )
+               SELECT ch.id AS chunk_id,d.id AS document_id,d.title,ch.version,
+                      ch.content AS excerpt,ch.source,:kb AS knowledge_base_id,r.score
+               FROM ranked r JOIN knowledge_chunks ch ON ch.id=r.id
+               JOIN knowledge_documents d ON d.id=ch.document_id
+               WHERE r.score IS NOT NULL ORDER BY r.score DESC,r.id""",
+            kb=kb_id,
+            documents=documents,
+            collection=snapshot["collection_name"],
+            dimension=snapshot["dimension"],
+            vector=vector,
+            limit=limit,
+            budget=budget,
+            **scope.model_dump(),
+        )
 
     async def build(
         self,

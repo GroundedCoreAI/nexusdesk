@@ -262,12 +262,17 @@ class AclReads:
     @asynccontextmanager
     async def disclosures(self, permits: tuple[ReadPermit, ...]) -> AsyncIterator[AsyncConnection]:
         async with self.engine.begin() as connection:
-            for permit in permits:
-                await self._check_disclosure(connection, permit)
+            await self.revalidate_disclosures(connection, permits)
             yield connection
             for permit in permits:
                 await self._check_expiry(connection, permit.expires_at)
                 await self._check_directory(connection, permit)
+
+    async def revalidate_disclosures(
+        self, connection: AsyncConnection, permits: tuple[ReadPermit, ...]
+    ) -> None:
+        for permit in permits:
+            await self._check_disclosure(connection, permit)
 
     @staticmethod
     async def _check_expiry(connection: AsyncConnection, expiry: datetime | None) -> None:
