@@ -313,6 +313,54 @@ def test_production_other_workers_have_no_execution_surface():
         assert "AGENT_EXECUTION_WORKDIR_ROOT" not in service.get("environment", {})
 
 
+def test_production_prepares_the_execution_volume_before_the_host_starts():
+    """The execution root is created by Docker, not by the platform code.
+
+    ``ensure_execution_root()`` applies 0700 through ``mkdir``, which cannot run
+    when a named volume already occupies the path, and a fresh volume is
+    root:root 0755. Without this one-shot preparation every first Run on a new
+    production deployment fails with workdir_owner_mismatch and then
+    workdir_root_invalid, and uid 10001 cannot repair it from inside the
+    worker.
+    """
+    prod = _prod()
+    init = prod["services"]["execution-volume-init"]
+    # The image runs as nexusdesk, and the anchor drops every capability:
+    # chown as root under cap_drop: ALL fails with EPERM, so both overrides are
+    # load-bearing rather than stylistic.
+    assert init["user"] == "0:0"
+    assert init["cap_drop"] == []
+    assert {"CHOWN", "FOWNER", "DAC_OVERRIDE"} <= set(init["cap_add"])
+    assert init["restart"] == "no"
+    script = " ".join(init["command"])
+    assert "chown -R" in script
+    assert "chmod 0700 /data/execution" in script
+    # It touches the execution root only, never the credentials volume.
+    assert init["volumes"] == ["execution_data:/data/execution"]
+
+    worker = prod["services"]["runtime-worker"]
+    assert worker["depends_on"]["execution-volume-init"] == {
+        "condition": "service_completed_successfully"
+    }
+    # The ordering is a precondition, not a convenience: the Host must not
+    # assemble onto a root whose shape is still wrong.
+    assert worker["depends_on"]["migrate"] == {
+        "condition": "service_completed_successfully"
+    }
+
+
+def test_only_the_init_and_the_host_mount_the_execution_volume():
+    # AC-12 stays a positive whitelist: adding a service that mounts the volume
+    # would silently create a second surface that can read every Run directory.
+    prod = _prod()
+    holders = {
+        name
+        for name, service in prod["services"].items()
+        if any("execution_data" in str(item) for item in service.get("volumes", []))
+    }
+    assert holders == {"execution-volume-init", "runtime-worker"}
+
+
 def test_production_env_example_carries_the_fr10_block_with_no_secrets():
     text = (ROOT / "deploy/production/.env.example").read_text(encoding="utf-8")
     for key in FR10_KEYS:
