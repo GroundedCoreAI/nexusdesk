@@ -265,22 +265,46 @@ async def test_agent_records_sources_and_full_history(platform):
 
 async def test_playground_requires_available_published_agent(platform):
     client, _, _ = platform
+    from test_access_control import activate, invite
+
+    # A playground conversation is a console chat, so it is only usable when a
+    # human principal owns it. Every accepted case below signs in.
+    member = await invite(client, "playground-requester", "operator")
+    _, headers = await activate(client, "playground-requester", member["temporary_password"])
     agent, _ = await create_agent(client, publish=False)
     body = {"external_id": str(uuid4()), "agent_id": agent["id"], "source": "playground"}
-    assert (await client.post("/api/v1/conversations", json=body)).status_code == 409
+    assert (
+        await client.post("/api/v1/conversations", headers=headers, json=body)
+    ).status_code == 409
     assert (
         await client.post(
-            "/api/v1/conversations", json={"external_id": str(uuid4()), "source": "playground"}
+            "/api/v1/conversations",
+            headers=headers,
+            json={"external_id": str(uuid4()), "source": "playground"},
         )
     ).status_code == 422
     assert (
-        await client.post("/api/v1/conversations", json={**body, "source": "unknown"})
+        await client.post(
+            "/api/v1/conversations", headers=headers, json={**body, "source": "unknown"}
+        )
     ).status_code == 422
+    # Service tokens and service credentials resolve no principal. Such a row
+    # would carry a NULL owner, and the ownership gate never treats an unowned
+    # playground row as shared, so the row could be created but never reopened.
+    denied = await client.post("/api/v1/conversations", json=body)
+    assert denied.status_code == 403, denied.text
+    assert denied.json()["detail"] == "playground_owner_required"
     await client.post(f"/api/v1/agents/{agent['id']}/publish", json={"revision": 1})
-    assert (await client.post("/api/v1/conversations", json=body)).status_code == 201
+    assert (
+        await client.post("/api/v1/conversations", headers=headers, json=body)
+    ).status_code == 201
     await client.patch(
         f"/api/v1/agents/{agent['id']}/archive", json={"archived": True, "revision": 1}
     )
     assert (
-        await client.post("/api/v1/conversations", json={**body, "external_id": str(uuid4())})
+        await client.post(
+            "/api/v1/conversations",
+            headers=headers,
+            json={**body, "external_id": str(uuid4())},
+        )
     ).status_code == 409
