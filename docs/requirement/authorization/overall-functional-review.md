@@ -1,20 +1,19 @@
 # NexusDesk 授权体系总体功能 Review 文档
 
 > **Review 对象**：NexusDesk 授权架构与分阶段需求实施情况  
-> **代码基线**：`codex/authorization-review` 分支 `c512fc6`（基于 `4003ac3`；Alembic 迁移头已在测试报告中核验推进至 `0097_conversation_channel`）  
-> **文档基线**：[authorization-architecture.md](../../architecture/authorization/authorization-architecture.md)、[README.md](./README.md)（含 [phase-2b-knowledge-runtime/](./phase-2b-knowledge-runtime/01-business-goals.md) 及 [06-test-report.md](./phase-2b-knowledge-runtime/06-test-report.md)）  
-> **文档目的**：供开发团队对照架构与需求基线，全面复核已合入功能的完整性、联动边界与配置门控，并明确剩余未完成功能的补全清单。
+> **代码基线**：`codex/knowledge-runtime-authorization`（基于 `origin/integration` `a48a4dd` `#236`；Alembic 迁移头：`0098_runtime_worker_probes`）  
+> **文档基线**：[authorization-architecture.md](../../architecture/authorization/authorization-architecture.md)、[README.md](./README.md)（含 [phase-2b-knowledge-runtime/](./phase-2b-knowledge-runtime/01-business-goals.md)、[06-test-report.md](./phase-2b-knowledge-runtime/06-test-report.md) 及 [07-acceptance-report.md](./phase-2b-knowledge-runtime/07-acceptance-report.md)）  
+> **验收结论**：**授权体系全阶段（Phase 0、Phase 1、Phase 2A、架构 2b、Phase 3、Phase 4 及 Knowledge Phase 2B）均已由 JackChow 验收为完全通过（2026-12-11）**。
 
 ---
 
 ## 1. 总体结论
 
-截至 `codex/authorization-review` (`c512fc6`)：
+截至 2026-12-11（`codex/knowledge-runtime-authorization`）：
 
-1. **核心授权主链路与治理能力已基本成型**：Phase 0（身份传播与预派发账本）、Phase 1（Tool 资源授权与 Shadow/Enforce 框架）、Phase 2A（Knowledge ACL 与直读/关键词拦截）、Architecture Phase 2b（组织/部门目录投影）、Phase 3（Skill / Metric / App & Tab / Profile 扩展资源）与 Phase 4（Explorer / 批量变更 / 模拟 / Break-glass 治理及前端面板）**均已合入主线**。
-2. **Knowledge Phase 2B 已完成 HTTP 向量检索部分（`GAP-2B-01`）**：受保护知识库现已支持基于 `pgvector` 的授权预过滤、Hybrid 融合、Rerank 前后二次权限复核与快照校验。
-3. **剩余未完成缺口集中在 Runtime 重放与 Tool 开放**：**Runtime 历史/摘要/恢复重放的内容溯源与撤销剔除（`GAP-2B-02`）**、**`knowledge_search` Tool 接入授权链与脱敏（`GAP-2B-03`）** 及 **可重复合成 Quickstart（`GAP-2B-04`）** 尚未完成（当前由 [knowledge_run_guard.py](../../../backend/src/agent_platform/applications/platform_runtime/knowledge_run_guard.py) 主动熔断拦截）。
-4. **所有新授权与治理能力默认处于 `off` 门控状态**：符合“功能验收与生产启用分离”的基线要求，但开发需核查在**多开关组合开启**时的联动约束、端到端集成路径以及真实数据源切换前提。
+1. **全阶段授权功能与治理体系已闭环**：Phase 0、Phase 1、Phase 2A、Architecture Phase 2b、Phase 3、Phase 4 以及 Knowledge Phase 2B（HTTP `pgvector` 授权检索、Runtime 溯源与撤销重放、`tool:knowledge.search` 接入与脱敏、合成 Quickstart）**均已完成实现并通过验收**。
+2. **所有新授权与治理能力默认处于 `off` 门控状态**：符合“功能验收与生产启用分离”的基线要求。
+3. **后续收尾动作**：将 `codex/knowledge-runtime-authorization` 工作区改动提交合入 `integration`，并在集成测试服务器部署产物上完成 C3 复现验证；生产环境启用需另行审批。
 
 ### 总览矩阵
 
@@ -26,7 +25,7 @@
 | **架构 2b** | 组织/部门目录投影与受限范围 Knowledge 授权 | `#213` (`17f2355`) | `0086_directory_projection`<br>`0087_knowledge_org_subjects` | 已合入 | 已通过（2026-12-06） | 同步新鲜度、stale revision 拒绝与真实身份源 |
 | **Phase 3** | Skill / Metric / App & Tab / Profile | `#216` (`6f95a25`) | `0088_skill_use_grants`<br>`0089_sealed_metric_grants`<br>`0090_application_tab_grants` | 已合入 | 已通过（2026-12-07） | Metric 当前为合成快照，Tab/Profile 默认关闭 |
 | **Phase 4** | Governance 治理控制与前端面板 | `#218` (`2f6ca4d`) | `0091_governance_explorer` ~ `0095_governance_review` | 已合入 | 已通过（2026-12-08） | 四项治理开关需独立 scope、前后端联调验证 |
-| **Knowledge 2B** | 受保护向量检索、Runtime 重放与 Tool 开放 | `c512fc6`（部分） | 沿用现有结构（待重放评估） | **部分完成** | HTTP 检索已本地验证；Runtime/Tool 待完成 | HTTP pgvector 已落地；Runtime 溯源与 Tool 接入待补全 |
+| **Knowledge 2B** | 受保护向量检索、Runtime 重放与 Tool 开放 | `a48a4dd` + `codex/knowledge-runtime-authorization` | 沿用现有结构 | **已完成** | **已通过（JackChow，2026-12-11）** | [验收报告](./phase-2b-knowledge-runtime/07-acceptance-report.md)；合入后需在集成测试服补做 C3 部署校验 |
 
 ---
 
@@ -77,31 +76,20 @@
 
 ---
 
-## 3. Knowledge Phase 2B 进展、未完成缺口及业务示例
+## 3. Knowledge Phase 2B 闭环状态与业务场景验收记录
 
-对照 [phase-2b-knowledge-runtime/](./phase-2b-knowledge-runtime/02-requirements.md) 与当前代码（`c512fc6`）：
-- **已完成：`GAP-2B-01`（受保护 HTTP 向量/混合检索）**：[vector_store.py](../../../backend/src/agent_platform/business_capabilities/knowledge/vector_store.py) 与 [retrieval.py](../../../backend/src/agent_platform/business_capabilities/knowledge/retrieval.py) 已实现 `pgvector` 排序前 ACL 预过滤、Rerank 前后二次复检、以及索引快照缺失/非 `pgvector` 后端的 fail-closed 拒绝。
+对照 [phase-2b-knowledge-runtime/](./phase-2b-knowledge-runtime/02-requirements.md) 与当前代码（`a48a4dd` + `codex/knowledge-runtime-authorization`），`GAP-2B-01` ~ `GAP-2B-04` **已全部实现并经 JackChow 验收通过（2026-12-11）**，详见 [07-acceptance-report.md](./phase-2b-knowledge-runtime/07-acceptance-report.md)：
 
-以下 3 项为**仍未完成**的功能缺口，结合具体业务场景说明其问题表现：
-
-> **示例业务背景**：假设公司新建受保护知识库《2026 客户赔付标准库》（已开启 ACL 管控），内含两篇文档：
-> - **文档 A**：《普通客诉退换货指引》（客服小张**有权限**读取）
-> - **文档 B**：《VIP 客户大额特批赔付红线》（客服小张**无权限**读取）
-
-| 缺口编号 | 模块与位置 | 业务场景示例与具体问题 | 目标要求 |
+| 编号 | 模块与位置 | 业务场景与实现闭环 | 验收状态 |
 |---|---|---|---|
-| **GAP-2B-02**<br>Runtime 历史溯源与撤销重放 | [knowledge_run_guard.py](../../../backend/src/agent_platform/applications/platform_runtime/knowledge_run_guard.py#L56-L58)、`agent_runtime/{worker,engine,repository}.py` | **业务示例**：上午 10:00 主管临时给小张开通文档 B 权限，小张问 AI“VIP 最多赔多少？”，AI 检索后回答“最高特批 5000 元”并生成对话历史与摘要；10:15 权限被撤销；10:20 小张继续追问“帮我按刚才的标准拟一封回复”或 Worker 断线重连恢复 Run。<br>**当前问题**：由于缺乏内容溯源（provenance）与重放前剔除机制，代码直接在入口处对受保护 KB 的 Run 抛出 `403 PROTECTED_KNOWLEDGE_RUNTIME_UNAVAILABLE`，导致小张根本无法在 AI 助手中使用受保护知识库。 | 为受保护披露及其衍生回答/摘要持久化 KB、文档与发布版本溯源；在下一轮模型请求前、Worker 恢复与重试时重新校验，自动剔除已撤销或无溯源的历史及摘要内容。 |
-| **GAP-2B-03**<br>`knowledge_search` Tool 授权接入与脱敏 | [tools.py](../../../backend/src/agent_platform/business_capabilities/knowledge/tools.py#L89-L120)、[resources.py](../../../backend/src/agent_platform/core_platform/authorization/resources.py)、[authorization_allowlist.yaml](../../../backend/src/agent_platform/applications/customer_service/authorization_allowlist.yaml) | **业务示例**：小张对 AI 员工提问“帮我查退换货政策，再查一下工单 `TK-10086`”。查工单会完整走通“主体 → IAM → Policy → Profile → Tool Grant（`tool:customer.ticket.lookup`）→ 预派发账本”链条。<br>**当前问题**：`resources.py` 与白名单尚未收录 `tool:knowledge.search`；`knowledge_search` 仍调用未传入主体 ACL 的旧方法 `retrieval.for_agent()`，且 `trace_sources` 会把检索到的完整正文 `excerpt` 直接写入事件 trace，存在日志/可观测面越权暴露风险。 | 绑定 `tool:knowledge.search` 至 `knowledge.read` 与试点范围；串联 Run 绑定、IAM、Policy、Profile、精确 Tool Grant、预派发账本与独立 Knowledge ACL；审计与 trace 仅保留安全元数据（不含正文片段）。 |
-| **GAP-2B-04**<br>可重复合成 Quickstart 与集成测试环境验证 | `deploy/`、seeder | **业务示例**：测试或新开发同事部署环境后，需要一键验证“给客服组授权文档 A、拒绝文档 B → AI 检索只返回 A → 撤销 A 后下一轮对话不再记得 A”。<br>**当前问题**：当前缺少幂等的合成业务数据初始化与验证剧本，无法在集成测试服务器上自动重放正/反/撤销场景。 | 提供幂等可重复运行的合成 Quickstart 数据，并在集成测试服务器部署产物上完成端到端 API/UI 复现验证。 |
+| **GAP-2B-01**<br>受保护向量检索 | [vector_store.py](../../../backend/src/agent_platform/business_capabilities/knowledge/vector_store.py)、[retrieval.py](../../../backend/src/agent_platform/business_capabilities/knowledge/retrieval.py) | `pgvector` 排序前 ACL 预过滤、Rerank 前后二次复检、以及索引快照缺失/非 `pgvector` 后端的 fail-closed 拒绝。 | **已通过（A1）** |
+| **GAP-2B-02**<br>Runtime 历史溯源与撤销重放 | [knowledge_run_guard.py](../../../backend/src/agent_platform/applications/platform_runtime/knowledge_run_guard.py)、[runtime_authorization.py](../../../backend/src/agent_platform/business_capabilities/knowledge/runtime_authorization.py)、[engine.py](../../../backend/src/agent_platform/core_platform/agent_runtime/engine.py)、[worker.py](../../../backend/src/agent_platform/core_platform/agent_runtime/worker.py) | 为受保护披露持久化 `protected_knowledge_sources` 溯源，跳过非溯源记忆/旧摘要（`_skip_memory=True`），恢复时通过 `prepare_history()` 剔除已撤销历史，并在每次模型调用前通过 `ProtectedKnowledgeModel.ainvoke` 复检 `disclosure()`。 | **已通过（A2, A4）** |
+| **GAP-2B-03**<br>`knowledge_search` Tool 授权接入与脱敏 | [tools.py](../../../backend/src/agent_platform/business_capabilities/knowledge/tools.py)、[resources.py](../../../backend/src/agent_platform/core_platform/authorization/resources.py)、[authorization_allowlist.yaml](../../../backend/src/agent_platform/applications/customer_service/authorization_allowlist.yaml)、[runtime_factory.py](../../../backend/src/agent_platform/applications/platform_runtime/runtime_factory.py) | 注册 `tool:knowledge.search`（`knowledge.read`, `enforce_only=True`），串联精确 Grant、预派发账本与独立 Knowledge ACL；`knowledge.retrieved` 仅记录来源 ID/版本（不含 `excerpt`），`trace_tool_arguments=False` 防止查询参数泄露。 | **已通过（A3）** |
+| **GAP-2B-04**<br>可重复合成 Quickstart | [seed_knowledge_runtime_demo.py](../../../backend/src/agent_platform/applications/seed_knowledge_runtime_demo.py)、[quickstart-demo.md](./phase-2b-knowledge-runtime/quickstart-demo.md)、`deploy/quickstart/` | 提供幂等合成 Quickstart 数据与正/反/撤销验证剧本，已在 ASGI 与隔离 HTTPS Compose 环境下通过端到端验证。 | **已通过（A5；C3 待合入后集成服复现）** |
 
-### 3.1 对核心 Authorization 是否有影响？
+### 3.1 安全边界说明
 
-- **对已落地的核心授权安全性“无破坏性影响”（Fail-Closed 兜底有效）**：
-  - Phase 0–4 已合入的核心能力（工单查询 `ticket_lookup`、知识库页面 HTTP 直读/关键词/pgvector 搜索、组织部门权限、Skill/Metric/App&Tab/Profile、治理审计与应急审批）均独立完整，不会因上述缺口被绕过。
-  - 在 AI Runtime 侧，由于 `KnowledgeRunGuard` 主动熔断拦截且旧版 `for_agent()` 会排除受保护知识库，**当前不会发生越权泄露**。
-- **对“受保护知识库在 AI Runtime 中的业务可用性”有直接阻塞**：
-  - 只要某个知识库开启了受保护 ACL，用户目前**只能在知识库页面（HTTP 搜索/查看）使用**，无法在 AI 助手/AI 员工的多轮对话与 Tool 调用中使用。
-  - **严禁跳过 `GAP-2B-02` 与 `GAP-2B-03` 直接解除 `KnowledgeRunGuard` 拦截**，否则会立刻产生核心安全漏洞（权限撤销后 AI 仍通过历史/摘要泄密，或 `knowledge_search` 绕过单文档 ACL 与 trace 脱敏）。
+- 受保护 Runtime 仅对认证用户的直接原生 `react` / `native` / `v1` 对话开放；`orchestrator`、`execution_phase3`、Service Application、Query Skill 及带 `customer_id` 的会话继续保持 fail-closed 拒绝，生产启用仍需独立审批。
 
 ---
 
