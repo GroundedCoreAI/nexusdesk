@@ -1,6 +1,18 @@
 ARG NODE_IMAGE=node:22-alpine
 ARG PYTHON_IMAGE=python:3.12-slim-bookworm
 ARG NGINX_IMAGE=nginx:1.28-alpine
+# Codex CLI build stage. Node is only needed to unpack the npm package at build
+# time: the runtime ships the native binary and never carries a Node runtime.
+# The binary itself is statically linked against musl, so the Debian *build*
+# image choice does not constrain the base image that runs it.
+ARG CODEX_BUILD_IMAGE=node:22-slim-bookworm
+# Pin the exact CLI version. npm publishes platform builds as separate versions
+# of the same package (`@openai/codex@<version>-linux-x64`), so a release can
+# exist without a linux-x64 build (0.177.1 does). npm silently skips a missing
+# optional dependency, which would install a CLI that starts and then cannot
+# find its binary. Bumping this argument is therefore always paired with the
+# build-time verification below.
+ARG CODEX_CLI_VERSION=0.177.0
 FROM ${NODE_IMAGE} AS frontend-build
 WORKDIR /build
 # Only the quickstart image opts in (see deploy/quickstart/compose.yaml and the
@@ -11,6 +23,44 @@ COPY frontend/package.json frontend/package-lock.json ./
 RUN npm ci
 COPY frontend/ ./
 RUN npm run build
+
+# Stage A Codex CLI, installed from the official npm distribution.
+#
+# Only the platform vendor tree is copied into the app image: `bin/codex` is a
+# statically linked musl binary that resolves its bundled resources and helper
+# binaries relative to its own path, so the `vendor/<triple>/` layout must stay
+# intact. `/opt/nexusdesk/codex/bin/codex` is a stable symlink into that tree so
+# one deployment path works for both amd64 and arm64 images.
+FROM ${CODEX_BUILD_IMAGE} AS codex-cli
+ARG CODEX_CLI_VERSION
+RUN set -eu; \
+    npm install --no-fund --no-audit --prefix /opt/nexusdesk/.codex-src "@openai/codex@${CODEX_CLI_VERSION}"; \
+    vendor="$(cd /opt/nexusdesk/.codex-src/node_modules/@openai 2>/dev/null && ls -d codex-linux-*/vendor/* 2>/dev/null | head -n1 || true)"; \
+    if [ -z "$vendor" ]; then \
+      echo "ERROR: @openai/codex@${CODEX_CLI_VERSION} ships no Linux platform build; pick a version that does" >&2; \
+      exit 1; \
+    fi; \
+    mkdir -p /opt/nexusdesk/codex/vendor /opt/nexusdesk/codex/bin; \
+    cp -a "/opt/nexusdesk/.codex-src/node_modules/@openai/${vendor}" /opt/nexusdesk/codex/vendor/; \
+    ln -sfn "/opt/nexusdesk/codex/vendor/$(basename "$vendor")/bin/codex" /opt/nexusdesk/codex/bin/codex; \
+    rm -rf /opt/nexusdesk/.codex-src
+# Fail the build instead of shipping a broken lane: the CLI must report the
+# pinned version, expose the exec protocol surface the adapter drives
+# (`--ephemeral`), and record what was installed for operators and probes.
+RUN set -eu; \
+    cli=/opt/nexusdesk/codex/bin/codex; \
+    test -x "$cli"; \
+    version="$("$cli" --version | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -n1)"; \
+    if [ "$version" != "${CODEX_CLI_VERSION}" ]; then \
+      echo "ERROR: CLI reports '${version}', pinned ${CODEX_CLI_VERSION}" >&2; \
+      exit 1; \
+    fi; \
+    if ! "$cli" exec --help | grep -q -- "--ephemeral"; then \
+      echo "ERROR: codex exec does not accept --ephemeral" >&2; \
+      exit 1; \
+    fi; \
+    printf 'codex=%s\nbinary=%s\n' "$version" "$(readlink -f "$cli")" \
+      > /opt/nexusdesk/codex/VERSION
 
 FROM ${PYTHON_IMAGE} AS backend
 ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 UV_LINK_MODE=copy PATH=/app/.venv/bin:$PATH
@@ -23,6 +73,16 @@ COPY backend/migrations ./migrations
 COPY backend/alembic.ini ./
 COPY deploy/container ./deploy
 RUN uv sync --frozen --no-dev --no-editable
+# The Codex CLI lives on the same filesystem as the process that spawns it, so
+# an enabled deployment needs no host bind mount. Ownership matches the non-root
+# runtime user. Installing it does not enable it: the Phase 5 switches and both
+# allowlists stay closed until a deployment sets them, and the CLI is only read
+# when a Codex Run actually starts.
+ARG CODEX_CLI_VERSION
+COPY --from=codex-cli --chown=10001:10001 /opt/nexusdesk/codex /opt/nexusdesk/codex
+ENV AGENT_CODEX_CLI_EXECUTABLE_PATH=/opt/nexusdesk/codex/bin/codex \
+    AGENT_CODEX_PATH_ENV=/opt/nexusdesk/codex/bin:/usr/local/bin:/usr/bin:/bin
+LABEL com.nexusdesk.codex.version=${CODEX_CLI_VERSION}
 USER nexusdesk
 CMD ["uvicorn", "agent_platform.applications.customer_service.main:app", "--host", "0.0.0.0", "--port", "8000"]
 

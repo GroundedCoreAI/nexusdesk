@@ -632,13 +632,25 @@ def _codex_adapters(
     ``metadata("codex", ...)`` raises ``ADAPTER_DISABLED`` and the publish path
     stays fail-closed. ``codex_app_server_enabled`` is additionally hardwired
     off here because Stage B has no implementation in this phase (C3).
+
+    The CLI descriptor's ``enabled`` flag answers "may this deployment offer the
+    engine", not "can this process run it". Those are two different questions
+    and the split is deliberate: in the production topology the API owns no
+    Runtime Host (08 R-7 / AC-12), yet the API is the only process the console
+    and the publish path ever ask. Binding the flag to the local Host made that
+    answer permanently "no" no matter what the deployment configured, so the
+    flag now follows the deployment gate alone, and the missing Host is refused
+    where it actually matters -- inside ``cli_factory``, i.e. at construction,
+    before any process is launched. Whether a worker that *can* run the CLI is
+    currently alive is an observed fact, not a config-time one: the API reads
+    the worker probe rows for that (``api.routes.codex_unavailable_reason``).
     """
     gate = _codex_stage_gate(settings)
     cli_descriptor = AdapterDescriptor(
         engine_id="codex",
         protocol_id="cli_exec",
         adapter_version="v1",
-        enabled=gate.deployment_enabled(CodexProtocol.CLI_EXEC) and runtime_host is not None,
+        enabled=gate.deployment_enabled(CodexProtocol.CLI_EXEC),
         config_schema=CodexConfig,
         config_schema_version="v1",
         declared=codex_declared_capabilities(),
@@ -671,8 +683,12 @@ def _codex_adapters(
 
     def cli_factory() -> AgentEngineAdapter:
         if runtime_host is None:
-            # Unreachable through the registry (the descriptor is disabled), but
-            # composition must never construct an adapter without its Host.
+            # The descriptor is enabled by the deployment gate alone, so a
+            # process without a Host (the API) can now reach this factory. That
+            # is the intended edge of the split: advertising the engine is a
+            # deployment fact, launching it is not. Refusing here keeps a Run
+            # claimed by a Host-less process fail-closed as ADAPTER_FACTORY_FAILED
+            # instead of silently starting a CLI nothing supervises.
             raise RuntimeError("codex cli_exec requires a runtime host")
         # The frozen ``ExecutionRequest`` has no history field, so the claimed
         # row's retained window comes from the captured per-run context, exactly

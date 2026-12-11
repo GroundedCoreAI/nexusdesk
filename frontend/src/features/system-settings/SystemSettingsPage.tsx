@@ -5,6 +5,7 @@ import {
   RobotOutlined, SafetyOutlined, SettingOutlined, ApartmentOutlined, InfoCircleOutlined,
 } from '@ant-design/icons';
 import { t } from '../../i18n';
+import { ExecutionAdaptersPanel } from './ExecutionAdaptersPanel';
 import { defaultSettings, type SystemSettings } from './settings';
 import './system-settings.css';
 
@@ -20,6 +21,7 @@ const sections = [
   { id: 'security', icon: SafetyOutlined },
   { id: 'notifications', icon: BellOutlined },
   { id: 'other', icon: AppstoreOutlined },
+  { id: 'engines', icon: ApartmentOutlined },
 ] as const;
 
 const label = (key: string) => t('systemSettings.' + key);
@@ -90,9 +92,9 @@ export function SystemSettingsPage({ value, onSave, onNavigate }: SystemSettings
     </div></div>
     <div className="ss-layout">
       <nav className="ss-nav" aria-label={label('title')}>
-        {sections.map(({ id, icon: Icon }) => <button key={id} type="button" aria-current={active === id ? 'page' : undefined} onClick={() => setActive(id)}><Icon />{label(id)}</button>)}
+        {sections.map(({ id, icon: Icon }) => <button key={id} type="button" aria-current={active === id ? 'page' : undefined} onClick={() => setActive(id)}><Icon />{id === 'engines' ? t('employeeDetail.engine') : label(id)}</button>)}
       </nav>
-      <form className="ss-form" onSubmit={event => {
+      {active === 'engines' ? <ExecutionAdaptersPanel /> : <form className="ss-form" onSubmit={event => {
         event.preventDefault();
         if (!draft.name.trim()) { void message.warning(label('required')); return; }
         const saved = { ...draft, name: draft.name.trim() };
@@ -115,7 +117,7 @@ export function SystemSettingsPage({ value, onSave, onNavigate }: SystemSettings
           </section>}
         </div>
         <footer className="ss-actions"><Button onClick={() => setDraft({ ...defaultSettings })}>{t('重置')}</Button><Button type="primary" htmlType="submit">{label('save')}</Button></footer>
-      </form>
+      </form>}
     </div>
   </div>;
 }

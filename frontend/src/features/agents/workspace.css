@@ -508,6 +508,7 @@
 }
 .agent-execution-options { display: grid; min-width: 0; gap: 14px; }
 .agent-execution-options p { margin-block: 6px 0; }
+.agent-editor-workspace #agent-engine > .field + .field { margin-block-start: 12px; }
 .is-capability-grid .agent-model-picker-fields {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(96px, 132px);

@@ -55,6 +55,10 @@ from agent_platform.applications.platform_runtime.api.schemas import (
     ToolSimulation,
     VersionInput,
 )
+from agent_platform.applications.platform_runtime.worker_probe import (
+    has_verified_runtime_worker,
+    runtime_worker_probes,
+)
 from agent_platform.applications.security_audit import (
     CATEGORY_AGENT_SCOPE_NOT_FOUND,
     record_request_rejection,
@@ -83,6 +87,7 @@ from agent_platform.core_platform.agent_execution.contracts.errors import (
     ConfigurationError,
     ExecutionErrorCode,
 )
+from agent_platform.core_platform.agent_execution.registry import AdapterRegistry
 from agent_platform.core_platform.extension_platform import (
     CapabilityContributionError,
     ExtensionRegistryError,
@@ -105,6 +110,7 @@ from agent_platform.core_platform.platform_services.persistence.store import (
     required,
 )
 from agent_platform.core_platform.platform_services.persistence.store import audit as audit_record
+from agent_platform.core_platform.platform_services.platform_settings.settings import Settings
 from agent_platform.core_platform.platform_services.tenant_isolation.service import (
     persisted_scope,
     resolve_scope,
@@ -592,8 +598,126 @@ async def agent_catalog_filters(request: Request, user: Reader) -> dict:
     }
 
 
+@router.get("/agents/execution-workers")
+async def execution_workers(request: Request, user: Admin):
+    return await runtime_worker_probes(runtime(request).engine, user.tenant)
+
+
+def codex_unavailable_reason(
+    settings: Settings,
+    tenant: str,
+    *,
+    adapter_registered: bool,
+    worker_verified: bool,
+) -> str | None:
+    """Why the Codex CLI lane cannot be offered to ``tenant`` right now.
+
+    Four layers, most static and cheapest first, so each code the console shows
+    names a different operator action. The ordering is the contract, and it is
+    why this is a pure function: a heartbeat must never be able to make an
+    unregistered or untrusted deployment look available.
+
+    ``no_verified_worker`` is the layer that exists only because the console and
+    the publish path run in the API process, which owns no Runtime Host (08 R-7
+    / AC-12). It does not re-read the deploy switches; it asks the worker probe
+    rows, where a worker writes ``cli_verified`` only after running the CLI,
+    checking the exec surface and matching its own version allowlist.
+    """
+
+    if not settings.execution_phase3_enabled or not settings.execution_orchestrator_enabled:
+        return "execution_service_unavailable"
+    if tenant not in settings.codex_trusted_tenants:
+        return "tenant_not_allowed"
+    if not adapter_registered:
+        return "codex_adapter_unavailable"
+    if not worker_verified:
+        return "no_verified_worker"
+    return None
+
+
+def _adapter_registered(
+    registry: AdapterRegistry,
+    engine_id: str,
+    protocol_id: str,
+    adapter_version: str,
+) -> bool:
+    """Whether the registry will answer for this exact triple right now."""
+
+    try:
+        registry.metadata(engine_id, protocol_id, adapter_version)
+    except ConfigurationError:
+        return False
+    return True
+
+
+async def _codex_worker_verified(
+    request: Request,
+    settings: Settings,
+    tenant: str,
+    *,
+    adapter_registered: bool,
+) -> bool:
+    """Ask the probe rows, but only once the static layers already agree.
+
+    Skip the query whenever the answer is already "no": a deployment without the
+    switches, the tenant allowlist or the registration cannot be rescued by a
+    live worker, and those are the common cases.
+    """
+
+    if not (
+        adapter_registered
+        and settings.execution_phase3_enabled
+        and settings.execution_orchestrator_enabled
+        and tenant in settings.codex_trusted_tenants
+    ):
+        return False
+    return await has_verified_runtime_worker(runtime(request).engine, tenant)
+
+
+@router.get("/agents/execution-adapters")
+async def execution_adapters(request: Request, user: Admin):
+    registry = business(request).agents.adapter_registry
+    settings = runtime(request).settings
+    descriptors = list(registry.descriptors())
+    registered = {
+        (item.engine_id, item.protocol_id, item.adapter_version): _adapter_registered(
+            registry, item.engine_id, item.protocol_id, item.adapter_version
+        )
+        for item in descriptors
+    }
+    worker_verified = await _codex_worker_verified(
+        request,
+        settings,
+        user.tenant,
+        adapter_registered=registered.get(("codex", "cli_exec", "v1"), False),
+    )
+    entries = []
+    for descriptor in descriptors:
+        identity = (descriptor.engine_id, descriptor.protocol_id, descriptor.adapter_version)
+        available = registered[identity]
+        if available and descriptor.engine_id == "codex":
+            # Same decision the form uses, so the panel and the picker can never
+            # disagree about the same deployment.
+            available = (
+                codex_unavailable_reason(
+                    settings,
+                    user.tenant,
+                    adapter_registered=True,
+                    worker_verified=worker_verified,
+                )
+                is None
+            )
+        entries.append({
+            "engine_id": descriptor.engine_id,
+            "protocol_id": descriptor.protocol_id,
+            "adapter_version": descriptor.adapter_version,
+            "available": available,
+        })
+    return entries
+
+
 @router.get("/agents/config-schema")
-async def agent_config_schema(user: Reader):
+async def agent_config_schema(request: Request, user: Reader):
     """Field catalog for the agent config form.
 
     The console used to restate every label, default and bound locally; those
@@ -601,11 +725,29 @@ async def agent_config_schema(user: Reader):
     while the model shipped none). This endpoint projects the model instead, so
     a new field reaches the form without a second edit.
 
-    Deployment-wide and tenant-agnostic, like ``memory-config-caps``: the
-    per-agent ceilings still come from that endpoint, and ``platform_caps``
-    here only names which setting bounds which field.
+    Execution availability is evaluated for the authenticated tenant, and it
+    includes whether a worker able to run the CLI is alive right now: the API
+    owns no Runtime Host, so the probe rows are the only honest source for that.
     """
-    return config_schema()
+    settings = runtime(request).settings
+    registered = _adapter_registered(
+        business(request).agents.adapter_registry, "codex", "cli_exec", "v1"
+    )
+    reason = codex_unavailable_reason(
+        settings,
+        user.tenant,
+        adapter_registered=registered,
+        worker_verified=await _codex_worker_verified(
+            request, settings, user.tenant, adapter_registered=registered
+        ),
+    )
+    return {
+        **config_schema(),
+        "codex": {
+            "unavailable_reason": reason,
+            "allowed_versions": list(settings.codex_allowed_versions) if reason is None else [],
+        },
+    }
 
 
 @router.get("/agents/tool-catalog")

@@ -1,3 +1,6 @@
-# Placeholder source for the optional read-only Codex CLI mounts.
-# Enable the demo by pointing NEXUSDESK_CODEX_BIN_DIR and
-# NEXUSDESK_CODEX_NODE_DIR at explicit absolute host directories.
+# Placeholder source for the optional read-only Codex CLI override mounts.
+# The CLI normally ships inside the image (see the Dockerfile `codex-cli`
+# stage), so this empty directory is mounted at /opt/nexusdesk/codex/override/*
+# and shadows nothing. To run a different build, point NEXUSDESK_CODEX_BIN_DIR
+# and NEXUSDESK_CODEX_NODE_DIR at explicit absolute host directories and set
+# AGENT_CODEX_CLI_EXECUTABLE_PATH / AGENT_CODEX_PATH_ENV to the override paths.

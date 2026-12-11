@@ -37,13 +37,12 @@ installs everything else.
 Use `https://localhost:8080` and the quickstart login. All data is under the
 configured tenant (`local` by default).
 
-> The quickstart deployment keeps the Phase 3 switches fail-closed, so the
-> agent form shows the read-only execution view only. To surface the
-> capability preview and narrowing entries, start the stack with both
-> `AGENT_EXECUTION_ORCHESTRATOR_ENABLED=true` and
-> `AGENT_EXECUTION_PHASE3_ENABLED=true` (the console warns when phase 3 is on
-> while the orchestrator is off). Runtime Host, Codex and Stage B stay off;
-> see deploy/README.md for their switch combinations.
+> The quickstart stack opts into every execution switch (Phase 2/3/4 and the
+> Phase 5 Codex lane) because its image ships the CLI, so the agent form shows
+> the capability preview and narrowing entries and the 执行引擎 panel offers
+> Codex CLI on first login. Each value is still an env override: setting
+> `AGENT_EXECUTION_PHASE3_ENABLED=false` (or clearing either Codex allowlist)
+> restores the earlier read-only view. Stage B stays hardwired off (05 C3).
 
 1. **Phase 0 — baseline.** Open the Agent list: one published agent execution platform demo
    agent and one draft. Inspect the three terminal Runs; each has one terminal
@@ -71,31 +70,42 @@ configured tenant (`local` by default).
    `cleanup_failed`, error `execution_demo_cleanup_failed_sample`, with an
    attached exited process whose metadata says `real_process: false`. No real
    process or filesystem resource is created.
-6. **Phase 5 — Codex posture.** Confirm the demo explicitly does **not**
-   install a real Codex session: `codex_cli_enabled` and
-   `codex_app_server_enabled` stay false and Stage B remains locked. The
-   synthetic fixture never stands in for a real CLI run.
+6. **Phase 5 — Codex posture.** `codex_cli_enabled` is on by default and the
+   执行引擎 panel lists `codex/cli_exec` as available, next to each worker's
+   probe status and CLI version. Stage B (`codex_app_server_enabled`) stays
+   false and locked. A Codex Run still needs a model route — an allowlisted
+   ModelGateway connection with `tool_calling`, `codex_wire_api = responses`
+   and an execution credential reference — so it is refused with
+   `codex_route_missing` instead of starting blind.
 7. **Phase 6 — security/events.** Call `/api/v1/execution-credentials`: only
    credential metadata is visible. Inspect the Outbox rows for the seeded
    Runs (all `published`), and the fencing-denial/usage tables — the seed adds
    no rows to either. High-risk switches remain off.
 
-## Optional Stage A CLI demo (P4/P5)
+## Stage A CLI demo (on by default in quickstart)
 
-The seeded walkthrough above remains synthetic. A real CLI turn is a separate,
-explicitly enabled quickstart demo: set all Stage A switches, an absolute
-`AGENT_CODEX_CLI_EXECUTABLE_PATH`, and the two narrow read-only mount sources
-(`NEXUSDESK_CODEX_BIN_DIR`, `NEXUSDESK_CODEX_NODE_DIR`). See `deploy/README.md`
-for the exact variable set. The platform writes a key-free `config.toml` into
-each Execution's private `CODEX_HOME`; `env_key` is a variable name, never a
-secret value. Host `~/.codex`, `auth.json`, `.env` and whole-home mounts stay
+The seeded walkthrough above stays synthetic. A real CLI turn is a separate
+lane, and this image now carries it: `/opt/nexusdesk/codex/bin/codex` is the
+pinned `@openai/codex` build, `AGENT_CODEX_PATH_ENV` already points at it, and
+quickstart sets `AGENT_CODEX_CLI_ENABLED`, `AGENT_CODEX_STAGE_A_VERIFIED`, the
+version allowlist (the built version) and the trusted tenant (`local`) to the
+values that make the engine selectable. No host mount is involved:
+`NEXUSDESK_CODEX_BIN_DIR` and `NEXUSDESK_CODEX_NODE_DIR` exist only to override
+the bundled binary. The platform writes a key-free `config.toml` into each
+Execution's private `CODEX_HOME`; `env_key` is a variable name, never a secret
+value. Host `~/.codex`, `auth.json`, `.env` and whole-home mounts stay
 forbidden. The credential lane (P6) and Stage B remain separate decisions.
 
-A real CLI turn also needs a Node-sized process ceiling: keep
-`AGENT_EXECUTION_RESOURCE_MEMORY_BYTES` at **>= 1073741824** (2147483648
-recommended). The generic 512 MiB default makes V8 fail while reserving its
-code range, and the Host can only report `engine_unavailable`; the app now
-refuses to start a fully staged Codex lane below the floor.
+A real CLI turn still needs a model route: a ModelGateway connection whose base
+URL is allowlisted, whose model declares `tool_calling`, whose
+`codex_wire_api` is `responses`, and which carries an execution credential
+reference. Quickstart's default `AGENT_MODEL_BACKEND=demo` is a mock, so the
+engine is selectable while a Run without a configured connection fails closed.
+
+Keep `AGENT_EXECUTION_RESOURCE_MEMORY_BYTES` at **>= 1073741824** (2147483648
+recommended): the floor was measured against the Node-based CLI, and although
+the bundled binary is native, Settings still refuses to start a fully staged
+Codex lane below it.
 
 ## Boundaries
 

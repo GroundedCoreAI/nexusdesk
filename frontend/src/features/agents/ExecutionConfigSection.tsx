@@ -11,7 +11,6 @@ import {
   readExecution,
   type AgentConfig,
   type AgentConfigSchema,
-  type ExecutionConfigFlags,
   type ExecutionCredentialSummary,
 } from '../../shared/api/client';
 import { Alert, Field } from '../../shared/components/ui';
@@ -26,6 +25,25 @@ const EXECUTION_ERROR_CODES = [
 ];
 /** Draft paths that belong to the execution contract; a 422 on these must stay pointable. */
 const EXECUTION_PATHS = ['engine', 'react', 'codex', 'disabled_capabilities', 'max_model_rounds', 'model_profile_id', 'model_profile_version'];
+
+/**
+ * Why the Codex CLI engine is greyed out. The server already orders these
+ * layers (deploy switches → tenant allowlist → registration → live worker), so
+ * this copy only has to name the action: ask an operator, ask for
+ * authorization, rebuild the image, or start the worker.
+ */
+function codexUnavailableText(reason: string | null | undefined): string {
+  switch (reason) {
+    case 'tenant_not_allowed':
+      return t('employeeDetail.codexTenantUnavailable');
+    case 'codex_adapter_unavailable':
+      return t('employeeDetail.codexAdapterUnavailable');
+    case 'no_verified_worker':
+      return t('employeeDetail.codexWorkerUnavailable');
+    default:
+      return t('执行服务暂不可用，请联系运维核对部署配置。');
+  }
+}
 
 /**
  * Recover the field paths from a strict-schema rejection. The shared error
@@ -78,9 +96,9 @@ export function executionIssues(config: AgentConfig): string[] {
 /** Friendly, business-facing name for a registered engine. The triple stays a wire identity only. */
 function engineLabel(engineId: string): string {
   if (engineId === 'react')
-    return t('对话模型（平台内置）');
+    return t('平台对话');
   if (engineId === 'codex')
-    return t('代码任务（命令行）');
+    return t('Codex CLI');
   return engineId;
 }
 
@@ -118,11 +136,6 @@ interface Props {
     canEdit: boolean;
     busy: boolean;
     saveError?: string;
-    /**
-     * Deployment switches from `GET /agents/execution-config-flags` (03 §7.4).
-     * Null while loading or after a failed read, which fails closed.
-     */
-    flags: ExecutionConfigFlags | null;
     /** Published ModelGateway chat profiles, already loaded by AgentsPage (issue #167). */
     profiles: ModelResource[] | null;
     /** The React Chat profile picker, hosted by AgentsPage but rendered here so
@@ -130,20 +143,17 @@ interface Props {
     modelPicker?: ReactNode;
     replyLanguage?: ReactNode;
 }
-export function ExecutionConfigSection({ config, onChange, agentId, canEdit, busy, saveError, flags, profiles, modelPicker, replyLanguage, schema }: Props) {
+export function ExecutionConfigSection({ config, onChange, agentId, canEdit, busy, saveError, profiles, modelPicker, replyLanguage, schema }: Props) {
     useTranslation();
     const view = readExecution(config);
     const issues = executionIssues(config);
-    // R-25 declarative gating, synthesized from the raw pair per the FR-9
-    // matrix (03 §7.4). The server remains the authorization boundary.
-    const phase3Entries = !!flags && flags.execution_phase3_enabled;
-    const phase3Off = !!flags && !flags.execution_phase3_enabled;
-    const misconfigured = !!flags && flags.execution_phase3_enabled && !flags.execution_orchestrator_enabled;
-    const engineOptions = SUPPORTED_ENGINES.map(item => ({ value: item.engine_id, label: engineLabel(item.engine_id) }));
+    const codexAvailable = schema?.codex?.unavailable_reason === null;
+    const codexUnavailableMessage = codexUnavailableText(schema?.codex?.unavailable_reason);
     const rounds = schema?.fields.find(field => field.name === 'max_model_rounds');
     const roundsMin = rounds?.constraints.minimum ?? 1;
     const roundsMax = rounds?.constraints.maximum ?? 30;
-    const codexReadOnly = !canEdit || busy || !phase3Entries;
+    const codexReadOnly = !canEdit || busy || !codexAvailable;
+    const codexCliSelected = view.codex?.protocol === 'cli_exec';
 
     // Q2/Q3/Q5: neither the credential UUID nor the child PATH is a customer
     // field. The credential library is read only so a valid reference can be
@@ -186,8 +196,8 @@ export function ExecutionConfigSection({ config, onChange, agentId, canEdit, bus
     // execution credential reference and a bare HTTPS upstream address. The
     // backend enforces this at publish; filter the same chain here so the form
     // never offers a profile that can only end in codex_credential_invalid.
-    const gatewayModels = useCatalogOptions('models', codexActive);
-    const gatewayConnections = useCatalogOptions('connections', codexActive);
+    const gatewayModels = useCatalogOptions('models', codexActive || codexAvailable);
+    const gatewayConnections = useCatalogOptions('connections', codexActive || codexAvailable);
     const profileChoices = useMemo(() => {
         const modelById = new Map((gatewayModels.data ?? []).map(item => [item.id, item]));
         const connectionById = new Map((gatewayConnections.data ?? []).map(item => [item.id, item]));
@@ -210,6 +220,12 @@ export function ExecutionConfigSection({ config, onChange, agentId, canEdit, bus
             return true;
         });
     }, [profiles, gatewayModels.data, gatewayConnections.data]);
+    const profilesLoaded = !!profiles && !!gatewayModels.data && !!gatewayConnections.data;
+    const engineOptions = SUPPORTED_ENGINES.map(item => ({
+        value: item.engine_id,
+        label: engineLabel(item.engine_id),
+        disabled: item.engine_id === 'codex' && (!codexAvailable || !profileChoices.length),
+    }));
     const savePaths = locateExecutionErrors(saveError || '');
     const saveErrorIsExecution = EXECUTION_ERROR_CODES.some(code => (saveError || '').includes(code)) || savePaths.length > 0;
     const executionSaveError = saveErrorIsExecution ? (saveError || '') : '';
@@ -261,7 +277,7 @@ export function ExecutionConfigSection({ config, onChange, agentId, canEdit, bus
     <div className="agent-execution-options">
     <div id="agent-engine" className="agent-execution-card">
       <h2>{t('employeeDetail.engine')}</h2>
-      {phase3Entries ? <Field label={t('运行方式')}>
+      <Field label={t('运行方式')}>
         <Select
           aria-label={t('运行方式')}
           value={view.engine.engine_id}
@@ -272,9 +288,27 @@ export function ExecutionConfigSection({ config, onChange, agentId, canEdit, bus
             if (chosen) onChange(patchEngine(config, chosen));
           }}
         />
-      </Field> : <p>{engineLabel(view.engine.engine_id)}</p>}
-    {phase3Off && <p role="status" className="agent-muted">{t('当前部署未启用代码执行能力，运行方式不可切换；平台对话模型不受影响。')}</p>}
-    {misconfigured && <p role="status" className="agent-muted">{t('执行服务暂不可用，请联系运维核对部署配置。')}</p>}
+      </Field>
+      <Field label={t('会话模式')}>
+        <Select
+          aria-label={t('会话模式')}
+          value={codexCliSelected ? view.codex?.session_mode ?? 'ephemeral' : undefined}
+          placeholder={t('Codex CLI')}
+          disabled={codexReadOnly || !codexCliSelected}
+          options={[
+            { value: 'ephemeral', label: t('employeeDetail.codexEphemeral') },
+            { value: 'persistent', label: t('employeeDetail.codexPersistentUnavailable'), disabled: true },
+          ]}
+          onChange={value => {
+            if (codexCliSelected && value === 'ephemeral') {
+              onChange(patchCodexConfig(config, { session_mode: value }));
+            }
+          }}
+        />
+      </Field>
+      {!codexAvailable && <p role="status" className="agent-muted">{codexUnavailableMessage}</p>}
+      {codexAvailable && !codexActive && profilesLoaded && !profileChoices.length && <p role="status" className="agent-muted">{t('暂无可用于代码任务的模型方案：模型网关连接尚未配置运行凭据或工具调用能力，请联系管理员。')}</p>}
+      {codexAvailable && !profilesLoaded && <p role="status" className="agent-muted">{gatewayModels.error || gatewayConnections.error || t('正在加载…')}</p>}
     </div>
     {replyLanguage}
     </div>

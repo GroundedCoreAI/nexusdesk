@@ -21,6 +21,7 @@ from agent_platform.applications.platform_runtime.api.routes import ingress as p
 from agent_platform.applications.platform_runtime.api.routes import router as platform_router
 from agent_platform.applications.platform_runtime.runtime_composition import runtime_services
 from agent_platform.applications.platform_runtime.worker_heartbeat import serve_heartbeats
+from agent_platform.applications.platform_runtime.worker_probe import serve_runtime_worker
 from agent_platform.applications.security_audit import (
     CATEGORY_FORGED_OR_INVALID_BODY,
     is_audited_path,
@@ -220,7 +221,9 @@ def create_app(
             application = services.groups.application
             business = services.groups.business
             task = (
-                asyncio.create_task(services.worker.serve()) if settings.embedded_worker else None
+                asyncio.create_task(
+                    serve_runtime_worker(services.worker, services.groups.runtime.engine, settings)
+                ) if settings.embedded_worker else None
             )
             memory_worker = embedded_memory_worker(services.groups, settings)
             memory_task = asyncio.create_task(memory_worker.serve()) if memory_worker else None

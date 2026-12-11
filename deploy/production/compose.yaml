@@ -98,9 +98,12 @@ services:
       # NEXUSDESK_RUNTIME_HOST_ID in .env for multi-environment deployments.
       AGENT_EXECUTION_RUNTIME_HOST_ID: ${NEXUSDESK_RUNTIME_HOST_ID:-production-runtime}
       AGENT_EXECUTION_WORKDIR_ROOT: /data/execution
-      # The Phase 4 master switch stays off by default; enablement is a
-      # rollout decision (03 §8), never a side effect of deploying the volume.
-      AGENT_EXECUTION_RUNTIME_HOST_ENABLED: ${AGENT_EXECUTION_RUNTIME_HOST_ENABLED:-false}
+      # This service is the one execution root, so it reads the deployment pair
+      # rather than the shared AGENT_EXECUTION_RUNTIME_HOST_ENABLED value: that
+      # base stays false in .env so the API and the other workers (which must
+      # own no Host) never assemble one, and a true would make Settings reject
+      # them for an empty host id (08 R-7).
+      AGENT_EXECUTION_RUNTIME_HOST_ENABLED: ${NEXUSDESK_RUNTIME_HOST_ENABLED:-true}
       # Phase 6. Fail-closed defaults; override per environment via .env.
       AGENT_EXECUTION_UNTRUSTED_TENANTS_ENABLED: ${AGENT_EXECUTION_UNTRUSTED_TENANTS_ENABLED:-false}
       AGENT_EXECUTION_SANDBOX_REQUIRED: ${AGENT_EXECUTION_SANDBOX_REQUIRED:-true}

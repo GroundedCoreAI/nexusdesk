@@ -38,6 +38,10 @@
 .ss-toggle-list { display:grid; gap:10px; border-top:1px solid var(--sk-line); padding:10px 12px 0; }
 .ss-toggle-list > div { display:grid; grid-template-columns:minmax(100px,13%) auto minmax(0,1fr); gap:12px; align-items:center; }
 .ss-toggle-list small { color:var(--sk-muted); }
+.ss-diagnosis { display:grid; gap:4px; }
+.ss-diagnosis-line { display:flex; align-items:center; flex-wrap:wrap; gap:6px; }
+.ss-diagnosis-line .ant-tag { margin-inline-end:0; }
+.ss-diagnosis-note { color:var(--sk-muted); font-size:var(--nexus-meta); font-variant-numeric:tabular-nums; }
 .ss-actions { display:flex; justify-content:flex-end; gap:10px; margin-top:14px; }
 .ss-actions .ant-btn { min-width:82px; }
 @media(max-width:950px) { .ss-fields { grid-template-columns:1fr; } .ss-assistant-art { display:none; } .ss-assistant .ss-card-heading { padding-inline-end:0; } }
