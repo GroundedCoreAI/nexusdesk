@@ -1,4 +1,7 @@
 {
+  "employeeDetail.codexPersistentDisabled": "目前部署尚未啟用 Codex CLI 持續工作階段。",
+  "employeeDetail.codexPersistentProtocolUnsupported": "持續工作階段僅支援 Codex CLI。",
+  "employeeDetail.codexPersistent": "持續工作階段",
   "executionWorkers.online": "線上",
   "executionWorkers.offline": "離線",
   "executionWorkers.diagnosis": "運行診斷",

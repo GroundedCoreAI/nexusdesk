@@ -1,4 +1,7 @@
 {
+  "employeeDetail.codexPersistentDisabled": "当前部署尚未启用 Codex CLI 持续会话。",
+  "employeeDetail.codexPersistentProtocolUnsupported": "持续会话仅支持 Codex CLI。",
+  "employeeDetail.codexPersistent": "持续会话",
   "executionWorkers.online": "在线",
   "executionWorkers.offline": "离线",
   "executionWorkers.diagnosis": "运行诊断",

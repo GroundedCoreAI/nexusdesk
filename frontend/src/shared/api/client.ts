@@ -15,7 +15,7 @@ export interface ReactExecutionConfig {
 /** Typed Stage A Codex settings. `credential_ref` is a UUID reference, never a key. */
 export interface CodexExecutionConfig {
   protocol: 'cli_exec' | 'app_server';
-  session_mode?: 'ephemeral';
+  session_mode?: 'ephemeral' | 'persistent';
   version: string;
   executable: string;
   timeout_seconds: number;
@@ -142,6 +142,7 @@ export interface AgentConfigSchema {
       | 'no_verified_worker'
       | null;
     allowed_versions: string[];
+    persistent_sessions?: boolean;
   };
   groups: Array<{ key: 'behavior' | 'execution' | 'memory'; label_key: string; order: number }>;
   fields: AgentConfigFieldSpec[];

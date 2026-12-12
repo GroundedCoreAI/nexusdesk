@@ -297,6 +297,7 @@ class Settings(BaseSettings):
     # Stage B Session persistence is not implemented in this phase; the switch
     # exists so a deployment can never half-enable it.
     codex_session_persistence_enabled: bool = False
+    codex_cli_persistent_sessions_enabled: bool = False
     # The only environment value the Codex lane contributes (Phase 5 08 R17).
     # The Host starts targets with an empty environment and the installed CLI is
     # a ``#!/usr/bin/env node`` launcher, so without PATH the exec itself fails

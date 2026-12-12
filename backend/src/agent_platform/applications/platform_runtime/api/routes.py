@@ -707,12 +707,14 @@ async def execution_adapters(request: Request, user: Admin):
                 )
                 is None
             )
-        entries.append({
-            "engine_id": descriptor.engine_id,
-            "protocol_id": descriptor.protocol_id,
-            "adapter_version": descriptor.adapter_version,
-            "available": available,
-        })
+        entries.append(
+            {
+                "engine_id": descriptor.engine_id,
+                "protocol_id": descriptor.protocol_id,
+                "adapter_version": descriptor.adapter_version,
+                "available": available,
+            }
+        )
     return entries
 
 
@@ -746,6 +748,8 @@ async def agent_config_schema(request: Request, user: Reader):
         "codex": {
             "unavailable_reason": reason,
             "allowed_versions": list(settings.codex_allowed_versions) if reason is None else [],
+            "persistent_sessions": reason is None
+            and settings.codex_cli_persistent_sessions_enabled,
         },
     }
 
@@ -1199,7 +1203,9 @@ def _activity_trend(rows: list[dict], window_start: datetime, window_end: dateti
         row = by_day.get(day) or {}
         completed = int(row.get("completed") or 0)
         failed = int(row.get("failed") or 0)
-        trend.append({"day": day, "total": completed + failed, "completed": completed, "failed": failed})
+        trend.append(
+            {"day": day, "total": completed + failed, "completed": completed, "failed": failed}
+        )
     return trend
 
 
@@ -1431,7 +1437,21 @@ async def versions(aid: UUID, request: Request, user: Reader):
 
 @router.post("/agents/{aid}/publish")
 async def publish(aid: UUID, body: RevisionInput, request: Request, user: Admin):
-    return await business(request).agents.publish(user.tenant, user.actor, aid, body.revision)
+    settings = runtime(request).settings
+    reason = None
+    if not settings.codex_cli_persistent_sessions_enabled:
+        reason = "persistent_session_disabled"
+    elif not settings.execution_phase3_enabled or not settings.execution_orchestrator_enabled:
+        reason = "execution_service_unavailable"
+    elif user.tenant not in settings.codex_trusted_tenants:
+        reason = "tenant_not_allowed"
+    return await business(request).agents.publish(
+        user.tenant,
+        user.actor,
+        aid,
+        body.revision,
+        persistent_cli_unavailable_reason=reason,
+    )
 
 
 @router.post("/agents/{aid}/rollback")

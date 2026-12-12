@@ -28,10 +28,11 @@ executable id + argv). Encoding happens here, once, because a failure has a
 defined semantic: an unencodable prompt is ``INVALID_REQUEST``.
 """
 
+import asyncio
 import json
 from collections.abc import AsyncIterator, Mapping, Sequence
 from pathlib import Path
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from ...contracts import (
     AdapterExecutionError,
@@ -58,7 +59,15 @@ from ...host.runtime_host import HostStartError, RuntimeHost
 from ...orchestration.execution_lifecycle import ExecutionOutcome
 from ...workspace.execution_workdir import WorkdirOperationError, ensure_private_engine_home
 from ...workspace.workspace_policy import WorkspacePathError, normalize_relative_path
-from .cli_exec import CODEX_CLI_EXECUTABLE_ID, CODEX_CLI_FIXED_ARGV
+from .cli_exec import (
+    CODEX_CLI_EXECUTABLE_ID,
+    CODEX_CLI_FIXED_ARGV,
+    CODEX_CLI_RESUME_EXECUTABLE_ID,
+    CODEX_CLI_RESUME_PREFIX,
+    CODEX_CLI_START_ARGV,
+    CODEX_CLI_START_EXECUTABLE_ID,
+    CODEX_CLI_STDIN_ARGV,
+)
 from .config import (
     GATE_DENIED_DISABLED,
     GATE_DENIED_PROTOCOL,
@@ -68,8 +77,9 @@ from .config import (
     CodexProtocol,
     CodexStageGate,
 )
-from .events import CodexEventMapper, CodexEventParser, parse_usage
+from .events import CodexEventMapper, CodexEventParser, native_thread_id, parse_usage
 from .home_config import CodexEngineHomeConfig, write_private_engine_config
+from .session_storage import persist_codex_rollout, restore_codex_rollout
 
 ENGINE_ID = "codex"
 PROTOCOL_ID = "cli_exec"
@@ -177,6 +187,9 @@ class CodexCliAdapter:
         provider_resolver: object | None = None,
         path_env: str | None = None,
         diagnostics: ParserDiagnosticCollector | None = None,
+        persistent_session: bool = False,
+        prior_session: tuple[UUID, UUID] | None = None,
+        initial_instructions: str | None = None,
     ) -> None:
         self._host = host
         # Internal Fencing evidence captured from the claimed ExecutionContext;
@@ -194,6 +207,10 @@ class CodexCliAdapter:
         self._provider_resolver = provider_resolver
         self._path_env = path_env
         self._diagnostics = diagnostics
+        self._persistent_session = persistent_session
+        self._prior_session = prior_session
+        self._initial_instructions = initial_instructions
+        self._saved_storage_key: UUID | None = None
         self._config = config
         self._gate = gate
         self._root = workdir_root
@@ -211,6 +228,7 @@ class CodexCliAdapter:
         # result, so a second call would raise SupervisorStateError. The first
         # terminal observation is cached here and every later read serves it.
         self._process_result: ProcessResult | None = None
+        self._native_session_id: UUID | None = None
         self._terminal: ExecutionResult | None = None
         self._stream_claimed = False
 
@@ -336,15 +354,36 @@ class CodexCliAdapter:
             if home_config is not None:
                 write_private_engine_config(private_home, home_config)
                 engine_env["CODEX_HOME"] = str(private_home)
-        except WorkdirOperationError:
+            if self._persistent_session:
+                engine_env["CODEX_HOME"] = str(private_home)
+                if self._prior_session is not None:
+                    previous_storage, previous_session = self._prior_session
+                    await asyncio.to_thread(
+                        restore_codex_rollout,
+                        self._root,
+                        previous_storage,
+                        previous_session,
+                        private_home,
+                    )
+        except (OSError, WorkdirOperationError):
             raise _bounded_error(
                 ExecutionErrorCategory.WORKSPACE_ERROR, ExecutionErrorCode.WORKSPACE_ERROR
             ) from None
         self._private_home = private_home
 
+        executable_id, argv = CODEX_CLI_EXECUTABLE_ID, CODEX_CLI_FIXED_ARGV
+        if self._persistent_session:
+            executable_id, argv = CODEX_CLI_START_EXECUTABLE_ID, CODEX_CLI_START_ARGV
+            if self._prior_session is not None:
+                executable_id = CODEX_CLI_RESUME_EXECUTABLE_ID
+                argv = (
+                    *CODEX_CLI_RESUME_PREFIX,
+                    str(self._prior_session[1]),
+                    *CODEX_CLI_STDIN_ARGV,
+                )
         spec = ProcessSpec(
-            executable_id=CODEX_CLI_EXECUTABLE_ID,
-            argv=CODEX_CLI_FIXED_ARGV,
+            executable_id=executable_id,
+            argv=argv,
             # 08 R17: the Host starts targets with an empty environment, and the
             # installed CLI is a ``#!/usr/bin/env node`` launcher. Without PATH
             # the kernel fails the exec itself (measured exit 127). PATH and
@@ -474,23 +513,50 @@ class CodexCliAdapter:
     def _validate_transcript(self, result: ProcessResult) -> None:
         """Raise the bounded protocol error if any non-empty line is malformed."""
         try:
-            CodexEventParser(
+            events = CodexEventParser(
                 max_line_bytes=self._resource_policy.output_max_bytes_per_stream
             ).parse_lines(result.stdout.splitlines())
         except (TypeError, ValueError):
             raise _bounded_error(
                 ExecutionErrorCategory.PROTOCOL_ERROR, ExecutionErrorCode.PROTOCOL_ERROR
             ) from None
+        try:
+            self._native_session_id = native_thread_id(events)
+        except ValueError:
+            # Older one-off producers may emit non-UUID thread names.
+            self._native_session_id = None
 
     async def collect_outcome(self, handle: ExecutionHandle) -> ExecutionOutcome:
         """Private collection: completed outcomes always carry Memory history."""
         result = await self.collect_result(handle)
         if result.status != "completed":
             return ExecutionOutcome.from_result(result, legacy_error_code=self._legacy_code(result))
+        if self._persistent_session and self._saved_storage_key is None:
+            session_id = self._native_session_id
+            if (
+                session_id is None
+                or self._private_home is None
+                or (self._prior_session is not None and session_id != self._prior_session[1])
+            ):
+                return ExecutionOutcome(
+                    status="failed", legacy_error_code="persistent_session_id_mismatch"
+                )
+            storage_key = uuid4()
+            try:
+                await asyncio.to_thread(
+                    persist_codex_rollout, self._root, storage_key, session_id, self._private_home
+                )
+            except (OSError, WorkdirOperationError):
+                return ExecutionOutcome(
+                    status="failed", legacy_error_code="persistent_session_storage_failed"
+                )
+            self._saved_storage_key = storage_key
         return ExecutionOutcome.from_result(
             result,
             history=[*self._history, {"role": "assistant", "content": result.output or ""}],
             dropped=[],
+            native_session_id=self._native_session_id,
+            native_session_storage_key=self._saved_storage_key,
         )
 
     # -- internals --------------------------------------------------------
@@ -537,7 +603,10 @@ class CodexCliAdapter:
         prompt text and never the exception text.
         """
         try:
-            payload = request.input.encode("utf-8")
+            prompt = request.input
+            if self._persistent_session and self._prior_session is None and self._initial_instructions:
+                prompt = f"{self._initial_instructions}\n\n{prompt}"
+            payload = prompt.encode("utf-8")
         except UnicodeEncodeError:
             # A lone surrogate cannot be encoded; it is a malformed request, not
             # an engine failure.

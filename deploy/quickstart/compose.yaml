@@ -121,6 +121,7 @@ services:
       # at the old `/usr/local/bin:/usr/bin:/bin` + empty path would make the
       # bundled CLI invisible to the adapter.
       AGENT_CODEX_CLI_ENABLED: ${AGENT_CODEX_CLI_ENABLED:-true}
+      AGENT_CODEX_CLI_PERSISTENT_SESSIONS_ENABLED: ${AGENT_CODEX_CLI_PERSISTENT_SESSIONS_ENABLED:-true}
       AGENT_CODEX_STAGE_A_VERIFIED: ${AGENT_CODEX_STAGE_A_VERIFIED:-true}
       # Must equal the CLI version the image was built with. A concentrated
       # test pins this default against the Dockerfile ARG, because a mismatch

@@ -99,6 +99,10 @@ export function validationFieldErrors(message:string):string[] {
 export function errorText(message:string) {
   const code=message.match(/^(?:\d{3} · )?([a-z][a-z0-9_]+)$/)?.[1];
   const known:Record<string,string>={
+    persistent_session_disabled:'employeeDetail.codexPersistentDisabled',
+    persistent_session_protocol_unsupported:'employeeDetail.codexPersistentProtocolUnsupported',
+    tenant_not_allowed:'employeeDetail.codexTenantUnavailable',
+    execution_service_unavailable:'执行服务暂不可用，请联系运维核对部署配置。',
     tool_host_not_allowed:"服务地址不在服务器允许的主机列表中，请检查地址或联系管理员。",
     tool_revision_conflict_or_archived:"配置已修改或归档，请刷新后重试。",
     tool_revision_conflict_or_disabled:"配置已修改或停用，请刷新并检查启用状态。",

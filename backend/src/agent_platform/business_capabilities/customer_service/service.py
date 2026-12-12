@@ -162,6 +162,11 @@ class CustomerService:
                 )
             )
             check_row_owner(run_identity, conv)
+            if (
+                conv.get("session_mode") == "persistent"
+                and not self.settings.codex_cli_persistent_sessions_enabled
+            ):
+                raise DomainError("persistent_session_execution_unavailable", 409)
             conversation_application_id = conv.get("application_id")
             conversation_application_version = conv.get("application_version")
             if application_context is None and (

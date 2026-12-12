@@ -1,4 +1,7 @@
 {
+  "employeeDetail.codexPersistentDisabled": "इस डिप्लॉयमेंट में Codex CLI के स्थायी सत्र बंद हैं।",
+  "employeeDetail.codexPersistentProtocolUnsupported": "स्थायी सत्रों के लिए Codex CLI आवश्यक है।",
+  "employeeDetail.codexPersistent": "स्थायी सत्र",
   "executionWorkers.online": "ऑनलाइन",
   "executionWorkers.offline": "ऑफ़लाइन",
   "executionWorkers.diagnosis": "निदान",

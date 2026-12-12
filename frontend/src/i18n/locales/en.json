@@ -1,4 +1,7 @@
 {
+  "employeeDetail.codexPersistentDisabled": "Codex CLI persistent sessions are disabled in this deployment.",
+  "employeeDetail.codexPersistentProtocolUnsupported": "Persistent sessions require Codex CLI.",
+  "employeeDetail.codexPersistent": "Persistent session",
   "executionWorkers.online": "Online",
   "executionWorkers.offline": "Offline",
   "executionWorkers.diagnosis": "Diagnosis",

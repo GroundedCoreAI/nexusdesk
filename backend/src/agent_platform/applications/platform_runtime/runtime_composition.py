@@ -43,6 +43,12 @@ from agent_platform.core_platform.agent_execution.adapters.codex.adapter import 
 from agent_platform.core_platform.agent_execution.adapters.codex.cli_exec import (
     CODEX_CLI_EXECUTABLE_ID,
     CODEX_CLI_FIXED_ARGV,
+    CODEX_CLI_RESUME_EXECUTABLE_ID,
+    CODEX_CLI_RESUME_PREFIX,
+    CODEX_CLI_SESSION_ID_PATTERN,
+    CODEX_CLI_START_ARGV,
+    CODEX_CLI_START_EXECUTABLE_ID,
+    CODEX_CLI_STDIN_ARGV,
 )
 from agent_platform.core_platform.agent_execution.adapters.codex.config import (
     CodexConfig,
@@ -603,6 +609,21 @@ def _codex_trusted_targets(settings: Settings) -> tuple[TrustedTargetDescriptor,
             fixed_prefix=CODEX_CLI_FIXED_ARGV,
             max_parameters=0,
         ),
+        TrustedTargetDescriptor(
+            executable_id=CODEX_CLI_START_EXECUTABLE_ID,
+            executable_path=settings.codex_cli_executable_path,
+            fixed_prefix=CODEX_CLI_START_ARGV,
+            max_parameters=0,
+        ),
+        TrustedTargetDescriptor(
+            executable_id=CODEX_CLI_RESUME_EXECUTABLE_ID,
+            executable_path=settings.codex_cli_executable_path,
+            fixed_prefix=CODEX_CLI_RESUME_PREFIX,
+            fixed_suffix=CODEX_CLI_STDIN_ARGV,
+            min_parameters=1,
+            max_parameters=1,
+            parameter_pattern=CODEX_CLI_SESSION_ID_PATTERN,
+        ),
     )
 
 
@@ -709,6 +730,15 @@ def _codex_adapters(
         published = execution_config_from_context(context).codex
         if published is None:
             raise RuntimeError("codex cli_exec requires a published codex block")
+        persistent_session = context.row.get("session_mode") == "persistent"
+        previous_session_id = context.row.get("engine_session_id")
+        previous_storage_key = context.row.get("engine_session_storage_key")
+        prior_session = None
+        if persistent_session:
+            if not isinstance(previous_storage_key, UUID):
+                raise RuntimeError("persistent Codex requires a claimed session binding")
+            if previous_session_id is not None:
+                prior_session = (previous_storage_key, UUID(str(previous_session_id)))
         return CodexCliAdapter(
             runtime_host,
             config=published,
@@ -726,6 +756,13 @@ def _codex_adapters(
             history=context.history,
             ownership=ownership,
             diagnostics=diagnostics,
+            persistent_session=persistent_session,
+            prior_session=prior_session,
+            initial_instructions=(
+                str(context.row["config"]["agent"]["config"]["system_prompt"])
+                if persistent_session and prior_session is None
+                else None
+            ),
         )
 
     def app_server_factory() -> AgentEngineAdapter:
