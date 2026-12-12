@@ -633,7 +633,9 @@ def test_composition_threads_the_resolver_and_deployment_settings(monkeypatch):
     (_, cli_factory), _ = runtime_composition._codex_adapters(
         settings, _RecordingHost(), None, resolver
     )
-    context = SimpleNamespace(owner=None, lease_epoch=None, execution_id=uuid4(), history=[])
+    context = SimpleNamespace(
+        owner=None, lease_epoch=None, execution_id=uuid4(), history=[], row={}
+    )
     published = SimpleNamespace(codex=CodexConfig(version="0.169.0"))
     monkeypatch.setattr(runtime_composition, "capture_execution_context", lambda: context)
     monkeypatch.setattr(
