@@ -43,7 +43,15 @@ class PublishingMixin:
                 c, "SELECT * FROM agent_versions WHERE agent_id=:id ORDER BY version DESC", id=aid
             )
 
-    async def publish(self, tenant, actor, aid, revision):
+    async def publish(
+        self,
+        tenant,
+        actor,
+        aid,
+        revision,
+        *,
+        persistent_cli_unavailable_reason: str | None = "persistent_session_disabled",
+    ):
         scope_sql, scope_params = resource_scope_clause()
         async with self.engine.begin() as c:
             agent = required(
@@ -60,6 +68,11 @@ class PublishingMixin:
             if agent["draft_revision"] != revision:
                 raise DomainError("draft_revision_conflict", 409)
             config = self.parse_config(agent["draft"])
+            if config.codex and config.codex.session_mode == "persistent":
+                if config.codex.protocol.value != "cli_exec":
+                    raise DomainError("persistent_session_protocol_unsupported", 409)
+                if persistent_cli_unavailable_reason:
+                    raise DomainError(persistent_cli_unavailable_reason, 409)
             self.validate_execution(config)
             await self.validate_model(tenant, config, c)
             # Issue #165 L1: validate the whole Codex credential chain before a

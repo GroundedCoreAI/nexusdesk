@@ -108,7 +108,7 @@ class CodexConfig(ExecutionContractModel):
 
     protocol: CodexProtocol = CodexProtocol.CLI_EXEC
     # Persistent mode requires a conversation binding and a resume path.
-    session_mode: Literal["ephemeral"] = "ephemeral"
+    session_mode: Literal["ephemeral", "persistent"] = "ephemeral"
     version: str = Field(min_length=1, max_length=64)
     executable: str = Field(default="codex", min_length=1, max_length=256)
     # Bounded by the Run deadline ceiling; the effective timeout is the minimum

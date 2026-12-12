@@ -1,6 +1,7 @@
 import asyncio
 import json
 from collections.abc import Mapping
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from uuid import UUID, uuid4
 
@@ -51,6 +52,7 @@ from agent_platform.core_platform.authorization.bindings import (
 from agent_platform.core_platform.authorization.ledger import DecisionLedger
 from agent_platform.core_platform.platform_services.persistence.store import (
     DomainError,
+    one,
     transaction,
 )
 from agent_platform.core_platform.platform_services.tenant_isolation.service import (
@@ -86,6 +88,12 @@ def _denial_reason(
     if current.get("lease_valid") is False:
         return "lease_lost"
     return None
+
+
+@dataclass(frozen=True, slots=True)
+class EngineSessionBinding:
+    storage_key: UUID
+    native_session_id: UUID | None
 
 
 class RunRepository:
@@ -247,7 +255,9 @@ class RunRepository:
                 conversation = (
                     (
                         await conn.execute(
-                            text("""SELECT mode,to_jsonb(c)->>'authorization_owner_id' AS authorization_owner_id
+                            text("""SELECT mode,to_jsonb(c)->>'authorization_owner_id' AS authorization_owner_id,
+                        to_jsonb(c)->>'session_mode' AS session_mode,
+                        to_jsonb(c)->'session_execution_config' AS session_execution_config
                         FROM runtime_conversations c WHERE id=:id FOR UPDATE"""),
                             {"id": cid},
                         )
@@ -256,6 +266,29 @@ class RunRepository:
                     .one()
                 )
                 check_owner(identity, conversation["authorization_owner_id"])
+                if conversation["session_mode"] == "persistent":
+                    pinned = conversation["session_execution_config"]
+                    agent_config = agent.get("config", {}) if isinstance(agent, dict) else {}
+                    codex = agent_config.get("codex") or {}
+                    if (
+                        not isinstance(agent, dict)
+                        or pinned
+                        != {
+                            "agent_version": agent.get("version"),
+                            "engine": agent_config.get("engine"),
+                            "model_profile_id": codex.get("model_profile_id"),
+                            "model_profile_version": codex.get("model_profile_version"),
+                        }
+                        or codex.get("session_mode") != "persistent"
+                    ):
+                        raise DomainError("persistent_session_configuration_changed", 409)
+                    active = await conn.scalar(
+                        text("""SELECT EXISTS (SELECT 1 FROM runtime_runs
+                        WHERE conversation_id=:cid AND status IN ('queued','running'))"""),
+                        {"cid": cid},
+                    )
+                    if active:
+                        raise DomainError("persistent_session_busy", 409)
                 if conversation["mode"] != "bot":
                     raise DomainError("conversation_not_in_bot_mode", 409)
                 counts = (
@@ -436,7 +469,8 @@ class RunRepository:
                     await conn.execute(
                         text(
                             """SELECT history,summary,customer_id,
-                            to_jsonb(c)->>'authorization_owner_id' AS authorization_owner_id
+                            to_jsonb(c)->>'authorization_owner_id' AS authorization_owner_id,
+                            to_jsonb(c)->>'session_mode' AS session_mode
                             FROM runtime_conversations c WHERE id=:id"""
                         ),
                         {"id": row["conversation_id"]},
@@ -454,7 +488,61 @@ class RunRepository:
                 "summary": history["summary"],
                 "customer_id": history["customer_id"],
                 "conversation_authorization_owner_id": history["authorization_owner_id"],
+                "session_mode": history["session_mode"] or "ephemeral",
             }
+
+    async def prepare_engine_session(
+        self, run_id: UUID, owner: UUID, lease_epoch: int
+    ) -> EngineSessionBinding:
+        """Reserve a first session or read the verified binding for a claimed Run."""
+        async with self.engine.begin() as conn:
+            conversation = await one(
+                conn,
+                """SELECT c.id,c.authorization_owner_id
+                FROM runtime_runs r JOIN runtime_conversations c
+                  ON c.id=r.conversation_id AND c.tenant_id=r.tenant_id
+                  AND c.business_id=r.business_id AND c.workspace_id=r.workspace_id
+                WHERE r.id=:id AND c.session_mode='persistent'
+                FOR UPDATE OF c""",
+                id=run_id,
+            )
+            if conversation is None or conversation["authorization_owner_id"] is None:
+                raise DomainError("persistent_session_not_found", 404)
+            run = await one(
+                conn,
+                """SELECT owner,lease_epoch,status,authorization_owner_id,cancel_requested,
+                       lease_until>now() AS lease_valid
+                FROM runtime_runs WHERE id=:id FOR UPDATE""",
+                id=run_id,
+            )
+            if (
+                run is None
+                or run["status"] != "running"
+                or not run["lease_valid"]
+                or run["cancel_requested"]
+                or _denial_reason(run, owner, lease_epoch)
+                or run["authorization_owner_id"] != conversation["authorization_owner_id"]
+            ):
+                raise DomainError("persistent_session_claim_invalid", 409)
+            binding = await one(
+                conn,
+                """SELECT storage_key,engine_session_id,status FROM runtime_engine_sessions
+                WHERE conversation_id=:id AND status<>'closed'""",
+                id=conversation["id"],
+            )
+            if binding is not None:
+                if binding["status"] != "ready":
+                    raise DomainError("persistent_session_recovery_required", 409)
+                return EngineSessionBinding(
+                    binding["storage_key"], UUID(binding["engine_session_id"])
+                )
+            storage_key = uuid4()
+            await conn.execute(
+                text("""INSERT INTO runtime_engine_sessions (id,conversation_id,storage_key,status)
+                VALUES (:id,:cid,:key,'starting')"""),
+                {"id": uuid4(), "cid": conversation["id"], "key": storage_key},
+            )
+            return EngineSessionBinding(storage_key, None)
 
     async def takeover(self, owner, lease_seconds, tenant):
         """Take over one expired running row with a strictly larger epoch.
@@ -799,6 +887,9 @@ class RunRepository:
         usage: dict | None = None,
         cleanup_confirmed: bool = True,
         authorization_denied: bool = False,
+        native_session_id: UUID | None = None,
+        native_session_storage_key: UUID | None = None,
+        previous_session_storage_key: UUID | None = None,
     ):
         denial = None
         row = None
@@ -809,8 +900,11 @@ class RunRepository:
             # Lock the conversation, but do not read summary/customer_id/source:
             # those are business columns, so the hook adapter loads them itself
             # inside this same transaction.
-            await conn.execute(
-                text("SELECT id FROM runtime_conversations WHERE id=:id FOR UPDATE"),
+            session_mode = await conn.scalar(
+                text(
+                    "SELECT to_jsonb(c)->>'session_mode' FROM runtime_conversations c "
+                    "WHERE id=:id FOR UPDATE"
+                ),
                 {"id": cid},
             )
             row = (
@@ -840,6 +934,33 @@ class RunRepository:
                         cleanup_status = "failed"
                 else:
                     cleanup_status = "completed" if cleanup_confirmed else "failed"
+                if status == "completed" and session_mode == "persistent":
+                    persisted = await conn.scalar(
+                        text("""UPDATE runtime_engine_sessions
+                        SET engine_session_id=:session_id,storage_key=:storage_key,
+                            status='ready',updated_at=now()
+                        WHERE conversation_id=:cid AND storage_key=:previous_key AND (
+                            (status='starting' AND engine_session_id IS NULL)
+                            OR (status='ready' AND engine_session_id=:session_id)
+                        ) AND CAST(:session_id AS text) IS NOT NULL
+                          AND CAST(:storage_key AS uuid) IS NOT NULL
+                        RETURNING id"""),
+                        {
+                            "cid": cid,
+                            "session_id": str(native_session_id) if native_session_id else None,
+                            "storage_key": native_session_storage_key,
+                            "previous_key": previous_session_storage_key,
+                        },
+                    )
+                    if persisted is None:
+                        await conn.execute(
+                            text("""UPDATE runtime_engine_sessions
+                            SET status='restore_failed',updated_at=now()
+                            WHERE conversation_id=:cid AND storage_key=:previous_key
+                              AND status IN ('starting','ready')"""),
+                            {"cid": cid, "previous_key": previous_session_storage_key},
+                        )
+                        status, output, error = "failed", None, "persistent_session_binding_failed"
                 await conn.execute(
                     text("""UPDATE runtime_runs SET status=:status,output=:output,
                     error_code=:error,finished_at=now(),lease_until=NULL,

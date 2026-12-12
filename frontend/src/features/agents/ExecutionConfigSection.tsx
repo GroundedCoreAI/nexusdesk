@@ -297,10 +297,16 @@ export function ExecutionConfigSection({ config, onChange, agentId, canEdit, bus
           disabled={codexReadOnly || !codexCliSelected}
           options={[
             { value: 'ephemeral', label: t('employeeDetail.codexEphemeral') },
-            { value: 'persistent', label: t('employeeDetail.codexPersistentUnavailable'), disabled: true },
+            {
+              value: 'persistent',
+              label: t(schema?.codex?.persistent_sessions
+                ? 'employeeDetail.codexPersistent' : 'employeeDetail.codexPersistentUnavailable'),
+              disabled: !schema?.codex?.persistent_sessions,
+            },
           ]}
           onChange={value => {
-            if (codexCliSelected && value === 'ephemeral') {
+            if (codexCliSelected && (value === 'ephemeral'
+              || (value === 'persistent' && schema?.codex?.persistent_sessions))) {
               onChange(patchCodexConfig(config, { session_mode: value }));
             }
           }}

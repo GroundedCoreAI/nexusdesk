@@ -136,17 +136,20 @@ def _migration_module():
     return ScriptDirectory.from_config(config).get_revision(REVISION).module
 
 
-def test_0098_sits_on_the_linear_chain_and_is_the_head():
+def test_0098_sits_on_the_linear_chain_under_one_head():
     migration = _migration_module()
     assert migration.revision == REVISION
     assert migration.down_revision == PREVIOUS_REVISION
     assert migration.branch_labels is None
     assert migration.depends_on is None
     # One head is a planning invariant: two heads would leave the probe table
-    # on a branch a plain `alembic upgrade head` may never reach.
-    assert ScriptDirectory.from_config(Config(str(BACKEND / "alembic.ini"))).get_heads() == [
-        REVISION
-    ]
+    # on a branch a plain `alembic upgrade head` may never reach. Later
+    # migrations chain on top of this one, so the chain is asserted instead of
+    # pinning the head to this revision forever.
+    script = ScriptDirectory.from_config(Config(str(BACKEND / "alembic.ini")))
+    heads = script.get_heads()
+    assert len(heads) == 1, heads
+    assert REVISION in {item.revision for item in script.walk_revisions()}
 
 
 def test_0098_upgrade_is_one_table_and_the_tenant_beat_index(monkeypatch):

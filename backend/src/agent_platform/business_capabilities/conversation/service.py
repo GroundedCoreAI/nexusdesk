@@ -424,6 +424,8 @@ class ConversationService:
             raise DomainError("conversation_application_context_incomplete", 422)
         async with transaction(self.engine, connection) as c:
             example_agent = False
+            session_mode = "ephemeral"
+            session_execution_config = None
             if source == "playground":
                 agent = required(
                     await one(
@@ -444,7 +446,7 @@ class ConversationService:
                 agent = required(
                     await one(
                         c,
-                        """SELECT id,is_example FROM agents
+                        """SELECT id,is_example,published_version FROM agents
                         WHERE id=:id AND tenant_id=:t AND """
                         + scope_sql
                         + " FOR KEY SHARE",
@@ -455,6 +457,34 @@ class ConversationService:
                     "agent_not_found",
                 )
                 example_agent = agent["is_example"]
+                selected_version = agent_version or agent["published_version"]
+                if selected_version is not None:
+                    version_row = await one(
+                        c,
+                        """SELECT config FROM agent_versions
+                        WHERE agent_id=:id AND version=:version""",
+                        id=agent_id,
+                        version=selected_version,
+                    )
+                    if version_row:
+                        config = version_row["config"]
+                        engine = config.get("engine") or {}
+                        codex = config.get("codex") or {}
+                        if (
+                            engine.get("engine_id") == "codex"
+                            and engine.get("protocol_id") == "cli_exec"
+                            and codex.get("session_mode") == "persistent"
+                        ):
+                            if authorization_owner_id is None:
+                                raise DomainError("persistent_session_owner_required", 403)
+                            agent_version = selected_version
+                            session_mode = "persistent"
+                            session_execution_config = json.dumps({
+                                "agent_version": selected_version,
+                                "engine": engine,
+                                "model_profile_id": codex.get("model_profile_id"),
+                                "model_profile_version": codex.get("model_profile_version"),
+                            })
             # Customer identity resolution (Phase 2, FR-1). Conservative by
             # design: playground conversations and example agents never resolve;
             # any failure leaves customer_id NULL and never blocks creation.
@@ -478,12 +508,12 @@ class ConversationService:
                 """INSERT INTO runtime_conversations(
                     id,tenant_id,business_id,workspace_id,external_id,agent_id,agent_version,
                     application_id,application_version,source,customer_id,authorization_owner_id,
-                    channel
+                    channel,session_mode,session_execution_config
                 )
                 VALUES(
                     :id,:t,:business,:workspace,:external,:aid,:agent_version,
                     :application_id,:application_version,:source,:customer,:authorization_owner_id,
-                    :channel
+                    :channel,:session_mode,CAST(:session_execution_config AS jsonb)
                 )
                 ON CONFLICT(tenant_id,business_id,workspace_id,external_id)
                 DO NOTHING RETURNING *""",
@@ -500,11 +530,14 @@ class ConversationService:
                 customer=customer_id,
                 authorization_owner_id=authorization_owner_id,
                 channel=resolve_channel(channel, source, application_id, external_id),
+                session_mode=session_mode,
+                session_execution_config=session_execution_config,
             )
             if not row:
                 raise DomainError("conversation_exists", 409)
             await audit(c, tenant, actor, "conversation.created", row["id"])
             row.pop("authorization_owner_id", None)
+            row.pop("session_execution_config", None)
             return row
 
     async def detail(

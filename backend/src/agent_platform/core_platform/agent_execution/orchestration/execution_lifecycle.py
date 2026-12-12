@@ -5,6 +5,7 @@ from collections.abc import AsyncIterator
 from copy import deepcopy
 from dataclasses import dataclass, field
 from typing import Literal, Protocol, Self, cast, runtime_checkable
+from uuid import UUID
 
 from pydantic import JsonValue
 
@@ -21,12 +22,22 @@ class ExecutionOutcome:
     dropped: list[dict[str, object]] | None = None
     legacy_error_code: str | None = None
     usage: dict[str, JsonValue] = field(default_factory=dict)
+    native_session_id: UUID | None = None
+    native_session_storage_key: UUID | None = None
 
     def __post_init__(self) -> None:
         if self.status not in {"completed", "failed", "cancelled"}:
             raise ValueError("Unknown execution outcome status")
         if not isinstance(self.usage, dict):
             raise TypeError("Outcome usage must be a dictionary")
+        if self.native_session_id is not None and (
+            self.status != "completed" or not isinstance(self.native_session_id, UUID)
+        ):
+            raise ValueError("Only completed outcomes can carry a native session UUID")
+        if self.native_session_storage_key is not None and (
+            self.native_session_id is None or not isinstance(self.native_session_storage_key, UUID)
+        ):
+            raise ValueError("Native session storage requires a completed session UUID")
         try:
             history = deepcopy(self.history)
             dropped = deepcopy(self.dropped)
@@ -62,6 +73,8 @@ class ExecutionOutcome:
         history: list[dict[str, object]] | None = None,
         dropped: list[dict[str, object]] | None = None,
         legacy_error_code: str | None = None,
+        native_session_id: UUID | None = None,
+        native_session_storage_key: UUID | None = None,
     ) -> "ExecutionOutcome":
         """Keep public usage verbatim while separating successful Memory values."""
         if not isinstance(result, ExecutionResult):
@@ -73,8 +86,13 @@ class ExecutionOutcome:
                 history=history if history is not None else [],
                 dropped=dropped if dropped is not None else [],
                 usage=result.usage,
+                native_session_id=native_session_id,
+                native_session_storage_key=native_session_storage_key,
             )
-        if history is not None or dropped is not None:
+        if any(
+            value is not None
+            for value in (history, dropped, native_session_id, native_session_storage_key)
+        ):
             raise ValueError("Only completed outcomes can carry Memory values")
         return cls(
             status=result.status,

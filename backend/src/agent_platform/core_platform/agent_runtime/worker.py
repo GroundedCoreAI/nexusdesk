@@ -232,9 +232,35 @@ class RuntimeWorker:
                 orchestrator_enabled=orchestrator_enabled,
                 fault=RuntimeFault,
             )
+            if row.get("session_mode") == "persistent" and (
+                not orchestrator_enabled
+                or not phase3_enabled
+                or lease_epoch is None
+                or not self.settings.codex_cli_persistent_sessions_enabled
+            ):
+                raise RuntimeFault("persistent_session_execution_unavailable")
             if orchestrator_enabled:
                 if self.orchestrator is None:
                     raise RuntimeFault("execution_error")
+                engine_session = None
+                if row.get("session_mode") == "persistent":
+                    if lease_epoch is None:
+                        raise RuntimeFault("persistent_session_execution_unavailable")
+                    try:
+                        engine_session = await self.repository.prepare_engine_session(
+                            row["id"], self.owner, lease_epoch
+                        )
+                    except DomainError as exc:
+                        raise RuntimeFault(exc.code) from None
+                    row = {
+                        **row,
+                        "engine_session_storage_key": engine_session.storage_key,
+                        "engine_session_id": (
+                            str(engine_session.native_session_id)
+                            if engine_session.native_session_id is not None
+                            else None
+                        ),
+                    }
                 context = build_execution_context(
                     row,
                     history=row["history"],
@@ -255,6 +281,15 @@ class RuntimeWorker:
                 # shape byte-identical when the Adapter reported no usage.
                 usage_kwargs = {"usage": outcome.usage} if outcome.usage else {}
                 if outcome.status == "completed":
+                    session_kwargs = (
+                        {
+                            "native_session_id": outcome.native_session_id,
+                            "native_session_storage_key": outcome.native_session_storage_key,
+                            "previous_session_storage_key": engine_session.storage_key,
+                        }
+                        if engine_session is not None
+                        else {}
+                    )
                     await self.repository.finish(
                         row["id"],
                         self.owner,
@@ -264,6 +299,7 @@ class RuntimeWorker:
                         completion=self._memory_context(row, outcome.dropped),
                         **epoch_kwargs,
                         **usage_kwargs,
+                        **session_kwargs,
                     )
                 else:
                     await self.repository.finish(

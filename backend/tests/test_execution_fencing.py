@@ -9,6 +9,7 @@ cannot be proven by SQL alone.
 """
 
 import asyncio
+import json
 import os
 from pathlib import Path
 from uuid import uuid4
@@ -34,7 +35,9 @@ from agent_platform.core_platform.agent_execution.workspace.workspace_manager im
 )
 from agent_platform.core_platform.agent_runtime.repository import RunRepository
 from agent_platform.core_platform.agent_runtime.schemas import RunRequest
+from agent_platform.core_platform.authorization.bindings import RunIdentity
 from agent_platform.core_platform.platform_services.persistence.database import create_engine
+from agent_platform.core_platform.platform_services.persistence.store import DomainError
 from agent_platform.core_platform.platform_services.platform_settings.settings import Settings
 from agent_platform.core_platform.tool_gateway.replay import DurableToolReplayCache
 
@@ -83,6 +86,111 @@ async def _claim(repo, tenant, owner, *, conversation="f"):
     claimed = await repo.claim(owner, 120, tenant)
     assert claimed is not None and claimed["id"] == submitted["id"]
     return claimed
+
+
+async def test_native_session_binding_is_committed_by_current_run_owner(repo):
+    repository, tenant, _ = repo
+    owner = uuid4()
+    claimed = await _claim(repository, tenant, owner)
+    session_id = uuid4()
+    identity = RunIdentity(
+        principal_id="session-test-owner",
+        role="operator",
+        tenant_id=tenant,
+        business_id=claimed["business_id"],
+        workspace_id=claimed["workspace_id"],
+    )
+    engine = {"engine_id": "codex", "protocol_id": "cli_exec", "adapter_version": "v1"}
+    pinned = {
+        "agent_version": 1,
+        "engine": engine,
+        "model_profile_id": None,
+        "model_profile_version": None,
+    }
+    async with repository.engine.begin() as conn:
+        await conn.execute(
+            text("""UPDATE runtime_conversations
+                SET session_mode='persistent', session_execution_config=CAST(:pinned AS jsonb),
+                    authorization_owner_id='session-test-owner'
+                WHERE id=:cid"""),
+            {"cid": claimed["conversation_id"], "pinned": json.dumps(pinned)},
+        )
+        await conn.execute(
+            text("""UPDATE runtime_runs SET authorization_owner_id='session-test-owner'
+                WHERE id=:id"""),
+            {"id": claimed["id"]},
+        )
+
+    with pytest.raises(DomainError, match="persistent_session_claim_invalid"):
+        await repository.prepare_engine_session(claimed["id"], uuid4(), claimed["lease_epoch"])
+    reserved = await repository.prepare_engine_session(claimed["id"], owner, claimed["lease_epoch"])
+    assert reserved.native_session_id is None
+    with pytest.raises(DomainError, match="persistent_session_recovery_required"):
+        await repository.prepare_engine_session(claimed["id"], owner, claimed["lease_epoch"])
+
+    async def binding():
+        async with repository.engine.connect() as conn:
+            return (
+                await conn.execute(
+                    text("""SELECT status,engine_session_id,storage_key FROM runtime_engine_sessions
+                        WHERE conversation_id=:cid"""),
+                    {"cid": claimed["conversation_id"]},
+                )
+            ).one()
+
+    await repository.finish(
+        claimed["id"],
+        uuid4(),
+        "completed",
+        lease_epoch=claimed["lease_epoch"],
+        native_session_id=uuid4(),
+    )
+    assert await binding() == ("starting", None, reserved.storage_key)
+    saved_storage_key = uuid4()
+    await repository.finish(
+        claimed["id"],
+        owner,
+        "completed",
+        output="ok",
+        history=[],
+        lease_epoch=claimed["lease_epoch"],
+        native_session_id=session_id,
+        native_session_storage_key=saved_storage_key,
+        previous_session_storage_key=reserved.storage_key,
+    )
+    assert await binding() == ("ready", str(session_id), saved_storage_key)
+
+    request = RunRequest(conversation_id="f", message="continue")
+    snapshot = {
+        "agent": {
+            "id": str(uuid4()),
+            "version": 1,
+            "config": {
+                "engine": engine,
+                "codex": {"session_mode": "persistent"},
+            },
+        }
+    }
+    with pytest.raises(DomainError):
+        await repository.submit(
+            tenant,
+            request,
+            snapshot,
+            1000,
+            100,
+            120,
+            identity=identity.model_copy(update={"principal_id": "other-owner"}),
+        )
+    queued = await repository.submit(tenant, request, snapshot, 1000, 100, 120, identity=identity)
+    with pytest.raises(DomainError, match="persistent_session_busy"):
+        await repository.submit(tenant, request, snapshot, 1000, 100, 120, identity=identity)
+    next_run = await repository.claim(owner, 120, tenant)
+    assert next_run["id"] == queued["id"]
+    resumed = await repository.prepare_engine_session(
+        next_run["id"], owner, next_run["lease_epoch"]
+    )
+    assert resumed.native_session_id == session_id
+    assert resumed.storage_key == saved_storage_key
 
 
 async def _takeover(repo, tenant, owner):

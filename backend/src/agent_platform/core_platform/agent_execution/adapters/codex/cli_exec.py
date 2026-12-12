@@ -15,6 +15,7 @@ prompt is therefore never an argv element - the argv stays exactly the seven
 code constants below, for every execution, whatever the prompt says.
 """
 
+import re
 from dataclasses import dataclass
 
 from ...host.host_models import MAX_STDIN_PAYLOAD_BYTES
@@ -22,6 +23,12 @@ from .config import CodexConfig, CodexProtocol
 
 # The one executable id the Composition may trust for the Codex CLI lane.
 CODEX_CLI_EXECUTABLE_ID = "codex"
+CODEX_CLI_START_EXECUTABLE_ID = "codex-start-session"
+CODEX_CLI_RESUME_EXECUTABLE_ID = "codex-resume-session"
+CODEX_CLI_SESSION_ID_PATTERN = re.compile(
+    r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
+)
+CODEX_CLI_STDIN_ARGV = ("-",)
 
 # Stage A fixed command line. Every token is a code constant: no credential, no
 # absolute path, no host environment value, and no prompt text may appear here.
@@ -34,6 +41,8 @@ CODEX_CLI_FIXED_ARGV: tuple[str, ...] = (
     "--ephemeral",
     "-",
 )
+CODEX_CLI_START_ARGV = (*CODEX_CLI_FIXED_ARGV[:-2], *CODEX_CLI_STDIN_ARGV)
+CODEX_CLI_RESUME_PREFIX = (*CODEX_CLI_FIXED_ARGV[:-2], "resume")
 
 
 @dataclass(frozen=True)

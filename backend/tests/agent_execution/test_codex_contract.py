@@ -20,10 +20,25 @@ from agent_platform.core_platform.agent_execution.adapters.codex.config import (
 )
 from agent_platform.core_platform.agent_execution.adapters.codex.events import (
     CodexEventParser,
+    native_thread_id,
     parse_usage,
 )
 from agent_platform.core_platform.agent_execution.adapters.codex.jsonrpc import JsonRpcState
 from agent_platform.core_platform.agent_execution.host.host_models import MAX_STDIN_PAYLOAD_BYTES
+
+
+def test_native_thread_id_rejects_conflicting_transcripts() -> None:
+    parser = CodexEventParser(max_line_bytes=1024)
+    first = '{"type":"thread.started","thread_id":"0199f0c1-9c8c-7a71-a0f4-0d6b0a2f1c11"}'
+    second = '{"type":"thread.started","thread_id":"0199f0c1-9c8c-7a71-a0f4-0d6b0a2f1c12"}'
+    assert native_thread_id(parser.parse_lines([])) is None
+    assert str(native_thread_id(parser.parse_lines([first, first]))) == (
+        "0199f0c1-9c8c-7a71-a0f4-0d6b0a2f1c11"
+    )
+    with pytest.raises(ValueError, match="Conflicting"):
+        native_thread_id(parser.parse_lines([first, second]))
+    with pytest.raises(ValueError, match="Invalid"):
+        native_thread_id(parser.parse_lines(['{"type":"thread.started","thread_id":"--last"}']))
 
 
 def test_stage_gate_fails_closed_and_keeps_protocols_independent() -> None:

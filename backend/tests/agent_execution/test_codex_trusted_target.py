@@ -1,11 +1,17 @@
 """P4/G4: the Codex CLI trusted target stays fail-closed unless fully enabled."""
 
+from pathlib import Path
+
 import pytest
 
 from agent_platform.applications.platform_runtime import runtime_composition
 from agent_platform.core_platform.agent_execution.adapters.codex.cli_exec import (
     CODEX_CLI_EXECUTABLE_ID,
     CODEX_CLI_FIXED_ARGV,
+    CODEX_CLI_RESUME_EXECUTABLE_ID,
+    CODEX_CLI_RESUME_PREFIX,
+    CODEX_CLI_START_ARGV,
+    CODEX_CLI_START_EXECUTABLE_ID,
 )
 from agent_platform.core_platform.agent_execution.host.host_models import (
     ProcessSpec,
@@ -13,6 +19,8 @@ from agent_platform.core_platform.agent_execution.host.host_models import (
 )
 from agent_platform.core_platform.agent_execution.host.process_runner import UntrustedTargetError
 from agent_platform.core_platform.platform_services.platform_settings.settings import Settings
+
+CLI_PATH = str(Path.cwd() / "codex-test-bin")
 
 
 def _enabled_settings(**overrides):
@@ -23,7 +31,7 @@ def _enabled_settings(**overrides):
         "codex_stage_a_verified": True,
         "codex_allowed_versions": ("0.169.0",),
         "codex_trusted_tenants": ("local",),
-        "codex_cli_executable_path": "/opt/codex/bin/codex",
+        "codex_cli_executable_path": CLI_PATH,
         # D-3: a fully staged Codex lane needs a Node-sized address-space ceiling
         # (>= 1 GiB); the generic 512 MiB default kills V8 with SIGTRAP.
         "execution_resource_memory_bytes": 2_147_483_648,
@@ -32,9 +40,9 @@ def _enabled_settings(**overrides):
     return Settings(_env_file=None, **values)
 
 
-def _spec(argv):
+def _spec(argv, executable_id=CODEX_CLI_EXECUTABLE_ID):
     return ProcessSpec(
-        executable_id=CODEX_CLI_EXECUTABLE_ID,
+        executable_id=executable_id,
         argv=argv,
         workdir_relative_path="run",
         resource_policy=ResourcePolicy(
@@ -76,7 +84,13 @@ def test_roll_back_to_disabled_gate_registers_no_trusted_target():
     rolled_back = _enabled_settings(codex_cli_enabled=False, codex_cli_executable_path="")
     subsystem = runtime_composition._build_execution_runtime_subsystem(enabled, object())
     assert subsystem is not None
-    assert subsystem.host._runner._registry.executable_ids == frozenset({CODEX_CLI_EXECUTABLE_ID})
+    assert subsystem.host._runner._registry.executable_ids == frozenset(
+        {
+            CODEX_CLI_EXECUTABLE_ID,
+            CODEX_CLI_START_EXECUTABLE_ID,
+            CODEX_CLI_RESUME_EXECUTABLE_ID,
+        }
+    )
     rolled_back_subsystem = runtime_composition._build_execution_runtime_subsystem(
         rolled_back, object()
     )
@@ -89,12 +103,22 @@ def test_relative_executable_path_is_rejected_before_registration():
 
 
 def test_descriptor_pins_the_full_argv_and_rejects_extra_parameters():
-    (descriptor,) = runtime_composition._codex_trusted_targets(_enabled_settings())
+    descriptor, start, resume = runtime_composition._codex_trusted_targets(_enabled_settings())
     assert descriptor.resolve(_spec(CODEX_CLI_FIXED_ARGV)) == (
-        "/opt/codex/bin/codex",
+        CLI_PATH,
         *CODEX_CLI_FIXED_ARGV,
     )
     with pytest.raises(UntrustedTargetError):
         descriptor.resolve(_spec((*CODEX_CLI_FIXED_ARGV, "--extra")))
     with pytest.raises(UntrustedTargetError):
         descriptor.resolve(_spec(("exec", "--json")))
+    assert (
+        start.resolve(_spec(CODEX_CLI_START_ARGV, start.executable_id))[1:] == CODEX_CLI_START_ARGV
+    )
+
+    session_id = "01927b9d-182e-4d76-9147-910b950ab4ca"
+    argv = (*CODEX_CLI_RESUME_PREFIX, session_id, "-")
+    assert resume.resolve(_spec(argv, resume.executable_id))[1:] == argv
+    for tail in (("-",), ("--last", "-"), (session_id,), (session_id, "--extra", "-")):
+        with pytest.raises(UntrustedTargetError):
+            resume.resolve(_spec((*CODEX_CLI_RESUME_PREFIX, *tail), resume.executable_id))
