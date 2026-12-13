@@ -15,7 +15,7 @@ R-49 precedent) with success/failed windows from FR-10.
 import asyncio
 import logging
 import os
-from collections.abc import Callable, Sequence
+from collections.abc import Awaitable, Callable, Sequence
 from datetime import UTC, datetime
 from pathlib import Path
 from time import time
@@ -73,6 +73,7 @@ class ExecutionWorkspaceManager:
         quota_bytes: int,
         retention_seconds: int,
         failed_retention_seconds: int,
+        retention_lookup: Callable[[str], Awaitable[dict]] | None = None,
         clock: Callable[[], float] | None = None,
         mount_probe: Callable[[int, int], bool] | None = None,
         alert_sink: AlertSink | None = None,
@@ -86,6 +87,7 @@ class ExecutionWorkspaceManager:
         self._engine = engine
         self._root = Path(root)
         self._quota_bytes = quota_bytes
+        self._retention_lookup = retention_lookup
         self._retention_seconds = retention_seconds
         self._failed_retention_seconds = failed_retention_seconds
         self._clock = clock or time
@@ -324,6 +326,14 @@ class ExecutionWorkspaceManager:
             return record  # idempotent: the decision already landed
         if record.status not in ("ready", "active"):
             raise WorkspaceStateError("workdir_state_invalid", f"cannot retain {record.status}")
+        if self._retention_lookup:
+            limits = await self._retention_lookup(tenant_id)
+            window = limits.get(
+                "execution_workdir_retention_seconds"
+                if outcome == "success"
+                else "execution_workdir_failed_retention_seconds",
+                window,
+            )
         size_params: dict[str, object] = {}
         try:
             usage = await asyncio.to_thread(self._fs_account, record.relative_path)

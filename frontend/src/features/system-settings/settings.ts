@@ -3,18 +3,11 @@ export const defaultSettings = {
   assistant: true, announcements: true, incidents: true, sessionReminder: true, compactDates: false,
 };
 export type SystemSettings = typeof defaultSettings;
-const storageKey = 'nexusdesk-system-settings-demo';
 
-export function readSettings(): SystemSettings {
-  try {
-    const saved = localStorage.getItem(storageKey);
-    return saved ? { ...defaultSettings, ...JSON.parse(saved) } : defaultSettings;
-  } catch {
-    return defaultSettings;
-  }
-}
-
-export function storeSettings(value: SystemSettings) {
-  try { localStorage.setItem(storageKey, JSON.stringify(value)); return true; }
-  catch { return false; }
-}
+export type Snapshot<T> = {
+  version: number;
+  values: T;
+  defaults: T;
+  overrides: Partial<T>;
+  fields: Record<string, { minimum: number; maximum: number; type: string }>;
+};

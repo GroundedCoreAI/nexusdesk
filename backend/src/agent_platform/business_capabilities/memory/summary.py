@@ -12,6 +12,7 @@ import logging
 
 from agent_platform.core_platform.platform_services.model_gateway.contracts import ChatRequest
 from agent_platform.core_platform.platform_services.persistence.store import audit, execute, one
+from agent_platform.core_platform.platform_services.platform_settings.managed import effective
 from agent_platform.core_platform.platform_services.tenant_isolation.service import (
     resource_scope_values,
 )
@@ -216,7 +217,9 @@ class SummaryService:
         # The old summary is read at execution time rather than frozen at
         # dispatch, so merged/deferred tasks always merge into the latest text.
         old_summary = conversation["summary"]
-        messages = build_prompt(old_summary, dropped, self.settings.summary_max_output_chars)
+        messages = build_prompt(
+            old_summary, dropped, effective(self.settings).summary_max_output_chars
+        )
         try:
             result = await self.gateway.invoke(
                 tenant,
@@ -230,7 +233,7 @@ class SummaryService:
         except Exception as exc:
             raise SummaryError(getattr(exc, "code", "summary_model_error")) from exc
         summary = clean_output(
-            result["payload"]["content"], self.settings.summary_max_output_chars
+            result["payload"]["content"], effective(self.settings).summary_max_output_chars
         )
         if summary is None:
             raise SummaryError("empty_summary")

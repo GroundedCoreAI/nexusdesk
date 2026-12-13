@@ -5,13 +5,16 @@ import {
   RobotOutlined, SafetyOutlined, SettingOutlined, ApartmentOutlined, InfoCircleOutlined,
 } from '@ant-design/icons';
 import { t } from '../../i18n';
+import { ManagedPanel, Revisions } from './ManagedPanel';
 import { ExecutionAdaptersPanel } from './ExecutionAdaptersPanel';
 import { defaultSettings, type SystemSettings } from './settings';
 import './system-settings.css';
 
 export interface SystemSettingsPageProps {
   value: SystemSettings;
-  onSave: (value: SystemSettings) => boolean;
+  onSave: (value: SystemSettings) => Promise<boolean>;
+  version: number;
+  onReload: () => void;
   onNavigate: (path: string) => void;
 }
 
@@ -21,6 +24,11 @@ const sections = [
   { id: 'security', icon: SafetyOutlined },
   { id: 'notifications', icon: BellOutlined },
   { id: 'other', icon: AppstoreOutlined },
+  { id: 'conversation', icon: RobotOutlined },
+  { id: 'memory', icon: AppstoreOutlined },
+  { id: 'monitor', icon: BellOutlined },
+  { id: 'retention', icon: FileTextOutlined },
+  { id: 'skill', icon: AppstoreOutlined },
   { id: 'engines', icon: ApartmentOutlined },
 ] as const;
 
@@ -33,10 +41,11 @@ function CardHeading({ icon, title, caption, badge }: { icon: ReactNode; title: 
   </header>;
 }
 
-export function SystemSettingsPage({ value, onSave, onNavigate }: SystemSettingsPageProps) {
+export function SystemSettingsPage({ value, version, onReload, onSave, onNavigate }: SystemSettingsPageProps) {
   const [active, setActive] = useState<typeof sections[number]['id']>('basic');
   const [draft, setDraft] = useState(value);
   const { message } = App.useApp();
+  const [saving, setSaving] = useState(false);
 
   function update<K extends keyof SystemSettings>(key: K, next: SystemSettings[K]) {
     setDraft(previous => ({ ...previous, [key]: next }));
@@ -92,13 +101,17 @@ export function SystemSettingsPage({ value, onSave, onNavigate }: SystemSettings
     </div></div>
     <div className="ss-layout">
       <nav className="ss-nav" aria-label={label('title')}>
-        {sections.map(({ id, icon: Icon }) => <button key={id} type="button" aria-current={active === id ? 'page' : undefined} onClick={() => setActive(id)}><Icon />{id === 'engines' ? t('employeeDetail.engine') : label(id)}</button>)}
+        {sections.map(({ id, icon: Icon }) => <button key={id} type="button" aria-current={active === id ? 'page' : undefined} onClick={() => setActive(id)}><Icon />{id === 'engines' ? t('employeeDetail.engine') : ['conversation','memory','monitor','retention','skill'].includes(id) ? t('managed.' + id) : label(id)}</button>)}
       </nav>
-      {active === 'engines' ? <ExecutionAdaptersPanel /> : <form className="ss-form" onSubmit={event => {
+      {['conversation','memory','monitor','retention','skill'].includes(active) ? <ManagedPanel key={active} group={active} /> : active === 'engines' ? <ExecutionAdaptersPanel /> : <form className="ss-form" onSubmit={async event => {
         event.preventDefault();
         if (!draft.name.trim()) { void message.warning(label('required')); return; }
         const saved = { ...draft, name: draft.name.trim() };
-        if (!onSave(saved)) { void message.error(label('saveFailed')); return; }
+        if (saving) return;
+        setSaving(true);
+        const success = await onSave(saved);
+        setSaving(false);
+        if (!success) { void message.error(t('managed.error')); return; }
         setDraft(saved);
         void message.success(label('saved'));
       }}>
@@ -116,7 +129,7 @@ export function SystemSettingsPage({ value, onSave, onNavigate }: SystemSettings
             {toggles([{ key: 'compactDates', hint: 'compactDatesHint' }])}
           </section>}
         </div>
-        <footer className="ss-actions"><Button onClick={() => setDraft({ ...defaultSettings })}>{t('重置')}</Button><Button type="primary" htmlType="submit">{label('save')}</Button></footer>
+        <footer className="ss-actions"><Revisions group="general" version={version} refresh={onReload} /><Button onClick={onReload}>{t('managed.reload')}</Button><Button onClick={() => setDraft({ ...defaultSettings })}>{t('重置')}</Button><Button type="primary" loading={saving} htmlType="submit">{label('save')}</Button></footer>
       </form>}
     </div>
   </div>;

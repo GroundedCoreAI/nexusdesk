@@ -16,12 +16,14 @@ export function BrandGlyph({className}:{className?:string}) {
 
 /** Shared NexusDesk brand lockup for the login screen and console sidebar. */
 export function BrandMark({
+  name='NexusDesk',
   size='md',
   subtitle,
   showGlyph=true,
   showDot=false,
   className,
 }:{
+  name?:string;
   size?:'md'|'lg';
   subtitle?:ReactNode;
   showGlyph?:boolean;
@@ -33,7 +35,7 @@ export function BrandMark({
       {showGlyph&&<BrandGlyph/>}
       <span className="brand-mark__body">
         <span className="brand-mark__word">
-          <span className="brand-mark__name">NexusDesk</span>
+          <span className="brand-mark__name">{name}</span>
           {showDot&&<i className="brand-mark__dot" aria-hidden="true"/>}
         </span>
         {subtitle&&<small className="brand-mark__subtitle">{subtitle}</small>}

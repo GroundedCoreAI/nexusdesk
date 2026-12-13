@@ -23,6 +23,10 @@ from agent_platform.core_platform.platform_services.persistence.store import (
     many,
     one,
 )
+from agent_platform.core_platform.platform_services.platform_settings.managed import (
+    effective,
+    scoped,
+)
 
 from .checks import PLATFORM_REGISTRATIONS
 from .registry import (
@@ -147,7 +151,7 @@ class MonitoringService:
         self.stop_event.set()
 
     def _interval(self, cadence: str) -> int:
-        settings = self.settings
+        settings = effective(self.settings)
         return {
             "fast": settings.monitor_fast_interval_seconds,
             "business": settings.monitor_business_interval_seconds,
@@ -163,7 +167,15 @@ class MonitoringService:
     # -- scan -------------------------------------------------------------
 
     async def scan(self, *, force: bool = False, tenant: str | None = None) -> dict:
-        tenant = tenant or self.settings.tenant_id
+        return await scoped(
+            self.engine,
+            self.settings,
+            ("monitor",),
+            lambda: self._scan_snapshot(force=force, tenant=tenant),
+        )
+
+    async def _scan_snapshot(self, *, force: bool, tenant: str | None) -> dict:
+        tenant = tenant or effective(self.settings).tenant_id
         started = time.monotonic()
         scan_id = await self._open_scan(tenant)
         previous = await self._load_snapshot()
@@ -180,11 +192,11 @@ class MonitoringService:
         if outcomes:
             await self._persist(outcomes)
             await self._transitions(outcomes, tenant)
-        scope = getattr(self.settings, "authorization_governance_scope", None)
+        scope = getattr(effective(self.settings), "authorization_governance_scope", None)
         if scope is not None and scope.tenant_id == tenant:
             try:
                 await GovernanceAlerts(self.engine).collect(
-                    scope, self.settings.knowledge_directory_scope
+                    scope, effective(self.settings).knowledge_directory_scope
                 )
             except SQLAlchemyError:
                 logger.error("Authorization governance alert collection failed")
@@ -196,10 +208,10 @@ class MonitoringService:
         }
 
     async def _evaluate(self, registration: Registration, tenant: str) -> tuple[str, str, dict]:
-        context = CollectorContext(self.engine, self.settings, tenant)
+        context = CollectorContext(self.engine, effective(self.settings), tenant)
         try:
             sample = await registration.collect(context)
-            judgment = registration.judge(sample, self.settings)
+            judgment = registration.judge(sample, effective(self.settings))
         except CollectorError as exc:
             return "unknown", "采集失败", allowed_evidence({"error_code": exc.code, **exc.evidence})
         except (SQLAlchemyError, OSError, TimeoutError, ValueError) as exc:
@@ -273,8 +285,11 @@ class MonitoringService:
         single process owns every monitoring write.
         """
 
+        return await scoped(self.engine, self.settings, ("retention",), self._prune_snapshot)
+
+    async def _prune_snapshot(self):
         now = time.monotonic()
-        if now - self._last_prune < self.settings.monitor_prune_interval_seconds:
+        if now - self._last_prune < effective(self.settings).monitor_prune_interval_seconds:
             return
         self._last_prune = now
         async with self.engine.begin() as conn:
@@ -282,20 +297,24 @@ class MonitoringService:
                 conn,
                 """DELETE FROM notifications
                 WHERE status IN ('resolved', 'suppressed')
-                  AND created_at < now() - make_interval(days => :days)""",
-                days=self.settings.monitor_notification_retention_days,
+                  AND ((tenant_id=:tenant AND created_at < now() - make_interval(days => :days))
+                    OR (tenant_id='' AND created_at < now() - make_interval(days => :global_days)))""",
+                global_days=self.settings.monitor_notification_retention_days,
+                tenant=self.settings.tenant_id,
+                days=effective(self.settings).monitor_notification_retention_days,
             )
             await execute(
                 conn,
                 """DELETE FROM monitor_scans
-                WHERE started_at < now() - make_interval(days => :days)""",
-                days=self.settings.monitor_scan_retention_days,
+                WHERE started_at < now() - make_interval(days => :days) AND tenant_id=:tenant""",
+                tenant=self.settings.tenant_id,
+                days=effective(self.settings).monitor_scan_retention_days,
             )
 
     # -- notification transitions -----------------------------------------
 
     def _confirm_rounds(self, severity: str) -> int:
-        settings = self.settings
+        settings = effective(self.settings)
         return {
             "P0": settings.monitor_p0_confirm_rounds,
             "P1": settings.monitor_p1_confirm_rounds,
@@ -310,7 +329,7 @@ class MonitoringService:
                     # absent notification is a no-op, so this stays idempotent.
                     if (
                         item.status == "not_configured"
-                        or item.streak >= self.settings.monitor_recover_rounds
+                        or item.streak >= effective(self.settings).monitor_recover_rounds
                     ):
                         await self._resolve(conn, item)
                 elif item.status == "unknown":
@@ -426,7 +445,7 @@ class MonitoringService:
               AND COALESCE(reminder_sent_at, created_at)
                   < now() - make_interval(mins => :minutes)""",
             t=tenant,
-            minutes=self.settings.monitor_reminder_minutes,
+            minutes=effective(self.settings).monitor_reminder_minutes,
         )
         for row in rows:
             await execute(
@@ -477,7 +496,7 @@ class MonitoringService:
         groups: dict[str, dict] = {}
         counts = {"P0": 0, "P1": 0, "P2": 0, "P3": 0}
         now = datetime.now(UTC)
-        stale_after = self.settings.monitor_stale_after_seconds
+        stale_after = effective(self.settings).monitor_stale_after_seconds
         for row in rows:
             registration = self.registry.get(row["check_id"])
             group_id = registration.check.group if registration else "other"
@@ -714,9 +733,7 @@ def _overall(rows: list[dict], registry: CheckRegistry) -> str:
     def blocking(row: dict) -> bool:
         return _is_blocking(registry, row["check_id"])
 
-    if any(
-        row["status"] == "fail" and row["severity"] == "P0" and blocking(row) for row in rows
-    ):
+    if any(row["status"] == "fail" and row["severity"] == "P0" and blocking(row) for row in rows):
         return "down"
     if any(row["status"] in NON_PASS and blocking(row) for row in rows):
         return "degraded"

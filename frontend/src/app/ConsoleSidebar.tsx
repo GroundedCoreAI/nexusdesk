@@ -46,6 +46,7 @@ export type SpaceId = 'enterprise' | 'customer-service' | 'finance' | 'sales' | 
 
 interface ConsoleSidebarProps {
   page: string;
+  systemName?: string;
   showVersion: boolean;
   role: string;
   visible?: (id: string) => boolean;
@@ -341,6 +342,7 @@ export function getConsoleSections({ role, space, extensionGroups, labelFor, vis
 
 export function ConsoleSidebar({
   page,
+  systemName,
   showVersion,
   role,
   visible,
@@ -437,7 +439,7 @@ export function ConsoleSidebar({
 
   return (
     <div className="console-sidebar-inner">
-      <div className="console-brand"><BrandMark /></div>
+      <div className="console-brand"><BrandMark name={systemName} /></div>
       <BusinessSwitcher visible={visible ?? (() => true)} collapsed={collapsed} space={space} onSelect={onSpaceSelect} />
       <nav aria-label={t('主导航')} className="console-nav">
         {sections.map((section, sectionIndex) => (

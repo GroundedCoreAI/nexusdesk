@@ -154,7 +154,8 @@ def test_service_application_examples_default_on_and_are_env_overridable(monkeyp
         is False
     )
     template = (ROOT / "deploy/production/.env.example").read_text(encoding="utf-8")
-    assert "AGENT_SERVICE_APP_EXAMPLES_ENABLED=true" in template
+    assert "AGENT_SERVICE_APP_EXAMPLES_ENABLED" not in template
+    assert Settings.model_fields["service_app_examples_enabled"].default is True
 
 
 def test_migrate_installs_service_application_examples_only_when_enabled(monkeypatch):
@@ -405,7 +406,8 @@ def test_deployment_topologies_and_no_secret_copy():
     assert quick["services"]["app"]["environment"]["AGENT_SEED_INDUSTRIES"] == "true"
     for name in ("api", "runtime-worker", "channel-worker", "knowledge-worker", "memory-worker"):
         assert "AGENT_SEED_INDUSTRIES" not in prod["services"][name]["environment"]
-    assert "AGENT_SEED_INDUSTRIES=false" in (ROOT / "deploy/production/.env.example").read_text(
+    assert Settings.model_fields["seed_industries"].default is False
+    assert "AGENT_SEED_INDUSTRIES" not in (ROOT / "deploy/production/.env.example").read_text(
         encoding="utf-8"
     )
     quick_nginx = (ROOT / "deploy/quickstart/nginx.conf.template").read_text(encoding="utf-8")

@@ -54,3 +54,14 @@
   .ss-toggle-list > div { grid-template-columns:minmax(0,1fr) auto; }
   .ss-toggle-list small { grid-column:1 / -1; }
 }
+
+.ss-params { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,360px),1fr)); column-gap:32px; }
+.ss-param { display:flex; align-items:center; gap:8px; padding:16px 0; border-bottom:1px solid var(--sk-line); }
+.ss-param>div:first-child { flex:1; }
+.ss-param small { display:block; color:var(--sk-muted); margin-top:5px; }
+.ss-param .ant-input-number { width:108px; }
+.ss-revision { padding:14px 0; border-bottom:1px solid var(--sk-line); overflow-wrap:anywhere; }
+.ss-actions { flex-wrap:wrap; }
+.ss-param-actions { position:sticky; bottom:0; z-index:2; background:var(--sk-card); padding:12px; }
+
+.console-brand .brand-mark__name { display:block; max-width:150px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }

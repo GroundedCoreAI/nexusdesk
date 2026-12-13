@@ -174,6 +174,9 @@ from agent_platform.core_platform.platform_services.model_gateway.codex_route im
 )
 from agent_platform.core_platform.platform_services.model_gateway.service import build_model
 from agent_platform.core_platform.platform_services.persistence.database import create_engine
+from agent_platform.core_platform.platform_services.platform_settings.managed import (
+    tenant_overrides,
+)
 from agent_platform.core_platform.platform_services.platform_settings.settings import Settings
 from agent_platform.core_platform.platform_services.tenant_isolation.service import (
     TenantScopeService,
@@ -1241,10 +1244,16 @@ def _build_execution_runtime_subsystem(
         clock=shared_clock,
         alert_sink=alert_sink,
     )
+
+    async def retention_lookup(tenant):
+        async with engine.connect() as conn:
+            return await tenant_overrides(conn, tenant, "retention")
+
     workspace = ExecutionWorkspaceManager(
         engine,
         root=settings.execution_workdir_root,
         quota_bytes=settings.execution_workdir_max_bytes,
+        retention_lookup=retention_lookup,
         retention_seconds=settings.execution_workdir_retention_seconds,
         failed_retention_seconds=settings.execution_workdir_failed_retention_seconds,
         clock=shared_clock,
