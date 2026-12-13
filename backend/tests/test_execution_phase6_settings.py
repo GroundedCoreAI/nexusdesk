@@ -1,9 +1,11 @@
 """Phase 6 T-01: bounded, fail-closed Phase 6 settings (02 FR-16, 03 §7).
 
-Defaults must never enable untrusted execution, network egress, raw parser
-samples, or historical event deletion. Every bound is asserted at both
-boundaries, and the whole Phase 6 rollout family must stay outside the Runtime
-configuration fingerprint (changing a switch must never invalidate a queued Run).
+Defaults must never enable untrusted execution, raw parser samples, or
+historical event deletion. Sandbox egress is denied by the provider itself
+(``--network none``) rather than by a configuration switch. Every bound is
+asserted at both boundaries, and the whole Phase 6 rollout family must stay
+outside the Runtime configuration fingerprint (changing a switch must never
+invalidate a queued Run).
 """
 
 import pytest
@@ -15,7 +17,6 @@ from agent_platform.core_platform.platform_services.platform_settings.settings i
 PHASE6_FAMILY_FIELDS = [
     "execution_untrusted_tenants_enabled",
     "execution_sandbox_required",
-    "execution_network_default_deny",
     "execution_credential_grant_ttl_seconds",
     "execution_credential_key_file",
     "execution_outbox_enabled",
@@ -34,7 +35,6 @@ def test_phase6_settings_default_to_fail_closed_values():
 
     assert settings.execution_untrusted_tenants_enabled is False
     assert settings.execution_sandbox_required is True
-    assert settings.execution_network_default_deny is True
     assert settings.execution_credential_grant_ttl_seconds == 300
     assert settings.execution_credential_key_file == __import__("pathlib").Path(
         "data/credentials/execution.key"
@@ -52,7 +52,7 @@ def test_phase6_settings_default_to_fail_closed_values():
 def test_phase6_settings_family_is_complete():
     for name in PHASE6_FAMILY_FIELDS:
         assert name in Settings.model_fields
-    assert len(PHASE6_FAMILY_FIELDS) == 13
+    assert len(PHASE6_FAMILY_FIELDS) == 12
 
 
 @pytest.mark.parametrize(

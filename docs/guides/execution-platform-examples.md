@@ -70,13 +70,14 @@ configured tenant (`local` by default).
    `cleanup_failed`, error `execution_demo_cleanup_failed_sample`, with an
    attached exited process whose metadata says `real_process: false`. No real
    process or filesystem resource is created.
-6. **Phase 5 — Codex posture.** `codex_cli_enabled` is on by default and the
-   执行引擎 panel lists `codex/cli_exec` as available, next to each worker's
-   probe status and CLI version. Stage B (`codex_app_server_enabled`) stays
-   false and locked. A Codex Run still needs a model route — an allowlisted
-   ModelGateway connection with `tool_calling`, `codex_wire_api = responses`
-   and an execution credential reference — so it is refused with
-   `codex_route_missing` instead of starting blind.
+6. **Phase 5 — Codex posture.** With the version and tenant allowlists pinned,
+   the 执行引擎 panel lists `codex/cli_exec` as available, next to each worker's
+   probe status and CLI version. There is no enable switch: an empty allowlist is
+   the only way to say "deny everything". Stage B (app-server) has no
+   implementation and stays unavailable. A Codex Run still needs a model route —
+   an allowlisted ModelGateway connection with `tool_calling`,
+   `codex_wire_api = responses` and an execution credential reference — so it is
+   refused with `codex_route_missing` instead of starting blind.
 7. **Phase 6 — security/events.** Call `/api/v1/execution-credentials`: only
    credential metadata is visible. Inspect the Outbox rows for the seeded
    Runs (all `published`), and the fencing-denial/usage tables — the seed adds

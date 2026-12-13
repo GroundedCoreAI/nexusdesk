@@ -255,8 +255,7 @@ Add the following to `platform_settings/settings.py`, excluding rollout values f
 |---|---|---|
 | `execution_untrusted_tenants_enabled` | `false` | Master exposure gate; cannot bypass any sub-policy or independent approval. |
 | `execution_sandbox_required` | `true` | Untrusted execution has no host fallback. |
-| `execution_sandbox_provider` | existing `local`; add `docker` only with T-08 | Local remains non-strong; Docker requires support probes. |
-| `execution_network_default_deny` | `true` | No direct egress by default. |
+| `execution_sandbox_provider` | existing `local`; add `docker` only with T-08 | Local remains non-strong; Docker requires support probes and runs with `--network none` by default. |
 | `execution_credential_grant_ttl_seconds` | `300`, range 30–3600 | Short grant lifetime and hard ceiling. |
 | `execution_outbox_enabled` | `false` during rollout | Controls dispatcher only; persistence, trigger, Fencing, and redaction stay on. |
 | `execution_outbox_batch_size` / `execution_outbox_poll_seconds` | `100` / `1.0` | Bounded scan/retry cadence. |

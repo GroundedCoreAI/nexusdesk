@@ -327,7 +327,7 @@ def field_paths_from_validation_detail(detail):
 
 
 async def test_catalog_create_incomplete_save_and_permissions(skill_platform):
-    client, _, settings = skill_platform
+    client, _, _ = skill_platform
     created = await create_professional(client)
     assert created["key"].startswith("incomplete-draft")
     assert created["draft_revision"] == 1
@@ -384,7 +384,6 @@ async def test_catalog_create_incomplete_save_and_permissions(skill_platform):
             created["key"],
             scope=None,
         )
-    assert settings.skill_live_tool_tests_enabled is False
 
 
 async def test_test_idempotency_and_release_rollback_chain(skill_platform):

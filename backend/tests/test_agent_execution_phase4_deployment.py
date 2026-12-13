@@ -98,10 +98,6 @@ def test_quickstart_and_production_both_opt_into_the_codex_lane():
     assert env["AGENT_EXECUTION_ORCHESTRATOR_ENABLED"] == (
         "${AGENT_EXECUTION_ORCHESTRATOR_ENABLED:-true}"
     )
-    assert env["AGENT_CODEX_CLI_ENABLED"] == "${AGENT_CODEX_CLI_ENABLED:-true}"
-    assert env["AGENT_CODEX_STAGE_A_VERIFIED"] == (
-        "${AGENT_CODEX_STAGE_A_VERIFIED:-true}"
-    )
     assert env["AGENT_CODEX_ALLOWED_VERSIONS"] == (
         '${AGENT_CODEX_ALLOWED_VERSIONS:-["0.177.0"]}'
     )
@@ -125,12 +121,16 @@ def test_quickstart_and_production_both_opt_into_the_codex_lane():
     assert "AGENT_CODEX_APP_SERVER_ENABLED" not in env
 
     prod = _production_env()
-    assert prod["AGENT_CODEX_CLI_ENABLED"] == "true"
-    assert prod["AGENT_CODEX_STAGE_A_VERIFIED"] == "true"
-    # Stage B has no implementation in this phase, so the template must not
-    # stage it even though the switch parses.
-    assert prod["AGENT_CODEX_APP_SERVER_ENABLED"] == "false"
-    assert prod["AGENT_CODEX_SESSION_PERSISTENCE_ENABLED"] == "false"
+    # Neither template stages an enable switch: the pinned allowlists and the
+    # executable path are the deployment's whole statement of intent.
+    for retired in (
+        "AGENT_CODEX_CLI_ENABLED",
+        "AGENT_CODEX_STAGE_A_VERIFIED",
+        "AGENT_CODEX_APP_SERVER_ENABLED",
+        "AGENT_CODEX_SESSION_PERSISTENCE_ENABLED",
+    ):
+        assert retired not in env
+        assert retired not in prod
     assert prod["AGENT_EXECUTION_ORCHESTRATOR_ENABLED"] == "true"
     assert prod["AGENT_EXECUTION_PHASE3_ENABLED"] == "true"
     assert int(prod["AGENT_EXECUTION_RESOURCE_MEMORY_BYTES"]) >= 1073741824

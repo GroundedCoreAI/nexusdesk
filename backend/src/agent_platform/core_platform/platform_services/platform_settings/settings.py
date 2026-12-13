@@ -77,12 +77,6 @@ class Settings(BaseSettings):
     # standalone ``agent_platform.applications.worker.channel`` container. Set this
     # explicitly to decouple the two.
     embedded_channel_worker: bool | None = None
-    # Knowledge is a first-class capability, so every deployment is expected to
-    # run a consumer: the API embeds one when ``embedded_worker`` is on, and the
-    # production topology runs ``worker.knowledge`` as its own container. Only a
-    # deployment that deliberately removed knowledge should set this false,
-    # otherwise a missing consumer never reaches the checklist.
-    knowledge_worker_expected: bool = True
     # Deployments seed the default administrator password and force a change on the
     # first login. Development can set AGENT_REQUIRE_PASSWORD_CHANGE=false to skip
     # that gate; leave it enabled for any shared or production deployment.
@@ -108,17 +102,15 @@ class Settings(BaseSettings):
     service_app_connection_timeout_seconds: int = Field(default=10, ge=1, le=60)
     service_app_connection_timeout_max: int = Field(default=60, ge=1, le=60)
     service_app_default_page_size: int = Field(default=10, ge=1, le=100)
-    # Global Skill authoring, testing, and release controls. AI generation and
-    # live read-tool tests stay off until an operator explicitly configures a
-    # chat profile and trusts the target environment. Write-action tests are
-    # always blocked regardless of this switch.
+    # Global Skill authoring, testing, and release controls. AI generation stays
+    # off until an operator explicitly configures a chat profile. Tests execute
+    # inside the sandbox, and write-action tests are always blocked.
     skill_ai_generation_enabled: bool = False
     skill_ai_profile_id: UUID | None = None
     skill_ai_profile_version: int = Field(default=1, ge=1)
     skill_test_timeout_seconds: int = Field(default=30, ge=1, le=60)
     skill_test_max_input_chars: int = Field(default=20000, ge=1, le=100000)
     skill_test_max_output_chars: int = Field(default=20000, ge=1, le=100000)
-    skill_live_tool_tests_enabled: bool = False
     skill_query_contract_scope: BusinessScope | None = None
     skill_query_execution_enabled: bool = False
     metric_run_count_scope: BusinessScope | None = None
@@ -254,13 +246,14 @@ class Settings(BaseSettings):
     execution_workdir_failed_retention_seconds: int = Field(default=604_800, ge=0, le=31_536_000)
     execution_workdir_cleanup_interval_seconds: float = Field(default=60.0, gt=0, le=86_400)
     # Phase 6 reliability/event governance (02 FR-16, 03 §7). Every default is
-    # fail closed: untrusted execution off, sandbox required, egress denied,
-    # raw parser samples off, historical event cleanup off. The whole family is
-    # rollout/limit control and never enters the runtime configuration
-    # fingerprint, so flipping a switch cannot invalidate queued Runs.
+    # fail closed: untrusted execution off, sandbox required, raw parser samples
+    # off, historical event cleanup off. Sandbox egress is denied by the
+    # provider itself (``--network none`` unless an Execution grants egress).
+    # The whole family is rollout/limit control and never enters the runtime
+    # configuration fingerprint, so flipping a switch cannot invalidate queued
+    # Runs.
     execution_untrusted_tenants_enabled: bool = False
     execution_sandbox_required: bool = True
-    execution_network_default_deny: bool = True
     # Short-lived grant TTL with the deployment hard ceiling of 3600 seconds.
     execution_credential_grant_ttl_seconds: int = Field(default=300, ge=30, le=3600)
     # Installation-key path only; the key itself never lives in the repository
@@ -279,24 +272,15 @@ class Settings(BaseSettings):
     execution_parser_raw_sample_enabled: bool = False
     execution_parser_sample_max_bytes: int = Field(default=1024, ge=64, le=4096)
     execution_parser_max_diagnostics_per_minute: int = Field(default=10, ge=1, le=600)
-    # Phase 5 (FR-12) stays opt-in and fail-closed. Every Codex switch defaults to
-    # false and both allowlists default to empty, so an unconfigured deployment
-    # denies every Codex execution at the stage gate instead of starting one. The
-    # whole ``codex_*`` family is rollout control, not a Runtime assembly input,
-    # and is excluded from the runtime fingerprint for the same reason as the
-    # Phase 3/4 families (changing a switch must not fail queued Runs).
-    codex_cli_enabled: bool = False
-    codex_app_server_enabled: bool = False
-    # Stage A evidence gate: Stage B (App-Server/Session) cannot be enabled until
-    # the acceptance owner has recorded the Stage A unlock decision.
-    codex_stage_a_verified: bool = False
-    # Pinned provider versions and trusted tenants. Empty means "nothing is
-    # trusted"; there is no wildcard value.
+    # The Codex lane has no enable switch. Whether a deployment may run it is a
+    # question about facts it must state -- pinned versions, trusted tenants, an
+    # absolute CLI path -- not a rollout flag, because a flag only ever restated
+    # what those facts already said. Both allowlists still default to empty, so an
+    # unconfigured deployment denies every Codex execution instead of starting
+    # one, and the whole ``codex_*`` family stays out of the runtime fingerprint
+    # so re-pinning a version never fails queued Runs.
     codex_allowed_versions: tuple[str, ...] = ()
     codex_trusted_tenants: tuple[str, ...] = ()
-    # Stage B Session persistence is not implemented in this phase; the switch
-    # exists so a deployment can never half-enable it.
-    codex_session_persistence_enabled: bool = False
     codex_cli_persistent_sessions_enabled: bool = False
     # The only environment value the Codex lane contributes (Phase 5 08 R17).
     # The Host starts targets with an empty environment and the installed CLI is
@@ -838,22 +822,6 @@ class Settings(BaseSettings):
         return self
 
     @model_validator(mode="after")
-    def validate_codex_stage_gate(self):
-        # FR-1/FR-12 fail-closed matrix: Stage B (App-Server) may only be
-        # configured when Stage A is both enabled and verified. Rejecting the
-        # configuration outright is stronger than silently denying the Protocol
-        # at run time, and it keeps "Stage B locked" a deployment fact rather
-        # than an operator expectation. Off-state deployments are exempt; the
-        # empty allowlists already deny everything.
-        if not self.codex_app_server_enabled:
-            return self
-        if not self.codex_cli_enabled:
-            raise ValueError("codex_app_server_enabled requires codex_cli_enabled")
-        if not self.codex_stage_a_verified:
-            raise ValueError("codex_app_server_enabled requires codex_stage_a_verified")
-        return self
-
-    @model_validator(mode="after")
     def validate_codex_cli_executable_path(self):
         # The Runner descriptor rejects relative paths before spawn; surface the
         # same rule at configuration time so a bad deployment cannot look healthy
@@ -875,15 +843,15 @@ class Settings(BaseSettings):
         # completes a turn. Refuse the configuration instead of accepting a
         # deployment whose every Codex Run is doomed.
         #
-        # The check is scoped to a fully staged lane: a partial gate already
-        # denies every execution, so it keeps its own (cheaper) refusal path.
-        if not (self.codex_cli_enabled and self.codex_stage_a_verified):
-            return self
+        # The check follows the one fact that says this deployment intends to
+        # launch the CLI at all: a pinned executable path. Without one the lane
+        # registers no trusted target and denies every execution, so the generic
+        # ceiling stays untouched.
         if not self.codex_cli_executable_path:
             return self
         if self.execution_resource_memory_bytes < CODEX_CLI_MIN_MEMORY_BYTES:
             raise ValueError(
-                "codex_cli_enabled requires execution_resource_memory_bytes >= "
+                "codex_cli_executable_path requires execution_resource_memory_bytes >= "
                 f"{CODEX_CLI_MIN_MEMORY_BYTES}"
             )
         return self
@@ -944,8 +912,11 @@ class Settings(BaseSettings):
             roles += ["runtime", "channel_delivery", "channel_inbound"]
         if self.memory_loops_enabled:
             roles.append("memory")
-        if self.embedded_worker or self.knowledge_worker_expected:
-            roles.append("knowledge")
+        # Knowledge is a first-class capability: the API embeds its consumer when
+        # ``embedded_worker`` is on, and every other topology runs
+        # ``worker.knowledge`` as its own container. A deployment that removed
+        # knowledge entirely breaks the checklist, which is the intent.
+        roles.append("knowledge")
         return tuple(roles)
 
     @property

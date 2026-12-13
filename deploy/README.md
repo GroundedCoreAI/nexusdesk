@@ -229,20 +229,22 @@ sh nexusdesk quickstart
 
 `quickstart` / `demo` 镜像自带固定版本的 Codex CLI
 （`/opt/nexusdesk/codex/bin/codex`，构建期校验版本号与 `codex exec --ephemeral`），
-并默认打开 Phase 2/3/4 与 Phase 5 开关，因此登录后「系统设置 → 执行引擎」会把
+并默认打开 Phase 2/3/4 开关、写满 Codex 的两份白名单，因此登录后「系统设置 → 执行引擎」会把
 `Codex CLI` 显示为可用，员工配置里可以直接选它。信任租户名单默认只有 `local`，
-版本白名单默认等于镜像内构建的版本。
+版本白名单默认等于镜像内构建的版本。Codex 没有独立的启用开关：能否运行只由
+「版本白名单 + 信任租户 + 可执行文件路径」这三件事决定。
 
 - 退回只读执行视图：`AGENT_EXECUTION_PHASE3_ENABLED=false AGENT_EXECUTION_ORCHESTRATOR_ENABLED=false`。
-- 只关 Codex：`AGENT_CODEX_CLI_ENABLED=false`。
+- 关掉 Codex：清空两份白名单（`AGENT_CODEX_ALLOWED_VERSIONS=[]` 或
+  `AGENT_CODEX_TRUSTED_TENANTS=[]`）——空名单等于「谁都不信」，比记一个开关更难配错。
 - 真跑一轮仍需要模型方案（连接 + `tool_calling` + `codex_wire_api=responses` + 凭据引用）：
   默认 `AGENT_MODEL_BACKEND=demo` 是 mock，未配连接的 Run 会被拒。
 - 升级镜像内 CLI：修改 `Dockerfile` 的 `ARG CODEX_CLI_VERSION`，同时同步两处白名单
   （`deploy/quickstart/compose.yaml` 与 `deploy/production/.env.example`，有测试锁住三者一致）。
-- 生产模板同样默认开通：`deploy/production/.env.example` 把四个开关打开、两份名单写满、
+- 生产模板同样默认开通：`deploy/production/.env.example` 写满两份名单、
   内存抬到 1 GiB 下限，`runtime-worker` 由 `NEXUSDESK_RUNTIME_HOST_ENABLED` 装配 Host。
   生产是「API 与执行根分容器」拓扑，Host 只在 `runtime-worker` 上，所以 API 与执行能力的
-  关系是这样分开的：**能否注册/校验** 只取决于部署门控（开关 + 版本白名单 + 信任租户），
+  关系是这样分开的：**能否注册/校验** 只取决于部署事实（版本白名单 + 信任租户），
   **能否真的拉起子进程** 才要求本进程持有 Host。于是员工配置里能否选到 Codex，取决于
   `runtime-worker` 的心跳：`/agents/config-schema` 会查 `runtime_worker_probes`，只有在
   45 秒内上报过 `cli_verified` 的 worker 存在时才返回可用，否则返回兼容机读码

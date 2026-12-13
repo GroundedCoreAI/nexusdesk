@@ -437,8 +437,8 @@ def _runtime_fingerprint_exclude_fields() -> set[str]:
     and tuning limits, none of them a Runtime assembly input, so changing one
     must never force queued Runs to ``configuration_changed``.
 
-    Phase 5 adds the whole ``codex_*`` family for the same reason: the Codex
-    switches, version allowlist and trusted-tenant allowlist select an Adapter
+    Phase 5 adds the whole ``codex_*`` family for the same reason: the pinned
+    version allowlist and the trusted-tenant allowlist select an Adapter
     for *new* claims, never the Runtime assembly of an already queued one. The
     exclusion is prefix-based so a future ``codex_*`` knob cannot silently start
     hashing and turn a rollout flip into ``configuration_changed``.
@@ -491,7 +491,6 @@ def _runtime_fingerprint_exclude_fields() -> set[str]:
         # rollout controls, never Runtime assembly inputs (02 FR-16).
         "execution_untrusted_tenants_enabled",
         "execution_sandbox_required",
-        "execution_network_default_deny",
         *(
             name
             for name in Settings.model_fields
@@ -573,14 +572,13 @@ def _codex_stage_gate(settings: Settings) -> CodexStageGate:
     """The deployment gate snapshot both Codex protocols consult (FR-1/FR-12).
 
     One derivation, so the descriptor's ``enabled`` flag and the adapter's
-    per-execution gate can never disagree about the same deployment.
+    per-execution gate can never disagree about the same deployment. The gate is
+    built from the stated facts only (pinned versions, trusted tenants) because
+    the lane has no separate enable switch to fall out of sync with them.
     """
     return CodexStageGate(
-        cli_enabled=settings.codex_cli_enabled,
-        app_server_enabled=settings.codex_app_server_enabled,
         allowed_versions=tuple(settings.codex_allowed_versions),
         trusted_tenants=tuple(settings.codex_trusted_tenants),
-        stage_a_verified=settings.codex_stage_a_verified,
     )
 
 
@@ -649,11 +647,12 @@ def _codex_adapters(
 ]:
     """Build the two Codex registrations plus their factories.
 
-    React remains the only *enabled* registration in the default deployment: the
-    gate reports ``deployment_enabled=False`` for both protocols, so
-    ``metadata("codex", ...)`` raises ``ADAPTER_DISABLED`` and the publish path
-    stays fail-closed. ``codex_app_server_enabled`` is additionally hardwired
-    off here because Stage B has no implementation in this phase (C3).
+    React remains the only *enabled* registration in an unconfigured deployment:
+    the gate reports ``deployment_enabled=False`` for both protocols while the
+    allowlists are empty, so ``metadata("codex", ...)`` raises ``ADAPTER_DISABLED``
+    and the publish path stays fail-closed. Stage B (app-server) has no
+    implementation, so its descriptor is registered for honest enumeration and is
+    always disabled.
 
     The CLI descriptor's ``enabled`` flag answers "may this deployment offer the
     engine", not "can this process run it". Those are two different questions
@@ -685,7 +684,7 @@ def _codex_adapters(
         provider_version="v1",
     )
     # Stage B is locked: the descriptor is registered for honest enumeration and
-    # is always disabled, regardless of the settings value.
+    # is always disabled, because no app-server implementation exists.
     app_server_descriptor = AdapterDescriptor(
         engine_id="codex",
         protocol_id="app_server",

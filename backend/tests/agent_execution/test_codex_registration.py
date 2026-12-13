@@ -20,8 +20,6 @@ _BASE = {
 }
 
 _ENABLED_CODEX = {
-    "codex_cli_enabled": True,
-    "codex_stage_a_verified": True,
     "codex_allowed_versions": ("0.169.0",),
     "codex_trusted_tenants": ("tenant-a",),
 }
@@ -257,10 +255,8 @@ def test_orchestrator_closed_loop_with_a_published_codex_engine(tmp_path) -> Non
         output_max_bytes_per_stream=65_536,
     )
     gate = CodexStageGate(
-        cli_enabled=True,
         allowed_versions=("0.169.0",),
         trusted_tenants=(tenant,),
-        stage_a_verified=True,
     )
 
     engines = EngineRegistry()

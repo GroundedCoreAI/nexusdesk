@@ -223,6 +223,24 @@ async def test_agent_records_sources_and_full_history(platform):
     assert (
         await client.get(endpoint, params={"q": rows[1]["external_id"]}, headers=owner_headers)
     ).json()["total"] == 1
+    # The record list names the engine that actually served the latest run, so
+    # a republished agent does not retroactively relabel its own history. A row
+    # without any run stays empty rather than borrowing the agent's engine.
+    async with runtime.repository.engine.begin() as c:
+        await c.execute(
+            text(
+                """INSERT INTO runtime_runs(id,conversation_id,tenant_id,input,config,status,queue_expires_at)
+                VALUES(gen_random_uuid(),:cid,:tenant,'probe',
+                '{"agent":{"config":{"engine":{"engine_id":"codex","protocol_id":"cli_exec"}}}}'::jsonb,
+                'completed',now())"""
+            ),
+            {"cid": rows[0]["id"], "tenant": _settings.tenant_id},
+        )
+    listed = (await client.get(endpoint + "?source=business", headers=owner_headers)).json()["items"][0]
+    assert listed["last_engine_id"] == "codex" and listed["last_engine_protocol"] == "cli_exec"
+    assert listed["session_mode"] == "ephemeral"
+    unrun = (await client.get(endpoint + "?source=playground", headers=owner_headers)).json()["items"][0]
+    assert unrun["last_engine_id"] is None and unrun["last_engine_protocol"] is None
     cid = rows[1]["id"]
     async with runtime.repository.engine.begin() as c:
         await c.execute(

@@ -179,8 +179,7 @@
 | 配置项 | 层级 | 默认值 | 说明 |
 |---|---|---|---|
 | `execution_untrusted_tenants_enabled` | 全局 settings | `false` | 只有全部硬门禁通过且独立安全与 SRE/运维批准完成才能开启，不能单独绕过子策略；人员或证据不足时保持关闭。 |
-| `execution_sandbox_required` | 全局 settings | `true` | 不可信执行必须沙箱；禁止用配置降级为宿主执行。 |
-| `execution_network_default_deny` | 部署策略 | `true` | 默认无出口，按 Execution 最小放行。 |
+| `execution_sandbox_required` | 全局 settings | `true` | 不可信执行必须沙箱；禁止用配置降级为宿主执行。沙箱默认以 `--network none` 运行，出口只能由 Execution 的最小放行规则打开，不存在全局放行开关。 |
 | `execution_credential_grant_ttl_seconds` | 全局 settings | `300` 秒，允许 30～3600 | grant 到期即不可用，不得超过 3600 秒部署硬上限。 |
 | `execution_outbox_enabled` | 全局 settings | 灰度期 `false`，目标常开 | 仅控制发布器；Event Store 轮询始终可恢复，不回退安全校验。 |
 | `execution_event_retention_days` | 部署策略 | `30` 天，允许 1～3650 | 仅用于合格数据；游标缺口显式返回。 |

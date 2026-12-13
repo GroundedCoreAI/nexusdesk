@@ -69,7 +69,6 @@ from .cli_exec import (
     CODEX_CLI_STDIN_ARGV,
 )
 from .config import (
-    GATE_DENIED_DISABLED,
     GATE_DENIED_PROTOCOL,
     GATE_DENIED_TENANT,
     GATE_DENIED_VERSION,
@@ -96,7 +95,6 @@ DECLARED_CAPABILITIES = EngineCapabilities(
 )
 
 _GATE_CODES: dict[str, ExecutionErrorCode] = {
-    GATE_DENIED_DISABLED: ExecutionErrorCode.ADAPTER_DISABLED,
     GATE_DENIED_VERSION: ExecutionErrorCode.ADAPTER_DISABLED,
     GATE_DENIED_TENANT: ExecutionErrorCode.ADAPTER_DISABLED,
     GATE_DENIED_PROTOCOL: ExecutionErrorCode.PROTOCOL_DISABLED,

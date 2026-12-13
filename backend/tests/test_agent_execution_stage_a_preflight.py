@@ -11,6 +11,8 @@ Two deployment defects made stage A unreachable even with every gate open:
   Codex-enabled deployment must therefore carry a Node-sized ceiling.
 """
 
+from pathlib import Path
+
 import pytest
 
 from agent_platform.applications.platform_runtime import runtime_composition
@@ -22,12 +24,14 @@ from agent_platform.core_platform.platform_services.platform_settings.settings i
     Settings,
 )
 
+# Absolute on every platform, so the path validator is satisfied by the fixture
+# rather than by the host OS's idea of what "/opt" means.
+CODEX_CLI_PATH = str(Path.cwd() / "codex-cli")
+
 CODEX_ON = {
-    "codex_cli_enabled": True,
-    "codex_stage_a_verified": True,
     "codex_allowed_versions": ("0.169.0",),
     "codex_trusted_tenants": ("local",),
-    "codex_cli_executable_path": "/opt/nexusdesk/codex/bin/bin/codex.js",
+    "codex_cli_executable_path": CODEX_CLI_PATH,
 }
 
 
@@ -86,11 +90,12 @@ def test_codex_requires_a_node_sized_memory_ceiling():
     assert settings.execution_resource_memory_bytes == CODEX_CLI_MIN_MEMORY_BYTES
 
 
-def test_the_memory_ceiling_gate_is_inert_while_codex_is_off():
-    # The default deployment keeps the generic 512 MiB ceiling and stays valid:
-    # only a Codex-enabled configuration has to pay for the Node address space.
+def test_the_memory_ceiling_gate_is_inert_without_a_pinned_executable():
+    # The default deployment pins no CLI, registers no trusted target and keeps
+    # the generic 512 MiB ceiling: only a deployment that says where the binary
+    # lives has to pay for the Node address space.
     settings = Settings(_env_file=None)
-    assert settings.codex_cli_enabled is False
+    assert settings.codex_cli_executable_path == ""
     assert settings.execution_resource_memory_bytes < CODEX_CLI_MIN_MEMORY_BYTES
 
 

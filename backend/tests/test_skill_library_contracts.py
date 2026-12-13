@@ -137,5 +137,4 @@ def test_permission_mapping_and_safe_settings_defaults():
     assert "skill.publish" not in ROLE_PERMISSIONS["viewer"]
     settings = Settings(_env_file=None)
     assert settings.skill_ai_generation_enabled is False
-    assert settings.skill_live_tool_tests_enabled is False
     assert settings.skill_test_timeout_seconds == 30

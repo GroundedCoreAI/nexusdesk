@@ -1,9 +1,14 @@
-"""Fail-closed stage gates for Codex adapters.
+"""Fail-closed admission rules for Codex adapters.
 
 The publishable ``CodexConfig`` and ``CodexProtocol`` types live in ``contracts``
 so the registry and snapshots validate the exact same strict model without a
 contracts-to-adapters dependency. They are re-exported here for adapter callers.
 This module deliberately keeps Stage B hard-disabled at the gate level.
+
+There is no enable switch here on purpose. A deployment's authority to run Codex
+is expressed only through facts it has to state -- which versions are pinned and
+which tenants are trusted -- so "unconfigured" and "denied" are the same thing
+and cannot drift apart the way a switch and an allowlist can.
 """
 
 from pydantic import BaseModel, ConfigDict
@@ -16,7 +21,6 @@ from agent_platform.core_platform.agent_execution.contracts.config import (
 # Stable gate denials, consumed by the adapter to pick an existing
 # ``ExecutionErrorCode``. They are not public error codes: the adapter maps them
 # onto the frozen catalog so the Run vocabulary does not grow (Phase 5 C2).
-GATE_DENIED_DISABLED = "stage_gate_disabled"
 GATE_DENIED_VERSION = "version_not_allowed"
 GATE_DENIED_TENANT = "tenant_not_trusted"
 GATE_DENIED_PROTOCOL = "protocol_disabled"
@@ -40,11 +44,8 @@ class CodexStageGate(BaseModel):
 
     model_config = ConfigDict(frozen=True)
 
-    cli_enabled: bool = False
-    app_server_enabled: bool = False
     allowed_versions: tuple[str, ...] = ()
     trusted_tenants: tuple[str, ...] = ()
-    stage_a_verified: bool = False
 
     def denial(
         self,
@@ -55,13 +56,13 @@ class CodexStageGate(BaseModel):
     ) -> str | None:
         """Return the stable denial reason, or ``None`` when the run may start."""
         protocol = _protocol(protocol)
-        if not self.stage_a_verified or not self.cli_enabled:
-            return GATE_DENIED_DISABLED
         if not version or version not in self.allowed_versions:
             return GATE_DENIED_VERSION
         if not tenant_id or tenant_id not in self.trusted_tenants:
             return GATE_DENIED_TENANT
-        if protocol is not CodexProtocol.CLI_EXEC and not self.app_server_enabled:
+        # Stage B has no implementation; the protocol is refused on its own
+        # merits rather than behind an operator switch that could unlock it.
+        if protocol is not CodexProtocol.CLI_EXEC:
             return GATE_DENIED_PROTOCOL
         return None
 
@@ -75,15 +76,12 @@ class CodexStageGate(BaseModel):
         registration that can never permit an execution is not a deployment.
         """
         protocol = _protocol(protocol)
-        if not self.cli_enabled or not self.stage_a_verified:
-            return False
         if not self.allowed_versions or not self.trusted_tenants:
             return False
-        return protocol is CodexProtocol.CLI_EXEC or self.app_server_enabled
+        return protocol is CodexProtocol.CLI_EXEC
 
 
 __all__ = [
-    "GATE_DENIED_DISABLED",
     "GATE_DENIED_PROTOCOL",
     "GATE_DENIED_TENANT",
     "GATE_DENIED_VERSION",

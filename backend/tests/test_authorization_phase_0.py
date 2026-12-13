@@ -566,10 +566,10 @@ async def test_http_authenticated_binding_and_spoof_rejection(platform):
 
 
 @pytest.mark.asyncio
-async def test_skill_live_query_disabled_even_with_legacy_flag():
+async def test_skill_live_query_stays_blocked_regardless_of_dependencies():
     none = AsyncMock(side_effect=AssertionError("live dependency was invoked"))
     executor = SkillTestExecutor(
-        Settings(skill_live_tool_tests_enabled=True),
+        Settings(),
         gateway=none,
         retrieval=none,
         tools=none,

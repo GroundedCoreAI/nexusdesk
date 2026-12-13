@@ -234,7 +234,6 @@ async def test_p4_factory_registered_emergency_http_lifecycle(migration_database
         model_backend="demo",
         embedded_worker=False,
         embedded_channel_worker=False,
-        knowledge_worker_expected=False,
         require_password_change=False,
         monitor_enabled=False,
         seed_sample_skills=False,

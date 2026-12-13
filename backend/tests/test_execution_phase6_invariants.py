@@ -35,7 +35,6 @@ def test_defaults_never_enable_untrusted_or_history_deletion():
     settings = Settings(_env_file=None)
     assert settings.execution_untrusted_tenants_enabled is False
     assert settings.execution_sandbox_required is True
-    assert settings.execution_network_default_deny is True
     assert settings.execution_event_cleanup_enabled is False
     assert settings.execution_outbox_enabled is False
     assert settings.execution_parser_raw_sample_enabled is False
