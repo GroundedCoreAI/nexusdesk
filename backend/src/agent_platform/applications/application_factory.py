@@ -20,6 +20,7 @@ from agent_platform.applications.customer_service.authorization_console_routes i
 from agent_platform.applications.customer_service.menu_registry import valid_menu_identity
 from agent_platform.applications.customer_service.menu_routes import menu_access
 from agent_platform.applications.customer_service.menu_routes import router as menu_router
+from agent_platform.applications.platform_runtime import team_dispatch
 from agent_platform.applications.platform_runtime.api.execution_credentials import (
     router as execution_credential_router,
 )
@@ -257,6 +258,7 @@ def create_app(
             knowledge_task = (
                 asyncio.create_task(knowledge_worker.serve()) if knowledge_worker else None
             )
+            team_task = asyncio.create_task(team_dispatch.serve(business))
             webhook_task = asyncio.create_task(application.open_platform.webhooks.serve())
             monitor_task = asyncio.create_task(application.monitoring.serve())
             channel_task = (
@@ -290,6 +292,8 @@ def create_app(
                 yield
             finally:
                 application.open_platform.webhooks.stopping.set()
+                team_task.cancel()
+                await asyncio.gather(team_task, return_exceptions=True)
                 webhook_task.cancel()
                 await asyncio.gather(webhook_task, return_exceptions=True)
                 heartbeat_task.cancel()

@@ -14,8 +14,9 @@ const robot = '/assets/skills/skill-guide-robot.png';
 const icons = [CustomerServiceOutlined, AppstoreOutlined, BarChartOutlined, CodeOutlined, BarChartOutlined, BookOutlined, TeamOutlined, ProfileOutlined];
 
 export function EmployeeTeamsPage({ route, onNavigate }: { route: string; onNavigate: (path: string) => void }) {
-  const { admin } = useAccess();
+  const { admin, operator } = useAccess();
   const action = useAction();
+  const [eligible, setEligible] = useState<boolean>();
   const [mine, setMine] = useState(false);
   const [app, setApp] = useState<number>();
   const [query, setQuery] = useState('');
@@ -32,9 +33,15 @@ export function EmployeeTeamsPage({ route, onNavigate }: { route: string; onNavi
 
   function saveTeam(draft: TeamDraft, initial?: TeamDetail) {
     void action.run(async () => {
-      const saved = initial
-        ? await put<TeamDetail>('/ai-teams/' + initial.id, { ...draft, revision: initial.revision })
-        : await post<TeamDetail>('/ai-teams', draft);
+      const saved = await (initial
+        ? put<TeamDetail>('/ai-teams/' + initial.id, { ...draft, revision: initial.revision })
+        : post<TeamDetail>('/ai-teams', draft)).catch((error: unknown) => {
+          if (error instanceof Error && error.message.includes('ai_team_codex_cli_required')) {
+            throw new Error(t('aiTeams.cliHint'));
+          }
+          throw error;
+        });
+      setEligible(undefined);
       setMine(false);
       setApp(undefined);
       setQuery('');
@@ -58,11 +65,12 @@ export function EmployeeTeamsPage({ route, onNavigate }: { route: string; onNavi
   if (activeId) {
     if (detail.error) return <><Alert error={detail.error}/><Button onClick={back}>{t('返回列表')}</Button></>;
     if (!detail.data || detail.data.id !== activeId) return <Spin />;
-    return <EmployeeTeamDetail key={activeId} team={detail.data} apps={apps} onBack={back}
+    return <EmployeeTeamDetail key={activeId} team={detail.data} startTasks={route.endsWith('/tasks')} apps={apps} onBack={back}
       onEdit={admin ? () => { action.clear(); onNavigate('/employee-teams/' + activeId + '/edit'); } : undefined}/>;
   }
   const teams = list.data ?? [];
-  const filtered = teams.filter(team => (!mine || team.mine)
+  const ready = teams.filter(team => team.executor_eligible).length;
+  const filtered = teams.filter(team => (eligible === undefined || eligible === team.executor_eligible) && (!mine || team.mine)
     && (app === undefined || team.settings.app_ids.includes(app))
     && [team.name, team.owner_name ?? ''].some(value => value.toLowerCase().includes(query.trim().toLowerCase())));
 
@@ -71,9 +79,16 @@ export function EmployeeTeamsPage({ route, onNavigate }: { route: string; onNavi
       <div><h1>{t('团队管理')}</h1><p>{t('aiTeams.intro')}</p></div>
       <div className="et-art" aria-hidden="true"><i/><i/><i/><i/><img src={robot} alt=""/></div>
     </header>
+    {!!teams.length && <div className="et-counts">
+      {([['all', teams.length, undefined], ['ready', ready, true], ['blocked', teams.length - ready, false]] as const).map(([key, count, value]) =>
+        <button type="button" key={key} aria-pressed={eligible === value} onClick={() => { setEligible(value); setMine(false); }}>
+          {t('aiTeams.' + key)}<strong>{count}</strong>
+        </button>)}
+      <div>{t('aiTeams.seats')}<strong>{teams.reduce((total, team) => total + team.member_count, 0)}</strong></div>
+    </div>}
     <div className="et-toolbar">
-      <Button type={mine ? 'default' : 'primary'} onClick={() => setMine(false)}>{t('aiTeams.all')} <b>{teams.length}</b></Button>
-      <Button type={mine ? 'primary' : 'default'} onClick={() => setMine(true)}>{t('aiTeams.mine')} <b>{teams.filter(team => team.mine).length}</b></Button>
+      <Button type={mine || eligible !== undefined ? 'default' : 'primary'} onClick={() => { setMine(false); setEligible(undefined); }}>{t('aiTeams.all')} <b>{teams.length}</b></Button>
+      <Button type={mine ? 'primary' : 'default'} onClick={() => { setMine(true); setEligible(undefined); }}>{t('aiTeams.mine')} <b>{teams.filter(team => team.mine).length}</b></Button>
       <Select aria-label={t('aiTeams.business')} placeholder={t('aiTeams.business')} allowClear value={app}
         onChange={setApp} options={apps.map((label, value) => ({ label, value }))}/>
       <Input prefix={<SearchOutlined />} allowClear value={query} onChange={event => setQuery(event.target.value)}
@@ -88,7 +103,9 @@ export function EmployeeTeamsPage({ route, onNavigate }: { route: string; onNavi
     </div>
     <Alert error={list.error}/>
     <Spin spinning={list.loading}>
-      {!list.error && !filtered.length ? <Empty description={t('aiTeams.empty')}/> :
+      {!list.error && !filtered.length ? <Empty description={teams.length ? t('aiTeams.empty') : t('aiTeams.setup')}>
+        {!!teams.length && <Button onClick={() => { setQuery(''); setMine(false); setApp(undefined); setEligible(undefined); }}>{t('aiTeams.reset')}</Button>}
+      </Empty> :
         <div className={view === 'list' ? 'et-grid et-list' : 'et-grid'}>
           {filtered.map(team => {
             const Icon = icons[team.settings.icon] ?? TeamOutlined;
@@ -101,6 +118,16 @@ export function EmployeeTeamsPage({ route, onNavigate }: { route: string; onNavi
               <div className="et-team-stats">
                 <span><TeamOutlined /> {t('aiTeams.memberCount {{v0}}', { v0: team.member_count })}</span>
                 <span><UserOutlined /> {team.owner_name || '—'}</span>
+              </div>
+              <div className="et-team-bottom">
+                <div><strong>{team.executor_name || '—'}</strong> · {team.engine_label || '—'}
+                  <small data-ready={team.executor_eligible}>{t(team.executor_eligible ? 'aiTeams.ready' :
+                    team.executor_block_reason === 'ai_team_codex_cli_required' ? 'aiTeams.cliOnly' : 'aiTeams.unavailable')}</small>
+                </div>
+                {(team.executor_eligible ? operator : admin) && <Button size="small" type="link" onClick={event => {
+                  event.stopPropagation();
+                  onNavigate('/employee-teams/' + team.id + (team.executor_eligible ? '/tasks' : '/edit'));
+                }}>{t(team.executor_eligible ? 'aiTeams.dispatch' : 'aiTeams.repair')}</Button>}
               </div>
             </article>;
           })}

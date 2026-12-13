@@ -1,11 +1,15 @@
-from uuid import uuid4
+import asyncio
+from uuid import UUID, uuid4
 
 import pytest
 from sqlalchemy import text
-from test_platform_postgres import create_agent, execute_next
+from test_platform_postgres import create_agent
 from test_platform_postgres import platform as _platform
 
+from agent_platform.applications.platform_runtime import team_dispatch
+from agent_platform.business_capabilities.agent_config import teams
 from agent_platform.core_platform.platform_services.persistence.store import DomainError
+from agent_platform.extension_contracts import BusinessScope
 
 platform = _platform
 pytestmark = [pytest.mark.asyncio, pytest.mark.postgres]
@@ -97,7 +101,7 @@ async def test_employee_profile_and_work_status_are_independent_of_the_draft(pla
     assert after["profile"]["work_scope"] == "Orders"
 
 
-async def test_ai_team_persists_members_and_dispatches_to_current_executor(platform):
+async def test_ai_team_persists_members_and_dispatches_to_current_executor(platform, monkeypatch):
     client, runtime, settings = platform
     first, _ = await create_agent(client)
     second, _ = await create_agent(client)
@@ -114,12 +118,37 @@ async def test_ai_team_persists_members_and_dispatches_to_current_executor(platf
     }
     wrong = dict(body, default_agent_id=str(uuid4()))
     assert (await client.post(base, json=wrong)).status_code == 422
+    # The normal test employee is ReAct. It may join but cannot execute.
+    assert (await client.post(base, json=body)).status_code == 409
+    async with runtime.repository.engine.begin() as c:
+        await c.execute(
+            text("""UPDATE agent_versions SET config='{
+            "system_prompt":"team fixture","tool_names":[],"knowledge_base_ids":[],
+            "engine":{"engine_id":"codex","protocol_id":"cli_exec","adapter_version":"v1"},
+            "codex":{"version":"0.169.0","protocol":"cli_exec"},"react": null
+        }'::jsonb WHERE agent_id IN (:first,:second)"""),
+            {"first": UUID(first["id"]), "second": UUID(second["id"])},
+        )
+
+    # Exercise real admission and persistence without a CLI installation or credentials.
+    def validate_cli(config):
+        assert config.engine.engine_id == "codex" and config.engine.protocol_id == "cli_exec"
+
+    monkeypatch.setattr(runtime.groups.business.agents, "validate_execution", validate_cli)
     response = await client.post(base, json=body)
     assert response.status_code == 201, response.text
     team = response.json()
     endpoint = f"{base}/{team['id']}"
     task_input = {"id": str(uuid4()), "content": "Hello"}
     try:
+        async with runtime.repository.engine.connect() as c:
+            for other in (
+                BusinessScope(tenant_id="other-tenant"),
+                BusinessScope(tenant_id=settings.tenant_id, workspace_id="other-workspace"),
+            ):
+                with pytest.raises(DomainError, match="ai_team_not_found"):
+                    await teams.get_team(c, other, UUID(team["id"]))
+                assert not await teams.executors(c, other, [UUID(first["id"])])
         saved = await client.get(endpoint)
         assert [member["agent_id"] for member in saved.json()["members"]] == [
             first["id"],
@@ -133,10 +162,53 @@ async def test_ai_team_persists_members_and_dispatches_to_current_executor(platf
         ).json()["items"]
         assert {member["id"] for member in members} == {first["id"], second["id"]}
         assert (await client.get(base + "/options")).json()["agents"]
-        response = await client.post(endpoint + "/tasks", json=task_input)
+
+        async def counts():
+            async with runtime.repository.engine.connect() as c:
+                return tuple(
+                    (
+                        await c.execute(
+                            text("""
+                    SELECT (SELECT count(*) FROM runtime_conversations WHERE tenant_id=:tenant),
+                    (SELECT count(*) FROM conversation_messages m JOIN runtime_conversations c
+                     ON c.id=m.conversation_id WHERE c.tenant_id=:tenant),
+                    (SELECT count(*) FROM runtime_runs WHERE tenant_id=:tenant),
+                    (SELECT count(*) FROM ai_team_tasks WHERE team_id=:team)
+                """),
+                            {"tenant": settings.tenant_id, "team": UUID(team["id"])},
+                        )
+                    ).one()
+                )
+
+        assert "credential_ref" not in saved.text and "system_prompt" not in saved.text
+        before = await counts()
+        stale = await client.post(endpoint + "/tasks", json={**task_input, "team_revision": 999})
+        assert stale.status_code == 409
+        original_send = runtime.groups.business.customer.send
+
+        async def reject(*args, **kwargs):
+            await original_send(*args, **kwargs)
+            return {"rejected": "ai_team_task_not_queued"}
+
+        with monkeypatch.context() as patch:
+            patch.setattr(runtime.groups.business.customer, "send", reject)
+            rejected = await client.post(endpoint + "/tasks", json=task_input)
+            assert rejected.status_code == 409
+        assert await counts() == before
+        response, duplicate = await asyncio.gather(
+            client.post(endpoint + "/tasks", json=task_input),
+            client.post(endpoint + "/tasks", json=task_input),
+        )
+        assert (
+            duplicate.status_code == 202 and duplicate.json()["run_id"] == response.json()["run_id"]
+        )
         assert response.status_code == 202, response.text
         task = response.json()
         assert task["status"] == "queued"
+        conversation = await client.get(f"/api/v1/conversations/{task['conversation_id']}")
+        assert (
+            conversation.status_code == 200 and conversation.json()["id"] == task["conversation_id"]
+        )
         run = await runtime.repository.get(task["run_id"], settings.tenant_id)
         assert run["config"]["agent"]["id"] == second["id"]
         replay = await client.post(endpoint + "/tasks", json=task_input)
@@ -173,8 +245,16 @@ async def test_ai_team_persists_members_and_dispatches_to_current_executor(platf
         assert response.status_code == 202, response.text
         run = await runtime.repository.get(response.json()["run_id"], settings.tenant_id)
         assert run["config"]["agent"]["id"] == first["id"]
-        completed = await execute_next(runtime, settings)
-        assert str(completed["id"]) == task["run_id"]
+
+        async def finish(rid, result="fixture answer"):
+            async with runtime.repository.engine.begin() as c:
+                await c.execute(
+                    text("""UPDATE runtime_runs SET status='completed',output=:answer,
+                    finished_at=now() WHERE id=:run"""),
+                    {"run": UUID(rid), "answer": result},
+                )
+
+        await finish(task["run_id"])
         records = (await client.get(endpoint + "/tasks")).json()
         completed_task = next(row for row in records if row["id"] == task_input["id"])
         assert completed_task["status"] == "completed"
@@ -182,6 +262,140 @@ async def test_ai_team_persists_members_and_dispatches_to_current_executor(platf
         activity = (await client.get(f"/api/v1/agents/{second['id']}/activity")).json()
         assert activity["summary"]["completed"] == 1
         assert activity["items"][0]["id"] == task["run_id"]
+        await finish(response.json()["run_id"])
+        await client.patch(f"/api/v1/agents/{second['id']}/work-status", json={"enabled": True})
+        for mode in ("serial", "parallel"):
+            payload = {
+                "id": str(uuid4()),
+                "content": "Report",
+                "mode": mode,
+                "assignments": [
+                    {"agent_id": agent["id"], "instruction": "Investigate"}
+                    for agent in (first, second)
+                ],
+            }
+            result = await client.post(endpoint + "/tasks", json=payload)
+            assert result.status_code == 202, result.text
+            steps = result.json()["steps"]
+            assert len(steps) == 3 and ("run_id" in steps[1]) == (mode == "parallel")
+            async with runtime.repository.engine.connect() as c:
+                key = dict(
+                    (
+                        await c.execute(
+                            text("SELECT team_id,id,created_by FROM ai_team_tasks WHERE id=:id"),
+                            {"id": UUID(payload["id"])},
+                        )
+                    )
+                    .mappings()
+                    .one()
+                )
+            await finish(steps[0]["run_id"], "first finding")
+            await team_dispatch.advance(runtime.groups.business, key)
+            replay = (await client.post(endpoint + "/tasks", json=payload)).json()
+            second_id = replay["steps"][1]["run_id"]
+            if mode == "serial":
+                run = await runtime.repository.get(second_id, settings.tenant_id)
+                assert "first finding" in run["input"]
+            assert replay["run_id"] is None
+            await finish(second_id, "second finding")
+            await asyncio.gather(
+                team_dispatch.advance(runtime.groups.business, key),
+                team_dispatch.advance(runtime.groups.business, key),
+            )
+            final = (await client.post(endpoint + "/tasks", json=payload)).json()
+            assert final["run_id"] == final["steps"][-1]["run_id"]
+            run = await runtime.repository.get(final["run_id"], settings.tenant_id)
+            assert "first finding" in run["input"] and "second finding" in run["input"]
+            await finish(final["run_id"])
+
+        # A fresh scheduler instance must pick up a persisted plan without an open page.
+        payload.update(id=str(uuid4()), mode="serial")
+        persisted = (await client.post(endpoint + "/tasks", json=payload)).json()
+        await finish(persisted["steps"][0]["run_id"])
+        scheduler = asyncio.create_task(team_dispatch.serve(runtime.groups.business))
+        try:
+            async with asyncio.timeout(15):
+                while True:
+                    history = (await client.get(endpoint + "/tasks")).json()
+                    resumed = next(item for item in history if item["id"] == payload["id"])
+                    if resumed["steps"][1].get("run_id"):
+                        break
+                    await asyncio.sleep(0.3)
+        finally:
+            scheduler.cancel()
+            await asyncio.gather(scheduler, return_exceptions=True)
+        await finish(resumed["steps"][1]["run_id"])
+        await team_dispatch.advance(runtime.groups.business, {**key, "id": UUID(payload["id"])})
+        resumed = (await client.post(endpoint + "/tasks", json=payload)).json()
+        await finish(resumed["run_id"])
+
+        # Failed children never trigger a summary, even when another child succeeds.
+        payload.update(id=str(uuid4()), mode="parallel")
+        failed_plan = (await client.post(endpoint + "/tasks", json=payload)).json()
+        await finish(failed_plan["steps"][0]["run_id"])
+        async with runtime.repository.engine.begin() as c:
+            await c.execute(
+                text("UPDATE runtime_runs SET status='failed',finished_at=now() WHERE id=:id"),
+                {"id": UUID(failed_plan["steps"][1]["run_id"])},
+            )
+        await team_dispatch.advance(runtime.groups.business, {**key, "id": UUID(payload["id"])})
+        failure = (await client.post(endpoint + "/tasks", json=payload)).json()
+        assert failure["failure"] == "ai_team_step_failed" and failure["run_id"] is None
+
+        # A later employee change must stop the chain before the next run.
+        payload.update(id=str(uuid4()), mode="serial")
+        pending = (await client.post(endpoint + "/tasks", json=payload)).json()
+        await client.patch(f"/api/v1/agents/{second['id']}/work-status", json={"enabled": False})
+        await finish(pending["steps"][0]["run_id"])
+        await team_dispatch.advance(runtime.groups.business, {**key, "id": UUID(payload["id"])})
+        stopped = (await client.post(endpoint + "/tasks", json=payload)).json()
+        assert stopped["status"] == "failed"
+        assert stopped["failure"] == "ai_team_executor_unavailable"
+        assert all("run_id" not in step for step in stopped["steps"][1:])
+
+        await client.patch(f"/api/v1/agents/{second['id']}/work-status", json={"enabled": True})
+        payload.update(id=str(uuid4()))
+        drift = (await client.post(endpoint + "/tasks", json=payload)).json()
+        # Simulate publication of a new, non-CLI version in an open form.
+        async with runtime.repository.engine.begin() as c:
+            await c.execute(
+                text("""INSERT INTO agent_versions(agent_id,version,config,tool_snapshot)
+                SELECT agent_id,version+1,'{"system_prompt":"Legacy","tool_names":[]}'::jsonb,tool_snapshot
+                FROM agent_versions WHERE agent_id=:id AND version=1"""),
+                {"id": UUID(first["id"])},
+            )
+            await c.execute(
+                text("UPDATE agents SET published_version=2 WHERE id=:id"),
+                {"id": UUID(first["id"])},
+            )
+        await finish(drift["steps"][0]["run_id"])
+        await team_dispatch.advance(runtime.groups.business, {**key, "id": UUID(payload["id"])})
+        changed = (await client.post(endpoint + "/tasks", json=payload)).json()
+        assert changed["status"] == "failed" and "run_id" not in changed["steps"][1]
+        legacy = (await client.get(endpoint)).json()
+        assert not legacy["executor_eligible"] and legacy["engine_label"] == "ReAct"
+        before = await counts()
+        denied = await client.post(
+            endpoint + "/tasks", json={"id": str(uuid4()), "content": "blocked"}
+        )
+        assert denied.status_code == 409 and "ai_team_codex_cli_required" in denied.text
+        assert await counts() == before
+        replay = await client.post(endpoint + "/tasks", json=next_task)
+        assert replay.json()["run_id"] == response.json()["run_id"]
+        metadata = {
+            **body,
+            "default_agent_id": first["id"],
+            "revision": legacy["revision"],
+            "name": "Renamed",
+        }
+        renamed = await client.put(endpoint, json=metadata)
+        assert renamed.status_code == 200 and not renamed.json()["executor_eligible"]
+        await client.patch(f"/api/v1/agents/{second['id']}/work-status", json={"enabled": True})
+        repaired = await client.put(endpoint, json={**body, "revision": renamed.json()["revision"]})
+        assert repaired.json()["executor_eligible"]
+        before = await counts()
+        denied = await client.post(endpoint + "/tasks", json={**payload, "id": str(uuid4())})
+        assert denied.status_code == 409 and await counts() == before
     finally:
         async with runtime.repository.engine.begin() as connection:
             await connection.execute(
@@ -236,10 +450,14 @@ async def test_agent_records_sources_and_full_history(platform):
             ),
             {"cid": rows[0]["id"], "tenant": _settings.tenant_id},
         )
-    listed = (await client.get(endpoint + "?source=business", headers=owner_headers)).json()["items"][0]
+    listed = (await client.get(endpoint + "?source=business", headers=owner_headers)).json()[
+        "items"
+    ][0]
     assert listed["last_engine_id"] == "codex" and listed["last_engine_protocol"] == "cli_exec"
     assert listed["session_mode"] == "ephemeral"
-    unrun = (await client.get(endpoint + "?source=playground", headers=owner_headers)).json()["items"][0]
+    unrun = (await client.get(endpoint + "?source=playground", headers=owner_headers)).json()[
+        "items"
+    ][0]
     assert unrun["last_engine_id"] is None and unrun["last_engine_protocol"] is None
     cid = rows[1]["id"]
     async with runtime.repository.engine.begin() as c:

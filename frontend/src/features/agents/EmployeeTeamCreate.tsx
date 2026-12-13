@@ -45,13 +45,13 @@ export function EmployeeTeamCreate({ apps, options, initial, busy, error, onCanc
   const candidates: TeamCandidate[] = options.agents.map(agent => ({
     id: agent.id, name: agent.name, role: agent.job_title || t('aiTeams.member'),
     responsibility: (agent.job_description ?? '').slice(0, 100),
-    tag: agent.employee_no || '',
-    available: agent.work_enabled && !!agent.published_version,
+    tag: [agent.employee_no, agent.engine_label || t('aiTeams.unknown'), !agent.executor_eligible && t('aiTeams.blocked')].filter(Boolean).join(' · '),
+    available: agent.executor_eligible,
   }));
   const [selection, setSelection] = useState<MemberSelection>({
     members: initial?.members.map(member => ({
       id: member.agent_id, name: member.name, role: member.role, responsibility: member.responsibility,
-      tag: '', available: !member.archived && member.work_enabled && !!member.published_version,
+      tag: member.engine_label || t('aiTeams.unknown'), available: member.executor_eligible,
     })) ?? [],
     executor: initial?.default_agent_id ?? '',
   });
@@ -63,7 +63,7 @@ export function EmployeeTeamCreate({ apps, options, initial, busy, error, onCanc
   const Icon = icons[icon];
   const validIdentifier = !identifier.trim() || /^[a-z0-9]+(?:[-_][a-z0-9]+)*$/i.test(identifier.trim());
   const canContinue = [Boolean(name.trim() && description.trim() && validIdentifier), type === '通用团队' || appIds.length > 0, selection.members.length > 0 && selection.members.every(member => member.role.trim())
-    && selection.members.some(member => member.id === selection.executor && member.available),
+    && selection.members.some(member => member.id === selection.executor && (member.available || (initial?.default_agent_id === member.id && initial.executor_block_reason === 'ai_team_codex_cli_required'))),
     ownerKind === 'ai' ? memberIds.includes(owner) : options.owners.some(user => user.id === owner)][step];
 
   function advance() {
@@ -139,6 +139,11 @@ export function EmployeeTeamCreate({ apps, options, initial, busy, error, onCanc
             </div>}]}/>
           </>}
           {step === 2 && <EmployeeTeamMembers value={selection} onChange={setSelection} candidates={candidates}/>}
+          {step === 3 && <div className="et-review">
+            <strong>{name} · {t('aiTeams.memberCount {{v0}}', { v0: selection.members.length })}</strong>
+            <span>{t('aiTeams.executor')} · {selection.members.find(item => item.id === selection.executor)?.name}</span>
+            <span>{selection.members.find(item => item.id === selection.executor)?.available ? t('aiTeams.ready') + ' · Codex CLI' : t('aiTeams.cliHint')}</span>
+          </div>}
           {step === 3 && <EmployeeTeamOwner kind={ownerKind} onKindChange={setOwnerKind} owner={owner}
             onOwnerChange={ownerKind === 'ai' ? setAiOwner : setHumanOwner}
             members={selection.members} owners={options.owners}/>}

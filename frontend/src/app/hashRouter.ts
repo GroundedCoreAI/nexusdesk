@@ -43,7 +43,7 @@ function normalizePath(value: string) {
   if (path === '/channels') return '/open-platform/channels';
   if (path === '/open-platform/channels') return path;
   if (/^\/knowledge\/manage\/library\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(?:\/import)?$/.test(path)) return path;
-  if (/^\/employee-teams\/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}(?:\/edit)?$/i.test(path)) return path;
+  if (/^\/employee-teams\/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}(?:\/(?:edit|tasks))?$/i.test(path)) return path;
   if (/^\/employee-teams\/\d+$/.test(path)) return '/employee-teams';
   if (path === employeeTeamCreatePath) return path;
   if (path === knowledgeCreatePath) return path;
