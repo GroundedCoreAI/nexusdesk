@@ -174,6 +174,7 @@ def test_p4_ut04_step_up_is_fresh_and_exact_session():
     )
 
 
+@pytest.mark.postgres
 @pytest.mark.asyncio
 async def test_p4_startup_without_trusted_adapters_assembles_no_emergency_service():
     from agent_platform.applications.customer_service.main import create_app

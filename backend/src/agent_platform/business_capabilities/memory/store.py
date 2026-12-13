@@ -304,6 +304,9 @@ async def _embedding_ready(gateway, settings):
     profile_id = settings.memory_embedding_profile_id
     version = settings.memory_embedding_profile_version
     if not profile_id or not version:
+        # Unreachable through build_memory_store, which serves keyword mode
+        # before it gets here; kept so a direct caller gets a reason instead of
+        # a TypeError.
         return False, "no memory_embedding_profile configured"
     try:
         snapshot = await gateway.catalog.resolve(settings.tenant_id, profile_id, version)
@@ -322,19 +325,20 @@ async def _embedding_ready(gateway, settings):
 
 
 async def build_memory_store(engine, gateway, settings) -> MemoryStore:
-    """Pick the implementation from the schema, never from a switch.
+    """Pick the implementation from the schema and the bound profile.
 
-    ``memory_items.embedding`` is a deployment fact: its presence means vector
-    search is the deployment's contract, its absence means the schema can only
-    answer keyword queries. There is no third mode, and no ``auto`` that reads
-    two different deployments as the same thing.
+    ``memory_items.embedding`` is a schema fact: every migration to head lands
+    the column, so its presence says the schema is current, not that this
+    deployment serves vectors. What turns vector search on is an embedding
+    profile bound in settings: no profile means the deployment never asked for
+    vectors and keyword mode is the honest answer.
 
-    With the column present, a broken embedding profile (unset, unresolvable,
-    wrong dimension) is a configuration fault, so it raises and fails startup
-    instead of quietly answering keyword results while every operator believes
-    vectors are in use. The keyword lane remains for schemas that never had the
-    column, plus the half-migrated case below, which logs at error level because
-    it silently loses recall.
+    A profile that is bound but unusable (does not resolve, is not an ``embed``
+    operation, or routes a wrong dimension) is a configuration fault, so it
+    raises and fails startup instead of quietly answering keyword results while
+    every operator believes vectors are in use. The keyword lane also serves
+    schemas that never had the column, plus the half-migrated case below, which
+    logs at error level because it silently loses recall.
 
     One exception, and it is an outage rather than a choice: if the schema
     cannot be read at all (database not reachable yet), the probe serves the
@@ -371,11 +375,19 @@ async def build_memory_store(engine, gateway, settings) -> MemoryStore:
                 "run the idempotent DDL documented in deploy/README.md"
             )
         return TsVectorStore(engine, settings)
+    if not settings.memory_embedding_profile_id or not settings.memory_embedding_profile_version:
+        # Column present, no profile bound: the deployment upgraded its schema
+        # but never turned vectors on. Keyword mode loses nothing it ever had.
+        logger.info(
+            "memory_items.embedding exists but no embedding profile is bound; "
+            "serving keyword mode"
+        )
+        return TsVectorStore(engine, settings)
     ready, reason = await _embedding_ready(gateway, settings)
     if not ready:
         raise MemoryStoreConfigurationError(
             f"memory vector search is configured but unusable: {reason}. "
-            "Fix the embedding profile (dimension 1536) or drop the pgvector "
-            "column to run keyword mode."
+            "Fix the embedding profile (dimension 1536) or unbind it to run "
+            "keyword mode."
         )
     return PgVectorStore(engine, gateway, settings)

@@ -62,7 +62,6 @@ def store_settings(settings, **overrides):
     base = {
         "memory_embedding_profile_id": None,
         "memory_embedding_profile_version": None,
-        "memory_vector_enabled": "auto",
     }
     return settings.model_copy(update={**base, **overrides})
 
@@ -171,20 +170,22 @@ async def test_p3_ut_02_probe_text_without_vector_column(platform):
     assert probed.available() == "text"
 
 
-async def test_p3_ut_02_unbound_profile_fails_startup(platform):
-    """A schema with the vector column but no usable profile is a fault.
+async def test_p3_ut_02_unbound_profile_serves_keyword_mode(platform):
+    """A schema with the vector column but no profile bound is keyword mode.
 
-    The deployment either binds an embed profile or drops the column; starting
-    up in keyword mode here would serve worse results than the schema promises
-    while every operator believes vector search is running (P3-DP-05)."""
+    Every migration to head lands the column, so its presence only says the
+    schema is current; what turns vectors on is a bound embedding profile.
+    Without one the deployment never asked for vectors, and refusing to start
+    would break every deployment that upgraded without configuring one."""
     _client, services, settings = platform
     engine = services.repository.engine
     if not await has_embedding_column(engine):
         pytest.skip("profile-probing variant needs the embedding column present")
-    with pytest.raises(MemoryStoreConfigurationError):
-        await build_memory_store(
-            engine, services.groups.runtime.gateway, store_settings(settings)
-        )
+    probed = await build_memory_store(
+        engine, services.groups.runtime.gateway, store_settings(settings)
+    )
+    assert isinstance(probed, TsVectorStore)
+    assert probed.available() == "text"
 
 
 async def test_p3_ut_02_non_embed_profile_fails_startup(platform):
@@ -227,25 +228,38 @@ async def test_p3_dp_05_dimension_mismatch_fails_startup(platform):
     assert "8" in message and str(EMBEDDING_DIMENSION) in message
 
 
-async def test_p3_ut_03_schema_presence_decides_the_store(platform):
-    """The embedding column is the deployment fact, not a switch.
+async def test_p3_ut_03_schema_and_profile_decide_the_store(platform):
+    """The column says the schema is current; the bound profile says vectors run.
 
-    With the column the store answers vector search; without it the schema can
-    only serve keyword queries. There is no third mode for a deployment to
-    pick, so two identical schemas can never behave differently here."""
-    _client, services, settings = platform
+    A deployment that upgraded but never bound an embedding profile serves
+    keyword mode, and the same schema with a working profile serves vector
+    search. Two deployments therefore differ only by configuration, never by a
+    hidden third mode."""
+    client, services, settings = platform
     engine = services.repository.engine
-    probed = await build_memory_store(engine, services.groups.runtime.gateway, settings)
-    if await has_embedding_column(engine):
-        assert isinstance(probed, PgVectorStore)
-        assert probed.available() == "vector"
-    else:
-        assert isinstance(probed, TsVectorStore)
-        assert probed.available() == "text"
+    unbound = await build_memory_store(
+        engine, services.groups.runtime.gateway, store_settings(settings)
+    )
+    assert isinstance(unbound, TsVectorStore)
+    assert unbound.available() == "text"
+    if not await has_embedding_column(engine):
+        pytest.skip("the bound-profile half needs the embedding column present")
+    profile = await make_embed_profile(client)
+    bound = await build_memory_store(
+        engine,
+        services.groups.runtime.gateway,
+        store_settings(
+            settings,
+            memory_embedding_profile_id=profile["id"],
+            memory_embedding_profile_version=1,
+        ),
+    )
+    assert isinstance(bound, PgVectorStore)
+    assert bound.available() == "vector"
 
 
-async def test_p3_ut_03_unusable_profile_fails_instead_of_degrading(platform):
-    """An existing column with no usable profile is a configuration fault.
+async def test_p3_ut_03_unresolvable_profile_fails_instead_of_degrading(platform):
+    """A bound profile that cannot be resolved is a configuration fault.
 
     The store raises at startup rather than quietly answering keyword results
     while every operator believes vector search is in use (P3-DP-05)."""
@@ -257,7 +271,11 @@ async def test_p3_ut_03_unusable_profile_fails_instead_of_degrading(platform):
         await build_memory_store(
             engine,
             services.groups.runtime.gateway,
-            store_settings(settings, memory_embedding_profile_id=None),
+            store_settings(
+                settings,
+                memory_embedding_profile_id=str(uuid4()),
+                memory_embedding_profile_version=1,
+            ),
         )
 
 

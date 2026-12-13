@@ -14,7 +14,10 @@ from alembic.config import Config
 from alembic.script import ScriptDirectory
 
 from agent_platform.applications.platform_runtime import worker_probe
-from agent_platform.core_platform.platform_services.platform_settings.settings import Settings
+from agent_platform.core_platform.platform_services.platform_settings.settings import (
+    CODEX_CLI_MIN_MEMORY_BYTES,
+    Settings,
+)
 
 BACKEND = Path(__file__).resolve().parents[1]
 REVISION = "0098_runtime_worker_probes"
@@ -33,6 +36,10 @@ def _settings(path: str, versions: tuple[str, ...] = ()) -> Settings:
         _env_file=None,
         codex_cli_executable_path=path,
         codex_allowed_versions=versions,
+        # Pinning a CLI path is the fact that the 1 GiB ceiling keys on, so a
+        # Settings built for the probe must satisfy it: the subject here is the
+        # status matrix, not the sizing rule.
+        execution_resource_memory_bytes=CODEX_CLI_MIN_MEMORY_BYTES,
     )
 
 
