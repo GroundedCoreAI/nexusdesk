@@ -195,7 +195,8 @@ async def test_authenticated_seed_and_live_shadow(platform):
         assert not {"token", "password", "prompt", "arguments"} & record.keys()
         return record
 
-    before = await compare("EXPLAINABLE_EXTRA_DENY")
+    tools.authorization_ledger.mode = "shadow"
+    before = await compare("MATCH")
     response = await client.post(url, headers=admin_headers)
     assert response.status_code == 201, response.text
     ids = response.json()
@@ -203,7 +204,8 @@ async def test_authenticated_seed_and_live_shadow(platform):
     repeat = await client.post(url, headers=admin_headers)
     assert repeat.json() == ids
     seeded = await compare("MATCH")
-    assert seeded["authorization_revision"] > before["authorization_revision"]
+    assert seeded["authorization_revision"] == before["authorization_revision"]
+    assert seeded["matched_grant_ids"] == before["matched_grant_ids"]
     viewer_grant = seeded["matched_grant_ids"][0]
     resource_url = "/api/v1/authorization/grants/ticket-query"
     disabled = await client.put(resource_url, headers=admin_headers, json={"enabled": False})
@@ -212,7 +214,8 @@ async def test_authenticated_seed_and_live_shadow(platform):
     enabled = await client.put(resource_url, headers=admin_headers, json={"enabled": True})
     assert enabled.status_code == 204, enabled.text
 
-    # Exercise the enforce branch internally while the server readiness gate rejects it.
+    # Enforce applies the grant decision directly: nothing sits between a
+    # correct grant and its call.
     tools.authorization_ledger.mode = "enforce"
     allowed = await tools.execute("ticket_lookup", {"ticket_id": str(uuid4())})
     assert allowed["ok"], allowed
@@ -410,7 +413,12 @@ def test_phase_one_clean_downgrade_and_reupgrade(migration_database):
 
 @pytest.mark.postgres
 @pytest.mark.asyncio
-async def test_deployed_readiness_and_rollback(platform):
+async def test_seeded_grant_is_enough_to_serve_the_query(platform):
+    """A seeded role grant is the whole prerequisite for the protected query.
+
+    Authorization is always enforced, and the grant set is the only thing that
+    decides it: there is no signature reference a deployment must also prepare
+    before a correct grant can serve a call."""
     from dataclasses import replace
     from unittest.mock import AsyncMock
     from uuid import uuid4
@@ -422,29 +430,15 @@ async def test_deployed_readiness_and_rollback(platform):
     from agent_platform.core_platform.platform_services.platform_settings.settings import Settings
 
     client, _, settings = platform
-    viewer = await invite(client, "cutover-viewer", "viewer")
-    member = await invite(client, "cutover-admin", "admin")
-    _, headers = await activate(client, "cutover-admin", member["temporary_password"])
+    viewer = await invite(client, "grant-viewer", "viewer")
+    member = await invite(client, "grant-admin", "admin")
+    _, headers = await activate(client, "grant-admin", member["temporary_password"])
     url = "/api/v1/authorization/grants"
-    reference = uuid4()
-    config = {
-        **settings.model_dump(),
-        "authorization_mode": "enforce",
-        "authorization_readiness_id": reference,
-        "embedded_channel_worker": False,
-    }
-    enforce_settings = Settings.model_validate(config)
+    enforce_settings = Settings.model_validate(
+        {**settings.model_dump(), "embedded_channel_worker": False}
+    )
     app = create_app(enforce_settings)
-    with pytest.raises(RuntimeError, match="ENFORCE_NOT_READY"):
-        async with app.router.lifespan_context(app):
-            pytest.fail("unprepared service started in enforce")
-    settings.authorization_mode = "shadow"
-    settings.authorization_readiness_id = reference
-    assert (await client.put(f"{url}/readiness", headers=headers)).status_code == 409
     assert (await client.post(f"{url}/seed", headers=headers)).status_code == 201
-    assert (await client.put(f"{url}/readiness")).status_code == 403
-    prepared = await client.put(f"{url}/readiness", headers=headers)
-    assert prepared.status_code == 204, prepared.text
     async with app.router.lifespan_context(app):
         assert app.state.runtime.repository.authorization_ledger.mode == "enforce"
         engine = app.state.runtime.repository.engine
@@ -454,16 +448,7 @@ async def test_deployed_readiness_and_rollback(platform):
         tools.bindings = replace(tools.bindings, settings=enforce_settings)
         tools.authorization_ledger = app.state.runtime.repository.authorization_ledger
         assert (await tools.execute("ticket_lookup", {"ticket_id": str(uuid4())}))["ok"]
-        assert (await client.delete(f"{url}/readiness", headers=headers)).status_code == 204
-        denied = await tools.execute("ticket_lookup", {"ticket_id": str(uuid4())})
-        assert denied["error"] == "ENFORCE_NOT_READY"
-        handler.assert_awaited_once()
-    with pytest.raises(RuntimeError, match="ENFORCE_NOT_READY"):
-        async with app.router.lifespan_context(app):
-            pytest.fail("cleared readiness allowed enforce startup")
-    off = create_app(Settings.model_validate({**config, "authorization_mode": "off"}))
-    async with off.router.lifespan_context(off):
-        assert off.state.runtime.repository.authorization_ledger.mode == "off"
+
 
 
 @pytest.mark.asyncio
@@ -536,6 +521,7 @@ async def test_shadow_faults_are_ledgered_and_enforce_blocks(platform, monkeypat
         return result, record
 
     tools = _query_tools(engine, row, "shadow", handler)
+    tools.authorization_ledger.mode = "shadow"
     result, record = await invoke(tools)
     assert result["ok"] and record["grant_evaluation"] == "PRINCIPAL_SCOPE_MIXUP"
     tools.authorization_ledger.mode = "enforce"
@@ -549,6 +535,7 @@ async def test_shadow_faults_are_ledgered_and_enforce_blocks(platform, monkeypat
         lambda **_: True,
     )
     denied = _query_tools(engine, row, "shadow", handler)
+    denied.authorization_ledger.mode = "shadow"
     denied.bindings.policy.evaluate_tool = AsyncMock(side_effect=TimeoutError())
     result, record = await invoke(denied)
     assert result["error"] == "POLICY_DENY" and record["grant_evaluation"] == "BYPASS"

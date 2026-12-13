@@ -248,20 +248,20 @@ def test_agent_config_memory_switches_default_on_and_validate_legacy_payloads():
 
 def test_p2_cm_02_memory_settings_defaults_and_env_override(monkeypatch):
     settings = Settings(_env_file=None)
-    assert settings.memory_extract_enabled is True
+    # Extraction is the Agent's ``memory_write``; the deployment owns the
+    # window, the debounce and the confidence bands only.
+    assert "memory_extract_enabled" not in Settings.model_fields
     assert settings.memory_extract_recent_messages == 20
     assert settings.memory_extract_debounce_seconds == 300
     assert settings.memory_confidence_auto == 0.8
     assert settings.memory_confidence_pending == 0.5
     assert settings.memory_inject_max_items == 20
-    monkeypatch.setenv("AGENT_MEMORY_EXTRACT_ENABLED", "false")
     monkeypatch.setenv("AGENT_MEMORY_EXTRACT_RECENT_MESSAGES", "12")
     monkeypatch.setenv("AGENT_MEMORY_EXTRACT_DEBOUNCE_SECONDS", "60")
     monkeypatch.setenv("AGENT_MEMORY_CONFIDENCE_AUTO", "0.9")
     monkeypatch.setenv("AGENT_MEMORY_CONFIDENCE_PENDING", "0.4")
     monkeypatch.setenv("AGENT_MEMORY_INJECT_MAX_ITEMS", "8")
     overridden = Settings(_env_file=None)
-    assert overridden.memory_extract_enabled is False
     assert overridden.memory_extract_recent_messages == 12
     assert overridden.memory_extract_debounce_seconds == 60
     assert overridden.memory_confidence_auto == 0.9

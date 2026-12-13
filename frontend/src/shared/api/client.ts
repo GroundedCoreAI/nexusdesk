@@ -136,7 +136,6 @@ export interface AgentConfigSchema {
   version: string;
   codex?: {
     unavailable_reason:
-      | 'execution_service_unavailable'
       | 'tenant_not_allowed'
       | 'codex_adapter_unavailable'
       | 'no_verified_worker'
@@ -460,11 +459,14 @@ export interface ExecutionCredentialSummary {
 export function listExecutionCredentials() {
   return api<{ items: ExecutionCredentialSummary[] }>('/execution-credentials');
 }
-/** Platform-side memory capability caps exposed by GET /agents/memory-config-caps. */
+/**
+ * Platform-side memory ceilings exposed by GET /agents/memory-config-caps.
+ *
+ * There are no platform-side memory switches: read, write, search and summary
+ * are exactly what the Agent declares, so the form has no "platform disabled"
+ * hint to render and only warns about numeric truncation here.
+ */
 export interface MemoryConfigCaps {
-  summary_enabled: boolean;
-  memory_inject_enabled: boolean;
-  memory_extract_enabled: boolean;
   memory_inject_max_items: number;
   memory_search_limit: number;
   memory_blacklist_auto_handoff: boolean;
@@ -480,18 +482,15 @@ export interface CodexVersionCatalogueEntry {
   verified: boolean;
 }
 /**
- * Deployment-side Phase 3 switches exposed by GET /agents/execution-config-flags
- * (03-technical-design.md §7.4, R-25) plus the non-sensitive Codex version
- * metadata added in issue #162. The two booleans decide which Phase 3 editing
- * entries to show. `allowed_codex_versions` is the authoritative runtime
- * allowlist (absent/empty = deny-all) and `codex_version_catalogue` is a
- * TTL-cached informational snapshot. Neither grants execution permission:
- * the server remains the authorization boundary. The metadata fields are
- * optional so an older backend response still renders safely (fail-closed).
+ * Non-sensitive Codex version metadata exposed by
+ * GET /agents/execution-config-flags (issue #162). `allowed_codex_versions` is
+ * the authoritative runtime allowlist (absent/empty = deny-all) and
+ * `codex_version_catalogue` is a TTL-cached informational snapshot. Neither
+ * grants execution permission: the server remains the authorization boundary.
+ * Both are optional so an older backend response still renders safely
+ * (fail-closed).
  */
 export interface ExecutionConfigFlags {
-  execution_phase3_enabled: boolean;
-  execution_orchestrator_enabled: boolean;
   allowed_codex_versions?: string[];
   codex_version_catalogue?: CodexVersionCatalogueEntry[];
 }
@@ -517,7 +516,7 @@ export type ToolConnectorKind = 'builtin' | 'configured' | 'collection';
 export interface ToolConnector { id: string; kind: ToolConnectorKind; name: string | null; description: string; protocol: 'handler' | 'http'; status: 'enabled' | 'disabled' | 'archived' | 'published' | 'changed' | 'unpublished'; credential_bound: boolean; tool_count: number; available_count: number; tools: ToolCatalogEntry[] }
 /** `GET /agents/tool-catalog`: the connector axis the picker renders. */
 export interface ToolCatalog { limit: number; connectors: ToolConnector[] }
-export interface Conversation { deleted_agent?: { id: string; name: string; published_version: number | null } | null; source?: "business" | "playground"; channel?: "console" | "workspace" | "application" | "api" | null; last_message?: string | null; revision?: number; id: string; external_id: string; mode: string; agent_id: string | null; assigned_to: string | null; customer_id?: string | null; updated_at: string; run_count?: number; failed_count?: number; last_run_status?: string | null }
+export interface Conversation { deleted_agent?: { id: string; name: string; published_version: number | null } | null; source?: "business" | "playground"; channel?: "console" | "workspace" | "application" | "api" | null; last_message?: string | null; revision?: number; id: string; external_id: string; mode: string; agent_id: string | null; assigned_to: string | null; customer_id?: string | null; updated_at: string; run_count?: number; failed_count?: number; last_run_status?: string | null; last_engine_id?: string | null; last_engine_protocol?: string | null; session_mode?: string | null }
 export interface Run { id: string; conversation_id: string; status: string; error_code: string | null; created_at: string; output?: string; ttfc_ms?: number | null; duration?: number | null }
 export interface Message { id: string; seq: number; role: string; content: string; created_at: string; run_id?: string | null }
 export interface Action { id: string; status: string; payload: { title: string; description: string }; expires_at: string }

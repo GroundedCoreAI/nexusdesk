@@ -25,15 +25,12 @@ CLI_PATH = str(Path.cwd() / "codex-test-bin")
 
 def _enabled_settings(**overrides):
     values = {
-        "execution_runtime_host_enabled": True,
         "execution_runtime_host_id": "runtime-01",
-        "codex_cli_enabled": True,
-        "codex_stage_a_verified": True,
         "codex_allowed_versions": ("0.169.0",),
         "codex_trusted_tenants": ("local",),
         "codex_cli_executable_path": CLI_PATH,
-        # D-3: a fully staged Codex lane needs a Node-sized address-space ceiling
-        # (>= 1 GiB); the generic 512 MiB default kills V8 with SIGTRAP.
+        # D-3: a deployment that pins the CLI needs a Node-sized address-space
+        # ceiling (>= 1 GiB); the generic 512 MiB default kills V8 with SIGTRAP.
         "execution_resource_memory_bytes": 2_147_483_648,
     }
     values.update(overrides)
@@ -68,20 +65,18 @@ def test_default_registers_no_trusted_target():
 
 def test_partial_gate_registers_no_trusted_target():
     for overrides in (
-        {"codex_cli_enabled": False},
-        {"codex_stage_a_verified": False},
         {"codex_allowed_versions": ()},
         {"codex_trusted_tenants": ()},
         {"codex_cli_executable_path": ""},
-        {"execution_runtime_host_enabled": False},
+        {"execution_runtime_host_id": ""},
     ):
         settings = _enabled_settings(**overrides)
         assert runtime_composition._codex_trusted_targets(settings) == ()
 
 
-def test_roll_back_to_disabled_gate_registers_no_trusted_target():
+def test_unpinning_the_executable_registers_no_trusted_target():
     enabled = _enabled_settings()
-    rolled_back = _enabled_settings(codex_cli_enabled=False, codex_cli_executable_path="")
+    unpinned = _enabled_settings(codex_cli_executable_path="")
     subsystem = runtime_composition._build_execution_runtime_subsystem(enabled, object())
     assert subsystem is not None
     assert subsystem.host._runner._registry.executable_ids == frozenset(
@@ -91,10 +86,10 @@ def test_roll_back_to_disabled_gate_registers_no_trusted_target():
             CODEX_CLI_RESUME_EXECUTABLE_ID,
         }
     )
-    rolled_back_subsystem = runtime_composition._build_execution_runtime_subsystem(
-        rolled_back, object()
+    unpinned_subsystem = runtime_composition._build_execution_runtime_subsystem(
+        unpinned, object()
     )
-    assert rolled_back_subsystem.host._runner._registry.executable_ids == frozenset()
+    assert unpinned_subsystem.host._runner._registry.executable_ids == frozenset()
 
 
 def test_relative_executable_path_is_rejected_before_registration():

@@ -656,7 +656,6 @@ async def test_execution_context_validates_and_carries_lease_epoch():
         history=[],
         owner=uuid4(),
         lease_epoch=1,
-        execution_phase3_enabled=False,
     )
     assert context.lease_epoch == 1
     for bad in (0, -1, True, "1"):

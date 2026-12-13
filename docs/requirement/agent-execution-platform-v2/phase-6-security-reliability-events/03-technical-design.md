@@ -255,8 +255,7 @@ Adapter 发出既有 AgentEvent
 |---|---|---|
 | `execution_untrusted_tenants_enabled` | `false` | 不可信开放总门禁；不能绕过子策略或独立批准。 |
 | `execution_sandbox_required` | `true` | 不可信执行无宿主降级。 |
-| `execution_sandbox_provider` | 既有 `local`；T-08 才增加 `docker` | Local 非强沙箱；Docker 需 support probe。 |
-| `execution_network_default_deny` | `true` | 默认无直接 egress。 |
+| `execution_sandbox_provider` | 既有 `local`；T-08 才增加 `docker` | Local 非强沙箱；Docker 需 support probe，并默认以 `--network none` 运行。 |
 | `execution_credential_grant_ttl_seconds` | `300`，范围 30～3600 | 短期 grant 与硬上限。 |
 | `execution_outbox_enabled` | 灰度期 `false` | 只控制 dispatcher；持久化、触发器、Fencing、脱敏不关闭。 |
 | `execution_outbox_batch_size` / `execution_outbox_poll_seconds` | `100` / `1.0` | 有界扫描/重试节奏。 |

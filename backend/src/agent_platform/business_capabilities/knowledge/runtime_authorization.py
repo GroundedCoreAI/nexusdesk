@@ -43,14 +43,12 @@ class ProtectedKnowledgeRun:
         libraries: tuple[UUID, ...],
         reads: AclReads,
         retrieval: Retrieval,
-        readiness: UUID,
         ttl_seconds: int | None,
     ) -> None:
         self.binding = binding
         self.libraries = libraries
         self.reads = reads
         self.retrieval = retrieval
-        self.readiness = readiness
         self.ttl_seconds = ttl_seconds
         self.omitted_messages = 0
         self.source_lock = asyncio.Lock()
@@ -183,15 +181,6 @@ class ProtectedKnowledgeRun:
             or datetime.now(UTC) >= self.binding.authorized_at + timedelta(seconds=self.ttl_seconds)
         ):
             raise DomainError("AUTHORIZATION_CONTEXT_EXPIRED", 403)
-        ready = await one(
-            connection,
-            """SELECT 1 FROM tenant_authorization_revisions
-               WHERE tenant_id=:tenant AND readiness_id=:ready FOR SHARE""",
-            tenant=self.binding.tenant_id,
-            ready=self.readiness,
-        )
-        if not ready:
-            raise DomainError("ACL_REPLAY_UNVERIFIED", 403)
         decision = await self.grants.evaluate_exact(
             self.binding,
             KNOWLEDGE_QUERY_RESOURCE,

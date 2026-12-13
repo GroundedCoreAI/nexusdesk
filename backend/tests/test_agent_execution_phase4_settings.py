@@ -30,7 +30,6 @@ PHASE4_FAMILY_FIELDS = [
 def _phase4_fields():
     """Field-by-field alternates that stay internally valid for the validators."""
     return {
-        "execution_runtime_host_enabled": True,
         "execution_runtime_host_id": "runtime-worker-02",
         "execution_workdir_root": "/srv/agent-execution",
         "execution_sandbox_provider": "local",
@@ -52,16 +51,16 @@ def _phase4_fields():
     }
 
 
-def test_phase4_settings_family_has_nineteen_fr10_keys():
-    # 02 FR-10 lists exactly nineteen keys; a missing or renamed key breaks traceability.
-    assert len(PHASE4_FAMILY_FIELDS) == 19
+def test_phase4_settings_family_has_eighteen_fr10_keys():
+    # 02 FR-10 lists the keys that remain after the rollout switches were
+    # removed; a missing or renamed key breaks traceability.
+    assert len(PHASE4_FAMILY_FIELDS) == 18
     assert set(PHASE4_FAMILY_FIELDS) == set(_phase4_fields())
 
 
 def test_phase4_settings_default_to_safe_rollout_values():
     settings = Settings(_env_file=None)
 
-    assert settings.execution_runtime_host_enabled is False
     assert settings.execution_runtime_host_id == ""
     assert str(settings.execution_workdir_root) == "data/execution"
     assert settings.execution_sandbox_provider == "local"
@@ -85,7 +84,6 @@ def test_phase4_settings_default_to_safe_rollout_values():
 def test_phase4_settings_accept_constructor_overrides():
     settings = Settings(_env_file=None, **_phase4_fields())
 
-    assert settings.execution_runtime_host_enabled is True
     assert settings.execution_runtime_host_id == "runtime-worker-02"
     assert str(settings.execution_workdir_root) == "/srv/agent-execution"
     assert settings.execution_resource_enforcement_required is False
@@ -96,7 +94,6 @@ def test_phase4_settings_accept_constructor_overrides():
 
 def test_phase4_settings_use_agent_environment_prefix(monkeypatch):
     overrides = {
-        "AGENT_EXECUTION_RUNTIME_HOST_ENABLED": "true",
         "AGENT_EXECUTION_RUNTIME_HOST_ID": "edge-01",
         "AGENT_EXECUTION_WORKDIR_ROOT": "/data/execution",
         "AGENT_EXECUTION_SANDBOX_PROVIDER": "local",
@@ -121,7 +118,6 @@ def test_phase4_settings_use_agent_environment_prefix(monkeypatch):
 
     settings = Settings(_env_file=None)
 
-    assert settings.execution_runtime_host_enabled is True
     assert settings.execution_runtime_host_id == "edge-01"
     assert str(settings.execution_workdir_root) == "/data/execution"
     assert settings.execution_resource_enforcement_required is False
@@ -222,35 +218,25 @@ def test_phase4_settings_accept_inclusive_boundaries(field, value):
     assert getattr(settings, field) == value
 
 
-def test_phase4_enabling_the_host_requires_a_slug_shaped_host_id():
-    # 03 §5.1: nonempty execution_runtime_host_id while enabled.
-    with pytest.raises(ValidationError):
-        Settings(_env_file=None, execution_runtime_host_enabled=True)
-    with pytest.raises(ValidationError):
-        Settings(_env_file=None, execution_runtime_host_enabled=True, execution_runtime_host_id=" ")
-    # The deployment slug grammar is enforced only in the enabled state.
+def test_phase4_configured_host_id_uses_the_slug_grammar():
+    # 03 §5.1: a configured execution_runtime_host_id must follow the slug
+    # grammar; an empty id means the process runs no Host at all.
+    assert Settings(_env_file=None).execution_runtime_host_id == ""
+    assert Settings(_env_file=None, execution_runtime_host_id="   ").execution_runtime_host_id
     for bad in ("Runtime-Worker", "node..1", "-lead", "trail-", "node 1"):
         with pytest.raises(ValidationError):
-            Settings(
-                _env_file=None,
-                execution_runtime_host_enabled=True,
-                execution_runtime_host_id=bad,
-            )
-    settings = Settings(
-        _env_file=None,
-        execution_runtime_host_enabled=True,
-        execution_runtime_host_id="runtime-worker.01_a-b",
-    )
-    assert settings.execution_runtime_host_enabled is True
+            Settings(_env_file=None, execution_runtime_host_id=bad)
+    settings = Settings(_env_file=None, execution_runtime_host_id="runtime-worker.01_a-b")
+    assert settings.execution_runtime_host_id == "runtime-worker.01_a-b"
 
 
-def test_phase4_off_state_accepts_unstaged_host_identity():
-    # Operators stage values before flipping the switch (Phase 3 precedent): with
-    # the Host disabled the id may stay empty or not yet match the grammar.
-    settings = Settings(_env_file=None, execution_runtime_host_enabled=False)
+def test_phase4_empty_host_identity_means_this_process_runs_no_host():
+    # Recovery and cleanup still run without a Host identity; only admission is
+    # refused, which the composition derives from the empty id.
+    settings = Settings(_env_file=None)
     assert settings.execution_runtime_host_id == ""
     staged = Settings(_env_file=None, execution_runtime_host_id="staging-node")
-    assert staged.execution_runtime_host_enabled is False
+    assert staged.execution_runtime_host_id == "staging-node"
 
 
 def test_phase4_enforcement_required_default_is_fail_closed():
@@ -272,12 +258,6 @@ def test_phase4_settings_never_move_the_runtime_fingerprint():
     base = Settings(_env_file=None)
     for field, value in _phase4_fields().items():
         updates = {field: value}
-        if field == "execution_runtime_host_enabled":
-            # The cross-validator pairs the switch with a valid id; enabling
-            # without one is rejected above and never reaches composition.
-            updates["execution_runtime_host_id"] = "runtime-worker-02"
-        if field == "execution_runtime_host_id":
-            updates["execution_runtime_host_enabled"] = True
         tuned = Settings(_env_file=None, **updates)
         assert runtime_composition._runtime_fingerprint(base, []) == (
             runtime_composition._runtime_fingerprint(tuned, [])

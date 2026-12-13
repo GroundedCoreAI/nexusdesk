@@ -1,6 +1,6 @@
 """Phase 4 RuntimeHost contract tests: AC-1 reuse, gates, drain, pin tests.
 
-Pins for 08 T10: admission honoring ``execution_runtime_host_enabled``,
+Pins for 08 T10: admission requiring a deployment host id,
 target rejection before any side effect (P4-UT-02), the no-PID handle rule
 (P4-UT-21 / 08 R-4b serialization pins), close() drain semantics, and the
 AC-1 proof: two different engine triples drive one unchanged Host through
@@ -394,9 +394,9 @@ def test_adapters_contain_no_direct_spawn_or_signal_code():
 
 @pytest.mark.postgres
 def test_disabled_host_still_recovers_existing_records(host_database, tmp_path):
-    # 03 §5.1 last bullet: execution_runtime_host_enabled=false gates new
-    # admission only - recovery/cleanup keeps working so the drain-to-zero
-    # precondition of rollback can always be met.
+    # 03 §5.1 last bullet: a Host assembled without admission (enabled=false,
+    # e.g. no deployment host id) gates new starts only - recovery/cleanup keeps
+    # working so the drain-to-zero precondition of rollback can always be met.
     root = tmp_path / "exec-root"
     root.mkdir()
 

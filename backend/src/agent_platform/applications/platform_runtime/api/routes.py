@@ -624,8 +624,6 @@ def codex_unavailable_reason(
     checking the exec surface and matching its own version allowlist.
     """
 
-    if not settings.execution_phase3_enabled or not settings.execution_orchestrator_enabled:
-        return "execution_service_unavailable"
     if tenant not in settings.codex_trusted_tenants:
         return "tenant_not_allowed"
     if not adapter_registered:
@@ -659,17 +657,12 @@ async def _codex_worker_verified(
 ) -> bool:
     """Ask the probe rows, but only once the static layers already agree.
 
-    Skip the query whenever the answer is already "no": a deployment without the
-    switches, the tenant allowlist or the registration cannot be rescued by a
-    live worker, and those are the common cases.
+    Skip the query whenever the answer is already "no": a deployment without
+    the tenant allowlist or the registration cannot be rescued by a live
+    worker, and those are the common cases.
     """
 
-    if not (
-        adapter_registered
-        and settings.execution_phase3_enabled
-        and settings.execution_orchestrator_enabled
-        and tenant in settings.codex_trusted_tenants
-    ):
+    if not (adapter_registered and tenant in settings.codex_trusted_tenants):
         return False
     return await has_verified_runtime_worker(runtime(request).engine, tenant)
 
@@ -748,8 +741,7 @@ async def agent_config_schema(request: Request, user: Reader):
         "codex": {
             "unavailable_reason": reason,
             "allowed_versions": list(settings.codex_allowed_versions) if reason is None else [],
-            "persistent_sessions": reason is None
-            and settings.codex_cli_persistent_sessions_enabled,
+            "persistent_sessions": reason is None,
         },
     }
 
@@ -772,16 +764,15 @@ async def agent_tool_catalog(request: Request, user: Reader):
 async def agent_memory_config_caps(request: Request, user: Reader):
     """Platform-side memory capability caps for the agent config form (C-6).
 
-    Returns the platform-level switches and ceilings the form uses to show
-    "platform disabled" hints and to warn about numeric truncation. These are
-    tenant-agnostic deployment settings; authentication is still required, and
-    no tenant-scoped data is exposed.
+    Returns the platform ceilings the form uses to warn about numeric
+    truncation, plus the one deployment-level business policy left in this
+    family (blacklist handoff). Memory read/write/summary are decided by the
+    Agent alone now, so there is no "platform disabled" hint to render. These
+    are tenant-agnostic deployment settings; authentication is still required,
+    and no tenant-scoped data is exposed.
     """
     s = runtime(request).settings
     return {
-        "summary_enabled": s.summary_enabled,
-        "memory_inject_enabled": s.memory_inject_enabled,
-        "memory_extract_enabled": s.memory_extract_enabled,
         "memory_inject_max_items": s.memory_inject_max_items,
         # The agent-facing ceiling (D2), not the store's second-line clamp
         # memory_search_limit_max: the form warns against the value the
@@ -793,31 +784,23 @@ async def agent_memory_config_caps(request: Request, user: Reader):
 
 @router.get("/agents/execution-config-flags", response_model=ExecutionConfigFlagsOutput)
 async def agent_execution_config_flags(request: Request, user: Reader):
-    """Phase 3 rollout switches for the agent config form (03 §7.4, R-25).
+    """Non-secret execution metadata for the agent config form (issue #162).
 
-    Declares the two deployment booleans so the frontend can gate Phase 3
-    editing entries declaratively instead of inferring state from preview
-    errors. Reading the raw pair (not a synthesized view) keeps the FR-9
-    matrix in the UI and preserves the distinction between a normal rolled-
-    back ``off`` and the ``on + orchestrator-off`` misconfiguration.
+    The allowlist is projected verbatim (empty still means deny-all); the
+    catalogue comes from a local, TTL-cached snapshot and never triggers a
+    network call on the request path. Neither field grants execution permission:
+    the server remains the authorization boundary, and both only let the form
+    render an accurate version dropdown instead of a free-text box.
 
-    Zero side effects by contract: this handler touches nothing but
-    ``settings`` — no capability caches, probes, adapters, factories, runs,
-    snapshots, warmers or audit writes — and it never answers an
-    ``execution_*`` domain error; every state, including all-off, is a 200.
-    The values are non-secret, tenant-agnostic deployment configuration
-    (same disclosure level as ``summary_enabled`` in memory-config-caps).
-
-    Issue #162 adds two metadata fields only. The allowlist is projected
-    verbatim (empty still means deny-all); the catalogue comes from a local,
-    TTL-cached snapshot and never triggers a network call on the request path.
-    Neither field changes the execution gate — they only let the form render an
-    accurate version dropdown instead of a free-text box.
+    Zero side effects by contract: this handler touches nothing but ``settings``
+    and the local catalogue — no capability caches, probes, adapters, factories,
+    runs, snapshots, warmers or audit writes — and it never answers an
+    ``execution_*`` domain error. The values are non-secret, tenant-agnostic
+    deployment configuration (same disclosure level as ``memory_inject_max_items``
+    in memory-config-caps).
     """
     s = runtime(request).settings
     return ExecutionConfigFlagsOutput(
-        execution_phase3_enabled=s.execution_phase3_enabled,
-        execution_orchestrator_enabled=s.execution_orchestrator_enabled,
         allowed_codex_versions=list(s.codex_allowed_versions),
         codex_version_catalogue=[
             CodexCatalogueEntryOutput(
@@ -894,16 +877,13 @@ async def agent_execution_preview(request: Request, body: ExecutionPreviewInput,
       Run/Conversation/snapshot write, no audit of a *successful* preview —
       the only audit this face writes is a denied ``agent_id`` lookup, which
       records the attempt, never the foreign row's data (P3-IT-05);
-    * Phase 3 off answers the stable domain error, so no probe or port is ever
-      reached in an off state (§7.3).
+    * an unassembled subsystem answers the configuration code instead of
+      probing, so no port is ever reached in a broken assembly (§7.3).
     """
-    settings = runtime(request).settings
-    if not settings.execution_phase3_enabled:
-        raise DomainError("execution_phase3_disabled", 409)
     subsystem = getattr(request.app.state.runtime, "execution_subsystem", None)
     if subsystem is None:
-        # On-but-unassembled is a deployment defect and must fail closed with
-        # the configuration code, never degrade to an unprobed "everything
+        # Unassembled is a deployment defect and must fail closed with the
+        # configuration code, never degrade to an unprobed "everything
         # unavailable" preview (03 §7.3).
         raise DomainError("execution_configuration_invalid", 409)
 
@@ -1438,13 +1418,7 @@ async def versions(aid: UUID, request: Request, user: Reader):
 @router.post("/agents/{aid}/publish")
 async def publish(aid: UUID, body: RevisionInput, request: Request, user: Admin):
     settings = runtime(request).settings
-    reason = None
-    if not settings.codex_cli_persistent_sessions_enabled:
-        reason = "persistent_session_disabled"
-    elif not settings.execution_phase3_enabled or not settings.execution_orchestrator_enabled:
-        reason = "execution_service_unavailable"
-    elif user.tenant not in settings.codex_trusted_tenants:
-        reason = "tenant_not_allowed"
+    reason = None if user.tenant in settings.codex_trusted_tenants else "tenant_not_allowed"
     return await business(request).agents.publish(
         user.tenant,
         user.actor,

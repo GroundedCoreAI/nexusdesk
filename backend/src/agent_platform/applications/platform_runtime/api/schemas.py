@@ -169,19 +169,17 @@ class CodexCatalogueEntryOutput(BaseModel):
 
 
 class ExecutionConfigFlagsOutput(BaseModel):
-    """Strict Phase 3 rollout flags (03 §7.4, R-25) plus Codex version metadata.
+    """Strict non-secret Codex version metadata (issue #162, 03 §7.4).
 
-    The two booleans remain verbatim deployment settings. The two added fields
-    are non-sensitive: ``allowed_codex_versions`` is the authoritative runtime
-    allowlist (empty means deny-all, exactly as the stage gate reads it) and
-    ``codex_version_catalogue`` is a TTL-cached, informational npm/installed
-    version snapshot. Model stays frozen and extra-forbid.
+    Both fields are non-sensitive: ``allowed_codex_versions`` is the
+    authoritative runtime allowlist (empty means deny-all, exactly as the stage
+    gate reads it) and ``codex_version_catalogue`` is a TTL-cached,
+    informational npm/installed version snapshot. Model stays frozen and
+    extra-forbid.
     """
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
-    execution_phase3_enabled: bool
-    execution_orchestrator_enabled: bool
     allowed_codex_versions: list[str] = Field(default_factory=list)
     codex_version_catalogue: list[CodexCatalogueEntryOutput] = Field(default_factory=list)
 

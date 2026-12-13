@@ -210,16 +210,16 @@ export function AgentsPage({ onWorkspaceChange, onGuardChange, onConfigureModels
     // `flags` null, and the section fails closed by hiding the entries.
     const caps = memoryCaps.data;
     const formDisabled = !admin || action.busy || !!selected?.archived;
-    const summaryPlatformOff = caps ? !caps.summary_enabled : false;
-    const injectPlatformOff = caps ? !caps.memory_inject_enabled : false;
-    const extractPlatformOff = caps ? !caps.memory_extract_enabled : false;
+    // Memory read/write/summary are the Agent's own statement, so there is no
+    // platform-side off state to project into the form any more; only the
+    // deployment ceiling and the blacklist handoff policy come from the caps.
     const blacklistForced = caps ? !!caps.memory_blacklist_auto_handoff : false;
     // 上限字段初始化为平台默认值（caps 未加载时回退到后端内置默认 20/5）。
     const defaultInjectLimit = caps?.memory_inject_max_items ?? 20;
     const defaultSearchLimit = caps?.memory_search_limit ?? 5;
     const memoryEnabled = config.memory_enabled !== false;
-    const readEffective = !injectPlatformOff && memoryEnabled && config.memory_read_enabled !== false;
-    const writeEffective = !extractPlatformOff && memoryEnabled && config.memory_write !== false;
+    const readEffective = memoryEnabled && config.memory_read_enabled !== false;
+    const writeEffective = memoryEnabled && config.memory_write !== false;
     const advancedRead = memoryDraft?.memory_read_enabled !== false;
     const advancedWrite = memoryDraft?.memory_write !== false;
     const advancedSearch = memoryDraft?.memory_search_enabled !== false;
@@ -613,7 +613,6 @@ export function AgentsPage({ onWorkspaceChange, onGuardChange, onConfigureModels
               onChange={value => setConfig(current => ({ ...current, memory_enabled: value }))} />
           </div>
           <p>{memorySummary}</p>
-          {memoryEnabled && (injectPlatformOff || extractPlatformOff) && <Tag color="gold">{t("受平台限制")}</Tag>}
         </div>
         <Button onClick={() => { setPreset(null); setMemoryDraft(memorySettings(config)); }}>{t("高级配置")}</Button>
       </div>
@@ -789,25 +788,25 @@ export function AgentsPage({ onWorkspaceChange, onGuardChange, onConfigureModels
           onChange={applyMemoryPreset} placeholder={t("选择预设模板")} options={memoryPresets().map(item => ({ value: item.key, label: item.label }))} /></Field>
         <section><h3>{t("读取与检索")}</h3>
           <div className="agent-memory-grid">
-            <MemoryToggle label={t("读取记忆")} checked={!injectPlatformOff && advancedRead} disabled={formDisabled || injectPlatformOff}
-              hint={injectPlatformOff ? t("平台已禁用") : undefined} onChange={value => updateMemoryDraft({ memory_read_enabled: value })} />
-            <MemoryToggle label={t("启用 memory_search 检索")} checked={!injectPlatformOff && advancedRead && advancedSearch}
-              disabled={formDisabled || injectPlatformOff || !advancedRead} hint={injectPlatformOff ? t("平台已禁用") : undefined}
+            <MemoryToggle label={t("读取记忆")} checked={advancedRead} disabled={formDisabled}
+              onChange={value => updateMemoryDraft({ memory_read_enabled: value })} />
+            <MemoryToggle label={t("启用 memory_search 检索")} checked={advancedRead && advancedSearch}
+              disabled={formDisabled || !advancedRead}
               onChange={value => updateMemoryDraft({ memory_search_enabled: value })} />
           </div>
           <div className="agent-memory-grid agent-memory-limits">
             <Field label={t("单次注入上限")}><InputNumber aria-label={t("单次注入上限")} min={1} precision={0}
-              placeholder={t("使用平台默认值")} value={memoryDraft.memory_inject_max_items ?? null} disabled={formDisabled || injectPlatformOff || !advancedRead}
+              placeholder={t("使用平台默认值")} value={memoryDraft.memory_inject_max_items ?? null} disabled={formDisabled || !advancedRead}
               onChange={value => updateMemoryDraft({ memory_inject_max_items: value })} /><small>{t("平台上限 {{v0}}", { v0: defaultInjectLimit })}</small></Field>
             <Field label={t("检索返回上限")}><InputNumber aria-label={t("检索返回上限")} min={1} precision={0}
-              placeholder={t("使用平台默认值")} value={memoryDraft.memory_search_limit ?? null} disabled={formDisabled || injectPlatformOff || !advancedRead || !advancedSearch}
+              placeholder={t("使用平台默认值")} value={memoryDraft.memory_search_limit ?? null} disabled={formDisabled || !advancedRead || !advancedSearch}
               onChange={value => updateMemoryDraft({ memory_search_limit: value })} /><small>{t("平台上限 {{v0}}", { v0: defaultSearchLimit })}</small></Field>
           </div>
         </section>
         <section><h3>{t("写入与审批")}</h3>
-          <MemoryToggle label={t("自动写入记忆")} checked={!extractPlatformOff && advancedWrite} disabled={formDisabled || extractPlatformOff}
-            hint={extractPlatformOff ? t("平台已禁用") : undefined} onChange={value => updateMemoryDraft({ memory_write: value })} />
-          <div className="field"><span>{t("写入策略")}</span><Radio.Group aria-label={t("写入策略")} value={memoryDraft.memory_write_mode ?? 'auto'} disabled={formDisabled || extractPlatformOff || !advancedWrite}
+          <MemoryToggle label={t("自动写入记忆")} checked={advancedWrite} disabled={formDisabled}
+            onChange={value => updateMemoryDraft({ memory_write: value })} />
+          <div className="field"><span>{t("写入策略")}</span><Radio.Group aria-label={t("写入策略")} value={memoryDraft.memory_write_mode ?? 'auto'} disabled={formDisabled || !advancedWrite}
             onChange={event => updateMemoryDraft({ memory_write_mode: event.target.value })}><Radio value="auto">{t("自动写入")}</Radio><Radio value="review">{t("全部人工确认")}</Radio></Radio.Group></div>
           <Field label={t("记忆类型")}><Checkbox.Group aria-label={t("记忆类型")} disabled={formDisabled} value={memoryDraft.memory_types ?? []}
             options={MEMORY_TYPES.map(type => ({ value: type, label: memoryTypeLabel(type) }))} onChange={types => {
@@ -817,8 +816,8 @@ export function AgentsPage({ onWorkspaceChange, onGuardChange, onConfigureModels
         </section>
         <section><h3>{t("对话与转人工")}</h3>
           <div className="agent-memory-grid">
-            <MemoryToggle label={t("滚动摘要")} hint={summaryPlatformOff ? t("平台已禁用") : t("长对话自动压缩为摘要，保持上下文")}
-              checked={!summaryPlatformOff && memoryDraft.summary_enabled !== false} disabled={formDisabled || summaryPlatformOff}
+            <MemoryToggle label={t("滚动摘要")} hint={t("长对话自动压缩为摘要，保持上下文")}
+              checked={memoryDraft.summary_enabled !== false} disabled={formDisabled}
               onChange={value => updateMemoryDraft({ summary_enabled: value })} />
             <MemoryToggle label={t("黑名单客户自动转人工")} hint={blacklistForced ? t("平台已开启自动转人工") : undefined}
               checked={blacklistForced || memoryDraft.memory_blacklist_auto_handoff === true} disabled={formDisabled || blacklistForced}

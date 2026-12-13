@@ -31,14 +31,10 @@ def test_single_migration_head_and_revision_lengths():
     assert all(len(head) <= 32 for head in heads)
 
 
-def test_defaults_never_enable_untrusted_or_history_deletion():
+def test_defaults_never_enable_untrusted_execution():
     settings = Settings(_env_file=None)
     assert settings.execution_untrusted_tenants_enabled is False
     assert settings.execution_sandbox_required is True
-    assert settings.execution_network_default_deny is True
-    assert settings.execution_event_cleanup_enabled is False
-    assert settings.execution_outbox_enabled is False
-    assert settings.execution_parser_raw_sample_enabled is False
     # Exposure cannot be enabled without Docker + a pinned image + sandbox.
     with pytest.raises(ValidationError):
         Settings(_env_file=None, execution_untrusted_tenants_enabled=True)
@@ -105,10 +101,9 @@ async def engine():
 
 
 @pytest.mark.asyncio
-async def test_outbox_trigger_is_independent_of_the_publisher_switch(engine):
-    # execution_outbox_enabled only controls the dispatcher; identity and the
-    # same-transaction trigger stay on (02 FR-16, P6-UT-22).
-    assert Settings(_env_file=None).execution_outbox_enabled is False
+async def test_outbox_trigger_is_independent_of_the_dispatcher(engine):
+    # Event identity and the same-transaction trigger stay on regardless of
+    # whether a dispatcher was assembled (02 FR-16, P6-UT-22).
     tenant = "invariant-" + uuid4().hex
     async with engine.begin() as conn:
         conversation = uuid4()

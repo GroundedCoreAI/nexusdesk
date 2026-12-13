@@ -42,7 +42,6 @@ async def test_protected_pgvector_filters_before_ranking_and_reranking(platform,
         )
         assert response.status_code == 201, response.text
         documents.append(response.json()["id"])
-    settings.knowledge_acl_mode = "enforce"
     settings.knowledge_directory_scope = ScopedDirectoryBinding(
         tenant=settings.tenant_id,
         namespace="fixture",
@@ -311,10 +310,6 @@ async def test_acl_http_path_precedence_revoke_and_metadata_only_ledger(platform
 
     source = f"{ROOT}/documents/{document}/source"
     assert (await client.get(source, params={"kb": path_a}, headers=headers)).status_code == 404
-    settings.knowledge_acl_mode = "shadow"
-    assert (await client.get(source, params={"kb": path_a}, headers=headers)).status_code == 404
-    settings.knowledge_acl_mode = "enforce"
-    assert (await client.get(source, params={"kb": path_a}, headers=headers)).status_code == 404
 
     async def bind(target, kind="KB", effect="ALLOW"):
         operation = {"Idempotency-Key": str(uuid4())}
@@ -369,10 +364,6 @@ async def test_acl_http_path_precedence_revoke_and_metadata_only_ledger(platform
         assert decision_fault.status_code == 503
         assert decision_fault.json() == {"detail": "LEDGER_WRITE_FAILED"}
         write.assert_awaited_once()
-    for mode in ("off", "shadow"):
-        settings.knowledge_acl_mode = mode
-        assert (await client.get(source, params={"kb": path_a}, headers=headers)).status_code == 404
-    settings.knowledge_acl_mode = "enforce"
     assert (await client.get(source, params={"kb": path_b}, headers=headers)).status_code == 404
     assert (await client.get(source, headers=headers)).status_code == 404
     service = await client.get(source, params={"kb": path_a}, headers={"X-Workspace-ID": "default"})
@@ -497,21 +488,11 @@ async def test_acl_http_path_precedence_revoke_and_metadata_only_ledger(platform
         assert any(
             row["reason_code"] == "ACL_DENY" and row["live_revision"] >= 6 for row in decisions
         )
-        assert {row["mode"] for row in decisions} == {"off", "shadow", "enforce"}
-        assert any(
-            row["mode"] == "shadow"
-            and row["decision"] == "deny"
-            and row["candidate_decision"] == "allow"
-            and row["matched_acl_ids"] == [binding_a]
-            and row["comparison"] == "UNEXPLAINED_NEW_ALLOW"
+        assert {row["mode"] for row in decisions} == {"enforce"}
+        assert all(
+            row["decision"] == ("allow" if row["reason_code"] == "ACL_ALLOW" else "deny")
             for row in decisions
-        )
-        assert any(
-            row["mode"] == "shadow"
-            and row["decision"] == "deny"
-            and row["candidate_reason_code"] == "ACL_DENY"
-            and row["comparison"] == "MATCH"
-            for row in decisions
+            if row["reason_code"] in {"ACL_ALLOW", "ACL_DENY"}
         )
         assert any(row["reason_code"] == "ACL_PRINCIPAL_UNSUPPORTED" for row in decisions)
         assert all(marker not in str(row) for row in decisions)
@@ -610,7 +591,6 @@ async def test_directory_acl_disclosure_rechecks_membership_and_policy(platform,
     viewer = await invite(client, "directory-viewer", "viewer")
     _, viewer_headers = await activate(client, "directory-viewer", viewer["temporary_password"])
     admin_headers["X-Workspace-ID"] = viewer_headers["X-Workspace-ID"] = "default"
-    settings.knowledge_acl_mode = "enforce"
     settings.knowledge_directory_scope = activation = ScopedDirectoryBinding(
         tenant=settings.tenant_id,
         namespace="fixture",

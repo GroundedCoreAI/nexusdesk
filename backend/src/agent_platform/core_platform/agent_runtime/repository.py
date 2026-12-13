@@ -97,12 +97,12 @@ class EngineSessionBinding:
 
 
 class RunRepository:
-    def __init__(self, engine, hooks: RuntimePersistenceHooks, authorization_mode: str = "off"):
+    def __init__(self, engine, hooks: RuntimePersistenceHooks):
         # Required, not defaulted: Core cannot persist a conversation or dispatch
         # memory work by itself, so the composition root must supply an adapter.
         self.engine = engine
         self.hooks = hooks
-        self.authorization_ledger = DecisionLedger(engine, authorization_mode)
+        self.authorization_ledger = DecisionLedger(engine, "enforce")
         # A separate post-rollback transaction (08 R-14): audit failure never
         # turns a denied write into an allowed one.
         self.denials = FencingDenialRecorder(engine)

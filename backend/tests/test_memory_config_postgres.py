@@ -498,10 +498,10 @@ async def test_p5_api_03_caps_endpoint_matches_settings(platform):
     settings.memory_inject_max_items = 30
     response = await client.get("/api/v1/agents/memory-config-caps")
     assert response.status_code == 200, response.text
+    # Only ceilings and the one deployment-level business policy remain: the
+    # three platform memory switches are gone, so there is no "platform
+    # disabled" hint for the form to render.
     assert response.json() == {
-        "summary_enabled": settings.summary_enabled,
-        "memory_inject_enabled": settings.memory_inject_enabled,
-        "memory_extract_enabled": settings.memory_extract_enabled,
         "memory_inject_max_items": 30,
         "memory_search_limit": settings.memory_search_limit,
         "memory_blacklist_auto_handoff": settings.memory_blacklist_auto_handoff,

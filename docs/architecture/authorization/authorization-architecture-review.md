@@ -1,5 +1,7 @@
 # Authorization Architecture Review
 
+授权架构评审已通过目标设计。现有权限点和执行策略仍需映射到资源与动作，并用正反用例验证已评审的工具权限范围。
+
 | Item | Value |
 |---|---|
 | Review target | [Authorization Architecture](./authorization-architecture.md) (V2.0) |
@@ -33,7 +35,7 @@ The V2.0 re-review confirms that the original design-level P0 findings are addre
 | AUTH-01 | Conflict with AI Assistant V2 decision D4 | Resolved in design by ADR-021 and the aligned AI Assistant documents; residual documentation issue AUTH-16 |
 | AUTH-02 | User identity absent from tool execution | Addressed in design (§7.1, Phase 0); implementation pending |
 | AUTH-03 | Legacy execution paths bypass policy and ledger | Addressed in design (§7.3, Phase 0 P0); implementation pending |
-| AUTH-04 | No migration bridge from RBAC/ExecutionPolicy | Addressed in design (§6 mapping and shadow mode); mapping data pending |
+| AUTH-04 | No migration bridge from RBAC/ExecutionPolicy | Addressed in design (§6 mapping); mapping data pending |
 | AUTH-05 | Organization/department authorization not implementable | Resolved by explicit deferral (ADR-022) and rejection of unsupported subjects |
 | AUTH-06 | Document ACL and Collection semantics mismatch | Partially addressed: ownership and three Collection options are defined; the Collection mapping decision remains open |
 | AUTH-07 | RAG ACL filtering underspecified | Addressed in design (§9.5 pipeline); backend-specific filter contract and tests pending |
@@ -62,7 +64,7 @@ Twelve commits after `7fef30e` add the minimal grant schema, canonical Tool ID m
 
 ### Remaining findings after the latest commits
 
-> **Disposition update (2026-12-04):** The architecture owner approved the target baseline. All authenticated roles, including `viewer`, are intended to qualify for the documented Profiles when their permission checks pass. Tool authorization keys use stable, business-readable keys mapped explicitly to Registry entries; the Registry UUID is retained separately for internal joins. Phase 1 is limited to reviewed query-only Tools for business data, knowledge search invocation, platform runtime data, and implemented alert queries. It excludes every write, execution, approval, and document-level content permission. Shadow cutover uses one representative internal usage cycle (target five business days); low-volume runs may use agreed scenarios with the limitation recorded. Any unexplained new allow, principal/scope mix-up, or bypass blocks enforcement.
+> **Disposition update (2026-12-04):** The architecture owner approved the target baseline. All authenticated roles, including `viewer`, are intended to qualify for the documented Profiles when their permission checks pass. Tool authorization keys use stable, business-readable keys mapped explicitly to Registry entries; the Registry UUID is retained separately for internal joins. Phase 1 is limited to reviewed query-only Tools for business data, knowledge search invocation, platform runtime data, and implemented alert queries. It excludes every write, execution, approval, and document-level content permission. Verification uses one representative internal usage cycle (target five business days); low-volume runs may use agreed scenarios with the limitation recorded. Any unexplained new allow, principal/scope mix-up, or bypass is a defect to fix.
 
 AUTH-22 navigation is corrected in the quick reference. AUTH-24 is partially resolved there; repository-wide language policy remains open. AUTH-23 is resolved by the owner approval and updated main baseline status. AUTH-25 is resolved by explicit Profile eligibility confirmation. AUTH-26 is resolved for the Tool-only first phase by the stable business-key mapping contract; non-Tool resource IDs remain owned by their modules. Collection mapping remains deferred and does not block this scope.
 
@@ -281,7 +283,7 @@ Severity: **P0** blocks implementation of the stated capability; **P1** causes r
 
 **Impact:** Dual authorization systems will drift. A route may allow an action while the new policy denies it, or vice versa. Cutover becomes a risky switchover instead of a controlled migration.
 
-**Recommendation:** Define a mapping table from each existing permission point and each `ExecutionPolicy` action to resource/action grants. Run the new evaluator in shadow mode and compare decisions against the current path. Cut over only when the decision matrix has 100% parity and unexplained differences have been zero for an agreed observation period. Keep a feature flag for rollback.
+**Recommendation:** Define a mapping table from each existing permission point and each `ExecutionPolicy` action to resource/action grants. Verify the mapped slice with representative positive and negative cases until every decision is explained.
 
 #### AUTH-05 — Organization and department authorization is not implementable
 
@@ -424,7 +426,6 @@ Use a per-run effective authorization snapshot and a session baseline. Persist t
 - Propagate the principal and authorization context into workers and tool execution.
 - Map the 36 permission points and the five `ExecutionPolicy` actions to resource/action grants.
 - Define resource IDs and the resource adapter/view contract.
-- Add `authorization.mode = off | shadow | enforce`.
 - Decide whether the organization model is in or out of scope.
 
 ### Phase 1 — Tool read-only slice
@@ -520,13 +521,13 @@ Documentation changes should be made in one coordinated commit or a small sequen
 - [ ] Policy-service failure fails closed and alerts.
 - [ ] Audit includes decision, reason, policy version, and matched policies.
 - [ ] Discovery is rate-limited and does not leak unauthorized resource existence.
-- [ ] Shadow mode covers the reviewed Tool slice and representative positive/negative scenarios; no unexplained new allow, principal/scope mix-up, or bypass remains before enforcement.
+- [ ] The reviewed Tool slice is covered by representative positive/negative scenarios; no unexplained new allow, principal/scope mix-up, or bypass remains.
 
 ## 10. Conclusion (updated for owner-approved V2.0 scope)
 
 The authorization architecture is an approved target design aligned with the platform's sequencing. Its L0–L3 model, lazy context creation, Knowledge-owned document ACL, minimal `resource_grants` contract, and Phase 0 security prerequisites address the original review's core concerns. The owner-approved initial authorization scope is query-only and excludes writes, execution, approvals, and document-level content permissions.
 
-**Review decision:** V2.0 is approved as the target architecture, not an implemented capability. AUTH-23 and AUTH-25 are resolved by owner confirmation; AUTH-26 is resolved for the Tool-only phase. AUTH-22 navigation is corrected in the quick reference; AUTH-24 is partially resolved there, while the repository-wide language policy remains open. AUTH-06 Collection mapping remains deferred and does not block query-only Tool authorization. Execute Phase 0, then validate the approved read-only slice in shadow mode before enforcement.
+**Review decision:** V2.0 is approved as the target architecture, not an implemented capability. AUTH-23 and AUTH-25 are resolved by owner confirmation; AUTH-26 is resolved for the Tool-only phase. AUTH-22 navigation is corrected in the quick reference; AUTH-24 is partially resolved there, while the repository-wide language policy remains open. AUTH-06 Collection mapping remains deferred and does not block query-only Tool authorization. Execute Phase 0, then validate the approved read-only slice.
 
 ## Appendix A — Key code evidence
 

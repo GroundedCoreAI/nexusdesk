@@ -271,19 +271,16 @@ AGENT_TENANT_ID=local
 AGENT_ENVIRONMENT=production
 AGENT_REQUIRE_PASSWORD_CHANGE=false
 AGENT_MODEL_BACKEND=demo
-AGENT_EXECUTION_ORCHESTRATOR_ENABLED=false
-AGENT_EXECUTION_PHASE3_ENABLED=false
-AGENT_EXECUTION_RUNTIME_HOST_ENABLED=false
 AGENT_EXECUTION_UNTRUSTED_TENANTS_ENABLED=false
 AGENT_EXECUTION_SANDBOX_REQUIRED=true
-AGENT_EXECUTION_NETWORK_DEFAULT_DENY=true
-AGENT_EXECUTION_OUTBOX_ENABLED=false
-AGENT_EXECUTION_EVENT_CLEANUP_ENABLED=false
-CODEX_CLI_ENABLED=false
-CODEX_APP_SERVER_ENABLED=false
 ENV
 chmod 600 "$ACCEPT_ENV_FILE"
 ```
+
+The execution platform has a single code path, so this file carries no Phase 2/3,
+runtime-host, outbox, retention-cleanup, or Codex enable switch: those variables
+no longer exist and `Settings` ignores them. Codex is closed by emptying its two
+allowlists instead of flipping a flag.
 
 PostgreSQL (disposable container):
 
@@ -336,13 +333,15 @@ docker exec "${ACCEPT_COMPOSE_PROJECT}-app-1" ls -la /data /data/execution 2>&1 
 Expected default-off facts (record actual output):
 
 - `AGENT_EXECUTION_RUNTIME_HOST_ID` is unset/empty.
-- `AGENT_EXECUTION_RUNTIME_HOST_ENABLED=false`.
-- `AGENT_EXECUTION_ORCHESTRATOR_ENABLED=false`, `AGENT_EXECUTION_PHASE3_ENABLED=false`.
 - `AGENT_EXECUTION_UNTRUSTED_TENANTS_ENABLED=false`.
+- No Phase 2/3, runtime-host, outbox, retention-cleanup, or Codex enable variable
+  is present in `env`: those switches were removed, so their absence — not a
+  `false` value — is the expected record.
 - `/data/execution` is absent (declared, never created).
 - Root returns 200 over HTTPS; app is healthy, restart count 0.
 
-If any default is not false, stop: that is a fail-closed regression, not an acceptance result.
+If any fail-closed default above is violated, stop: that is a regression, not an
+acceptance result.
 
 ---
 

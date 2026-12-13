@@ -262,22 +262,25 @@ preview 的 `capabilities` 数组即 `EffectiveCapabilities.items`，由唯一�
 
 **T8 实现口径（已实施侧登记）**：①preview 的四个稳定领域错误码（`execution_phase3_disabled`/`execution_configuration_invalid`/`execution_engine_unavailable`/`execution_policy_unavailable`）在 HTTP 面统一挂 **409、`detail=<code>`**，与 save/publish 的既有形态一致，不建第二张映射表（R-30）；②全局 422 handler 的 `msg` 收紧为**只保留首行**，以消除 pydantic 嵌套错误渲染里的 `input_value=` 值回显，该收紧影响**所有**路由的 422 响应体（`type`/`loc` 定位能力不变）；如实登记：测试线实测 pydantic v2 在本仓各校验面已把嵌套错误拍平为单行，因此该截断目前是**纵深防御、不可证伪**，无专项测试钉住"截断本身生效"；③审计契约：action 固定 `security.request_rejected`，resource 取匹配到的 route 模板（非具体 URL），details 恰为 `{category, request_id, field_paths, error_types}`，触发条件为"命中审计路由 ∧ 存在 body 字段路径"——query/path 参数型 422 属普通客户端失误，不写审计；preview 的越权 404 另写一条 `category=agent_scope_not_found`，其 `field_paths` 恒为 `["body.agent_id"]`；④可信主体来源是 `request.state.principal`（由 `core_platform/platform_services/identity/access.py` 的五个认证成功出口写入），审计不得从 body/header 自行推断主体。
 
-### 7.4 Phase 3 开关只读契约
+### 7.4 Phase 3 开关只读契约（2026-12-13 起重定义为版本元数据契约）
 
-`GET /api/v1/agents/execution-config-flags`，与 preview 挂同一 `applications/customer_service/platform_routes.py`、同一 authenticated internal management 面（`Reader` 读取权限；viewer 也需按开关呈现，故不用 Admin），不是 Open Platform。无请求参数与 body；响应为 strict DTO（`extra=forbid`、frozen，字段恰为两个布尔、名称与 settings 逐字一致）：
+> **状态变更**：`execution_phase3_enabled` / `execution_orchestrator_enabled` 两个总开关已从 `Settings` 删除，执行平台只剩一条执行路径，因此本端点不再投影任何 rollout 布尔。端点保留，但只承载 issue #162 的非秘密 Codex 版本元数据（`allowed_codex_versions` + `codex_version_catalogue`）；前端入口门控随之取消。下文保留原始设计记录，Applies-to 的状态、四态矩阵与"隐藏入口"判据均已失效。
+
+`GET /api/v1/agents/execution-config-flags`，与 preview 挂同一 `applications/customer_service/platform_routes.py`、同一 authenticated internal management 面（`Reader` 读取权限），不是 Open Platform。无请求参数与 body；响应为 strict DTO（`extra=forbid`、frozen）：
 
 ```json
 {
-  "execution_phase3_enabled": false,
-  "execution_orchestrator_enabled": true
+  "allowed_codex_versions": ["0.169.0"],
+  "codex_version_catalogue": [
+    {"version": "0.171.0", "source": "npm-registry", "verified": true}
+  ]
 }
 ```
 
-本端点存在，是为了让前端声明式满足 05 M3（"Phase 3 编辑入口失效/隐藏符合开关"）：错误反推只能表达"尝试且失败"，无法表达"未尝试即隐藏"，也无法区分 off 与 on+orchestrator-off 错配态；设计先例是既有 `GET /agents/memory-config-caps`（同为向 Reader 暴露租户无关部署开关）。纪律：
+纪律：
 
-- 只读 `runtime(request).settings` 两个布尔；禁止读取 capability 缓存、发起 probe、调用任何远程端口、实例化 Adapter/factory、创建 Run/Conversation/快照、触发 warmer 或写审计（读缓存会把端点与 Phase 3 子系统生命周期耦合，冷/关部署下反而不可读）。Phase 3 全 off 时必须正常返回——这正是它存在的场景；本端点永不返回 `execution_phase3_disabled` 或其他 execution_* 领域错误，认证失败沿用既有 401/403。
-- 暴露两个原始开关而非合成视图：合成字段会把 FR-9 四态矩阵复刻到服务端并与前端漂移，且丢失"正常回滚 off"与"配置错误态"的区分；运维提示须能引用与 `backend/.env.example` 逐字同名的配置项。矩阵在 UI 的合成规则见 §8，权威判定仍在服务端。
-- 安全边界：两布尔为非秘密、租户无关的部署配置，保密级别同 `summary_enabled` 等既有暴露，不含 body/Token/Key/原始 Memory/宿主信息，不违反 C3；对所有认证 tenant 返回一致、无 per-tenant 数据面与跨 scope 查询，不违反 C4。不返回其他 `execution_capability_*` 调参、内部 ID、digest、policy/probe 原文或 schema_version。
+- 只读 `runtime(request).settings` 的版本白名单与本地 TTL 缓存目录；禁止读取 capability 缓存、发起 probe、调用任何远程端口、实例化 Adapter/factory、创建 Run/Conversation/快照、触发 warmer 或写审计。
+- 两个字段都不授予执行权限：服务端 Registry 与阶段闸门仍是唯一判定点。
 - OpenAPI 与其他 internal route 一样自动包含；响应确定，前端**每次编辑器 mount 至多读取一次，且不随 preview/save 等交互增长**（08 R-35）。口径须区分观测环境：React 19 `StrictMode` 开发态把同一 mount 的 effect 双执行，因此开发态 Playwright 观测到该 GET 恰两次（`/me`、catalog 等既有 GET 同样翻倍），生产构建为一次；判据写作"每次 mount 至多一次读取、与交互次数无关"（测试实现为 `≥1 且 ≤2 且不增长`），**不是**"整段会话恰好 1 个请求"，超出该界的重复读取才算违约。本条由 08 R-25/R-35 钉死；T8 实现、T9 消费。
 
 ## 8. 前端与可观测性

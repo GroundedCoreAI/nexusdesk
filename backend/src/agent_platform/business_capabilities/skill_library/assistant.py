@@ -59,7 +59,7 @@ async def generate_skill(
     settings: Any,
     gateway: Any,
 ) -> dict[str, Any]:
-    if not settings.skill_ai_generation_enabled or settings.skill_ai_profile_id is None:
+    if settings.skill_ai_profile_id is None:
         raise DomainError("skill_ai_generation_unavailable", 503)
     profile_id: UUID = settings.skill_ai_profile_id
     try:

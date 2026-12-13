@@ -73,38 +73,25 @@ services:
       # for example NEXUSDESK_TLS_HOSTS=192.168.1.50,nexusdesk.test
       AGENT_TLS_HOSTS: ${NEXUSDESK_TLS_HOSTS:-}
       AGENT_EMBEDDED_WORKER: "true"
-      # This demo image ships the Codex CLI, so quickstart runs the Phase 2/3/4
-      # execution lane by default: that is what makes a Codex engine selectable
-      # on first login instead of after a deployment ritual. Production keeps
-      # every one of these switches off (deploy/production/.env.example); the
-      # fail-closed matrix itself is unchanged, quickstart just opts in, and any
-      # value can still be cleared per deployment.
-      AGENT_EXECUTION_ORCHESTRATOR_ENABLED: ${AGENT_EXECUTION_ORCHESTRATOR_ENABLED:-true}
-      # Phase 3 capability/config editing entries, snapshots and the preview
-      # endpoint. Enabling it requires the orchestrator switch too; phase3-on
-      # with orchestrator-off is a deployment misconfiguration the console warns
-      # about (03 §7.4, R-25), so the two travel together in every direction.
-      AGENT_EXECUTION_PHASE3_ENABLED: ${AGENT_EXECUTION_PHASE3_ENABLED:-true}
+      # This demo image ships the Codex CLI, so a Codex engine is selectable on
+      # first login. The execution platform itself is unconditional now: there is
+      # no Phase 2/3 rollout switch to opt into.
       # Phase 4 Runtime Host. The Host subsystem assembles ONLY when a stable
       # AGENT_EXECUTION_RUNTIME_HOST_ID is set for the process that owns the
-      # execution root (08 R-7), so the switch and the id are pinned as a pair
-      # below. The default 5s+5s cancel/kill windows fit the 45s
+      # execution root (08 R-7), and the id below is that statement -- no switch
+      # travels with it. The default 5s+5s cancel/kill windows fit the 45s
       # stop_grace_period; raising execution_process_* values requires raising
       # that grace too (03 §4.3).
-      AGENT_EXECUTION_RUNTIME_HOST_ENABLED: ${AGENT_EXECUTION_RUNTIME_HOST_ENABLED:-true}
       AGENT_EXECUTION_WORKDIR_ROOT: /data/execution
       AGENT_EXECUTION_PROCESS_CANCEL_GRACE_SECONDS: "5"
       AGENT_EXECUTION_PROCESS_KILL_TIMEOUT_SECONDS: "5"
-      # Phase 6 defaults stay fail-closed in quickstart. Untrusted execution,
-      # the Outbox publisher, and historical event cleanup remain off.
+      # Phase 6 keeps untrusted execution off in quickstart; Outbox publication
+      # and historical event cleanup are unconditional parts of the event store.
       AGENT_EXECUTION_UNTRUSTED_TENANTS_ENABLED: ${AGENT_EXECUTION_UNTRUSTED_TENANTS_ENABLED:-false}
       AGENT_EXECUTION_SANDBOX_PROVIDER: ${AGENT_EXECUTION_SANDBOX_PROVIDER:-local}
       AGENT_EXECUTION_CREDENTIAL_GRANT_TTL_SECONDS: ${AGENT_EXECUTION_CREDENTIAL_GRANT_TTL_SECONDS:-300}
       AGENT_EXECUTION_CREDENTIAL_KEY_FILE: /data/credentials/execution.key
-      AGENT_EXECUTION_OUTBOX_ENABLED: ${AGENT_EXECUTION_OUTBOX_ENABLED:-false}
       AGENT_EXECUTION_EVENT_RETENTION_DAYS: ${AGENT_EXECUTION_EVENT_RETENTION_DAYS:-30}
-      AGENT_EXECUTION_EVENT_CLEANUP_ENABLED: ${AGENT_EXECUTION_EVENT_CLEANUP_ENABLED:-false}
-      AGENT_EXECUTION_PARSER_RAW_SAMPLE_ENABLED: ${AGENT_EXECUTION_PARSER_RAW_SAMPLE_ENABLED:-false}
       # Phase 5 Codex is ON in quickstart because this image ships the CLI (see
       # the Dockerfile `codex-cli` stage): the Stage A decision is recorded here
       # for the demo tenant, and both allowlists name exactly what the image
@@ -120,9 +107,6 @@ services:
       # `environment:` entry always wins over the image value, so leaving them
       # at the old `/usr/local/bin:/usr/bin:/bin` + empty path would make the
       # bundled CLI invisible to the adapter.
-      AGENT_CODEX_CLI_ENABLED: ${AGENT_CODEX_CLI_ENABLED:-true}
-      AGENT_CODEX_CLI_PERSISTENT_SESSIONS_ENABLED: ${AGENT_CODEX_CLI_PERSISTENT_SESSIONS_ENABLED:-true}
-      AGENT_CODEX_STAGE_A_VERIFIED: ${AGENT_CODEX_STAGE_A_VERIFIED:-true}
       # Must equal the CLI version the image was built with. A concentrated
       # test pins this default against the Dockerfile ARG, because a mismatch
       # only surfaces at Run time as `incompatible`.

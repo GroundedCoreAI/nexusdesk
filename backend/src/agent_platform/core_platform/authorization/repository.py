@@ -23,10 +23,15 @@ from agent_platform.core_platform.platform_services.persistence.store import (
 from agent_platform.core_platform.platform_services.tenant_isolation.service import persisted_scope
 from agent_platform.extension_contracts import BusinessScope
 
-_ACTIVE_GRANT_KEY = """tenant_id=:tenant_id AND business_id=:business_id AND workspace_id=:workspace_id
+_GRANT_KEY = """tenant_id=:tenant_id AND business_id=:business_id AND workspace_id=:workspace_id
     AND subject_type=:subject_type AND subject_id=:subject_id AND resource_type=:resource_type
     AND resource_id=:resource_id AND resource_version=:resource_version
-    AND action=:action AND effect=:effect AND status='ACTIVE'"""
+    AND action=:action AND effect=:effect"""
+_ACTIVE_GRANT_KEY = _GRANT_KEY + " AND status='ACTIVE'"
+
+# The reviewed baseline is applied by the process, so its audit and provenance
+# carry a stable non-principal actor instead of an administrator's user id.
+REVIEWED_BASELINE_ACTOR = "system:reviewed-baseline"
 
 
 class GrantInput(BaseModel):
@@ -151,6 +156,58 @@ class GrantRepository:
                 )
         if error:
             raise error
+        return ids
+
+    async def provision_reviewed(
+        self, scope: BusinessScope, grants: tuple[GrantInput, ...]
+    ) -> list[UUID]:
+        """Apply the reviewed permission baseline that ships with the application.
+
+        Permission control is a requirement of running, not something a
+        deployment opts into, so the reviewed baseline is applied by the process
+        itself instead of waiting for an administrator to call the seed route.
+        This is deliberately not an administration surface: the grants come from
+        the packaged reviewed manifest and never from a caller, no actor is
+        accepted, and the ordinary grant routes stay the only way to narrow or
+        revoke what was provisioned here.
+        """
+        scope = persisted_scope(scope.tenant_id, scope)
+        ids: list[UUID] = []
+        async with self.engine.begin() as connection:
+            for grant in grants:
+                await self.validate_grant(connection, scope, grant)
+            # Serialize startup replicas with administrative changes. Any prior
+            # decision, including expiry or revocation, supersedes this default.
+            await self.lock_revision(connection, scope)
+            for grant in grants:
+                if await connection.scalar(
+                    text(f"SELECT EXISTS(SELECT 1 FROM resource_grants WHERE {_GRANT_KEY})"),
+                    {**scope.model_dump(), **grant.model_dump()},
+                ):
+                    continue
+                identifier, created = await self._insert(
+                    connection, scope, REVIEWED_BASELINE_ACTOR, grant
+                )
+                if not created:
+                    continue
+                ids.append(identifier)
+                await audit(
+                    connection,
+                    scope.tenant_id,
+                    REVIEWED_BASELINE_ACTOR,
+                    "authorization.grant.provision",
+                    grant.resource_id,
+                    business_id=scope.business_id,
+                    workspace_id=scope.workspace_id,
+                    subject_type=grant.subject_type,
+                    subject_id=grant.subject_id,
+                    resource_version=grant.resource_version,
+                    grant_action=grant.action,
+                    resource_type=grant.resource_type,
+                    effect=grant.effect,
+                    reason=grant.reason,
+                    outcome="accepted",
+                )
         return ids
 
     async def validate_grant(
@@ -438,76 +495,6 @@ class GrantRepository:
                 reason="ADMIN_REVOKE",
                 outcome=error.code if error else "accepted",
                 **details,
-            )
-        if error:
-            raise error
-
-    async def is_ready(self, tenant: str, readiness_id: UUID | None) -> bool:
-        if readiness_id is None:
-            return False
-        async with self.engine.connect() as connection:
-            return bool(
-                await connection.scalar(
-                    text("""SELECT EXISTS (SELECT 1 FROM tenant_authorization_revisions
-                WHERE tenant_id=:tenant AND readiness_id=:id)"""),
-                    {"tenant": tenant, "id": readiness_id},
-                )
-            )
-
-    async def change_readiness(
-        self, scope: BusinessScope, actor: Principal | None, readiness_id: UUID | None
-    ) -> None:
-        async with self.engine.begin() as connection:
-            error = None
-            try:
-                await self._require_admin(connection, scope, actor)
-                if readiness_id is not None:
-                    await connection.execute(
-                        text("""SELECT revision FROM tenant_authorization_revisions
-                        WHERE tenant_id=:tenant FOR UPDATE"""),
-                        {"tenant": scope.tenant_id},
-                    )
-                    count = await connection.scalar(
-                        text("""SELECT count(DISTINCT subject_id) FROM resource_grants
-                        WHERE tenant_id=:tenant AND business_id=:business AND workspace_id=:workspace
-                        AND resource_id='tool:customer.ticket.lookup' AND resource_version='v1'
-                        AND subject_type='ROLE' AND subject_id IN ('viewer','operator')
-                        AND effect='ALLOW' AND status='ACTIVE' AND effective_at<=now()
-                        AND (expires_at IS NULL OR expires_at>now())"""),
-                        {
-                            "tenant": scope.tenant_id,
-                            "business": scope.business_id,
-                            "workspace": scope.workspace_id,
-                        },
-                    )
-                    if count != 2:
-                        raise DomainError("ENFORCE_NOT_READY", 409)
-                await connection.execute(
-                    text("""INSERT INTO tenant_authorization_revisions
-                    (tenant_id,revision,readiness_id,prepared_by,prepared_at)
-                    VALUES (:tenant,1,:id,:actor,CASE WHEN CAST(:id AS uuid) IS NULL THEN NULL ELSE now() END)
-                    ON CONFLICT (tenant_id) DO UPDATE SET
-                    revision=tenant_authorization_revisions.revision+1,
-                    readiness_id=excluded.readiness_id,prepared_by=excluded.prepared_by,
-                    prepared_at=excluded.prepared_at"""),
-                    {
-                        "tenant": scope.tenant_id,
-                        "id": readiness_id,
-                        "actor": UUID(actor.user_id) if readiness_id is not None else None,
-                    },
-                )
-            except DomainError as exc:
-                error = exc
-            await audit(
-                connection,
-                scope.tenant_id,
-                f"enterprise:{actor.user_id}" if actor and actor.user_id else "anonymous",
-                "authorization.readiness.prepare"
-                if readiness_id
-                else "authorization.readiness.clear",
-                "authorization:phase-1",
-                outcome=error.code if error else "accepted",
-                readiness_id=readiness_id,
             )
         if error:
             raise error

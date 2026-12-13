@@ -19,7 +19,7 @@ import type { ModelResource } from '../models/ModelsPage';
 
 /** Stable domain errors the execution endpoints answer with (03-technical-design.md §7.3). */
 const EXECUTION_ERROR_CODES = [
-  'execution_phase3_disabled', 'execution_engine_unavailable', 'execution_configuration_invalid',
+  'execution_engine_unavailable', 'execution_configuration_invalid',
   'execution_policy_unavailable', 'execution_credential_unavailable',
   'codex_credential_invalid', 'codex_model_profile_invalid',
 ];

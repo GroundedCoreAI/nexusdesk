@@ -39,8 +39,6 @@ _HOME_CONFIG = CodexEngineHomeConfig(
     env_key="OPENAI_API_KEY",
 )
 _GATE = CodexStageGate(
-    cli_enabled=True,
-    stage_a_verified=True,
     allowed_versions=("0.169.0",),
     trusted_tenants=(_TENANT,),
 )

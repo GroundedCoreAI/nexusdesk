@@ -162,11 +162,6 @@ class CustomerService:
                 )
             )
             check_row_owner(run_identity, conv)
-            if (
-                conv.get("session_mode") == "persistent"
-                and not self.settings.codex_cli_persistent_sessions_enabled
-            ):
-                raise DomainError("persistent_session_execution_unavailable", 409)
             conversation_application_id = conv.get("application_id")
             conversation_application_version = conv.get("application_version")
             if application_context is None and (
@@ -762,7 +757,7 @@ class CustomerService:
                 # Phase 3 event memory: dispatch inside this transaction so the
                 # event task can never reference an uncommitted ticket. Gated on
                 # the write-side kill switch and the customer link (R6/R10).
-                if self.settings.memory_event_enabled and customer_id:
+                if customer_id:
                     await enqueue_event_task(c, tenant, tid, "created")
                 result = row
                 event_type = "ticket.created"
@@ -1017,7 +1012,7 @@ class CustomerService:
             # Phase 3 event memory: lifecycle transitions and commitment
             # remarks dispatch event_write tasks in this same transaction.
             # Gated on the write-side kill switch and the customer link.
-            if self.settings.memory_event_enabled and row["customer_id"]:
+            if row["customer_id"]:
                 if status != row["status"] and status in {"resolved", "closed"}:
                     await enqueue_event_task(c, tenant, tid, status)
                 if is_commitment and note.strip():

@@ -185,7 +185,7 @@ def test_p4_cm_02_governance_settings_defaults_and_env_override(monkeypatch):
     assert settings.memory_rule_scan_interval_minutes == 15
     assert settings.memory_flag_inject_max == 3
     assert settings.memory_blacklist_auto_handoff is False
-    assert settings.memory_decay_enabled is True
+    assert "memory_decay_enabled" not in Settings.model_fields
     assert settings.memory_decay_half_life_days_profile == 365
     assert settings.memory_decay_half_life_days_preference == 90
     assert settings.memory_decay_half_life_days_event == 30
@@ -197,7 +197,6 @@ def test_p4_cm_02_governance_settings_defaults_and_env_override(monkeypatch):
     monkeypatch.setenv("AGENT_MEMORY_RULE_SCAN_INTERVAL_MINUTES", "0")
     monkeypatch.setenv("AGENT_MEMORY_FLAG_INJECT_MAX", "5")
     monkeypatch.setenv("AGENT_MEMORY_BLACKLIST_AUTO_HANDOFF", "true")
-    monkeypatch.setenv("AGENT_MEMORY_DECAY_ENABLED", "false")
     monkeypatch.setenv("AGENT_MEMORY_DECAY_HALF_LIFE_DAYS_PROFILE", "180")
     monkeypatch.setenv("AGENT_MEMORY_DECAY_HALF_LIFE_DAYS_PREFERENCE", "45")
     monkeypatch.setenv("AGENT_MEMORY_DECAY_HALF_LIFE_DAYS_EVENT", "15")
@@ -209,7 +208,6 @@ def test_p4_cm_02_governance_settings_defaults_and_env_override(monkeypatch):
     assert overridden.memory_rule_scan_interval_minutes == 0  # 0 disables rule scan
     assert overridden.memory_flag_inject_max == 5
     assert overridden.memory_blacklist_auto_handoff is True
-    assert overridden.memory_decay_enabled is False
     assert overridden.memory_decay_half_life_days_profile == 180
     assert overridden.memory_decay_half_life_days_preference == 45
     assert overridden.memory_decay_half_life_days_event == 15
@@ -223,31 +221,26 @@ def test_p4_cm_02_governance_settings_defaults_and_env_override(monkeypatch):
 # ---------------------------------------------------------------------------
 
 
-def test_r23b_reinforce_dispatch_follows_decay_switch():
+def test_r23b_reinforce_dispatch_is_unconditional():
     from agent_platform.core_platform.agent_runtime.worker import RuntimeWorker
 
-    row = {"config": {}, "_memory_reinforce": {"00000000-0000-0000-0000-000000000001": 2}}
-    # Decay on (default): collected reference hits become a reinforce task
-    # (extraction switched off here to isolate the reinforce gate).
-    on_settings = Settings(_env_file=None, memory_extract_enabled=False)
-    on = RuntimeWorker(None, None, on_settings, "fp", memory=MemoryInjection(None))
-    assert on._memory_context(row, [])["reinforce"] == row["_memory_reinforce"]
-    # Decay off: no reinforce dispatch (L2/L3 must not refresh
-    # last_referenced_at), and with nothing else to dispatch the context
-    # collapses to None — the Phase 3 fallback (AC-13).
-    off_settings = Settings(
-        _env_file=None, memory_decay_enabled=False, memory_extract_enabled=False
-    )
-    off = RuntimeWorker(None, None, off_settings, "fp", memory=MemoryInjection(None))
-    assert off._memory_context(row, []) is None
+    # Only the Agent's write switch can keep the context otherwise empty here;
+    # decay no longer gates reinforcement, because decay itself always runs.
+    row = {
+        "config": {"agent": {"config": {"memory_write": False}}},
+        "_memory_reinforce": {"00000000-0000-0000-0000-000000000001": 2},
+    }
+    worker = RuntimeWorker(None, None, Settings(_env_file=None), "fp", memory=MemoryInjection(None))
+    assert worker._memory_context(row, [])["reinforce"] == row["_memory_reinforce"]
 
 
 def test_r23b_sample_rate_zero_still_suppresses_reinforce():
     from agent_platform.core_platform.agent_runtime.worker import RuntimeWorker
 
-    row = {"config": {}, "_memory_reinforce": {"00000000-0000-0000-0000-000000000001": 1}}
-    conf = Settings(
-        _env_file=None, memory_extract_enabled=False, memory_reinforce_sample_rate=0.0
-    )
+    row = {
+        "config": {"agent": {"config": {"memory_write": False}}},
+        "_memory_reinforce": {"00000000-0000-0000-0000-000000000001": 1},
+    }
+    conf = Settings(_env_file=None, memory_reinforce_sample_rate=0.0)
     worker = RuntimeWorker(None, None, conf, "fp", memory=MemoryInjection(None))
     assert worker._memory_context(row, []) is None

@@ -7,9 +7,10 @@ state, and its public-facing artifacts never carry PID/PGID/start tokens,
 absolute host paths or environment values - ``ExecutionHandle.process_id``
 stays unset for Host-managed executions (08 R-4b). The composition entry
 takes Runner/Supervisor/Registry plus optional Workspace/Resource/Sandbox
-ports (slots arrive in T11-T13); with ``execution_runtime_host_enabled=false``
-admission refuses everything (REASON_ADMISSION_CLOSED) while ``reconcile``
-stays usable so the recovery/cleanup path keeps working (03 §5.1).
+ports (slots arrive in T11-T13); without a deployment host id the composition
+root assembles nothing at all, and an assembled Host stays admission-closed
+(REASON_ADMISSION_CLOSED) until ``recover_on_startup`` opens it, while
+``reconcile`` stays usable so the recovery/cleanup path keeps working (03 §5.1).
 """
 
 import asyncio
@@ -191,6 +192,18 @@ class RuntimeHost:
     # ------------------------------------------------------------------
     # Contract operations (03 §4.1)
     # ------------------------------------------------------------------
+
+    def open_admission(self) -> None:
+        """Open new starts after startup recovery finished (R-8 / 08 T14).
+
+        The composition root builds the Host admission-closed and calls this
+        once ``recover_on_startup`` returned, so no new claim can race the
+        recovery of an earlier boot instance. ``close()`` shuts admission for
+        good; reopening after it stays refused.
+        """
+        if self._closed:
+            return
+        self._admitting = True
 
     async def start(
         self,

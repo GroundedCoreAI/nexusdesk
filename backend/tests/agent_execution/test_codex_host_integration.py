@@ -73,11 +73,8 @@ _POLICY = ResourcePolicy(
 )
 
 _GATE = CodexStageGate(
-    cli_enabled=True,
-    app_server_enabled=False,
     allowed_versions=("0.169.0",),
     trusted_tenants=(TENANT,),
-    stage_a_verified=True,
 )
 
 

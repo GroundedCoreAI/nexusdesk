@@ -1,5 +1,7 @@
 # Execution platform examples
 
+快速启动镜像内置 Codex CLI，默认信任构建版本和本地租户 `local`。清空任一白名单会禁止使用该引擎。执行任务前还需要 Worker 通过探测。
+
 Quickstart starts with a persistent, synthetic dataset for the
 `agent-execution-platform-v2` capabilities. It is generated automatically on
 **every** `sh nexusdesk quickstart` start, after the workspace/industry/memory
@@ -37,12 +39,11 @@ installs everything else.
 Use `https://localhost:8080` and the quickstart login. All data is under the
 configured tenant (`local` by default).
 
-> The quickstart stack opts into every execution switch (Phase 2/3/4 and the
-> Phase 5 Codex lane) because its image ships the CLI, so the agent form shows
-> the capability preview and narrowing entries and the 执行引擎 panel offers
-> Codex CLI on first login. Each value is still an env override: setting
-> `AGENT_EXECUTION_PHASE3_ENABLED=false` (or clearing either Codex allowlist)
-> restores the earlier read-only view. Stage B stays hardwired off (05 C3).
+> The quickstart image ships the Codex CLI, so the agent form shows the
+> capability preview and narrowing entries and the 执行引擎 panel offers
+> Codex CLI on first login. Codex availability is decided only by the version
+> allowlist, the trusted-tenant list and the executable path; clearing either
+> allowlist turns the lane off. Stage B stays hardwired off (05 C3).
 
 1. **Phase 0 — baseline.** Open the Agent list: one published agent execution platform demo
    agent and one draft. Inspect the three terminal Runs; each has one terminal
@@ -70,13 +71,14 @@ configured tenant (`local` by default).
    `cleanup_failed`, error `execution_demo_cleanup_failed_sample`, with an
    attached exited process whose metadata says `real_process: false`. No real
    process or filesystem resource is created.
-6. **Phase 5 — Codex posture.** `codex_cli_enabled` is on by default and the
-   执行引擎 panel lists `codex/cli_exec` as available, next to each worker's
-   probe status and CLI version. Stage B (`codex_app_server_enabled`) stays
-   false and locked. A Codex Run still needs a model route — an allowlisted
-   ModelGateway connection with `tool_calling`, `codex_wire_api = responses`
-   and an execution credential reference — so it is refused with
-   `codex_route_missing` instead of starting blind.
+6. **Phase 5 — Codex posture.** With the version and tenant allowlists pinned,
+   the 执行引擎 panel lists `codex/cli_exec` as available, next to each worker's
+   probe status and CLI version. There is no enable switch: an empty allowlist is
+   the only way to say "deny everything". Stage B (app-server) has no
+   implementation and stays unavailable. A Codex Run still needs a model route —
+   an allowlisted ModelGateway connection with `tool_calling`,
+   `codex_wire_api = responses` and an execution credential reference — so it is
+   refused with `codex_route_missing` instead of starting blind.
 7. **Phase 6 — security/events.** Call `/api/v1/execution-credentials`: only
    credential metadata is visible. Inspect the Outbox rows for the seeded
    Runs (all `published`), and the fencing-denial/usage tables — the seed adds
@@ -87,9 +89,8 @@ configured tenant (`local` by default).
 The seeded walkthrough above stays synthetic. A real CLI turn is a separate
 lane, and this image now carries it: `/opt/nexusdesk/codex/bin/codex` is the
 pinned `@openai/codex` build, `AGENT_CODEX_PATH_ENV` already points at it, and
-quickstart sets `AGENT_CODEX_CLI_ENABLED`, `AGENT_CODEX_STAGE_A_VERIFIED`, the
-version allowlist (the built version) and the trusted tenant (`local`) to the
-values that make the engine selectable. No host mount is involved:
+quickstart fills the version allowlist (the built version) and the trusted
+tenant (`local`), which is what makes the engine selectable. No host mount is involved:
 `NEXUSDESK_CODEX_BIN_DIR` and `NEXUSDESK_CODEX_NODE_DIR` exist only to override
 the bundled binary. The platform writes a key-free `config.toml` into each
 Execution's private `CODEX_HOME`; `env_key` is a variable name, never a secret

@@ -43,11 +43,8 @@ def test_native_thread_id_rejects_conflicting_transcripts() -> None:
 
 def test_stage_gate_fails_closed_and_keeps_protocols_independent() -> None:
     gate = CodexStageGate(
-        cli_enabled=True,
-        app_server_enabled=False,
         allowed_versions=("1.0.0",),
         trusted_tenants=("tenant-a",),
-        stage_a_verified=True,
     )
 
     assert gate.permits(CodexProtocol.CLI_EXEC, version="1.0.0", tenant_id="tenant-a")

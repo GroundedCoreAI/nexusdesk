@@ -246,7 +246,7 @@
 - 工具结果统一脱敏、字段白名单、大小截断。
 - Markdown/链接/图片渲染白名单，禁止任意外链。
 - 策略决策表测试、跨 business/workspace 隔离测试、Prompt Injection 红队用例纳入 CI。
-- Assistant 故障不得阻断登录与工作台；提供独立功能开关与一键停用。
+- Assistant 故障不得阻断登录与工作台。
 
 ### 7.4 可测验收指标
 

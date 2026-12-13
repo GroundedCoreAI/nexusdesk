@@ -1,10 +1,12 @@
-"""Phase 3 execution-config-flags endpoint tests (03 §7.4, 08 R-25).
+"""Execution-config-flags endpoint tests (03 §7.4, issue #162).
 
-Case IDs: P3-UT-26 (strict DTO + zero side effects) and the backend-decodable
-part of P3-IT-20 (auth surface, tenant invariance, OpenAPI, no leak fields).
+The endpoint carries non-secret Codex version metadata only: the authoritative
+allowlist and a sanitised, cached catalogue. It no longer projects any rollout
+boolean, so the cases here cover the strict DTO, zero side effects, the auth
+surface, tenant invariance, OpenAPI inclusion and the absence of leak fields.
 
 These run at the pure ASGI level: the endpoint must only read ``settings``, so
-no PostgreSQL, no composition root and no Phase 3 subsystem are required. The
+no PostgreSQL, no composition root and no execution subsystem are required. The
 harness mounts the real ``platform_runtime.api.routes.router`` and the real ``principal``
 dependency, but wires a tripwire runtime that explodes on anything the handler
 is not allowed to touch.
@@ -30,13 +32,11 @@ from agent_platform.core_platform.agent_execution.orchestration.orchestrator imp
 from agent_platform.core_platform.platform_services import codex_version_catalogue as catalogue
 from agent_platform.core_platform.platform_services.platform_settings.settings import Settings
 
-FLAG_FIELDS = ("execution_phase3_enabled", "execution_orchestrator_enabled")
-# Issue #162: non-sensitive Codex metadata added to the same strict response.
 CODEX_METADATA_FIELDS = ("allowed_codex_versions", "codex_version_catalogue")
-ALL_FIELDS = FLAG_FIELDS + CODEX_METADATA_FIELDS
-# The handler now reads one more non-secret setting: the authoritative version
-# allowlist. No token, path, tenant or gate toggle is read by the flags endpoint.
-SETTINGS_READ_FIELDS = FLAG_FIELDS + ("codex_allowed_versions",)
+ALL_FIELDS = CODEX_METADATA_FIELDS
+# The whole response is built from the authoritative version allowlist and the
+# local catalogue. No token, path, tenant or gate toggle is read here.
+SETTINGS_READ_FIELDS = ("codex_allowed_versions",)
 # A catalogue file that never exists, so default test responses carry an empty
 # catalogue without touching deployment data.
 MISSING_CATALOGUE = Path(__file__).parents[1] / "work" / "issue162-flags" / "missing.json"
@@ -79,8 +79,6 @@ def _settings(**overrides: Any) -> Settings:
         "api_token": SecretStr(ADMIN_TOKEN),
         "operator_api_token": SecretStr(OPERATOR_TOKEN),
         "viewer_api_token": SecretStr(VIEWER_TOKEN),
-        "execution_phase3_enabled": False,
-        "execution_orchestrator_enabled": False,
     }
     base.update(overrides)
     return Settings(**base)
@@ -101,10 +99,9 @@ class _RecordingSettings:
 class _TripwireRuntime:
     """Runtime facade where only ``.settings`` may be touched.
 
-    P3-UT-26's zero-side-effect clause: the handler must read exactly the two
-    deployment booleans and nothing else — no capability caches, probes,
-    adapters, stores or audit ports. Any attribute other than ``settings``
-    exploding here is the assertion.
+    The zero-side-effect clause: the handler must read nothing but the version
+    allowlist — no capability caches, probes, adapters, stores or audit ports.
+    Any attribute other than ``settings`` exploding here is the assertion.
     """
 
     def __init__(self, settings: Settings, settings_reads: list[str]) -> None:
@@ -129,7 +126,7 @@ class _TripwireGroups:
 
 
 class _Calls:
-    """Counts Phase 3 subsystem instantiations; any hit violates P3-UT-26."""
+    """Counts execution-subsystem instantiations; any hit violates the contract."""
 
     def __init__(self) -> None:
         self.adapters = 0
@@ -186,8 +183,6 @@ def test_flags_response_shape_with_allowlist_and_catalogue() -> None:
     assert response.status_code == 200, response.text
     body = response.json()
     assert set(body) == set(ALL_FIELDS)
-    assert isinstance(body["execution_phase3_enabled"], bool)
-    assert isinstance(body["execution_orchestrator_enabled"], bool)
     assert body["allowed_codex_versions"] == []
     assert body["codex_version_catalogue"] == []
 
@@ -206,42 +201,15 @@ def test_flags_dto_is_strict_extra_forbid_and_frozen() -> None:
     model = route.response_model
     assert model is not None, "flags route must declare a strict response_model, not a bare dict"
     with pytest.raises(ValidationError):
-        model.model_validate(
-            {"execution_phase3_enabled": False, "execution_orchestrator_enabled": False, "extra": 1}
-        )
-    instance = model.model_validate(
-        {"execution_phase3_enabled": False, "execution_orchestrator_enabled": False}
-    )
+        model.model_validate({"allowed_codex_versions": [], "extra": 1})
+    instance = model.model_validate({"allowed_codex_versions": []})
     with pytest.raises(ValidationError):
-        instance.execution_phase3_enabled = True
+        instance.allowed_codex_versions = ["0.169.0"]
 
 
 # ---------------------------------------------------------------------------
-# P3-UT-26: FR-9 four-state matrix, verbatim values, never a domain error
+# Verbatim values, never a domain error
 # ---------------------------------------------------------------------------
-
-
-@pytest.mark.parametrize(
-    ("phase3", "orchestrator"),
-    [(False, False), (False, True), (True, False), (True, True)],
-)
-def test_all_four_states_return_200_with_real_values(phase3: bool, orchestrator: bool) -> None:
-    """All four FR-9 states answer with the deployed values — including the
-    on+orchestrator-off misconfiguration and the all-off rollback state that
-    motivated the endpoint. The contract never answers execution_* domain
-    errors here."""
-    settings = _settings(
-        execution_phase3_enabled=phase3, execution_orchestrator_enabled=orchestrator
-    )
-    client, _ = _client(settings)
-    response = _get(client, ADMIN_TOKEN)
-    assert response.status_code == 200, response.text
-    assert response.json() == {
-        "execution_phase3_enabled": phase3,
-        "execution_orchestrator_enabled": orchestrator,
-        "allowed_codex_versions": [],
-        "codex_version_catalogue": [],
-    }
 
 
 def test_flags_track_settings_mutations() -> None:
@@ -249,17 +217,11 @@ def test_flags_track_settings_mutations() -> None:
     settings = _settings()
     client, _ = _client(settings)
     assert _get(client, ADMIN_TOKEN).json() == {
-        "execution_phase3_enabled": False,
-        "execution_orchestrator_enabled": False,
         "allowed_codex_versions": [],
         "codex_version_catalogue": [],
     }
-    settings.execution_phase3_enabled = True
-    settings.execution_orchestrator_enabled = True
     settings.codex_allowed_versions = ("0.169.0",)
     assert _get(client, ADMIN_TOKEN).json() == {
-        "execution_phase3_enabled": True,
-        "execution_orchestrator_enabled": True,
         "allowed_codex_versions": ["0.169.0"],
         "codex_version_catalogue": [],
     }
@@ -271,15 +233,15 @@ def test_flags_track_settings_mutations() -> None:
 
 
 def test_flags_read_only_whitelisted_settings(calls: _Calls) -> None:
-    settings = _settings(execution_phase3_enabled=True, execution_orchestrator_enabled=False)
+    settings = _settings()
     client, reads = _client(settings)
     response = _get(client, VIEWER_TOKEN)
     assert response.status_code == 200, response.text
-    # Only the two flag names plus the non-secret Codex allowlist may be read
-    # off settings — no TTLs, no tokens, no execution_capability_* tuning, no
-    # tenant_id, no gate switches, no executable path.
+    # Only the non-secret Codex allowlist may be read off settings — no TTLs,
+    # no tokens, no execution_capability_* tuning, no tenant_id, no executable
+    # path.
     assert set(reads) == set(SETTINGS_READ_FIELDS)
-    # No Phase 3 subsystem instantiation, probe or cache construction.
+    # No execution-subsystem instantiation, probe or cache construction.
     assert (calls.adapters, calls.resolvers, calls.orchestrators) == (0, 0, 0)
 
 
@@ -297,11 +259,9 @@ def test_unauthenticated_or_bad_token_is_401_or_403(authorization: str | None) -
 
 
 def test_reader_operator_and_admin_can_all_read() -> None:
-    settings = _settings(execution_phase3_enabled=True, execution_orchestrator_enabled=True)
+    settings = _settings()
     client, _ = _client(settings)
     expected = {
-        "execution_phase3_enabled": True,
-        "execution_orchestrator_enabled": True,
         "allowed_codex_versions": [],
         "codex_version_catalogue": [],
     }
@@ -315,8 +275,8 @@ def test_reader_operator_and_admin_can_all_read() -> None:
 def test_flags_are_tenant_agnostic() -> None:
     """No per-tenant data plane: the same deployment answers identically for
     every tenant and every role."""
-    a, _ = _client(_settings(execution_phase3_enabled=True, execution_orchestrator_enabled=False))
-    b, _ = _client(_settings(execution_phase3_enabled=True, execution_orchestrator_enabled=False))
+    a, _ = _client(_settings())
+    b, _ = _client(_settings())
     assert a.app.state.settings.tenant_id != b.app.state.settings.tenant_id
     assert _get(a, ADMIN_TOKEN).json() == _get(b, VIEWER_TOKEN).json()
 
@@ -337,7 +297,6 @@ def test_openapi_contains_flags_route_with_expected_properties() -> None:
     assert responses["type"] == "object"
     assert set(responses["properties"]) == set(ALL_FIELDS)
     properties = responses["properties"]
-    assert all(properties[field]["type"] == "boolean" for field in FLAG_FIELDS)
     assert properties["allowed_codex_versions"]["type"] == "array"
     assert properties["codex_version_catalogue"]["type"] == "array"
 
@@ -351,7 +310,7 @@ def _walk_keys(node: Any) -> set[str]:
 
 
 def test_response_body_carries_no_internal_fields() -> None:
-    settings = _settings(execution_phase3_enabled=True, execution_orchestrator_enabled=True)
+    settings = _settings()
     client, _ = _client(settings)
     body = _get(client, ADMIN_TOKEN).json()
     safe_keys = set(ALL_FIELDS) | {"version", "source", "verified"}

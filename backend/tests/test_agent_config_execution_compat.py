@@ -947,7 +947,7 @@ async def test_p2_it04_full_new_path_owns_one_private_stream_and_public_delivery
 
     monkeypatch.setattr(RuntimeEngine, "run", run)
 
-    settings = Settings(_env_file=None, execution_orchestrator_enabled=True)
+    settings = Settings(_env_file=None)
     async with httpx.AsyncClient() as client:
         factory = ControlledFactory(None, RuntimeBindings(policy=Policy()), client, settings, None)
 

@@ -408,8 +408,6 @@ class AlertScanner:
 
     def due(self) -> bool:
         """Idle-cycle gate, mirroring the worker's rule_scan_due pattern."""
-        if not self.settings.memory_alert_enabled:
-            return False
         interval = self.settings.memory_alert_scan_interval_minutes
         if interval <= 0:
             return False
@@ -424,8 +422,6 @@ class AlertScanner:
         and any delivery failure only logs.
         """
         self.last_scan = time.monotonic()
-        if not self.settings.memory_alert_enabled:
-            return []
         settings = self.settings
         tenant = settings.tenant_id
         ctx = await collect(self.engine, settings, embedded=self.embedded)

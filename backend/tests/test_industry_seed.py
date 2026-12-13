@@ -91,6 +91,8 @@ async def test_seed_concurrent_repeat_preserves_edits_and_searchable_content(pla
 async def test_invalid_binding_and_mid_import_failure_leave_no_partial_data(platform, monkeypatch):
     _client, runtime, settings = platform
     p, tenant = runtime.groups, settings.tenant_id
+    async with p.runtime.engine.connect() as c:
+        before = await one(c, "SELECT count(*) AS n FROM audit_records WHERE tenant_id=:t", t=tenant)
     with pytest.raises(DomainError):
         await seed(p, tenant, uuid4(), 1)
     original = p.business.knowledge.save_document
@@ -111,7 +113,7 @@ async def test_invalid_binding_and_mid_import_failure_leave_no_partial_data(plat
     async with p.runtime.engine.connect() as c:
         assert (
             await one(c, "SELECT count(*) AS n FROM audit_records WHERE tenant_id=:t", t=tenant)
-        )["n"] == 0
+        )["n"] == before["n"]
 
 
 async def test_explicit_profile_binding_does_not_publish_or_call_model(platform):

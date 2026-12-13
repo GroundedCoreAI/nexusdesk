@@ -439,12 +439,7 @@ class ExecutionOrchestrator:
         touched here (R-8).
         """
         try:
-            code = execution_rollout_fault(
-                context.row,
-                phase3_enabled=True,
-                orchestrator_enabled=True,
-                selector=selector,
-            )
+            code = execution_rollout_fault(context.row, selector=selector)
             if code is not None:
                 raise _BarrierFault(code)
             execution_config = execution_config_from_context(context)

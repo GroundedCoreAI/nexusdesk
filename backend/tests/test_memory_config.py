@@ -49,20 +49,16 @@ def test_ut_01_defaults_resolve_everything_on():
 
 
 @pytest.mark.parametrize(
-    "override,field",
-    [
-        ({"summary_enabled": False}, "summary"),
-        ({"memory_inject_enabled": False}, "read"),
-        # memory_search is read-side, so the read kill switch gates it too
-        # (D1): platform off means fully off at runtime (AC-6).
-        ({"memory_inject_enabled": False}, "search"),
-        ({"memory_extract_enabled": False}, "write"),
-    ],
+    "platform_field",
+    ["summary_enabled", "memory_inject_enabled", "memory_extract_enabled"],
 )
-def test_ut_02_platform_off_wins_over_agent_on(override, field):
-    # Agent config is all-default (on); a platform kill switch must stay off.
-    effective = resolve_memory_config(cfg(), settings(**override))
-    assert getattr(effective, field) is False
+def test_ut_02_platform_has_no_kill_switch_over_the_agent(platform_field):
+    # The platform used to AND its own switch over the Agent's, so a
+    # deployment-wide off could shadow a published Agent (AC-6). Both the
+    # switches and the ANDing are gone: the Agent config is the whole answer.
+    assert platform_field not in Settings.model_fields
+    effective = resolve_memory_config(cfg(), settings())
+    assert effective.summary and effective.read and effective.search and effective.write
 
 
 @pytest.mark.parametrize(
@@ -236,8 +232,14 @@ def make_worker(overrides=None, fake=None):
 
 @asyncio_mark
 async def test_customer_memory_read_off_injects_nothing():
-    worker = make_worker({"memory_inject_enabled": False})
-    row = {"config": {"agent": {"config": {}}}, "tenant_id": "t", "customer_id": "c", "id": "r"}
+    # The read switch is the Agent's now, so this is where "off" is expressed.
+    worker = make_worker()
+    row = {
+        "config": {"agent": {"config": {"memory_read_enabled": False}}},
+        "tenant_id": "t",
+        "customer_id": "c",
+        "id": "r",
+    }
     assert await worker._customer_memory(row) is None
 
 

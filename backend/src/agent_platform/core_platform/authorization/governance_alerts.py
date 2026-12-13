@@ -14,7 +14,7 @@ from agent_platform.core_platform.platform_services.persistence.store import exe
 from agent_platform.extension_contracts import BusinessScope
 
 AlertTrigger = Literal[
-    "repeated_denials", "broad_grant", "readiness_change", "projection_failure", "emergency_use"
+    "repeated_denials", "broad_grant", "projection_failure", "emergency_use"
 ]
 
 _SCOPE = "tenant_id=:tenant_id AND business_id=:business_id AND workspace_id=:workspace_id"
@@ -88,12 +88,6 @@ class GovernanceAlerts:
                     SELECT 'broad_grant',min(created_at),gen_random_uuid()
                     FROM knowledge_acl_bindings WHERE {_SCOPE} AND {_LOOKBACK}
                         AND subject_type IN ('ROLE','ORGANIZATION','DEPARTMENT') AND effect='ALLOW'
-                    GROUP BY {_BUCKET}
-                    UNION ALL
-                    SELECT 'readiness_change',min(created_at),gen_random_uuid()
-                    FROM audit_records WHERE {_SCOPE} AND {_LOOKBACK}
-                        AND action IN ('authorization.readiness.prepare','authorization.readiness.clear')
-                        AND details->>'outcome'='accepted'
                     GROUP BY {_BUCKET}""",
                 **scope.model_dump(),
             )
