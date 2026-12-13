@@ -51,7 +51,6 @@ async def test_protected_tool_replay_uses_live_document_and_tool_grants(platform
     )
     assert denied_doc.status_code == 201, denied_doc.text
     agent, _ = await create_agent(base, ["knowledge_search"], [kb])
-    settings.authorization_mode = "shadow"
     settings.authorization_readiness_id = uuid4()
     assert (await base.post(f"{GRANTS}/seed", headers=admin)).status_code == 201
     assert (await base.put(f"{GRANTS}/readiness", headers=admin)).status_code == 204
@@ -75,9 +74,6 @@ async def test_protected_tool_replay_uses_live_document_and_tool_grants(platform
         )
     enforce = _settings(
         settings,
-        "enforce",
-        authorization_mode="enforce",
-        knowledge_acl_mode="enforce",
         knowledge_runtime_enabled=True,
         knowledge_directory_scope={
             "tenant": settings.tenant_id,

@@ -134,7 +134,6 @@ def _codex_context(published):
             business_id=row["business_id"],
             workspace_id=row["workspace_id"],
         ),
-        execution_phase3_enabled=True,
     )
 
 
@@ -143,7 +142,6 @@ def _cli_factory():
         _env_file=None,
         **CODEX_ON,
         execution_resource_memory_bytes=2_147_483_648,
-        execution_runtime_host_enabled=True,
         execution_runtime_host_id="runtime-01",
     )
     (_, factory), _ = runtime_composition._codex_adapters(settings, object(), object())

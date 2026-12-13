@@ -110,7 +110,7 @@
 | 触发时机 | `ParserDiagnosticCollector` 记录 `malformed/unknown_schema/unknown_type/size_limit/critical_terminal` 分类计数时，或 admin 查看诊断趋势时。 |
 | 输入 | `ParserDiagnosticCollector`（`events/diagnostics.py`）的内存 `self._counts` / `self._suppressed` 与可选 sink；新表 `execution_parser_diagnostics`（迁移 `0073_execution_parser_diagnostics`，planning）。 |
 | 输出 | admin 查询端点 + UI 分类计数/趋势；仅显示分类计数与有界脱敏原因码。 |
-| 执行方式 | 迁移 0073 + 在 composition 接线 collector/sink；沿用现有开关 `execution_parser_raw_sample_enabled=false`；原始样本与 Secret 永不进 UI（D 类敏感）。 |
+| 执行方式 | 迁移 0073 + 在 composition 接线 collector/sink；原始样本不保留是该管线的固定行为（`execution_parser_raw_sample_enabled` 已于 2026-12-13 删除，不再有开关）；原始样本与 Secret 永不进 UI（D 类敏感）。 |
 | 失败处理 | collector 未接线或数据缺失时 UI 空状态；原始样本或疑似 Secret 一律不输出；迁移号变化须同步修订双语文档。 |
 
 ### FR-9 凭据吊销与审计
@@ -143,7 +143,7 @@
 
 | 配置开关 | 级别 | 默认值 | 说明 | 溯源 |
 |---|---|---|---|---|
-| `execution_parser_raw_sample_enabled` | Global settings | `false` | 沿用 Phase 6 FR-16 既有开关：原始样本默认不保留；本阶段永不将原始样本或 Secret 带入 UI，仅显示分类计数与有界脱敏原因码。 | SIG-7；Phase 6 FR-16；R-4 |
+| `execution_parser_raw_sample_enabled`（2026-12-13 起已删除） | Global settings | — | 原 Phase 6 FR-16 开关已删除，原始样本恒不保留；本阶段永不将原始样本或 Secret 带入 UI，仅显示分类计数与有界脱敏原因码。 | SIG-7；Phase 6 FR-16；R-4 |
 
 ## 非功能需求
 

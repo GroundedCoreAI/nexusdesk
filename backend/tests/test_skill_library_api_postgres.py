@@ -1067,7 +1067,6 @@ async def test_p2_ut_25_ai_generated_unsafe_definition_fields_are_rejected(
             return {"payload": {"content": json.dumps(generated)}}
 
     with monkeypatch.context() as scoped:
-        scoped.setattr(settings, "skill_ai_generation_enabled", True)
         scoped.setattr(settings, "skill_ai_profile_id", uuid4())
         scoped.setattr(settings, "skill_ai_profile_version", 1)
         scoped.setattr(service, "gateway", FakeGateway())
@@ -1986,12 +1985,11 @@ async def test_reviewed_skill_worker_requires_both_live_grants(skill_platform, m
 
     first = await publish(1)
     assert first["version"] == 1
-    settings.authorization_mode = "shadow"
     settings.authorization_readiness_id = uuid4()
     assert (await base.post(f"{GRANTS}/seed", headers=admin)).status_code == 201
     assert (await base.put(f"{GRANTS}/readiness", headers=admin)).status_code == 204
 
-    config = _settings(settings, "enforce", authorization_mode="enforce")
+    config = _settings(settings)
     app = create_app(config)
     async with (
         app.router.lifespan_context(app),
@@ -2043,8 +2041,6 @@ async def test_reviewed_skill_worker_requires_both_live_grants(skill_platform, m
             await worker._execute(row)
             return await runtime.repository.get(row["id"], settings.tenant_id)
 
-        assert (await submit()).json() == {"detail": "SKILL_NOT_READY"}
-        config.skill_query_execution_enabled = True
         no_skill = await execute_run()
         assert no_skill["error_code"] == "SKILL_GRANT_DENY"
         model.assert_not_awaited()

@@ -129,12 +129,9 @@ services:
       # NEXUSDESK_RUNTIME_HOST_ID in .env for multi-environment deployments.
       AGENT_EXECUTION_RUNTIME_HOST_ID: ${NEXUSDESK_RUNTIME_HOST_ID:-production-runtime}
       AGENT_EXECUTION_WORKDIR_ROOT: /data/execution
-      # This service is the one execution root, so it reads the deployment pair
-      # rather than the shared AGENT_EXECUTION_RUNTIME_HOST_ENABLED value: that
-      # base stays false in .env so the API and the other workers (which must
-      # own no Host) never assemble one, and a true would make Settings reject
-      # them for an empty host id (08 R-7).
-      AGENT_EXECUTION_RUNTIME_HOST_ENABLED: ${NEXUSDESK_RUNTIME_HOST_ENABLED:-true}
+      # The host id above is what assembles the Host on this service and nowhere
+      # else: the API and the other workers carry no id, so they own no Host and
+      # start no external process (08 R-7).
       # Phase 6. Fail-closed defaults; override per environment via .env.
       AGENT_EXECUTION_UNTRUSTED_TENANTS_ENABLED: ${AGENT_EXECUTION_UNTRUSTED_TENANTS_ENABLED:-false}
       AGENT_EXECUTION_SANDBOX_REQUIRED: ${AGENT_EXECUTION_SANDBOX_REQUIRED:-true}
@@ -145,13 +142,10 @@ services:
       AGENT_EXECUTION_SANDBOX_DOCKER_PROXY_ENDPOINT: ${AGENT_EXECUTION_SANDBOX_DOCKER_PROXY_ENDPOINT:-}
       AGENT_EXECUTION_CREDENTIAL_GRANT_TTL_SECONDS: ${AGENT_EXECUTION_CREDENTIAL_GRANT_TTL_SECONDS:-300}
       AGENT_EXECUTION_CREDENTIAL_KEY_FILE: /data/credentials/execution.key
-      AGENT_EXECUTION_OUTBOX_ENABLED: ${AGENT_EXECUTION_OUTBOX_ENABLED:-false}
       AGENT_EXECUTION_OUTBOX_BATCH_SIZE: ${AGENT_EXECUTION_OUTBOX_BATCH_SIZE:-100}
       AGENT_EXECUTION_OUTBOX_POLL_SECONDS: ${AGENT_EXECUTION_OUTBOX_POLL_SECONDS:-1}
       AGENT_EXECUTION_EVENT_RETENTION_DAYS: ${AGENT_EXECUTION_EVENT_RETENTION_DAYS:-30}
-      AGENT_EXECUTION_EVENT_CLEANUP_ENABLED: ${AGENT_EXECUTION_EVENT_CLEANUP_ENABLED:-false}
       AGENT_EXECUTION_EVENT_CLEANUP_INTERVAL_SECONDS: ${AGENT_EXECUTION_EVENT_CLEANUP_INTERVAL_SECONDS:-60}
-      AGENT_EXECUTION_PARSER_RAW_SAMPLE_ENABLED: ${AGENT_EXECUTION_PARSER_RAW_SAMPLE_ENABLED:-false}
       AGENT_EXECUTION_PARSER_SAMPLE_MAX_BYTES: ${AGENT_EXECUTION_PARSER_SAMPLE_MAX_BYTES:-1024}
       AGENT_EXECUTION_PARSER_MAX_DIAGNOSTICS_PER_MINUTE: ${AGENT_EXECUTION_PARSER_MAX_DIAGNOSTICS_PER_MINUTE:-10}
     restart: unless-stopped

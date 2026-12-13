@@ -187,10 +187,7 @@ def create_app(
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
-        emergency_enforced = settings.authorization_emergency_mode == "enforce"
         scope = settings.authorization_governance_scope
-        if emergency_enforced and (emergency_adapters is None or scope is None):
-            raise RuntimeError("EMERGENCY_GOVERNANCE_NOT_READY")
         async with runtime_services(
             settings,
             trusted_extension_binder=business_registry.bind_extensions,
@@ -205,7 +202,7 @@ def create_app(
                     emergency_adapters.boundaries,
                     enrolled_scope=scope,
                 )
-                if emergency_enforced and emergency_adapters is not None
+                if emergency_adapters is not None and scope is not None
                 else None
             )
             try:

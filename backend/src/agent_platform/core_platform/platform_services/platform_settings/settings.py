@@ -48,15 +48,12 @@ class Settings(BaseSettings):
     app_name: str = "nexusdesk"
     quickstart_mode: bool = False
     environment: str = "development"
-    authorization_mode: Literal["off", "shadow", "enforce"] = "off"
+    # Authorization is enforced, never staged: a decision is always evaluated,
+    # recorded, and applied. The readiness id below identifies the revision the
+    # ACL data was prepared at.
     authorization_readiness_id: UUID | None = None
     authorization_governance_scope: BusinessScope | None = None
-    authorization_explorer_mode: Literal["off", "shadow", "enforce"] = "off"
-    authorization_bulk_mode: Literal["off", "shadow", "enforce"] = "off"
-    authorization_simulation_mode: Literal["off", "shadow", "enforce"] = "off"
-    authorization_emergency_mode: Literal["off", "shadow", "enforce"] = "off"
     authorization_context_ttl_seconds: int | None = Field(default=None, gt=0)
-    assistant_profile_mode: Literal["off", "shadow", "enforce"] = "off"
     assistant_profile_scope: BusinessScope | None = None
     database_url: SecretStr = SecretStr(
         "postgresql+asyncpg://agent:agent_dev@127.0.0.1:5432/agent_platform"
@@ -102,25 +99,20 @@ class Settings(BaseSettings):
     service_app_connection_timeout_seconds: int = Field(default=10, ge=1, le=60)
     service_app_connection_timeout_max: int = Field(default=60, ge=1, le=60)
     service_app_default_page_size: int = Field(default=10, ge=1, le=100)
-    # Global Skill authoring, testing, and release controls. AI generation stays
-    # off until an operator explicitly configures a chat profile. Tests execute
+    # Global Skill authoring, testing, and release controls. AI draft generation
+    # is available as soon as an operator configures a chat profile; without one
+    # it fails closed with ``skill_ai_generation_unavailable``. Tests execute
     # inside the sandbox, and write-action tests are always blocked.
-    skill_ai_generation_enabled: bool = False
     skill_ai_profile_id: UUID | None = None
     skill_ai_profile_version: int = Field(default=1, ge=1)
     skill_test_timeout_seconds: int = Field(default=30, ge=1, le=60)
     skill_test_max_input_chars: int = Field(default=20000, ge=1, le=100000)
     skill_test_max_output_chars: int = Field(default=20000, ge=1, le=100000)
     skill_query_contract_scope: BusinessScope | None = None
-    skill_query_execution_enabled: bool = False
     metric_run_count_scope: BusinessScope | None = None
     metric_run_count_day: date | None = None
     application_tab_scope: BusinessScope | None = None
     application_tab_id: UUID | None = None
-    application_tab_enabled: bool = False
-    # Draft previews are side-effect free by default. Enabling writes is an
-    # explicit deployment decision and must still pass skill safety rules.
-    service_app_preview_write_enabled: bool = False
     # Application debug previews run through the real queue path and then wait
     # for the run to finish so the drawer can show the actual reply. 0 disables
     # the wait and returns the queued run id (used by tests that drive the
@@ -154,13 +146,9 @@ class Settings(BaseSettings):
     tenant_capacity: int = Field(default=50, ge=1)
     queue_timeout_seconds: int = Field(default=120, ge=1)
     run_timeout_seconds: int = Field(default=90, ge=1, le=600)
-    # Process-level rollout switch; changing it requires a restart and never
-    # changes the runtime configuration fingerprint used by claimed rows.
-    execution_orchestrator_enabled: bool = False
-    # Phase 3 remains opt-in. Capability and snapshot settings are non-secret
-    # deployment controls; runtime composition and fail-closed semantics are wired
-    # by the execution orchestration tasks that consume them.
-    execution_phase3_enabled: bool = False
+    # The execution platform is the only execution path: one orchestrator, the
+    # Phase 3 capability subsystem, and the shaping snapshot are always wired.
+    # Capability and snapshot settings below are non-secret deployment controls.
     # R-20: same grammar as the execution contracts' AdapterVersion, inlined so
     # platform_services keeps importing nothing from agent_execution (v1, v2, ...
     # never "v0", bare digits, or empty). Consumed for provenance by T7 wiring.
@@ -192,16 +180,15 @@ class Settings(BaseSettings):
         StringConstraints(min_length=1, max_length=200, pattern=r"^[a-z0-9]+(?:[._-][a-z0-9]+)*$"),
     ] = "default"
     execution_snapshot_max_bytes: int = Field(default=65536, ge=4096, le=262144)
-    # Phase 4 (FR-10) stays opt-in. The whole execution_runtime_host_* /
-    # execution_workdir_* / execution_process_* / execution_resource_* family
-    # plus execution_sandbox_provider is rollout/limit controls excluded from
-    # the runtime fingerprint (08 R-8): re-tuning a limit or flipping the Host
-    # switch must never force already-queued Runs to configuration_changed.
-    execution_runtime_host_enabled: bool = False
-    # Required nonempty while the Host is enabled with the deployment slug
-    # grammar (see validate_execution_runtime_host below); stable per execution
-    # root and unique per deployment (03 §5.1). The off-state default stays the
-    # empty string so operators can stage values before flipping the switch.
+    # The whole execution_workdir_* / execution_process_* / execution_resource_*
+    # family plus execution_sandbox_provider is rollout/limit control excluded
+    # from the runtime fingerprint (08 R-8): re-tuning a limit must never force
+    # already-queued Runs to configuration_changed.
+    # A deployment identity turns the Runtime Host on. Empty means this process
+    # assembles no Host and refuses admission, while recovery keeps running.
+    # Required nonempty when configured, with the deployment slug grammar (see
+    # validate_execution_runtime_host below); stable per execution root and
+    # unique per deployment (03 §5.1).
     execution_runtime_host_id: Annotated[str, StringConstraints(max_length=200)] = ""
     # Platform-owned execution root. The relative default is the development
     # fallback only; deployments always set an absolute volume path (08 R-7).
@@ -245,13 +232,11 @@ class Settings(BaseSettings):
     execution_workdir_retention_seconds: int = Field(default=86_400, ge=0, le=7_776_000)
     execution_workdir_failed_retention_seconds: int = Field(default=604_800, ge=0, le=31_536_000)
     execution_workdir_cleanup_interval_seconds: float = Field(default=60.0, gt=0, le=86_400)
-    # Phase 6 reliability/event governance (02 FR-16, 03 §7). Every default is
-    # fail closed: untrusted execution off, sandbox required, raw parser samples
-    # off, historical event cleanup off. Sandbox egress is denied by the
-    # provider itself (``--network none`` unless an Execution grants egress).
-    # The whole family is rollout/limit control and never enters the runtime
-    # configuration fingerprint, so flipping a switch cannot invalidate queued
-    # Runs.
+    # Phase 6 reliability/event governance (02 FR-16, 03 §7). Raw parser samples
+    # are never retained and sandbox egress is denied by the provider itself
+    # (``--network none`` unless an Execution grants egress), so neither is a
+    # configuration question. The remaining limits never enter the runtime
+    # configuration fingerprint, so re-tuning one cannot invalidate queued Runs.
     execution_untrusted_tenants_enabled: bool = False
     execution_sandbox_required: bool = True
     # Short-lived grant TTL with the deployment hard ceiling of 3600 seconds.
@@ -259,29 +244,29 @@ class Settings(BaseSettings):
     # Installation-key path only; the key itself never lives in the repository
     # and a missing/unreadable key fails closed (no auto-creation).
     execution_credential_key_file: Path = Path("data/credentials/execution.key")
-    # Outbox controls only the publisher. Event identity, the trigger,
-    # Fencing, and redaction stay on in every state.
-    execution_outbox_enabled: bool = False
+    # Outbox delivery is part of the event store contract; the limits below are
+    # the only tunables. Event identity, the trigger, Fencing, and redaction stay
+    # on unconditionally.
     execution_outbox_batch_size: int = Field(default=100, ge=1, le=1000)
     execution_outbox_poll_seconds: float = Field(default=1.0, gt=0, le=300)
-    # Eligible-data retention policy; cleanup stays off during rollout and can
-    # only advance the floor atomically with deletion when explicitly enabled.
+    # Eligible-data retention policy. Cleanup advances the retention floor
+    # atomically with deletion; the interval bounds how often it may run.
     execution_event_retention_days: int = Field(default=30, ge=1, le=3650)
-    execution_event_cleanup_enabled: bool = False
     execution_event_cleanup_interval_seconds: float = Field(default=60.0, gt=0, le=3600)
-    execution_parser_raw_sample_enabled: bool = False
+    # Raw parser samples are never retained: diagnostics carry only the bounded,
+    # secret-free summary the sink accepts.
     execution_parser_sample_max_bytes: int = Field(default=1024, ge=64, le=4096)
     execution_parser_max_diagnostics_per_minute: int = Field(default=10, ge=1, le=600)
-    # The Codex lane has no enable switch. Whether a deployment may run it is a
-    # question about facts it must state -- pinned versions, trusted tenants, an
-    # absolute CLI path -- not a rollout flag, because a flag only ever restated
-    # what those facts already said. Both allowlists still default to empty, so an
-    # unconfigured deployment denies every Codex execution instead of starting
-    # one, and the whole ``codex_*`` family stays out of the runtime fingerprint
-    # so re-pinning a version never fails queued Runs.
+    # The Codex lane has no enable switch, neither for the CLI nor for persistent
+    # sessions. Whether a deployment may run it is a question about facts it must
+    # state -- pinned versions, trusted tenants, an absolute CLI path -- not a
+    # rollout flag, because a flag only ever restated what those facts already
+    # said. Both allowlists still default to empty, so an unconfigured deployment
+    # denies every Codex execution instead of starting one, and the whole
+    # ``codex_*`` family stays out of the runtime fingerprint so re-pinning a
+    # version never fails queued Runs.
     codex_allowed_versions: tuple[str, ...] = ()
     codex_trusted_tenants: tuple[str, ...] = ()
-    codex_cli_persistent_sessions_enabled: bool = False
     # The only environment value the Codex lane contributes (Phase 5 08 R17).
     # The Host starts targets with an empty environment and the installed CLI is
     # a ``#!/usr/bin/env node`` launcher, so without PATH the exec itself fails
@@ -520,7 +505,6 @@ class Settings(BaseSettings):
     monitor_scan_retention_days: int = Field(default=7, ge=1, le=365)
     knowledge_parser_url: str | None = None
     knowledge_mineru_api_token: SecretStr | None = None
-    knowledge_acl_mode: Literal["off", "shadow", "enforce"] = "off"
     knowledge_runtime_enabled: bool = False
     knowledge_directory_scope: ScopedDirectoryBinding | None = None
     knowledge_parser_mode: Literal["internal", "external"] | None = None
@@ -678,16 +662,11 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def validate_governance_scope(self) -> "Settings":
-        modes = (
-            self.authorization_explorer_mode,
-            self.authorization_bulk_mode,
-            self.authorization_simulation_mode,
-            self.authorization_emergency_mode,
-        )
+        # Governance routes 404 when no scope is configured; a configured scope
+        # must be exact, otherwise it would widen every governance decision.
         scope = self.authorization_governance_scope
-        if any(mode != "off" for mode in modes) and (
-            scope is None
-            or scope.tenant_id != self.tenant_id
+        if scope is not None and (
+            scope.tenant_id != self.tenant_id
             or scope.business_id is None
             or scope.workspace_id is None
         ):
@@ -695,31 +674,22 @@ class Settings(BaseSettings):
         return self
 
     @model_validator(mode="after")
-    def validate_authorization_mode(self):
-        if self.authorization_mode == "enforce" and self.authorization_readiness_id is None:
-            raise ValueError("ENFORCE_NOT_READY")
+    def validate_authorization_scopes(self):
+        # Both the protected knowledge runtime and assistant profiles bind to one
+        # exact local scope; an unscoped or foreign binding would silently widen
+        # them, so it is rejected at configuration time.
         if self.knowledge_runtime_enabled and (
-            self.authorization_mode != "enforce"
-            or self.knowledge_acl_mode != "enforce"
-            or self.knowledge_directory_scope is None
+            self.knowledge_directory_scope is None
             or self.knowledge_directory_scope.tenant != self.tenant_id
-            or self.execution_orchestrator_enabled
-            or self.execution_phase3_enabled
         ):
             raise ValueError("PROTECTED_KNOWLEDGE_RUNTIME_NOT_READY")
-        if self.assistant_profile_mode != "off":
-            scope = self.assistant_profile_scope
-            if (
-                scope is None
-                or scope.tenant_id != self.tenant_id
-                or not scope.business_id
-                or not scope.workspace_id
-                or (
-                    self.assistant_profile_mode == "enforce"
-                    and self.authorization_mode != "enforce"
-                )
-            ):
-                raise ValueError("PROFILE_ENFORCE_NOT_READY")
+        scope = self.assistant_profile_scope
+        if scope is not None and (
+            scope.tenant_id != self.tenant_id
+            or not scope.business_id
+            or not scope.workspace_id
+        ):
+            raise ValueError("PROFILE_ENFORCE_NOT_READY")
         return self
 
     @model_validator(mode="after")
@@ -750,12 +720,8 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def validate_execution_capability_window(self):
-        # R-18: while Phase 3 runs, the warmer must fire before any capability
-        # cache entry expires, so the cadence must stay strictly below the
-        # shortest of the two TTLs. Off-state deployments are exempt: operators
-        # may stage the values independently before flipping the rollout switch.
-        if not self.execution_phase3_enabled:
-            return self
+        # R-18: the warmer must fire before any capability cache entry expires,
+        # so the cadence must stay strictly below the shortest of the two TTLs.
         shortest_ttl = min(
             self.execution_capability_probe_cache_seconds,
             self.execution_capability_policy_cache_seconds,
@@ -763,26 +729,20 @@ class Settings(BaseSettings):
         if self.execution_capability_warm_refresh_seconds >= shortest_ttl:
             raise ValueError(
                 "execution_capability_warm_refresh_seconds must stay strictly below "
-                "the shortest capability cache TTL while execution_phase3_enabled is true"
+                "the shortest capability cache TTL"
             )
         return self
 
     @model_validator(mode="after")
     def validate_execution_runtime_host(self):
-        # 03 §5.1 cross-validation while the Host is enabled: the deployment
-        # identity must be present and follow the slug grammar (same shape as
-        # the capability deployment identity). Off-state deployments are exempt
-        # so operators can stage the values before flipping the rollout switch;
-        # root-ownership and support-matrix checks are composition concerns
-        # (T11/T12/T14), not settings validation.
-        if not self.execution_runtime_host_enabled:
-            return self
+        # 03 §5.1 cross-validation: a configured deployment identity must follow
+        # the slug grammar (same shape as the capability deployment identity).
+        # An empty id means this process runs no Host, so there is nothing to
+        # validate; root-ownership and support-matrix checks are composition
+        # concerns (T11/T12/T14), not settings validation.
         host_id = self.execution_runtime_host_id
         if not host_id.strip():
-            raise ValueError(
-                "execution_runtime_host_id must be nonempty when "
-                "execution_runtime_host_enabled is true"
-            )
+            return self
         if not re.fullmatch(r"[a-z0-9]+(?:[._-][a-z0-9]+)*", host_id):
             raise ValueError(
                 "execution_runtime_host_id must use the deployment slug grammar "

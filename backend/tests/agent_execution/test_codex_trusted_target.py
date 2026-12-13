@@ -25,7 +25,6 @@ CLI_PATH = str(Path.cwd() / "codex-test-bin")
 
 def _enabled_settings(**overrides):
     values = {
-        "execution_runtime_host_enabled": True,
         "execution_runtime_host_id": "runtime-01",
         "codex_allowed_versions": ("0.169.0",),
         "codex_trusted_tenants": ("local",),
@@ -69,7 +68,7 @@ def test_partial_gate_registers_no_trusted_target():
         {"codex_allowed_versions": ()},
         {"codex_trusted_tenants": ()},
         {"codex_cli_executable_path": ""},
-        {"execution_runtime_host_enabled": False},
+        {"execution_runtime_host_id": ""},
     ):
         settings = _enabled_settings(**overrides)
         assert runtime_composition._codex_trusted_targets(settings) == ()

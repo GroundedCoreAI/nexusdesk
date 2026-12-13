@@ -166,13 +166,6 @@ class RuntimeWorker:
                     task.cancel()
                     return
 
-        # Both rollout flags are read exactly once per claim, before any other
-        # decision, and kept in locals: the matrix, the selected path and every
-        # later log line - including the exception and terminal branches below -
-        # read these values instead of self.settings, so flipping a flag mid-Run
-        # cannot re-decide a claimed row (03 §4.3, R-11/R-48). Reading them ahead
-        # of the fingerprint guard is what keeps the earlier failure paths bound.
-        #
         # The compared triple is the production registration, never
         # ``orchestrator.selector``: a double-injected selector is a test seam
         # for an Engine-specific adapter, and treating a published React row as
@@ -180,11 +173,22 @@ class RuntimeWorker:
         # freezes. The refusal R-11/AC-10 requires is of a published
         # configuration that does not name the engine this deployment
         # registered (R-50).
-        phase3_enabled = self.settings.execution_phase3_enabled
-        orchestrator_enabled = self.settings.execution_orchestrator_enabled
+        #
+        # Which path serves the Run is decided once, here, and kept in a local:
+        # the orchestrator serves every ordinary Run, while a protected knowledge
+        # Run carries its own ``ProtectedKnowledgeModel`` harness from the guard
+        # and therefore runs on the Runtime engine loop. Both decisions are
+        # structural (is an orchestrator wired, did the guard attach a harness),
+        # never a mutable settings read, so a mid-Run change cannot re-decide a
+        # claimed row (03 §4.3, R-11/R-48).
         execution = None
         watcher = None
         authorization_denied = False
+        # Bound before the first decision so every failure path below - including
+        # the guard denial, which re-raises out of the inner block - reads a
+        # local instead of hitting an unbound name (R-50).
+        protected = False
+        orchestrated = self.orchestrator is not None
         try:
             try:
                 binding = None
@@ -219,6 +223,9 @@ class RuntimeWorker:
                 except DomainError as ledger_error:
                     raise RuntimeFault(ledger_error.code) from None
                 raise RuntimeFault(exc.code) from None
+            # Fixed once for this claim, from structure rather than settings.
+            protected = row.get("_knowledge_runtime") is not None
+            orchestrated = orchestrated and not protected
             expected_fingerprint = self.fingerprint
             if row["config"].get("assistant_profile"):
                 expected_fingerprint = assistant_profile_fingerprint(expected_fingerprint)
@@ -226,20 +233,12 @@ class RuntimeWorker:
                 expected_fingerprint = skill_query_fingerprint(expected_fingerprint)
             if row["config"]["fingerprint"] != expected_fingerprint:
                 raise RuntimeFault("configuration_changed")
-            enforce_execution_rollout(
-                row,
-                phase3_enabled=phase3_enabled,
-                orchestrator_enabled=orchestrator_enabled,
-                fault=RuntimeFault,
-            )
-            if row.get("session_mode") == "persistent" and (
-                not orchestrator_enabled
-                or not phase3_enabled
-                or lease_epoch is None
-                or not self.settings.codex_cli_persistent_sessions_enabled
-            ):
+            enforce_execution_rollout(row, fault=RuntimeFault)
+            # The protected harness owns its own model loop, so an engine
+            # session (a persistent Codex conversation) has no owner there.
+            if row.get("session_mode") == "persistent" and (protected or lease_epoch is None):
                 raise RuntimeFault("persistent_session_execution_unavailable")
-            if orchestrator_enabled:
+            if not protected:
                 if self.orchestrator is None:
                     raise RuntimeFault("execution_error")
                 engine_session = None
@@ -271,7 +270,6 @@ class RuntimeWorker:
                     owner=self.owner,
                     lease_epoch=lease_epoch,
                     scope=scope,
-                    execution_phase3_enabled=phase3_enabled,
                 )
                 execution = asyncio.create_task(self.orchestrator.execute(context, event_sink))
                 watcher = asyncio.create_task(monitor(execution))
@@ -312,6 +310,9 @@ class RuntimeWorker:
                     )
                 self._log_orchestrator_terminal(row, outcome.status, started_at)
             else:
+                # Protected knowledge Run: the guard attached a harness that
+                # replays history through a live per-document decision, so the
+                # Runtime engine loop is the only place it can run.
                 runtime = (
                     await self.runtime.for_run(row, emit)
                     if hasattr(self.runtime, "for_run")
@@ -354,7 +355,7 @@ class RuntimeWorker:
                 if status == "cancelled"
                 else "cancellation_unconfirmed"
             )
-            if orchestrator_enabled:
+            if orchestrated:
                 self._log_orchestrator_terminal(row, status, started_at)
             # ``finish`` defaults to a confirmed cleanup; only an unconfirmed
             # result needs to be passed so the existing call shape (and its
@@ -368,7 +369,7 @@ class RuntimeWorker:
                 **epoch_kwargs,
             )
         except RuntimeFault as exc:
-            if orchestrator_enabled:
+            if orchestrated:
                 self._log_orchestrator_terminal(row, "failed", started_at)
             await self.repository.finish(
                 row["id"],
@@ -385,7 +386,7 @@ class RuntimeWorker:
                     cleanup_confirmed = bool(await self.cleanup_confirmation(row))
                 except Exception:  # noqa: BLE001 - unconfirmed cleanup fails closed.
                     cleanup_confirmed = False
-            if orchestrator_enabled:
+            if orchestrated:
                 self._log_orchestrator_terminal(row, "failed", started_at)
             await self.repository.finish(
                 row["id"],
@@ -397,7 +398,7 @@ class RuntimeWorker:
             )
         except Exception:  # noqa: BLE001 - isolate failures at the worker boundary
             # Provider errors may contain credentials or customer data; never expose raw messages.
-            if orchestrator_enabled:
+            if orchestrated:
                 self._log_orchestrator_terminal(row, "failed", started_at)
             else:
                 logger.error("Run %s failed", row["id"])

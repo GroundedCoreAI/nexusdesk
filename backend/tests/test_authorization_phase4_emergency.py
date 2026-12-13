@@ -175,7 +175,7 @@ def test_p4_ut04_step_up_is_fresh_and_exact_session():
 
 
 @pytest.mark.asyncio
-async def test_p4_enforce_refuses_startup_without_trusted_adapters():
+async def test_p4_startup_without_trusted_adapters_assembles_no_emergency_service():
     from agent_platform.applications.customer_service.main import create_app
     from agent_platform.core_platform.platform_services.platform_settings.settings import Settings
 
@@ -183,12 +183,12 @@ async def test_p4_enforce_refuses_startup_without_trusted_adapters():
         Settings(
             tenant_id=SCOPE.tenant_id,
             authorization_governance_scope=SCOPE,
-            authorization_emergency_mode="enforce",
         )
     )
-    with pytest.raises(RuntimeError, match="EMERGENCY_GOVERNANCE_NOT_READY"):
-        async with app.router.lifespan_context(app):
-            pytest.fail("Startup admitted enforce without adapters")
+    async with app.router.lifespan_context(app):
+        # No adapters means no emergency service at all; the routes answer with
+        # EMERGENCY_APPROVAL_REQUIRED instead of the process refusing to boot.
+        assert app.state.emergency_governance is None
 
 
 @pytest.mark.postgres
@@ -239,7 +239,6 @@ async def test_p4_factory_registered_emergency_http_lifecycle(migration_database
         seed_sample_skills=False,
         service_app_examples_enabled=False,
         authorization_governance_scope=SCOPE,
-        authorization_emergency_mode="enforce",
     )
     app = create_app(settings, emergency_adapters=EmergencyAdapters(verify, boundary))
     async with (

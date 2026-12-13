@@ -167,7 +167,7 @@ def test_instance_capabilities_match_the_registered_declaration() -> None:
 
 def test_codex_registration_does_not_add_a_second_warm_target() -> None:
     """R-46: warming describes enabled registrations only."""
-    settings = _settings(execution_phase3_enabled=True, **_ENABLED_CODEX)
+    settings = _settings(**_ENABLED_CODEX)
     registry = runtime_composition._execution_adapter_registry()
     subsystem = runtime_composition._build_execution_capability_subsystem(settings, registry)
 

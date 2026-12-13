@@ -102,16 +102,12 @@ async def _human(request: Request, authorization: str | None, unavailable: str) 
 async def governance_context(
     request: Request,
     authorization: str | None,
-    lane: Literal["explorer", "bulk", "simulation", "emergency"],
     unavailable: str,
-    *,
-    allow_shadow: bool = False,
 ) -> tuple[BusinessScope, Principal, AsyncEngine]:
+    # Governance is always on; the route is unavailable only when this
+    # deployment configured no governance scope.
     settings = request.app.state.settings
     scope = request.state.business_scope
-    mode = getattr(settings, f"authorization_{lane}_mode")
-    if mode == "off" or (mode == "shadow" and not allow_shadow):
-        raise DomainError(unavailable, 404)
     if scope is None or scope != settings.authorization_governance_scope:
         raise DomainError(unavailable, 404)
     actor = await _human(request, authorization, unavailable)
@@ -133,19 +129,15 @@ async def governance_capabilities(
         or scope.workspace_id is None
         or current.business_id != scope.business_id
         or current.workspace_id not in (None, scope.workspace_id)
-        or (
-            settings.authorization_explorer_mode != "enforce"
-            and settings.authorization_bulk_mode == "off"
-        )
     ):
         raise DomainError(unavailable, 404)
     actor = await _human(request, authorization, unavailable)
     engine = request.app.state.runtime.repository.engine
     operations: dict[str, tuple[bool, GovernanceOperation]] = {
-        "read": (settings.authorization_explorer_mode == "enforce", "explorer.read"),
-        "export": (settings.authorization_explorer_mode == "enforce", "explorer.export"),
-        "preview": (settings.authorization_bulk_mode != "off", "batch.preview"),
-        "commit": (settings.authorization_bulk_mode == "enforce", "batch.commit"),
+        "read": (True, "explorer.read"),
+        "export": (True, "explorer.export"),
+        "preview": (True, "batch.preview"),
+        "commit": (True, "batch.commit"),
     }
     permissions = dict.fromkeys(operations, False)
     async with engine.begin() as conn:
@@ -170,7 +162,7 @@ async def decisions(
     authorization: Authorization = None,
 ) -> DecisionPage:
     scope, actor, engine = await governance_context(
-        request, authorization, "explorer", "AUDIT_NOT_AVAILABLE"
+        request, authorization, "AUDIT_NOT_AVAILABLE"
     )
     response.headers["Cache-Control"] = "no-store"
     return await DecisionExplorer(engine).page(scope, actor, query)
@@ -183,7 +175,7 @@ async def export_decisions(
     authorization: Authorization = None,
 ) -> Response:
     scope, actor, engine = await governance_context(
-        request, authorization, "explorer", "AUDIT_NOT_AVAILABLE"
+        request, authorization, "AUDIT_NOT_AVAILABLE"
     )
     output = query.output
     body = await DecisionExplorer(engine).export(scope, actor, query, output)
@@ -204,14 +196,14 @@ async def preview_grants(
     authorization: Authorization = None,
 ) -> BatchPreview:
     scope, actor, engine = await governance_context(
-        request, authorization, "bulk", "BATCH_NOT_AVAILABLE", allow_shadow=True
+        request, authorization, "BATCH_NOT_AVAILABLE"
     )
     store = GrantBatchStore(grant_repository(request))
     return await BulkGovernance(engine, store).preview(
         scope,
         actor,
         batch,
-        commit_eligible=request.app.state.settings.authorization_bulk_mode == "enforce",
+        commit_eligible=True,
     )
 
 
@@ -224,7 +216,7 @@ async def commit_grants(
     authorization: Authorization = None,
 ) -> BatchResult:
     scope, actor, engine = await governance_context(
-        request, authorization, "bulk", "BATCH_NOT_AVAILABLE"
+        request, authorization, "BATCH_NOT_AVAILABLE"
     )
     store = GrantBatchStore(grant_repository(request))
     return await BulkGovernance(engine, store).commit(scope, actor, batch, preview_id, replay_key)
@@ -237,14 +229,14 @@ async def preview_knowledge(
     authorization: Authorization = None,
 ) -> BatchPreview:
     scope, actor, engine = await governance_context(
-        request, authorization, "bulk", "BATCH_NOT_AVAILABLE", allow_shadow=True
+        request, authorization, "BATCH_NOT_AVAILABLE"
     )
     store = KnowledgeBatchStore(AclRepository(engine, acl_directory(request)))
     return await BulkGovernance(engine, store).preview(
         scope,
         actor,
         batch,
-        commit_eligible=request.app.state.settings.authorization_bulk_mode == "enforce",
+        commit_eligible=True,
     )
 
 
@@ -257,7 +249,7 @@ async def commit_knowledge(
     authorization: Authorization = None,
 ) -> BatchResult:
     scope, actor, engine = await governance_context(
-        request, authorization, "bulk", "BATCH_NOT_AVAILABLE"
+        request, authorization, "BATCH_NOT_AVAILABLE"
     )
     store = KnowledgeBatchStore(AclRepository(engine, acl_directory(request)))
     return await BulkGovernance(engine, store).commit(scope, actor, batch, preview_id, replay_key)
@@ -271,7 +263,7 @@ async def capture_revision(
     authorization: Authorization = None,
 ) -> SimulationRevision:
     scope, actor, engine = await governance_context(
-        request, authorization, "simulation", "SIMULATION_NOT_AVAILABLE"
+        request, authorization, "SIMULATION_NOT_AVAILABLE"
     )
     response.headers["Cache-Control"] = "no-store"
     return await GrantSimulation(engine, grant_repository(request)).capture(scope, actor, target)
@@ -285,7 +277,7 @@ async def compare_revisions(
     authorization: Authorization = None,
 ) -> SimulationComparison:
     scope, actor, engine = await governance_context(
-        request, authorization, "simulation", "SIMULATION_NOT_AVAILABLE"
+        request, authorization, "SIMULATION_NOT_AVAILABLE"
     )
     response.headers["Cache-Control"] = "no-store"
     return await GrantSimulation(engine, grant_repository(request)).compare(
@@ -300,7 +292,7 @@ async def governance_alerts(
     authorization: Authorization = None,
 ) -> list[GovernanceAlert]:
     scope, actor, engine = await governance_context(
-        request, authorization, "explorer", "AUDIT_NOT_AVAILABLE"
+        request, authorization, "AUDIT_NOT_AVAILABLE"
     )
     response.headers["Cache-Control"] = "no-store"
     return await GovernanceAlerts(engine).list(scope, actor)
@@ -337,7 +329,7 @@ async def _write_delegation(
     change: DelegationInput | None,
 ) -> None:
     unavailable = "GOVERNANCE_NOT_AVAILABLE"
-    scope, actor, engine = await governance_context(request, authorization, "bulk", unavailable)
+    scope, actor, engine = await governance_context(request, authorization, unavailable)
     async with engine.begin() as conn:
         user = await require_operator(
             conn, scope, actor, "batch.commit", unavailable, admin_only=True
@@ -378,7 +370,7 @@ async def _emergency_context(
     request: Request, authorization: str | None
 ) -> tuple[BusinessScope, Principal, EmergencyGovernance]:
     scope, actor, _ = await governance_context(
-        request, authorization, "emergency", "EMERGENCY_APPROVAL_REQUIRED"
+        request, authorization, "EMERGENCY_APPROVAL_REQUIRED"
     )
     service = getattr(request.app.state, "emergency_governance", None)
     if not isinstance(service, EmergencyGovernance):

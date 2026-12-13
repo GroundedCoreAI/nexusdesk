@@ -7,7 +7,6 @@ from uuid import uuid4
 
 import httpx
 import pytest
-from pydantic import ValidationError
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import create_async_engine
 from test_access_control import activate, invite
@@ -16,7 +15,6 @@ from test_platform_postgres import create_agent
 from test_platform_postgres import platform as _platform
 from test_ticket_migrations import migrate, query
 
-from agent_platform.applications.platform_runtime.runtime_composition import _runtime_fingerprint
 from agent_platform.applications.platform_runtime.runtime_hooks import (
     BusinessRuntimePersistenceHooks,
 )
@@ -55,19 +53,6 @@ from agent_platform.extension_contracts import BusinessScope, RuntimeBindings
 
 migration_database = _migration_database
 platform = _platform
-
-
-@pytest.mark.parametrize("mode", ["off", "shadow"])
-def test_authorization_mode_available(mode):
-    assert Settings(authorization_mode=mode).authorization_mode == mode
-
-
-@pytest.mark.parametrize("mode", ["invalid", "enforce"])
-def test_authorization_mode_rejected(mode):
-    with pytest.raises(ValidationError) as error:
-        Settings(authorization_mode=mode)
-    if mode == "enforce":
-        assert "ENFORCE_NOT_READY" in str(error.value)
 
 
 @pytest.mark.asyncio
@@ -294,7 +279,7 @@ def _query_tools(engine, row, mode, lookup, spec=(), allowed=None):
         gateway,
         RuntimeBindings(
             engine=engine,
-            settings=Settings(authorization_mode=mode),
+            settings=Settings(),
             policy=policy,
             tool_contributions=(contribution,),
         ),
@@ -343,14 +328,14 @@ async def test_query_policy_and_prehandler_ledger(migration_database):
                 parameters={"type": "object", "additionalProperties": False},
             )
             read = write.model_copy(update={"name": "test_read", "method": "GET", "effect": "read"})
-            tools = _query_tools(engine, row, "off", handler, spec=(write, read))
+            tools = _query_tools(engine, row, "enforce", handler, spec=(write, read))
             assert (await tools.execute("ticket_lookup", args))["data"] == {"status": "open"}
             for name in ("propose_ticket", "test_write"):
                 assert (await tools.execute(name, {}))["error"] == "RESOURCE_NOT_QUERY_ONLY"
             assert (await tools.execute("test_read", {}))["error"] == "RESOURCE_UNAVAILABLE"
             handler.assert_awaited_once()
 
-        for mode in ("off", "shadow"):
+        for mode in ("enforce",):
             row = _row(_identity())
             handler = AsyncMock(side_effect=AssertionError("denied handler ran"))
             denied = _query_tools(engine, row, mode, handler, allowed=[])
@@ -433,7 +418,7 @@ def viewer_without_ticket_read(monkeypatch):
 
 @pytest.mark.postgres
 @pytest.mark.asyncio
-@pytest.mark.parametrize("mode", ["off", "shadow"])
+@pytest.mark.parametrize("mode", ["enforce"])
 async def test_query_missing_permission_denies_before_handler(
     migration_database, viewer_without_ticket_read, mode
 ):
@@ -500,8 +485,6 @@ def test_populated_upgrade_and_guarded_downgrade(migration_database):
         VALUES (gen_random_uuid(), 'authorization-test', '{}')
     """,
     )
-    assert Settings(authorization_mode="shadow").authorization_mode == "shadow"
-    assert Settings(authorization_mode="off").authorization_mode == "off"
     result = migrate(migration_database, previous, "downgrade", success=False)
     assert "Authorization data must be retained" in result.stderr
     assert (
@@ -703,7 +686,7 @@ async def test_persisted_ticket_scope(platform):
     )
     for origin in attempted_scopes:
         other = _row(origin)
-        tools = _query_tools(engine, other, "shadow", customer.lookup)
+        tools = _query_tools(engine, other, "enforce", customer.lookup)
         denied = await tools.execute("ticket_lookup", {"ticket_id": ticket_id})
         assert denied["error"] == "ticket_not_found" and "data" not in denied
         async with engine.connect() as connection:
@@ -721,12 +704,6 @@ async def test_persisted_ticket_scope(platform):
         assert ticket_id not in repr(decision)
 
 
-def test_mode_rollback_does_not_invalidate_queued_run():
-    assert _runtime_fingerprint(Settings(authorization_mode="shadow"), []) == _runtime_fingerprint(
-        Settings(authorization_mode="off"), []
-    )
-
-
 @pytest.mark.postgres
 @pytest.mark.asyncio
 async def test_flag_rollback_and_database_ledger_failure(migration_database):
@@ -735,23 +712,23 @@ async def test_flag_rollback_and_database_ledger_failure(migration_database):
     try:
         identity = _identity()
         original = await _submit(
-            RunRepository(engine, BusinessRuntimePersistenceHooks(), "shadow"),
+            RunRepository(engine, BusinessRuntimePersistenceHooks()),
             identity,
             _snapshot(),
         )
         row = {**original, "conversation_authorization_owner_id": identity.principal_id}
         args = {"ticket_id": str(uuid4())}
         handler = AsyncMock(return_value={"status": "open"})
-        assert (await _query_tools(engine, row, "shadow", handler).execute("ticket_lookup", args))[
+        assert (await _query_tools(engine, row, "enforce", handler).execute("ticket_lookup", args))[
             "ok"
         ]
 
-        off = RunRepository(engine, BusinessRuntimePersistenceHooks(), "off")
+        off = RunRepository(engine, BusinessRuntimePersistenceHooks())
         after = await off.get(original["id"], identity.tenant_id)
         assert after["authorization_binding"] == original["authorization_binding"]
-        denied = _query_tools(engine, row, "off", handler, allowed=[])
+        denied = _query_tools(engine, row, "enforce", handler, allowed=[])
         assert (await denied.execute("ticket_lookup", args))["error"] == "POLICY_DENY"
-        broken_policy = _query_tools(engine, row, "off", handler)
+        broken_policy = _query_tools(engine, row, "enforce", handler)
         broken_policy.bindings.policy.registry.enabled.side_effect = RuntimeError("fixture failure")
         assert (await broken_policy.execute("ticket_lookup", args))["error"] == "POLICY_DENY"
         async with engine.connect() as connection:
@@ -762,7 +739,7 @@ async def test_flag_rollback_and_database_ledger_failure(migration_database):
             """)
                 )
             ).all()
-        assert [r["mode"] for r in records] == ["shadow", "off", "off"]
+        assert [r["mode"] for r in records] == ["enforce", "enforce", "enforce"]
         assert [r["decision"] for r in records] == ["allow", "deny", "deny"]
         async with engine.begin() as connection:
             await connection.execute(
@@ -770,7 +747,7 @@ async def test_flag_rollback_and_database_ledger_failure(migration_database):
                     "ALTER TABLE authorization_decision_records RENAME TO unavailable_ledger_fixture"
                 )
             )
-        for mode in ("off", "shadow"):
+        for mode in ("enforce",):
             tools = _query_tools(engine, row, mode, handler)
             assert (await tools.execute("ticket_lookup", args))["error"] == "LEDGER_WRITE_FAILED"
         handler.assert_awaited_once()

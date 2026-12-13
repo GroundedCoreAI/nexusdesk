@@ -52,9 +52,7 @@ class PlatformTools:
         self.allowed, self.kb_ids, self.emit = allowed, [UUID(k) for k in kb_ids], emit
         self.extensions = bindings.extensions
         self.harness = ToolExecutionHarness()
-        self.authorization_ledger = DecisionLedger(
-            bindings.engine, getattr(bindings.settings, "authorization_mode", "off")
-        )
+        self.authorization_ledger = DecisionLedger(bindings.engine, "enforce")
         # Contributions arrive from the composition root; Core has no default that
         # would require importing a business capability.
         contributions = bindings.tool_contributions or ()
@@ -303,18 +301,17 @@ class PlatformTools:
                     "baseline_authorization_revision": binding.authorization_revision,
                 }
             if mode == "enforce" and baseline_allowed:
-                if self.bindings.settings.authorization_mode == "enforce":
-                    try:
-                        ready = self.bindings.engine is not None and await GrantRepository(
-                            self.bindings.engine
-                        ).is_ready(
-                            binding.tenant_id, self.bindings.settings.authorization_readiness_id
-                        )
-                    except (SQLAlchemyError, OSError, TimeoutError):
-                        ready = False
-                    if not ready:
-                        candidate_allowed = False
-                        grant_reason = "ENFORCE_NOT_READY"
+                try:
+                    ready = self.bindings.engine is not None and await GrantRepository(
+                        self.bindings.engine
+                    ).is_ready(
+                        binding.tenant_id, self.bindings.settings.authorization_readiness_id
+                    )
+                except (SQLAlchemyError, OSError, TimeoutError):
+                    ready = False
+                if not ready:
+                    candidate_allowed = False
+                    grant_reason = "ENFORCE_NOT_READY"
                 if not candidate_allowed:
                     reason = grant_reason
         try:

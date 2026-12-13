@@ -25,7 +25,7 @@
 
 1. **契约优先、渐进重构**：扩展已存在的 Execution Contract、Registry、Orchestrator 和 ReactAdapter，不新建平行执行栈。
 2. **统一治理而非统一引擎内部**：保留各 Engine 的推理循环、工具模型和原生协议。
-3. **兼容与可回退**：复用 Run、Worker 队列、Lease/Heartbeat、事件与 Agent 发布快照；新旧路径由明确开关矩阵控制。
+3. **兼容与一条路径**：复用 Run、Worker 队列、Lease/Heartbeat、事件与 Agent 发布快照；执行平台只有一条执行路径，2026-12-13 起 rollout 开关矩阵已取消（`execution_phase3_enabled`、`execution_orchestrator_enabled`、`execution_runtime_host_enabled`、`execution_outbox_enabled`、`execution_event_cleanup_enabled`、`execution_parser_raw_sample_enabled`、`authorization_*_mode`、`assistant_profile_mode`、`knowledge_acl_mode` 均已删除，旧环境变量被静默忽略），部署差异只由必须声明的事实表达：受信租户、版本白名单、执行宿主标识与治理 scope。
 4. **能力不等于授权**：Effective 由服务端结合 Declared、部署 Available 与可信 Policy 单调收窄，客户端输入不能提权。
 5. **安全与证据是上线门槛**：不可信多租户代码执行前必须完成隔离、凭据、网络和资源治理；`pending_env`、skip、未测量不能改写为通过。
 6. **小团队轻量验收**：复用自动化证据，只保留验收负责人和执行人（可同人）、少量人工检查与单一验收记录，不虚构独立角色。
@@ -64,7 +64,7 @@
 
 Phase 2 的 ReactAdapter 在 `start` 创建受 gate 保护的 runner，RuntimeFactory 随后在 runner 内装配模型、工具与有效系统提示；Orchestrator 保持 worker_emit/runtime_emit 双 emit、结构化 ack、Memory Outcome 和公开 Run/SSE 语义。Phase 2 07 及后续附录记录了有条件通过和 quickstart 补证，不能写成完全正式验收。
 
-Phase 3 必须扩展这些组件而不是复制执行链。`Repository.claim` 仍先公开 `run.started`；Phase 3 的“启动屏障”专指 `Adapter.start` 及 Runtime/工具/模型副作用之前，不改变公开事件顺序。总开关关闭时严格保留部署原 Phase 2 on/off 路径；任何 off 状态下的非 React 均明确 `execution_phase3_disabled`，绝不静默改用 React。
+Phase 3 必须扩展这些组件而不是复制执行链。`Repository.claim` 仍先公开 `run.started`；Phase 3 的“启动屏障”专指 `Adapter.start` 及 Runtime/工具/模型副作用之前，不改变公开事件顺序。**（2026-12-13 起）总开关已删除**：执行平台只有一条执行路径，能力解析、快照屏障与 Orchestrator 无条件装配；`AGENT_EXECUTION_PHASE3_ENABLED` / `AGENT_EXECUTION_ORCHESTRATOR_ENABLED` 作为旧环境变量会被静默忽略，`execution_phase3_disabled` 不再产生。非 React 三元组仍由 Registry 精确拒绝，绝不静默改用 React。
 
 ## 明确不做的（整体边界）
 

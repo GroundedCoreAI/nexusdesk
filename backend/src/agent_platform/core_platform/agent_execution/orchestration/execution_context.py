@@ -130,9 +130,7 @@ class ExecutionContext:
     is the provider output computed before the snapshot commit, ``owner`` is the
     claimed-row lease owner the write-once barrier is bound to, and ``scope`` is
     the same trusted business scope the Worker already bound for the persisted
-    history read. ``execution_phase3_enabled`` is the rollout decision read once
-    per claim, so the Phase 3 barrier steps on a fixed path instead of re-reading
-    mutable settings (03 §4.3).
+    history read.
     """
 
     row: Mapping[str, object]
@@ -148,7 +146,6 @@ class ExecutionContext:
     # pre-0068 legacy shape (old Writers must be drained before enforcement).
     lease_epoch: int | None = None
     scope: BusinessScope | None = None
-    execution_phase3_enabled: bool = False
 
     def __post_init__(self) -> None:
         try:
@@ -176,7 +173,6 @@ class ExecutionContext:
                     or (type(self.lease_epoch) is int and self.lease_epoch > 0)
                 )
                 and isinstance(self.scope, BusinessScope | None)
-                and type(self.execution_phase3_enabled) is bool
             )
         except ConfigurationError:
             raise
@@ -200,7 +196,6 @@ def build_execution_context(
     owner: UUID | None = None,
     lease_epoch: int | None = None,
     scope: BusinessScope | None = None,
-    execution_phase3_enabled: bool = False,
 ) -> ExecutionContext:
     """Validate and capture current-run inputs without consulting an Agent repository."""
     try:
@@ -218,7 +213,6 @@ def build_execution_context(
             owner=owner,
             lease_epoch=lease_epoch,
             scope=scope,
-            execution_phase3_enabled=execution_phase3_enabled,
         )
     except ConfigurationError:
         raise
@@ -329,86 +323,70 @@ def resolve_with_execution_context(
 
 
 # --------------------------------------------------------------------------- #
-# Phase 3 rollout gate (03 §4.3 four-state matrix, R-11/R-50)                    #
+# Execution rollout gate (03 §4.3, R-11/R-50)                                    #
 # --------------------------------------------------------------------------- #
 
 
 def execution_rollout_fault(
     row: Mapping[str, object],
     *,
-    phase3_enabled: bool,
-    orchestrator_enabled: bool,
     selector: tuple[str, str, str] = PRODUCTION_ADAPTER_SELECTOR,
 ) -> str | None:
-    """Classify one claimed row against the rollout matrix; None means proceed.
+    """Classify one claimed row against the execution contract; None means proceed.
 
     This is a pure classifier rather than a raiser for one layering reason: the
     stable Run codes belong to the Runtime/Worker boundary
     (``core_platform.agent_runtime``), which the execution layer must not import
     (architecture gate). The Worker raises the returned code as a ``RuntimeFault``
-    before it selects a path, and the Phase 3 barrier maps it to an outcome.
+    before it selects a path, and the execution barrier maps it to an outcome.
 
-    The published engine triple is compared against the orchestrator selector in
-    all four states (C9 veto face): "silently enabling legacy" is precisely the
-    defect this gate exists to prevent, and an off state must refuse a non-React
-    published configuration rather than pretend the flag is irrelevant.
+    The published engine triple is compared against the published selector
+    (C9 veto face): "silently enabling another engine" is precisely the defect
+    this gate exists to prevent, so a configuration whose engine cannot be read
+    or does not name a registered triple is refused rather than run.
 
     A row with **no published Agent snapshot** is not compared at all, because it
     is the RuntimeFactory no-snapshot legacy shape whose fixed React triple is the
     Phase 2 path AC-1/US-1 depends on (P2-IT-14 evidence), not a divergence: the
     publish and snapshot-read paths refuse an unknown triple before a Run is ever
     queued, so a refusal here would only invent a state production cannot reach.
-    The Phase 3 barrier still refuses such a row, because with no published
+    The startup barrier still refuses such a row, because with no published
     configuration there is no canonical ``ExecutionConfig`` to pin into the startup
     snapshot (R-52).
     """
-    if type(phase3_enabled) is not bool or type(orchestrator_enabled) is not bool:
-        # A non-boolean rollout value is a deployment defect, never a grant.
-        return "execution_configuration_invalid"
     engine = _published_engine_identity(row)
     if engine == _UNDETERMINABLE_ENGINE_TRIPLE:
         # A published config whose engine cannot be read is never a valid
-        # per-Run selector, even with both switches on: fail closed with the
-        # availability code the gate has always used for that shape.
-        return "execution_engine_unavailable" if phase3_enabled else "execution_phase3_disabled"
-    effective_selector = tuple(selector)
-    if phase3_enabled and orchestrator_enabled:
-        # R11 reversal (09 §5): with both running switches on, the published
-        # engine identity is the selector. Off states still compare against the
-        # production registration, so a non-React draft cannot silently become
-        # active just because its descriptor exists. Registry metadata below /
-        # in the barrier is the authorization boundary for the chosen triple.
-        effective_selector = published_engine_selector(row, deployment_selector=selector)
+        # per-Run selector: fail closed with the availability code the gate has
+        # always used for that shape.
+        return "execution_engine_unavailable"
+    # R11 reversal (09 §5): the published engine identity is the selector.
+    # Registry metadata below / in the barrier is the authorization boundary for
+    # the chosen triple.
+    effective_selector = tuple(
+        published_engine_selector(row, deployment_selector=selector)
+    )
     if engine is not None and engine != effective_selector:
-        return "execution_engine_unavailable" if phase3_enabled else "execution_phase3_disabled"
-    if phase3_enabled and not orchestrator_enabled:
-        # 03 §9.2 item 4: the misconfiguration fails closed for Runs while the
-        # process still boots, so the §7.4 flags face and the R-25/M3 hint stay
-        # observable in exactly that state (R-50).
-        return "execution_configuration_invalid"
+        return "execution_engine_unavailable"
     return None
 
 
 def enforce_execution_rollout(
     row: Mapping[str, object],
     *,
-    phase3_enabled: bool,
-    orchestrator_enabled: bool,
     selector: tuple[str, str, str] = PRODUCTION_ADAPTER_SELECTOR,
     fault: Callable[[str], BaseException],
 ) -> None:
-    """Fail closed on every off-matrix state before any Runtime or Adapter work.
+    """Fail closed on every invalid configuration before any Runtime or Adapter work.
 
-    Called exactly once per claim with the flags the Worker already read, so the
-    selected path is fixed for the whole Run: a settings object flipped mid-claim
-    cannot re-decide this gate (03 §4.3). The ``fault`` constructor is injected
-    because ``RuntimeFault`` lives behind the architecture boundary this layer may
-    not import; the Worker passes its own class, so the raise site stays one.
+    Called exactly once per claim, so the selected path is fixed for the whole
+    Run: a settings object flipped mid-claim cannot re-decide this gate (03 §4.3).
+    The ``fault`` constructor is injected because ``RuntimeFault`` lives behind
+    the architecture boundary this layer may not import; the Worker passes its
+    own class, so the raise site stays one.
     """
     code = execution_rollout_fault(
         row,
-        phase3_enabled=phase3_enabled,
-        orchestrator_enabled=orchestrator_enabled,
         selector=selector,
     )
     if code is not None:

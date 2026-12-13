@@ -39,7 +39,7 @@ def settings(request):
 
 def acl_directory(request: Request) -> AclDirectory | None:
     config = settings(request)
-    if config.knowledge_acl_mode != "enforce" or config.knowledge_directory_scope is None:
+    if config.knowledge_directory_scope is None:
         return None
     return AclDirectory(
         services(request).knowledge_workspace.engine, config.knowledge_directory_scope
@@ -49,7 +49,7 @@ def acl_directory(request: Request) -> AclDirectory | None:
 def acl_reads(request: Request) -> AclReads:
     return AclReads(
         services(request).knowledge_workspace.engine,
-        settings(request).knowledge_acl_mode,
+        "enforce",
         acl_directory(request),
     )
 

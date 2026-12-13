@@ -19,12 +19,9 @@ PHASE6_FAMILY_FIELDS = [
     "execution_sandbox_required",
     "execution_credential_grant_ttl_seconds",
     "execution_credential_key_file",
-    "execution_outbox_enabled",
     "execution_outbox_batch_size",
     "execution_outbox_poll_seconds",
     "execution_event_retention_days",
-    "execution_event_cleanup_enabled",
-    "execution_parser_raw_sample_enabled",
     "execution_parser_sample_max_bytes",
     "execution_parser_max_diagnostics_per_minute",
 ]
@@ -39,12 +36,9 @@ def test_phase6_settings_default_to_fail_closed_values():
     assert settings.execution_credential_key_file == __import__("pathlib").Path(
         "data/credentials/execution.key"
     )
-    assert settings.execution_outbox_enabled is False
     assert settings.execution_outbox_batch_size == 100
     assert settings.execution_outbox_poll_seconds == 1.0
     assert settings.execution_event_retention_days == 30
-    assert settings.execution_event_cleanup_enabled is False
-    assert settings.execution_parser_raw_sample_enabled is False
     assert settings.execution_parser_sample_max_bytes == 1024
     assert settings.execution_parser_max_diagnostics_per_minute == 10
 
@@ -52,7 +46,7 @@ def test_phase6_settings_default_to_fail_closed_values():
 def test_phase6_settings_family_is_complete():
     for name in PHASE6_FAMILY_FIELDS:
         assert name in Settings.model_fields
-    assert len(PHASE6_FAMILY_FIELDS) == 12
+    assert len(PHASE6_FAMILY_FIELDS) == 9
 
 
 @pytest.mark.parametrize(
@@ -120,12 +114,9 @@ def test_phase6_rollout_family_stays_out_of_the_runtime_fingerprint():
     base = Settings(_env_file=None)
     tuned = Settings(
         _env_file=None,
-        execution_outbox_enabled=True,
         execution_outbox_batch_size=250,
         execution_outbox_poll_seconds=2.5,
         execution_event_retention_days=90,
-        execution_event_cleanup_enabled=True,
-        execution_parser_raw_sample_enabled=True,
         execution_parser_sample_max_bytes=2048,
         execution_parser_max_diagnostics_per_minute=30,
         execution_credential_grant_ttl_seconds=600,

@@ -262,23 +262,25 @@ Preview invokes no factory/`resolve`, creates no Run, Conversation, snapshot, Me
 
 **T8 implementation record (implemented side)**: (1) the four stable preview domain codes (`execution_phase3_disabled`/`execution_configuration_invalid`/`execution_engine_unavailable`/`execution_policy_unavailable`) mount uniformly as **409 with `detail=<code>`**, matching the existing save/publish shape, with no second mapping table (R-30); (2) the global 422 handler keeps only the **first line** of each `msg`, removing the `input_value=` value echo produced by pydantic's rendering of nested validation errors; this tightening affects the 422 body of **every** route (`type`/`loc` location is unchanged), and it is registered honestly: the test lane measured that pydantic v2 already flattens nested errors into a single line on every surface of this repository, so the truncation is currently **defense in depth and unfalsifiable**, with no dedicated test pinning that the truncation itself fires; (3) audit contract: action fixed to `security.request_rejected`, resource is the matched route template (never the concrete URL), details are exactly `{category, request_id, field_paths, error_types}`, and the trigger is "audited route ∧ a body field path exists"—query/path-only 422s are ordinary client mistakes and write no audit row; the preview cross-scope 404 writes a separate row with `category=agent_scope_not_found` whose `field_paths` is always `["body.agent_id"]`; (4) the trusted principal comes from `request.state.principal` (written by the five success exits of `core_platform/platform_services/identity/access.py`), and auditing may never infer the principal from a body or header.
 
-### 7.4 Phase 3 flag read-only contract
+### 7.4 Phase 3 flag read-only contract (redefined as version metadata on 2026-12-13)
 
-`GET /api/v1/agents/execution-config-flags` sits beside the preview endpoint in `applications/customer_service/platform_routes.py` on the same authenticated internal-management surface (`Reader` read permission—viewers must also render per the flag, hence not Admin) and is not Open Platform. There are no request parameters and no body; the response is a strict DTO (`extra=forbid`, frozen, exactly two booleans whose names are verbatim the settings keys):
+> **Status change**: `execution_phase3_enabled` and `execution_orchestrator_enabled` were removed from `Settings`, and the execution platform is now the only execution path, so this endpoint no longer projects any rollout boolean. It survives as the non-secret Codex version metadata contract from issue #162 (`allowed_codex_versions` + `codex_version_catalogue`); the frontend entry gating it used to drive is gone. The original design record is kept below; its status, four-state matrix and "hide before attempting" criterion no longer apply.
+
+`GET /api/v1/agents/execution-config-flags` sits beside the preview endpoint in `applications/customer_service/platform_routes.py` on the same authenticated internal-management surface (`Reader` read permission) and is not Open Platform. There are no request parameters and no body; the response is a strict DTO (`extra=forbid`, frozen):
 
 ```json
 {
-  "execution_phase3_enabled": false,
-  "execution_orchestrator_enabled": true
+  "allowed_codex_versions": ["0.169.0"],
+  "codex_version_catalogue": [
+    {"version": "0.171.0", "source": "npm-registry", "verified": true}
+  ]
 }
 ```
 
-The endpoint exists so the frontend satisfies 05 M3 ("Phase 3 editing entries disabled/hidden in line with the flag") declaratively rather than by error inference—error inference can only express "tried and failed", cannot express "hidden before any attempt", and cannot distinguish off from the on + orchestrator-off misconfiguration. The precedent is the existing `GET /agents/memory-config-caps`, which likewise exposes tenant-agnostic deployment switches to Readers. Discipline:
+Discipline:
 
-- Read only the two booleans from `runtime(request).settings`; never consult the capability cache, start a probe, call any remote port, instantiate an Adapter/factory, create a Run/Conversation/snapshot, trigger the warmer, or write audit (a cache read would couple the endpoint to the Phase 3 subsystem lifecycle and make it unreadable on cold/off deployments). It must answer normally with Phase 3 entirely off—that is precisely its purpose—and must never return `execution_phase3_disabled` or other execution_* domain errors; authentication failures follow the existing 401/403.
-- Expose the two raw flags rather than a synthesized view: a synthesized field would replicate the FR-9 four-state matrix server-side, drift from the frontend, and collapse "normal rollback off" into "misconfiguration"; ops hints must cite setting names verbatim from `backend/.env.example`. The UI-side matrix combination lives in §8; the authoritative evaluation remains server-side.
-- Security boundary: the two booleans are non-secret, tenant-agnostic deployment configuration at the same confidentiality level as the already-exposed `summary_enabled` family, contain no bodies/tokens/keys/raw Memory/host details, and do not violate C3; every authenticated tenant receives identical values with no per-tenant data surface or cross-scope query, so C4 is not violated. No other `execution_capability_*` tuning settings, internal IDs, digests, policy/probe payloads, or schema_version are returned.
-- OpenAPI includes the route automatically like any internal route; the response is deterministic and the frontend issues **at most one read per editor mount and never grows with preview/save interactions** (08 R-35). The wording must separate the two observation modes: React 19 `StrictMode` double-invokes effects within one mount, so the development-mode Playwright run observes exactly two GETs (the pre-existing `/me` and catalog GETs double the same way), while a production build issues one; the criterion is "at most one read per mount, independent of interaction count"—implemented in the test as `≥1 and ≤2 and non-growing`—and **not** "exactly one request per session". Only reads beyond that bound are violations. Pinned by 08 R-25/R-35; implemented in T8, consumed in T9.
+- Read only the version allowlist and the local TTL-cached catalogue; never consult the capability cache, start a probe, call any remote port, instantiate an Adapter/factory, create a Run/Conversation/snapshot, trigger the warmer, or write audit.
+- Neither field grants execution permission: the Registry and the stage gate remain the only decision points.
 
 ## 8. Frontend and Observability
 

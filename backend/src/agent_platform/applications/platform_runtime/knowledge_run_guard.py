@@ -1,4 +1,13 @@
-"""Protect restored Runs before replay reaches any model or Tool handler."""
+"""Protect restored Runs before replay reaches any model or Tool handler.
+
+A Run whose scope is ACL-enrolled and whose Agent searches enrolled libraries is
+served by the protected knowledge harness, which replays history through a live
+per-document decision instead of trusting the stored transcript. Everything about
+that harness is a precondition: when any one of them is missing, the Run is
+refused with ``PROTECTED_KNOWLEDGE_RUNTIME_UNAVAILABLE`` rather than degraded to
+the plain path, because the stored history may contain documents the requester
+can no longer read.
+"""
 
 from collections.abc import Mapping
 from uuid import UUID
@@ -56,7 +65,7 @@ class KnowledgeRunGuard:
                 )
                 if not enrollment["total"]:
                     return baseline
-                if self.settings.knowledge_acl_mode != "enforce" or binding is None:
+                if binding is None:
                     raise DomainError("MEMBERSHIP_NOT_READY", 403)
                 try:
                     user = UUID(binding.principal_id)
@@ -82,10 +91,7 @@ class KnowledgeRunGuard:
                 self.retrieval is None
                 or enrollment["total"] != len(libraries)
                 or len(libraries) > 20
-                or self.settings.authorization_mode != "enforce"
                 or readiness is None
-                or self.settings.execution_orchestrator_enabled
-                or self.settings.execution_phase3_enabled
                 or row["config"].get("application")
                 or "query_skill_version" in row["config"]
                 or row.get("customer_id") is not None

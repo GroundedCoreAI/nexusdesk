@@ -270,8 +270,6 @@ def preview_settings(**overrides) -> Settings:
         "api_token": SecretStr(ADMIN_TOKEN),
         "operator_api_token": SecretStr(OPERATOR_TOKEN),
         "viewer_api_token": SecretStr(VIEWER_TOKEN),
-        "execution_phase3_enabled": True,
-        "execution_orchestrator_enabled": True,
     }
     base.update(overrides)
     return Settings(_env_file=None, **base)
@@ -299,6 +297,7 @@ class Harness:
         agent_row: dict | None = None,
         policy_provider: _ScriptedPolicyProvider | None = None,
         real_resolver: bool = False,
+        assemble: bool = True,
         workspace_scope: tuple[str, str] = (DEFAULT_BUSINESS_ID, DEFAULT_WORKSPACE_ID),
     ) -> None:
         self.settings = settings or preview_settings()
@@ -313,17 +312,22 @@ class Harness:
             policy_provider=self.policy_provider,
             workspace_port=NoTrustedWorkspaceGeneration(),
         )
-        self.subsystem = runtime_composition._build_execution_capability_subsystem(
-            self.settings,
-            self.registry,
-            ports=ports,
-            barrier=_NoBarrier(),
+        self.subsystem = (
+            runtime_composition._build_execution_capability_subsystem(
+                self.settings,
+                self.registry,
+                ports=ports,
+                barrier=_NoBarrier(),
+            )
+            if assemble
+            else None
         )
         self.agents = _FakeAgentService(agent_row)
         self.workspace_scope = workspace_scope
         if self.subsystem is None:
-            # Phase 3 off: composition constructs no subsystem at all, which is
-            # itself the assertion the off-state test makes.
+            # The fail-closed assembly shape: a deployment always constructs the
+            # subsystem, so this exists only to prove the preview face refuses
+            # instead of probing an unassembled runtime.
             self.resolver = None
         elif resolution is not None or not real_resolver:
             recorder = _RecordingResolver(resolution or _fresh_resolution())
@@ -580,28 +584,21 @@ async def test_disabled_capabilities_travel_from_the_draft() -> None:
 
 
 @pytest.mark.asyncio
-async def test_phase3_off_returns_stable_domain_error_and_probes_nothing() -> None:
-    """``execution_phase3_disabled``: the endpoint's first raise site."""
-    settings = preview_settings(execution_phase3_enabled=False)
-    harness = Harness(settings=settings)
+async def test_an_unassembled_subsystem_answers_the_configuration_code() -> None:
+    """``execution_configuration_invalid``: the endpoint's fail-closed raise site.
+
+    A deployment always assembles the subsystem, so this is the only remaining
+    409-on-absence path: the preview face must refuse with the configuration code
+    instead of degrading to an unprobed "everything unavailable" answer, and it
+    must reach no probe while doing it.
+    """
+    harness = Harness(settings=preview_settings(), assemble=False)
     assert harness.subsystem is None
     async with _client(harness.app) as client:
         response = await _post(client, {"agent_id": None, "config": VALID_CONFIG})
     assert response.status_code == 409, response.text
-    assert response.json() == {"detail": "execution_phase3_disabled"}
+    assert response.json() == {"detail": "execution_configuration_invalid"}
     assert harness.probe.calls == 0
-
-
-@pytest.mark.asyncio
-async def test_on_plus_orchestrator_off_still_answers_preview() -> None:
-    """03 §9.2/§7.4: the misconfiguration fails Runs closed, not the read-only
-    preview face; the subsystem exists and answers while orchestrator is off."""
-    settings = preview_settings(execution_orchestrator_enabled=False)
-    harness = Harness(settings=settings, resolution=_fresh_resolution())
-    assert harness.subsystem is not None
-    async with _client(harness.app) as client:
-        response = await _post(client, {"agent_id": None, "config": VALID_CONFIG})
-    assert response.status_code == 200, response.text
 
 
 @pytest.mark.asyncio
@@ -857,9 +854,9 @@ async def test_foreign_agent_id_keeps_the_existing_not_found_domain_answer() -> 
 
 
 @pytest.mark.asyncio
-async def test_flags_endpoint_still_answers_phase3_flags_plus_codex_metadata() -> None:
-    # Issue #162 adds two non-sensitive metadata fields; the two rollout booleans
-    # are still read verbatim and neither field widens the execution gate.
+async def test_flags_endpoint_answers_codex_version_metadata() -> None:
+    # The endpoint carries the non-secret version metadata only; it never
+    # projects a rollout boolean and never widens the execution gate.
     from pathlib import Path
 
     from agent_platform.core_platform.platform_services import codex_version_catalogue as catalogue
@@ -869,19 +866,15 @@ async def test_flags_endpoint_still_answers_phase3_flags_plus_codex_metadata() -
     )
     catalogue.clear_cache()
     try:
-        harness = Harness(settings=preview_settings(execution_phase3_enabled=False))
+        harness = Harness(settings=preview_settings())
         async with _client(harness.app, VIEWER_TOKEN) as client:
             response = await client.get(FLAGS_PATH)
         assert response.status_code == 200, response.text
         body = response.json()
         assert set(body) == {
-            "execution_phase3_enabled",
-            "execution_orchestrator_enabled",
             "allowed_codex_versions",
             "codex_version_catalogue",
         }
-        assert isinstance(body["execution_phase3_enabled"], bool)
-        assert isinstance(body["execution_orchestrator_enabled"], bool)
         assert isinstance(body["allowed_codex_versions"], list)
     finally:
         catalogue.configure_catalogue_path(None)
@@ -892,7 +885,7 @@ async def test_flags_endpoint_still_answers_phase3_flags_plus_codex_metadata() -
 # --------------------------------------------------------------------------- #
 
 
-def _pg_phase3_settings(url: str, *, phase3: bool, orchestrator: bool) -> Settings:
+def _pg_phase3_settings(url: str) -> Settings:
     return Settings(
         database_url=url,
         tenant_id="t-preview-" + str(uuid4()),
@@ -903,8 +896,6 @@ def _pg_phase3_settings(url: str, *, phase3: bool, orchestrator: bool) -> Settin
         api_token=SecretStr(ADMIN_TOKEN),
         operator_api_token=SecretStr(OPERATOR_TOKEN),
         viewer_api_token=SecretStr(VIEWER_TOKEN),
-        execution_phase3_enabled=phase3,
-        execution_orchestrator_enabled=orchestrator,
         milvus_url=None,
         milvus_token=None,
         knowledge_parser_url=None,
@@ -923,11 +914,10 @@ async def pg_app(request):
     from agent_platform.applications.customer_service.main import create_app
     from agent_platform.core_platform.platform_services.persistence.database import create_engine
 
-    phase3, orchestrator = getattr(request, "param", (True, True))
     url = os.environ.get("TEST_DATABASE_URL")
     if not url:
         pytest.skip("Set TEST_DATABASE_URL to run PostgreSQL preview integration tests")
-    settings = _pg_phase3_settings(url, phase3=phase3, orchestrator=orchestrator)
+    settings = _pg_phase3_settings(url)
     app = create_app(settings)
     client_engine = create_engine(settings)
     client = httpx.AsyncClient(
@@ -1007,9 +997,7 @@ async def _count(engine, table, tenant):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize(
-    "pg_app", [(True, True), (True, False)], indirect=True, ids=["on+on", "on+orchestrator-off"]
-)
+@pytest.mark.parametrize("pg_app", [True], indirect=True, ids=["assembled"])
 @pytest.mark.postgres
 async def test_pg_preview_unsaved_draft_has_zero_side_effects(pg_app) -> None:
     """P3-IT-17: agent_id=null previews, and nothing else happens: no Run, no
@@ -1104,19 +1092,6 @@ async def test_pg_preview_uses_the_same_resolver_the_run_path_owns(pg_app) -> No
         for item in effective_capability_views(resolution.effective)
     ]
     assert response.json()["capabilities"] == expected
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize("pg_app", [(False, True)], indirect=True, ids=["off+orchestrator-on"])
-@pytest.mark.postgres
-async def test_pg_phase3_off_preview_domain_error_and_no_subsystem(pg_app) -> None:
-    services = pg_app.services
-    assert services.execution_subsystem is None
-    response = await pg_app.client.post(
-        PREVIEW_PATH, json={"agent_id": None, "config": VALID_CONFIG}
-    )
-    assert response.status_code == 409, response.text
-    assert response.json() == {"detail": "execution_phase3_disabled"}
 
 
 @pytest.mark.asyncio

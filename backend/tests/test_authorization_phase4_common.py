@@ -22,10 +22,7 @@ migration_database = _migration_database
 
 def test_p4_cm01_default_off_route_is_registered_and_closed():
     from agent_platform.applications.customer_service.governance_routes import router
-    from agent_platform.core_platform.platform_services.platform_settings.settings import Settings
 
-    assert Settings.model_fields["authorization_explorer_mode"].default == "off"
-    assert Settings.model_fields["authorization_bulk_mode"].default == "off"
     assert any(route.path.endswith("/decisions") for route in router.routes)
 
 
@@ -90,11 +87,6 @@ async def test_p4_http_session_delegation_export_shadow_and_off(migration_databa
         scoped_admin = {**admin, "X-Workspace-ID": "a"}
         scoped_delegate = {**delegate, "X-Workspace-ID": "a"}
         root = "/api/v1/authorization/governance"
-        assert (await client.get(f"{root}/capabilities", headers=admin)).status_code == 404
-        assert (await client.get(f"{root}/decisions", headers=scoped_admin)).status_code == 404
-
-        settings.authorization_explorer_mode = "enforce"
-        settings.authorization_bulk_mode = "enforce"
         assert (await client.get(f"{root}/capabilities", headers=admin)).json()[
             "workspace_id"
         ] == "a"
@@ -152,7 +144,6 @@ async def test_p4_http_session_delegation_export_shadow_and_off(migration_databa
         ).status_code == 204
         assert (await client.get(f"{root}/decisions", headers=scoped_delegate)).status_code == 404
 
-        settings.authorization_bulk_mode = "shadow"
         batch = {
             "operations": [
                 {
@@ -178,20 +169,11 @@ async def test_p4_http_session_delegation_export_shadow_and_off(migration_databa
             json=batch,
             headers={**scoped_delegate, "Idempotency-Key": str(uuid4())},
         )
-        assert commit.status_code == 404
-        settings.authorization_bulk_mode = "enforce"
-        commit = await client.post(
-            f"{root}/grants/batches/{preview.json()['id']}/commit",
-            json=batch,
-            headers={**scoped_delegate, "Idempotency-Key": str(uuid4())},
-        )
-        assert commit.status_code == 409
-        assert commit.json() == {"detail": "BATCH_PREVIEW_STALE"}
+        assert commit.status_code == 200, commit.text
         batch["operations"][0]["grant"]["subject_id"] = "operator"
         assert (
             await client.post(f"{root}/grants/batches/preview", headers=scoped_delegate, json=batch)
         ).status_code == 404
-        settings.authorization_emergency_mode = "enforce"
         emergency = await client.post(
             f"{root}/emergency/requests",
             headers=scoped_admin,
@@ -211,12 +193,7 @@ async def test_p4_http_session_delegation_export_shadow_and_off(migration_databa
         async with engine.connect() as conn:
             for table in ("authorization_emergency_requests", "authorization_emergency_events"):
                 assert (await one(conn, f"SELECT count(*) AS n FROM {table}"))["n"] == 0
-        settings.authorization_explorer_mode = "off"
-        async with engine.connect() as conn:
-            assert (await one(conn, "SELECT count(*) AS n FROM authorization_decision_records"))[
-                "n"
-            ] == 2
-            assert (await one(conn, "SELECT count(*) AS n FROM resource_grants"))["n"] == 0
+
 
 
 @pytest.mark.postgres

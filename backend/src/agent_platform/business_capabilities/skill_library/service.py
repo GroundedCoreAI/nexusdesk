@@ -112,14 +112,8 @@ class SkillLibraryService:
         )
 
     def templates(self) -> dict[str, Any]:
-        enabled = bool(
-            self.settings.skill_ai_generation_enabled and self.settings.skill_ai_profile_id
-        )
-        reason = None
-        if not self.settings.skill_ai_generation_enabled:
-            reason = "skill_ai_generation_disabled"
-        elif self.settings.skill_ai_profile_id is None:
-            reason = "skill_ai_profile_not_configured"
+        enabled = self.settings.skill_ai_profile_id is not None
+        reason = None if enabled else "skill_ai_profile_not_configured"
         return template_catalog(enabled, reason)
 
     async def list(

@@ -514,7 +514,6 @@ def test_null_workspace_port_still_fails_closed_for_a_requiring_engine():
 # --------------------------------------------------------------------------- #
 
 _SETTINGS_VALUES = {
-    "execution_phase3_enabled": True,
     "execution_capability_probe_timeout_seconds": 3.5,
     "execution_capability_policy_timeout_seconds": 4.5,
     "execution_capability_probe_max_concurrency": 7,
@@ -531,12 +530,6 @@ _SETTINGS_VALUES = {
 
 def phase3_settings(**overrides) -> Settings:
     return Settings(_env_file=None, **{**_SETTINGS_VALUES, **overrides})
-
-
-def test_composition_constructs_nothing_while_phase3_is_off():
-    off = Settings(_env_file=None, execution_phase3_enabled=False)
-
-    assert runtime_composition._build_execution_capability_subsystem(off, build_registry()) is None
 
 
 def test_composition_maps_every_capability_setting_to_a_constructor_argument():
@@ -700,7 +693,6 @@ class SpyWorkspace:
 # --------------------------------------------------------------------------- #
 
 _TUNING_FIELDS = (
-    "execution_phase3_enabled",
     "execution_capability_policy_version",
     "execution_capability_probe_timeout_seconds",
     "execution_capability_policy_timeout_seconds",
@@ -741,23 +733,6 @@ def _distinct(field: str, value):
     return value + 1
 
 
-def test_flipping_the_phase3_flag_leaves_the_fingerprint_unchanged():
-    """RED-turned-GREEN: this is the 03 §4.3 defect R-48 repairs.
-
-    A queued Run carries the composition fingerprint it was admitted with; if
-    flipping ``execution_phase3_enabled`` hashed into that fingerprint, every
-    already-queued Run would report ``configuration_changed`` after the operator
-    flipped the switch.
-    """
-    base = Settings(_env_file=None)
-
-    assert runtime_composition._runtime_fingerprint(
-        base, []
-    ) == runtime_composition._runtime_fingerprint(
-        Settings(_env_file=None, execution_phase3_enabled=not base.execution_phase3_enabled), []
-    )
-
-
 def test_runtime_fingerprint_excludes_the_phase3_tuning_family_field_by_field():
     base = Settings(_env_file=None)
 
@@ -769,7 +744,6 @@ def test_runtime_fingerprint_excludes_the_phase3_tuning_family_field_by_field():
     everything = Settings(
         _env_file=None,
         **{field: _distinct(field, getattr(base, field)) for field in _TUNING_FIELDS},
-        execution_orchestrator_enabled=not base.execution_orchestrator_enabled,
     )
     assert runtime_composition._runtime_fingerprint(base, []) == (
         runtime_composition._runtime_fingerprint(everything, [])
@@ -835,102 +809,46 @@ def _fault(code: str) -> RuntimeFault:
     return RuntimeFault(code)
 
 
-def test_rollout_gate_refuses_a_non_react_triple_in_every_off_state():
-    with pytest.raises(RuntimeFault) as off_off:
-        enforce_execution_rollout(
-            published_row(
-                engine={"engine_id": "codex", "protocol_id": "native", "adapter_version": "v1"}
-            ),
-            phase3_enabled=False,
-            orchestrator_enabled=False,
-            selector=PRODUCTION_ADAPTER_SELECTOR,
-            fault=_fault,
-        )
-    assert off_off.value.code == "execution_phase3_disabled"
-    with pytest.raises(RuntimeFault) as off_on:
-        enforce_execution_rollout(
-            published_row(
-                engine={"engine_id": "codex", "protocol_id": "native", "adapter_version": "v1"}
-            ),
-            phase3_enabled=False,
-            orchestrator_enabled=True,
-            selector=PRODUCTION_ADAPTER_SELECTOR,
-            fault=_fault,
-        )
-    assert off_on.value.code == "execution_phase3_disabled"
-
-
-def test_rollout_gate_fails_closed_on_misconfiguration_and_unavailable_engine():
-    with pytest.raises(RuntimeFault) as mismatch:
-        enforce_execution_rollout(
-            published_row(),
-            phase3_enabled=True,
-            orchestrator_enabled=False,
-            selector=PRODUCTION_ADAPTER_SELECTOR,
-            fault=_fault,
-        )
-    assert mismatch.value.code == "execution_configuration_invalid"
+def test_rollout_gate_fails_closed_on_an_unreadable_engine():
     with pytest.raises(RuntimeFault) as unavailable:
         enforce_execution_rollout(
             published_row(engine={}),
-            phase3_enabled=True,
-            orchestrator_enabled=True,
             selector=PRODUCTION_ADAPTER_SELECTOR,
             fault=_fault,
         )
     assert unavailable.value.code == "execution_engine_unavailable"
 
 
-def test_rollout_gate_lets_the_two_running_states_pass():
-    enforce_execution_rollout(
-        published_row(),
-        phase3_enabled=False,
-        orchestrator_enabled=True,
-        selector=PRODUCTION_ADAPTER_SELECTOR,
-        fault=_fault,
-    )
-    enforce_execution_rollout(
-        published_row(),
-        phase3_enabled=True,
-        orchestrator_enabled=True,
-        selector=PRODUCTION_ADAPTER_SELECTOR,
-        fault=_fault,
-    )
+def test_rollout_gate_admits_the_published_triple_and_leaves_admission_to_the_registry():
+    """The gate is an availability classifier, never the engine authorizer.
 
-
-def test_rollout_gate_admits_a_published_codex_triple_only_with_both_switches_on():
-    """R11 reversal: on/on delegates engine admission to the Registry, not the gate."""
-    row = published_row(
-        engine={"engine_id": "codex", "protocol_id": "cli_exec", "adapter_version": "v1"}
-    )
-    for phase3, orchestrator in ((False, False), (False, True)):
-        with pytest.raises(RuntimeFault) as off:
-            enforce_execution_rollout(
-                row,
-                phase3_enabled=phase3,
-                orchestrator_enabled=orchestrator,
-                selector=PRODUCTION_ADAPTER_SELECTOR,
-                fault=_fault,
-            )
-        assert off.value.code == "execution_phase3_disabled"
-    with pytest.raises(RuntimeFault) as misconfigured:
+    A published React row passes; a published Codex row also passes, because
+    Registry metadata - not this classifier - refuses a triple this deployment
+    did not register or has disabled (R11 reversal, 09 §5).
+    """
+    enforce_execution_rollout(published_row(), selector=PRODUCTION_ADAPTER_SELECTOR, fault=_fault)
+    for triple in (
+        {"engine_id": "codex", "protocol_id": "cli_exec", "adapter_version": "v1"},
+        {"engine_id": "codex", "protocol_id": "native", "adapter_version": "v1"},
+    ):
         enforce_execution_rollout(
-            row,
-            phase3_enabled=True,
-            orchestrator_enabled=False,
+            published_row(engine=triple),
             selector=PRODUCTION_ADAPTER_SELECTOR,
             fault=_fault,
         )
-    assert misconfigured.value.code == "execution_engine_unavailable"
-    # on/on: the published triple is the selector; an unregistered or disabled
-    # descriptor is refused later by Registry metadata, not by this classifier.
-    enforce_execution_rollout(
-        row,
-        phase3_enabled=True,
-        orchestrator_enabled=True,
-        selector=PRODUCTION_ADAPTER_SELECTOR,
-        fault=_fault,
-    )
+
+
+def test_rollout_gate_refuses_a_published_react_row_under_an_injected_selector():
+    """The deployment-selector seam: a published React row and a non-React
+    deployment registration cannot both be right, so the gate refuses instead of
+    silently switching engines."""
+    with pytest.raises(RuntimeFault) as mismatch:
+        enforce_execution_rollout(
+            published_row(),
+            selector=("codex", "cli_exec", "v1"),
+            fault=_fault,
+        )
+    assert mismatch.value.code == "execution_engine_unavailable"
 
 
 def test_a_row_without_a_published_snapshot_keeps_the_legacy_triple():
@@ -939,7 +857,7 @@ def test_a_row_without_a_published_snapshot_keeps_the_legacy_triple():
     Both halves of this judgement matter. The gate must not refuse the row that
     has no published Agent snapshot - the RuntimeFactory no-snapshot path is the
     Phase 2 shape AC-1/US-1 depends on, and its fixed React triple *is* the
-    production selector - while the Phase 3 barrier still has to refuse it,
+    production selector - while the startup barrier still has to refuse it,
     because with no published configuration there is no canonical ExecutionConfig
     to pin into the startup snapshot, and defaulting one into evidence is the
     "默认补齐污染证据" defect R-52 names (04 P3-IT-13 half, 05 A10).
@@ -950,8 +868,7 @@ def test_a_row_without_a_published_snapshot_keeps_the_legacy_triple():
     row = published_row()
     del row["config"]["agent"]
 
-    assert execution_rollout_fault(row, phase3_enabled=False, orchestrator_enabled=False) is None
-    assert execution_rollout_fault(row, phase3_enabled=True, orchestrator_enabled=True) is None
+    assert execution_rollout_fault(row) is None
 
     context = build_execution_context(
         row,
@@ -962,40 +879,42 @@ def test_a_row_without_a_published_snapshot_keeps_the_legacy_triple():
             business_id=row["business_id"],
             workspace_id=row["workspace_id"],
         ),
-        execution_phase3_enabled=True,
     )
 
     with pytest.raises(ConfigurationError):
         execution_config_from_context(context)
 
 
-def test_worker_reads_each_rollout_flag_once_and_fixes_the_path():
-    """R-48: the six former ``self.settings`` re-reads become local variables."""
+def test_worker_decides_the_path_from_structure_and_never_from_settings():
+    """R-48 successor: the path is fixed per claim without a settings read.
+
+    The two rollout flags are gone, so what must hold now is stronger: the
+    Worker never reads them at all, binds both path locals before the guard that
+    can re-raise, and still calls the rollout gate exactly once per claim.
+    """
     execute = _function(
         (_SRC / "core_platform" / "agent_runtime" / "worker.py").read_text(encoding="utf-8"),
         "_execute",
     )
     reads = [
-        (node.value.attr, node.attr)
+        node.value.attr
         for node in ast.walk(execute)
         if isinstance(node, ast.Attribute)
         and node.attr in {"execution_orchestrator_enabled", "execution_phase3_enabled"}
         and isinstance(node.value, ast.Attribute)
         and node.value.attr == "settings"
     ]
-    # Exactly the two per-claim initializations remain; every later decision
-    # point reads the locals, so a settings object flipped mid-Run cannot
-    # re-decide a claimed row (03 §4.3, R-11/R-48).
-    assert sorted(reads) == [
-        ("settings", "execution_orchestrator_enabled"),
-        ("settings", "execution_phase3_enabled"),
-    ]
-    locals_ = [
-        node
+    assert reads == []
+
+    assigned = {
+        target.id
         for node in ast.walk(execute)
-        if isinstance(node, ast.Name) and node.id in {"orchestrator_enabled", "phase3_enabled"}
-    ]
-    assert len([node for node in locals_ if node.id == "orchestrator_enabled"]) >= 6
+        if isinstance(node, ast.Assign)
+        for target in node.targets
+        if isinstance(target, ast.Name)
+    }
+    assert {"protected", "orchestrated"} <= assigned
+
     gate = [
         node
         for node in ast.walk(execute)
@@ -1004,12 +923,6 @@ def test_worker_reads_each_rollout_flag_once_and_fixes_the_path():
         and node.func.id == "enforce_execution_rollout"
     ]
     assert len(gate) == 1
-    local_reads = [
-        node
-        for node in ast.walk(execute)
-        if isinstance(node, ast.Name) and node.id == "orchestrator_enabled"
-    ]
-    assert len(local_reads) >= 6
 
 
 # --------------------------------------------------------------------------- #
@@ -1402,7 +1315,6 @@ def phase3_context(**updates) -> ExecutionContext:
             business_id=DEFAULT_BUSINESS_ID,
             workspace_id=DEFAULT_WORKSPACE_ID,
         ),
-        "execution_phase3_enabled": True,
     }
     values.update(updates)
     return ExecutionContext(**values)
@@ -1742,8 +1654,8 @@ class MatrixMemory:
         return {"dropped": list(dropped)}
 
 
-def matrix_state(*, phase3: bool, orchestrator: bool) -> dict:
-    """Run one real Worker claim through one exact rollout state.
+def matrix_state(*, orchestrator: bool = True) -> dict:
+    """Run one real Worker claim through one exact assembly shape.
 
     Everything the matrix judges is counted here rather than asserted from a
     comment: the production Adapter factory, the production Registry, the real
@@ -1751,8 +1663,8 @@ def matrix_state(*, phase3: bool, orchestrator: bool) -> dict:
     a recorder because the five columns themselves are the PG suite's face.
 
     Two factories count separately on purpose: the Worker's own ``for_run`` is the
-    legacy path the on+orchestrator-off state must never reach (C9), while the
-    Adapter's internal runtime factory is where the orchestrator path lands.
+    Runtime engine path a protected knowledge Run would use, while the Adapter's
+    internal runtime factory is where the orchestrator path lands.
     """
     started: list[ExecutionRequest] = []
     calls: list[dict] = []
@@ -1761,16 +1673,15 @@ def matrix_state(*, phase3: bool, orchestrator: bool) -> dict:
     preparer = StubPreparer()
     resolver = ColdResolver()
     registry = build_registry(factory=RecordingAdapterFactory(started, calls))
-    if phase3:
-        orchestrator_instance = ExecutionOrchestrator(
+    orchestrator_instance = (
+        ExecutionOrchestrator(
             registry,
             selector=PRODUCTION_ADAPTER_SELECTOR,
             **seams(barrier=barrier, preparer=preparer, resolver=resolver),
         )
-    else:
-        orchestrator_instance = ExecutionOrchestrator(
-            registry, selector=PRODUCTION_ADAPTER_SELECTOR
-        )
+        if orchestrator
+        else None
+    )
     repository = MatrixRepository()
     worker = RuntimeWorker(
         repository,
@@ -1778,10 +1689,8 @@ def matrix_state(*, phase3: bool, orchestrator: bool) -> dict:
         Settings(_env_file=None),
         "matrix-fingerprint",
         memory=MatrixMemory(),
-        orchestrator=orchestrator_instance if orchestrator else None,
+        orchestrator=orchestrator_instance,
     )
-    worker.settings.execution_phase3_enabled = phase3
-    worker.settings.execution_orchestrator_enabled = orchestrator
     run(worker._execute(repository.row))
     return {
         "events": list(repository.events),
@@ -1795,74 +1704,43 @@ def matrix_state(*, phase3: bool, orchestrator: bool) -> dict:
     }
 
 
-def test_both_off_states_construct_no_phase3_side_effects():
-    """P3-IT-12/22: off/off and off/on keep the Phase 2 path exactly.
+def test_a_claim_without_an_orchestrator_fails_closed():
+    """An assembly without an orchestrator must refuse the Run, never fall back.
 
-    ``ExecutionRequest.config``/``effective_capabilities`` staying empty is the
-    Phase 3 behaviour test: writing either one would already be Phase 3 evidence,
-    so the off path must not (04 P3-IT-22).
-
-    The seam itself is checked too, because "probe call count always 0" is only
-    provable by there being no probe to call: a Phase-3-wired orchestrator with an
-    unused resolver would satisfy the event assertions while still constructing the
-    subsystem.
+    The execution platform is the only execution path, so a ``RuntimeWorker``
+    built without one is a composition defect: the claim ends ``failed`` with
+    ``execution_error`` before any Adapter, Runtime or barrier work. The legacy
+    ``for_run`` seam stays at zero, which is the only way to prove no silent
+    downgrade happened (C9).
     """
-    for orchestrator in (False, True):
-        state = matrix_state(phase3=False, orchestrator=orchestrator)
+    state = matrix_state(orchestrator=False)
 
-        assert state["barrier"] == [], f"orchestrator={orchestrator}"
-        wired = state["orchestrator"]
-        assert wired.phase3_enabled is False, f"orchestrator={orchestrator}"
-        assert wired._capabilities is None, f"orchestrator={orchestrator}"
-        assert wired._snapshot_barrier is None, f"orchestrator={orchestrator}"
-        assert wired._instruction_preparer is None, f"orchestrator={orchestrator}"
-        # The orchestrator path starts a fresh Adapter; the legacy path builds the
-        # Runtime inside the Worker instead. Exactly one of the two is entered per
-        # claim, never both (R-11 four-state matrix).
-        assert state["starts"] == (1 if orchestrator else 0)
-        assert state["for_run"] == (0 if orchestrator else 1)
-        if orchestrator:
-            request = state["requests"][0]
-            assert request.config == {}
-            assert request.effective_capabilities == {}
-            # The Phase 2 call shape is unchanged: both rendered values still
-            # arrive and no prepared input is passed at all.
-            call = state["calls"][0]
-            assert call["summary_message"] is not None
-            assert call["customer_memory"] is not None
-            assert call["prepared_instructions"] is None
-
-
-def test_on_with_orchestrator_off_refuses_the_legacy_path_completely():
-    """C9 veto face: ``runtime.for_run`` at zero is the only real judgement."""
-    state = matrix_state(phase3=True, orchestrator=False)
-
-    assert state["for_run"] == 0
     assert state["starts"] == 0
+    assert state["for_run"] == 0
     assert state["barrier"] == []
     assert [finish["status"] for finish in state["finishes"]] == ["failed"]
-    assert state["finishes"][0]["error"] == "execution_configuration_invalid"
+    assert state["finishes"][0]["error"] == "execution_error"
 
 
-def test_on_on_matches_the_off_on_public_event_sequence_exactly():
+def test_the_orchestrator_path_is_the_one_claim_sequence():
     """R-8: claim events and the terminal frame keep their Phase 2 order."""
-    off_on = matrix_state(phase3=False, orchestrator=True)
-    on_on = matrix_state(phase3=True, orchestrator=True)
+    state = matrix_state()
 
-    assert [kind for kind, _ in off_on["events"]] == [kind for kind, _ in on_on["events"]]
-    assert off_on["finishes"][-1]["status"] == on_on["finishes"][-1]["status"]
-    assert on_on["starts"] == 1
-    assert len(on_on["barrier"]) == 1
+    assert state["starts"] == 1
+    assert state["for_run"] == 0
+    assert len(state["barrier"]) == 1
+    assert [kind for kind, _ in state["events"]]  # claim events still precede
+    assert state["finishes"][-1]["status"] == "completed"
     # R-21: the flags projection is the only legal one, so the Run request carries
     # exactly eleven keys in canonical order rather than a narrowed subset.
-    request = on_on["requests"][0]
+    request = state["requests"][0]
     assert set(request.effective_capabilities) == set(CAPABILITY_ORDER)
     from agent_platform.core_platform.agent_execution.contracts.snapshots import (
         EffectiveCapabilitiesSnapshot,
     )
 
     stored = EffectiveCapabilitiesSnapshot.model_validate_json(
-        on_on["barrier"][0]["payloads"]["effective_capabilities_snapshot"]
+        state["barrier"][0]["payloads"]["effective_capabilities_snapshot"]
     )
     # R-21/R-22: the request view and the stored snapshot are one projection of
     # one and the same resolution, never two derivations.
@@ -2194,7 +2072,7 @@ def test_on_on_adapter_receives_prepared_input_and_no_second_rendering():
     its own ``kept`` window from, so the invariant is one source rather than a
     coincidence of equal numbers.
     """
-    state = matrix_state(phase3=True, orchestrator=True)
+    state = matrix_state()
 
     assert state["starts"] == 1
     call = state["calls"][0]
@@ -2325,16 +2203,15 @@ def test_preparation_and_engine_share_one_effective_settings_source():
 # --------------------------------------------------------------------------- #
 
 
-def test_the_misconfigured_state_boots_and_still_refuses_runs():
-    """R-50/03 §9.2: on + orchestrator-off is a Run answer, not a boot failure.
+def test_the_subsystem_is_always_constructed_and_the_orchestrator_is_wired():
+    """The execution platform is the only path, so assembly is unconditional.
 
-    Refusing to start the process would make the flags face and the misconfiguration
-    hint unobservable in exactly the state they exist for, and readiness has no rule
-    that would let it report this pairing yet (04/05 carry no such criterion). So the
-    subsystem is really constructed here - it warms, it answers preview - while the
-    Run path refuses, and ``/ready`` reads neither switch.
+    There is no off state left to boot around: every deployment constructs the
+    capability subsystem, warms it and hands the orchestrator the Phase 3 seams.
+    The flags face survives as non-secret version metadata and must reference no
+    rollout knob at all.
     """
-    settings = phase3_settings(execution_orchestrator_enabled=False)
+    settings = phase3_settings()
     registry = runtime_composition._execution_adapter_registry()
 
     subsystem = runtime_composition._build_execution_capability_subsystem(settings, registry)
@@ -2342,19 +2219,14 @@ def test_the_misconfigured_state_boots_and_still_refuses_runs():
         None, registry, settings=settings, barrier=RecordingBarrier()
     )
 
-    assert subsystem is not None
     assert subsystem.warmer is not None
-    # The Run side still refuses, with the misconfiguration code and no legacy path.
-    state = matrix_state(phase3=True, orchestrator=False)
-    assert state["finishes"][0]["error"] == "execution_configuration_invalid"
-    assert state["for_run"] == 0
+    assert orchestrator.phase3_enabled is True
 
     routes_source = (_SRC / "applications" / "customer_service" / "runtime_routes.py").read_text(
         encoding="utf-8"
     )
     assert "execution_phase3_enabled" not in routes_source
     assert "execution_orchestrator_enabled" not in routes_source
-    assert orchestrator.phase3_enabled is True
 
 
 def test_composition_starts_the_warmer_after_extensions_and_closes_it_first():

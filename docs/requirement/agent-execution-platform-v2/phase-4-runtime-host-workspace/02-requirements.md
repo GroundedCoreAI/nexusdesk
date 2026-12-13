@@ -127,7 +127,7 @@
 
 | 配置项 | 层级 | 默认值 | 说明 |
 |---|---|---|---|
-| `execution_runtime_host_enabled` | 全局 settings | `false` | 新 Host 总开关；关闭不接纳新外部进程，恢复/清理解耦完成前不得停用 |
+| `execution_runtime_host_enabled`（2026-12-13 起已删除） | 全局 settings | — | 原「新 Host 总开关」，不再存在：装配与否只由 `execution_runtime_host_id` 是否为空决定，装配后准入关闭，`recovery` 完成才开放 |
 | `execution_runtime_host_id` | 全局 settings / deployment | 空字符串 | 启用时必填且每执行根唯一稳定；不能与另一 Host 共用 |
 | `execution_workdir_root` | 全局 settings / volume | `data/execution` | 平台执行根，生产指向独立持久卷；客户端不可设置 |
 | `execution_sandbox_provider` | 全局 settings | `local` | Phase 4 本地进程/资源 Provider，不代表强沙箱 |

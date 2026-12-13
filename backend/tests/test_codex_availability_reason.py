@@ -1,10 +1,11 @@
 """Why the Codex CLI lane is offered or not, layer by layer.
 
 The console never decides this itself: it greys the engine out on whatever
-``/agents/config-schema`` returns. The ordering of these four layers is the
+``/agents/config-schema`` returns. The ordering of these three layers is the
 contract, because each code names a different operator action and a later layer
 must never be able to mask an earlier one -- a live worker cannot make an
-unauthorized tenant look authorized.
+unauthorized tenant look authorized. There is no deploy-switch layer left: the
+execution platform is unconditional, so the first question is authorization.
 """
 
 import pytest
@@ -17,8 +18,6 @@ from agent_platform.core_platform.platform_services.platform_settings.settings i
 _BASE = {
     "_env_file": None,
     "database_url": "postgresql+asyncpg://agent:agent@127.0.0.1/none",
-    "execution_phase3_enabled": True,
-    "execution_orchestrator_enabled": True,
     "codex_trusted_tenants": ("tenant-a",),
 }
 
@@ -33,20 +32,6 @@ def _settings(**overrides) -> Settings:
         # Everything agrees: the engine is offered, and only then does the
         # endpoint publish the allowlist to the form.
         ({}, True, True, None),
-        # Phase 3 editing entries are off: nothing else is worth reporting.
-        (
-            {"execution_phase3_enabled": False},
-            True,
-            True,
-            "execution_service_unavailable",
-        ),
-        # The orchestrator is the only process that could act on a Run.
-        (
-            {"execution_orchestrator_enabled": False},
-            True,
-            True,
-            "execution_service_unavailable",
-        ),
         # A verified worker on an untrusted tenant must not rescue the answer.
         ({"codex_trusted_tenants": ("tenant-b",)}, True, True, "tenant_not_allowed"),
         # The deployment gate said yes but this process cannot register it.

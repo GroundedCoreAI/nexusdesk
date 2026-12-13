@@ -157,7 +157,6 @@ from agent_platform.core_platform.agent_runtime.repository import RunRepository
 from agent_platform.core_platform.agent_runtime.schemas import ExecutionSnapshotPayloads
 from agent_platform.core_platform.agent_runtime.worker import RuntimeWorker
 from agent_platform.core_platform.authorization.bindings import RunBinding
-from agent_platform.core_platform.authorization.repository import GrantRepository
 from agent_platform.core_platform.extension_platform import (
     CapabilityConfigService,
     CapabilityContributionRegistry,
@@ -417,19 +416,13 @@ def warm_targets(
 def _runtime_fingerprint_exclude_fields() -> set[str]:
     """Fields that must never change the Runtime assembly fingerprint.
 
-    ``execution_orchestrator_enabled`` is the pre-existing rollout precedent: the
-    composition may keep side-effect-free objects and the Worker re-reads the flag
-    per claim, so changing it must not invalidate queued Runs.
-
-    R-48 adds the whole Phase 3 family for the same reason and repairs a real
-    defect: ``execution_phase3_enabled`` plus the ``execution_capability_*`` and
-    ``execution_snapshot_max_bytes`` tuning knobs used to be hashed into the
-    fingerprint, so flipping the switch or re-tuning a TTL made every already
-    queued Run report ``configuration_changed`` - exactly what 03 §4.3 forbids
-    ("切换不要求重建 Runtime"). None of them is a Runtime assembly input; the
-    model/round/history fields are, and stay hashed. The Phase 3 semantics survive
-    the exclusion through the five snapshot columns' provenance and the R-17 live
-    read, not through the fingerprint.
+    The ``execution_capability_*`` and ``execution_snapshot_max_bytes`` tuning
+    knobs are excluded because re-tuning a TTL or a byte ceiling must not make
+    every already queued Run report ``configuration_changed`` - exactly what
+    03 §4.3 forbids ("切换不要求重建 Runtime"). None of them is a Runtime
+    assembly input; the model/round/history fields are, and stay hashed. The
+    capability semantics survive the exclusion through the five snapshot
+    columns' provenance and the R-17 live read, not through the fingerprint.
 
     R-8 (Phase 4 08) extends the same rule to the whole Phase 4 family:
     ``execution_runtime_host_*``, ``execution_workdir_*``, ``execution_process_*``,
@@ -454,22 +447,16 @@ def _runtime_fingerprint_exclude_fields() -> set[str]:
         "model_api_key",
         "embedded_worker",
         "worker_concurrency",
-        "authorization_mode",
         "authorization_readiness_id",
         "authorization_context_ttl_seconds",
         "knowledge_runtime_enabled",
-        "assistant_profile_mode",
         "assistant_profile_scope",
         "skill_query_contract_scope",
-        "skill_query_execution_enabled",
         "metric_run_count_scope",
         "metric_run_count_day",
         "application_tab_scope",
         "application_tab_id",
-        "application_tab_enabled",
         "database_pool_size",
-        "execution_orchestrator_enabled",
-        "execution_phase3_enabled",
         "execution_snapshot_max_bytes",
         *(name for name in Settings.model_fields if name.startswith("execution_capability_")),
         *(
@@ -591,11 +578,7 @@ def _codex_trusted_targets(settings: Settings) -> tuple[TrustedTargetDescriptor,
     yields the empty registry, so ``RuntimeHost.start`` refuses the Run before
     spawn. Stage A pins the full argv, hence ``max_parameters=0``.
     """
-    if (
-        not settings.execution_runtime_host_enabled
-        or not settings.execution_runtime_host_id
-        or not settings.codex_cli_executable_path
-    ):
+    if not settings.execution_runtime_host_id or not settings.codex_cli_executable_path:
         return ()
     gate = _codex_stage_gate(settings)
     if not gate.deployment_enabled(CodexProtocol.CLI_EXEC):
@@ -807,17 +790,16 @@ def _build_execution_orchestrator(
     instantiate an Adapter, so the descriptor carries metadata only and the
     factory is captured, not called.
 
-    The Phase 3 subsystem is constructed only while ``execution_phase3_enabled``
-    holds, which is what makes "no Phase 3 probe or snapshot side effects" true in
-    the off states: while off there is no resolver, no warmer task and no port
-    call at all (P3-IT-12). ``barrier`` and ``clock`` are code-level seams for
-    tests and for the Phase 4/5 replacement; settings can never select them.
+    The Phase 3 subsystem is always constructed: the execution platform is the
+    only execution path, so every deployment probes and snapshots identically.
+    ``barrier`` and ``clock`` are code-level seams for tests and for the Phase
+    4/5 replacement; settings can never select them.
 
     ``settings`` defaults to the field defaults rather than making the parameter
-    required: the pre-Phase-3 call sites that assemble an orchestrator for a
-    fixed-configuration test are exactly the off state, and a deployment that
-    turns Phase 3 on always reaches this builder through :func:`runtime_services`,
-    which passes its own settings object (R-20).
+    required: the test call sites that assemble an orchestrator for a
+    fixed-configuration fixture keep working, and a deployment always reaches
+    this builder through :func:`runtime_services`, which passes its own settings
+    object (R-20).
     """
 
     settings = settings or Settings(_env_file=None)
@@ -850,13 +832,14 @@ def _build_execution_orchestrator(
         # triples is a caller error the Registry reports as a duplicate, exactly
         # like the React registration above.
         adapters.register(descriptor, factory)
-    subsystem = subsystem or _build_execution_capability_subsystem(
-        settings,
-        adapters,
-        ports=ports,
-        clock=clock,
-        barrier=barrier,
-    )
+    if subsystem is None:
+        subsystem = _build_execution_capability_subsystem(
+            settings,
+            adapters,
+            ports=ports,
+            clock=clock,
+            barrier=barrier,
+        )
     # Phase 4 seams follow the same injected-port rule (08 R-4c): with the
     # runtime subsystem unset - the default everywhere host id is empty - the
     # orchestrator is byte-identical to Phase 3. With it set, the React
@@ -868,8 +851,6 @@ def _build_execution_orchestrator(
             "workdir_provider": execution_runtime.workspace,
             "runtime_host": execution_runtime.host,
         }
-    if subsystem is None:
-        return ExecutionOrchestrator(adapters, **runtime_seams)
     return ExecutionOrchestrator(
         adapters,
         capabilities=subsystem.resolver,
@@ -888,18 +869,16 @@ def _build_execution_capability_subsystem(
     barrier: ExecutionSnapshotBarrier | None = None,
     clock: Callable[[], float] | None = None,
     workspace_port: WorkspaceAvailabilityPort | None = None,
-) -> ExecutionCapabilitySubsystem | None:
+) -> ExecutionCapabilitySubsystem:
     """Construct the trusted ports, caches, resolver and warmer from settings.
 
     Every constructor argument below is a FR-9 ``execution_capability_*`` value;
     there is no hard-coded timeout, capacity, interval, TTL or identity here
     (R-44, and 04 P3-IT-19 asserts this mapping through public surfaces).
 
-    Returns ``None`` while Phase 3 is off so the off states provably construct no
-    subsystem and cannot reach a trusted port at all (R-46, P3-IT-12).
+    There is no off state: the capability subsystem is part of the one execution
+    path, so a deployment cannot reach a Run without it (R-46).
     """
-    if not settings.execution_phase3_enabled:
-        return None
     # R-49: exactly one POSIX wall clock shared by both cache TTLs and by
     # ``observed_at``/``resolved_at``. ``time.monotonic`` would keep passing the
     # aware-datetime validation while producing evidence dated near 1970.
@@ -962,8 +941,8 @@ class ExecutionRuntimeSubsystem:
     Constructed only when this process carries a stable execution host id
     (08 R-7): processes that do not own the execution root construct nothing,
     and the React path stays byte-identical to Phase 3. Recovery and cleanup
-    run regardless of the admission state (03 §5.1, 08 R-8); ``enabled`` only
-    gates new starts and that gate lives inside the Host.
+    run regardless of the admission state (03 §5.1, 08 R-8); the Host is built
+    admission-closed and only ``recover_on_startup`` opens it for new starts.
     """
 
     host: RuntimeHost
@@ -981,8 +960,8 @@ class ExecutionRuntimeSubsystem:
     retention_cleanup_enabled: bool = False
     retention_interval_seconds: float = 60.0
     # Phase 6-2 SIG-7 / T-8: the collector is a real, wired instance with a
-    # bounded Secret-free sink and a periodic flush loop. Raw samples stay off
-    # (execution_parser_raw_sample_enabled=false); the sink never reads them.
+    # bounded Secret-free sink and a periodic flush loop. Raw samples are never
+    # retained, so the sink only carries the summary.
     parser_diagnostics: ParserDiagnosticCollector | None = None
     parser_diagnostics_sink: ParserDiagnosticSink | None = None
     parser_diagnostics_flush_seconds: float = 60.0
@@ -992,8 +971,9 @@ class ExecutionRuntimeSubsystem:
         """R-8/T-10: recovery finishes before admission opens.
 
         Order: process records, Workdir sweep, expired-Run recovery with a real
-        cleanup confirmation, then Outbox reconciliation/publication. No new
-        claim is admitted until this coroutine returns.
+        cleanup confirmation, then Outbox reconciliation/publication. The Host
+        is built admission-closed and this coroutine is the only place that
+        opens it, so no new claim is admitted before it returns.
         """
         await self.host.reconcile()
         await self._sweep_once()
@@ -1001,6 +981,7 @@ class ExecutionRuntimeSubsystem:
         if self.outbox is not None:
             await self.outbox.reconcile()
             await self.outbox.dispatch_once()
+        self.host.open_admission()
 
     async def recover_runs(self) -> int:
         """Fence expired claims and commit confirmed terminal states."""
@@ -1219,15 +1200,17 @@ def _build_execution_runtime_subsystem(
     Returns ``None`` when no execution host id is configured: the API and the
     channel/knowledge/memory workers, and quickstart defaults, construct no
     Host, no loops and no directories (08 R-7 topology; the AC-12 deployment
-    check pins exactly this). ``boot_id`` and ``clock`` are code-level seams
-    for tests and for the recovery audit, never settings-selectable.
+    check pins exactly this). Blank ids count as unconfigured, matching
+    ``validate_execution_runtime_host``. ``boot_id`` and ``clock`` are
+    code-level seams for tests and for the recovery audit, never
+    settings-selectable.
 
     The trusted-target allowlist is empty unless the full Stage A lane is enabled
     (P4/G4): the deployment gate, the Runtime Host and an absolute in-container
     CLI path must all be present. Test triples compose their own registry
     explicitly.
     """
-    if not settings.execution_runtime_host_id:
+    if not settings.execution_runtime_host_id.strip():
         return None
     shared_clock = clock or time.time
     # One structured alert surface for the whole subsystem (02 FR-9).
@@ -1271,7 +1254,10 @@ def _build_execution_runtime_subsystem(
         host_id=settings.execution_runtime_host_id,
     )
     host = RuntimeHost(
-        enabled=settings.execution_runtime_host_enabled,
+        # Closed until ``recover_on_startup`` finishes: one deployment identity
+        # is what turns the Host on, and recovery must precede the first start
+        # (08 R-8) rather than being implied by a rollout switch.
+        enabled=False,
         host_id=settings.execution_runtime_host_id,
         runner=ProcessRunner(TrustedTargetRegistry(_codex_trusted_targets(settings))),
         supervisor=ProcessSupervisor(
@@ -1291,26 +1277,24 @@ def _build_execution_runtime_subsystem(
         alert_sink=alert_sink,
     )
     outbox = None
-    if settings.execution_outbox_enabled:
-        if event_bus is not None and callable(getattr(event_bus, "enqueue", None)):
-            outbox = OutboxDispatcher(
-                engine,
-                event_bus,
-                batch_size=settings.execution_outbox_batch_size,
-                poll_seconds=settings.execution_outbox_poll_seconds,
-                tenant_id=settings.tenant_id,
-                redactor=execution_redactor,
-            )
-        else:
-            # Persistence/trigger/security stay on; publication stays pending
-            # and recoverable instead of silently disabling the Outbox.
-            logger.error("execution outbox enabled without an acknowledged bus")
+    if event_bus is not None and callable(getattr(event_bus, "enqueue", None)):
+        outbox = OutboxDispatcher(
+            engine,
+            event_bus,
+            batch_size=settings.execution_outbox_batch_size,
+            poll_seconds=settings.execution_outbox_poll_seconds,
+            tenant_id=settings.tenant_id,
+            redactor=execution_redactor,
+        )
+    else:
+        # Persistence/trigger/security stay on; publication stays pending and
+        # recoverable instead of silently disabling the Outbox.
+        logger.error("execution outbox assembled without an acknowledged bus")
     # Phase 6-2 SIG-7: a real collector with a Secret-free bounded sink. Raw
-    # samples stay disabled by the existing setting; no new switch is added.
+    # samples are never retained, so the collector only keeps the summary.
     parser_sink = ParserDiagnosticSink()
     parser_collector = ParserDiagnosticCollector(
         sink=parser_sink.accept,
-        raw_samples_enabled=settings.execution_parser_raw_sample_enabled,
         max_sample_bytes=settings.execution_parser_sample_max_bytes,
         max_per_minute=settings.execution_parser_max_diagnostics_per_minute,
     )
@@ -1327,7 +1311,7 @@ def _build_execution_runtime_subsystem(
         outbox=outbox,
         outbox_poll_seconds=settings.execution_outbox_poll_seconds,
         retention_days=settings.execution_event_retention_days,
-        retention_cleanup_enabled=settings.execution_event_cleanup_enabled,
+        retention_cleanup_enabled=True,
         retention_interval_seconds=settings.execution_event_cleanup_interval_seconds,
         parser_diagnostics=parser_collector,
         parser_diagnostics_sink=parser_sink,
@@ -1358,8 +1342,6 @@ class RuntimeServices:
     # on the services root so the read-only preview face resolves through this
     # exact resolver instance (03 §7.1/§7.3, P3-IT-11): a second subsystem
     # would be a second cache and a second, drift-prone authorization source.
-    # ``None`` while ``execution_phase3_enabled`` is false, which is what lets
-    # the off state provably reach no trusted port at all.
     execution_subsystem: ExecutionCapabilitySubsystem | None = None
     # The Phase 4 runtime subsystem (Host/Workspace/loops) when this process
     # owns an execution root; ``None`` is the default topology for API and the
@@ -1421,10 +1403,6 @@ async def runtime_services(
     execution_runtime: ExecutionRuntimeSubsystem | None = None
     tool_policy = ToolEgressPolicy.from_settings(settings)
     try:
-        if settings.authorization_mode == "enforce" and not await GrantRepository(engine).is_ready(
-            settings.tenant_id, settings.authorization_readiness_id
-        ):
-            raise RuntimeError("ENFORCE_NOT_READY")
         async with (
             httpx.AsyncClient(
                 transport=ToolEgressTransport(
@@ -1450,9 +1428,7 @@ async def runtime_services(
             )
             model = build_model(settings, [])
             runtime = RuntimeEngine(model, tools, settings)
-            repository = RunRepository(
-                engine, BusinessRuntimePersistenceHooks(), settings.authorization_mode
-            )
+            repository = RunRepository(engine, BusinessRuntimePersistenceHooks())
             platform = PlatformServices(
                 engine,
                 repository,
@@ -1649,8 +1625,7 @@ async def runtime_services(
             # background loop, and ``GET /ready`` reads no capability cache, so a
             # hanging port cannot delay readiness; the first Run still fails
             # closed on a cold entry instead of the process refusing to boot.
-            if subsystem is not None:
-                subsystem.warmer.start()
+            subsystem.warmer.start()
             if execution_runtime is not None:
                 # R-8: recovery precedes admission; the loops run even with
                 # the Host disabled so existing records converge, while the
@@ -1676,7 +1651,7 @@ async def runtime_services(
                     listener,
                     memory=MemoryInjection(groups.business.memory),
                     protected_run_check=protected_run_check,
-                    orchestrator=orchestrator if settings.execution_orchestrator_enabled else None,
+                    orchestrator=orchestrator,
                     cleanup_confirmation=(
                         execution_runtime.confirm_cleanup if execution_runtime is not None else None
                     ),

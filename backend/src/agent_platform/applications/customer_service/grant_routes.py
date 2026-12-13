@@ -102,7 +102,7 @@ async def prepare_readiness(
 ) -> Response:
     scope, actor, repository = await _context(request, authorization)
     settings = request.app.state.settings
-    if settings.authorization_mode != "shadow" or settings.authorization_readiness_id is None:
+    if settings.authorization_readiness_id is None:
         raise DomainError("ENFORCE_NOT_READY", 409)
     await repository.change_readiness(scope, actor, settings.authorization_readiness_id)
     return Response(status_code=204)

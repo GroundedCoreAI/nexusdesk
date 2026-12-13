@@ -65,9 +65,6 @@ async def test_quickstart_knowledge_runtime_seed_preserves_revoke(platform, monk
             {
                 **settings.model_dump(),
                 "embedded_channel_worker": False,
-                "authorization_mode": "enforce",
-                "knowledge_acl_mode": "enforce",
-                "assistant_profile_mode": "enforce",
                 "knowledge_runtime_enabled": True,
                 "authorization_readiness_id": first["AGENT_AUTHORIZATION_READINESS_ID"],
                 "assistant_profile_scope": json.loads(first["AGENT_ASSISTANT_PROFILE_SCOPE"]),

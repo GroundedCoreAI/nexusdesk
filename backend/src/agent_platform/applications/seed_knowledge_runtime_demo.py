@@ -332,12 +332,7 @@ async def seed_knowledge_runtime_demo(
 ) -> dict[str, str]:
     if not settings.quickstart_mode or settings.model_backend != "demo":
         raise RuntimeError("Protected Knowledge sample data requires quickstart demo mode")
-    if settings.execution_orchestrator_enabled or settings.execution_phase3_enabled:
-        raise RuntimeError(
-            "Set AGENT_EXECUTION_ORCHESTRATOR_ENABLED and AGENT_EXECUTION_PHASE3_ENABLED "
-            "to false for the Knowledge Runtime demo"
-        )
-    if settings.authorization_mode != "off" or settings.knowledge_directory_scope is not None:
+    if settings.knowledge_directory_scope is not None:
         raise RuntimeError(
             "Use a quickstart workspace without a separately configured authorization rollout"
         )

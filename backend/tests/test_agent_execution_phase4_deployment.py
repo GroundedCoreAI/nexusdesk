@@ -15,7 +15,6 @@ import yaml
 ROOT = Path(__file__).resolve().parents[2]
 
 FR10_KEYS = (
-    "AGENT_EXECUTION_RUNTIME_HOST_ENABLED",
     "AGENT_EXECUTION_WORKDIR_ROOT",
     "AGENT_EXECUTION_SANDBOX_PROVIDER",
     "AGENT_EXECUTION_RESOURCE_ENFORCEMENT_REQUIRED",
@@ -44,18 +43,16 @@ def _prod():
     return yaml.safe_load((ROOT / "deploy/production/compose.yaml").read_text(encoding="utf-8"))
 
 
-def test_quickstart_execution_defaults_are_on_and_rooted():
+def test_quickstart_execution_root_is_pinned():
     """Quickstart runs the full execution lane because it ships the CLI.
 
-    The Host switch and the Host id are pinned as a pair: Settings rejects an
-    empty id while the switch is on, so the two can never half-enable the
-    subsystem (08 R-7).
+    There is no Host switch any more: the Host id is the only statement that
+    this process owns the execution root, so the quickstart service carries an
+    id and an absolute root, and nothing else can half-enable it (08 R-7).
     """
     quick = _quick()
     env = quick["services"]["app"]["environment"]
-    assert env["AGENT_EXECUTION_RUNTIME_HOST_ENABLED"] == (
-        "${AGENT_EXECUTION_RUNTIME_HOST_ENABLED:-true}"
-    )
+    assert "AGENT_EXECUTION_RUNTIME_HOST_ENABLED" not in env
     assert env["AGENT_EXECUTION_RUNTIME_HOST_ID"] == (
         "${AGENT_EXECUTION_RUNTIME_HOST_ID:-quickstart-runtime}"
     )
@@ -85,19 +82,20 @@ def _production_env() -> dict[str, str]:
 def test_quickstart_and_production_both_opt_into_the_codex_lane():
     """Both deployment templates stage the lane; the entry points still differ.
 
-    Quickstart is a single container that owns the Host, so every switch is a
-    parameterized default. Production splits the API from the execution root, so
-    the Host switch cannot live in the shared env_file at all (see the separate
-    split-topology test): the two templates therefore agree on the Codex gate
-    and disagree on where the Host switch is declared.
+    The execution platform itself has no rollout switch left to parameterize:
+    quickstart and production both run the one path. What differs is where the
+    Host id is declared, because production splits the API from the execution
+    root (see the separate split-topology test). The two templates therefore
+    agree on the Codex gate and disagree only on that id.
     """
     env = _quick()["services"]["app"]["environment"]
-    assert env["AGENT_EXECUTION_PHASE3_ENABLED"] == (
-        "${AGENT_EXECUTION_PHASE3_ENABLED:-true}"
-    )
-    assert env["AGENT_EXECUTION_ORCHESTRATOR_ENABLED"] == (
-        "${AGENT_EXECUTION_ORCHESTRATOR_ENABLED:-true}"
-    )
+    # Nothing here opts into Phase 2/3: those switches are gone, so a template
+    # that still passed them would describe a deployment that no longer exists.
+    for gone in (
+        "AGENT_EXECUTION_PHASE3_ENABLED",
+        "AGENT_EXECUTION_ORCHESTRATOR_ENABLED",
+    ):
+        assert gone not in env, gone
     assert env["AGENT_CODEX_ALLOWED_VERSIONS"] == (
         '${AGENT_CODEX_ALLOWED_VERSIONS:-["0.177.0"]}'
     )
@@ -131,8 +129,10 @@ def test_quickstart_and_production_both_opt_into_the_codex_lane():
     ):
         assert retired not in env
         assert retired not in prod
-    assert prod["AGENT_EXECUTION_ORCHESTRATOR_ENABLED"] == "true"
-    assert prod["AGENT_EXECUTION_PHASE3_ENABLED"] == "true"
+    # ...and the production template names neither Phase 2/3 switch, because
+    # the execution platform is unconditional for every deployment now.
+    assert "AGENT_EXECUTION_PHASE3_ENABLED" not in prod
+    assert "AGENT_EXECUTION_ORCHESTRATOR_ENABLED" not in prod
     assert int(prod["AGENT_EXECUTION_RESOURCE_MEMORY_BYTES"]) >= 1073741824
 
 
@@ -268,37 +268,31 @@ def test_production_runtime_worker_declares_both_volumes_and_host_identity():
         "${NEXUSDESK_RUNTIME_HOST_ID:-production-runtime}"
     )
     assert env["AGENT_EXECUTION_WORKDIR_ROOT"] == "/data/execution"
-    # The execution root reads the deployment pair, never the shared env_file
-    # switch: that base value stays false so the API and the other workers (which
-    # must own no Host) can never assemble one, and Settings would reject them
-    # for an empty host id if they inherited a true.
-    assert env["AGENT_EXECUTION_RUNTIME_HOST_ENABLED"] == (
-        "${NEXUSDESK_RUNTIME_HOST_ENABLED:-true}"
-    )
+    # The host id is the whole statement: it lives on this service only, so the
+    # API and the other workers (which must own no Host) cannot assemble one.
+    assert "AGENT_EXECUTION_RUNTIME_HOST_ENABLED" not in env
     assert "execution_data" in prod["volumes"]
 
 
-def test_production_host_switch_is_declared_only_where_the_root_lives():
-    """The Host switch and the Host id must travel together or not at all.
+def test_production_host_id_is_declared_only_where_the_root_lives():
+    """The Host id must exist on exactly one service, with no switch beside it.
 
-    ``env_file`` reaches every backend role, so a true there would either
-    assemble a second Host on the API or make Settings refuse the role outright
-    for an empty host id. Both stay off the shared file and on the one service
-    that owns the execution root.
+    ``env_file`` reaches every backend role, so an id there would assemble a
+    second Host on the API. The id stays on the one service that owns the
+    execution root, interpolated from the template variable.
     """
     prod = _prod()
     shared = prod["services"]["runtime-worker"]["environment"]
-    assert shared["AGENT_EXECUTION_RUNTIME_HOST_ENABLED"].startswith("${NEXUSDESK_RUNTIME_HOST_ENABLED")
+    assert shared["AGENT_EXECUTION_RUNTIME_HOST_ID"].startswith("${NEXUSDESK_RUNTIME_HOST_ID")
     for name in ("migrate", "api", "channel-worker", "knowledge-worker", "memory-worker"):
         environment = prod["services"][name].get("environment", {})
-        assert "AGENT_EXECUTION_RUNTIME_HOST_ENABLED" not in environment, name
         assert "AGENT_EXECUTION_RUNTIME_HOST_ID" not in environment, name
 
     template = _production_env()
-    # The shared base stays closed; the pair the worker service reads is on.
-    assert template["AGENT_EXECUTION_RUNTIME_HOST_ENABLED"] == "false"
-    assert template["NEXUSDESK_RUNTIME_HOST_ENABLED"] == "true"
+    # The template names the id once and carries no Host switch at all.
     assert template["NEXUSDESK_RUNTIME_HOST_ID"]
+    assert "AGENT_EXECUTION_RUNTIME_HOST_ID" not in template
+    assert "NEXUSDESK_RUNTIME_HOST_ENABLED" not in template
 
 
 def test_production_other_workers_have_no_execution_surface():
@@ -365,7 +359,7 @@ def test_production_env_example_carries_the_fr10_block_with_no_secrets():
     text = (ROOT / "deploy/production/.env.example").read_text(encoding="utf-8")
     for key in FR10_KEYS:
         assert f"{key}=" in text, key
-    assert "AGENT_EXECUTION_RUNTIME_HOST_ENABLED=false" in text
+    assert "AGENT_EXECUTION_RUNTIME_HOST_ENABLED" not in text
     # The host id must NOT be an env_file key (that would leak assembly to
     # every service); it is interpolated from NEXUSDESK_RUNTIME_HOST_ID.
     assert "AGENT_EXECUTION_RUNTIME_HOST_ID=" not in text

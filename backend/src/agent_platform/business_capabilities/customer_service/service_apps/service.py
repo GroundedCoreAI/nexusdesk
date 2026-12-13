@@ -3142,14 +3142,7 @@ WHERE tenant_id=:tenant AND business_id=:scope_business
 
         rule_write_enabled = release.rules.preview_write_enabled
         preview_settings = getattr(self.preview_runner, "settings", None)
-        setting_write_enabled = bool(
-            getattr(
-                preview_settings,
-                "service_app_preview_write_enabled",
-                False,
-            )
-        )
-        if allow_write and not (rule_write_enabled and setting_write_enabled):
+        if allow_write and not rule_write_enabled:
             raise DomainError("service_application_preview_write_disabled", 403)
 
         skills = list(release.skills)

@@ -136,7 +136,6 @@ export interface AgentConfigSchema {
   version: string;
   codex?: {
     unavailable_reason:
-      | 'execution_service_unavailable'
       | 'tenant_not_allowed'
       | 'codex_adapter_unavailable'
       | 'no_verified_worker'
@@ -480,18 +479,15 @@ export interface CodexVersionCatalogueEntry {
   verified: boolean;
 }
 /**
- * Deployment-side Phase 3 switches exposed by GET /agents/execution-config-flags
- * (03-technical-design.md §7.4, R-25) plus the non-sensitive Codex version
- * metadata added in issue #162. The two booleans decide which Phase 3 editing
- * entries to show. `allowed_codex_versions` is the authoritative runtime
- * allowlist (absent/empty = deny-all) and `codex_version_catalogue` is a
- * TTL-cached informational snapshot. Neither grants execution permission:
- * the server remains the authorization boundary. The metadata fields are
- * optional so an older backend response still renders safely (fail-closed).
+ * Non-sensitive Codex version metadata exposed by
+ * GET /agents/execution-config-flags (issue #162). `allowed_codex_versions` is
+ * the authoritative runtime allowlist (absent/empty = deny-all) and
+ * `codex_version_catalogue` is a TTL-cached informational snapshot. Neither
+ * grants execution permission: the server remains the authorization boundary.
+ * Both are optional so an older backend response still renders safely
+ * (fail-closed).
  */
 export interface ExecutionConfigFlags {
-  execution_phase3_enabled: boolean;
-  execution_orchestrator_enabled: boolean;
   allowed_codex_versions?: string[];
   codex_version_catalogue?: CodexVersionCatalogueEntry[];
 }
