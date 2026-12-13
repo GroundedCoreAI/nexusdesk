@@ -9,6 +9,7 @@ import yaml
 from fastapi import APIRouter, Header, HTTPException, Request, Response
 from pydantic import BaseModel, ConfigDict
 
+from agent_platform.applications.customer_service.menu_registry import menu_registry
 from agent_platform.business_capabilities.customer_service.governed_metrics import GovernedRunCount
 from agent_platform.business_capabilities.customer_service.service_apps.tab_authorization import (
     PublishedExperienceAuthorization,
@@ -39,6 +40,9 @@ async def _context(
             raise
         actor = None
     scope = persisted_scope(request.app.state.settings.tenant_id, request.state.business_scope)
+    if actor is not None and scope != request.state.business_scope:
+        # An implicit default workspace was not checked by the identity dependency.
+        await request.app.state.scope_catalog.validate(scope)
     return scope, actor, grant_repository(request)
 
 
@@ -53,6 +57,10 @@ def grant_repository(request: Request) -> GrantRepository:
         resolve_skill=skill.resolve_grant,
         resolve_metric=metric.resolve_grant,
         resolve_access=tab.resolve_grant,
+        resolve_menu=lambda key: any(
+            leaf.resource_id == key and leaf.enabled
+            for leaf in menu_registry(request.app.state.runtime)
+        ),
         tool_pilot_scope=settings.knowledge_directory_scope.scope
         if settings.knowledge_runtime_enabled and settings.knowledge_directory_scope
         else None,

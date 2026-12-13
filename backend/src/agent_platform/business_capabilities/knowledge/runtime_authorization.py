@@ -192,14 +192,11 @@ class ProtectedKnowledgeRun:
         )
         if not ready:
             raise DomainError("ACL_REPLAY_UNVERIFIED", 403)
-        decision = await self.grants.evaluate_exact(
-            self.binding,
-            KNOWLEDGE_QUERY_RESOURCE,
-            "v1",
-            "TOOL",
-            "INVOKE",
-            connection,
+        decision = await self.grants.evaluate(
+            self.binding, KNOWLEDGE_QUERY_RESOURCE, "v1", connection
         )
+        if decision.connector is not None and not decision.connector.allowed:
+            raise DomainError("CONNECTOR_GRANT_DENY", 403)
         if not decision.allowed or "knowledge.read" not in permissions_for(decision.role):
             raise DomainError("ACL_REPLAY_UNVERIFIED", 403)
 

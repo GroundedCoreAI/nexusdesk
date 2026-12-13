@@ -17,6 +17,7 @@ import { dateTime, errorText } from '../../i18n';
 import {
   publishSkill,
   rollbackSkill,
+  skillErrorCode,
   skillErrorMessage,
 } from './api';
 import {
@@ -146,7 +147,13 @@ export function ReleasePanel({
       message.success(t('skill.release.publishedToast {{v0}}', { v0: version.semver }));
       onPublished(false);
     } catch (cause) {
-      setPublishError(errorText(skillErrorMessage(cause)));
+      if (skillErrorCode(cause) === 'skill_draft_already_published') {
+        setPublishError(t('skill.readiness.newDraftRequired'));
+        readiness.refresh();
+        versions.refresh();
+      } else {
+        setPublishError(errorText(skillErrorMessage(cause)));
+      }
     } finally {
       setPublishing(false);
     }
@@ -234,7 +241,9 @@ export function ReleasePanel({
                     <span className="skill-check-icon">{checkIcon(check.status)}</span>
                     <div>
                       <strong>{t(checkLabel(check.code))}</strong>
-                      <p>{check.reason || t('skill.readiness.noReason')}</p>
+                      <p>{check.code === 'draft_already_published'
+                        ? t('skill.readiness.newDraftRequired')
+                        : check.reason || t('skill.readiness.noReason')}</p>
                       {check.destination && check.destination !== 'permission' && (
                         <Button type="link" onClick={() => jumpToCheck(check)}>{t('skill.readiness.openDestination')}</Button>
                       )}

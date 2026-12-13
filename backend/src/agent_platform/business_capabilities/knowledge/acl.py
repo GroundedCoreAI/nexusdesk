@@ -20,7 +20,7 @@ class AclBindingKey(BaseModel):
 
     target_kind: Literal["KB", "DOCUMENT"]
     target_id: UUID
-    subject_type: Literal["USER", "ROLE", "ORGANIZATION", "DEPARTMENT"]
+    subject_type: Literal["USER", "ROLE", "ORGANIZATION", "DEPARTMENT", "BUSINESS_ROLE"]
     subject_id: str
     action: AclAction
     effect: Literal["ALLOW", "DENY"]
@@ -64,12 +64,13 @@ def evaluate_acl(
     *,
     scope: BusinessScope,
     kb_id: UUID,
-    document_id: UUID,
+    document_id: UUID | None,
     linked: bool,
     user_id: UUID,
     role: str,
     action: AclAction,
     now: datetime,
+    business_roles: frozenset[UUID] = frozenset(),
     organization_enabled: bool = False,
     organization_subjects: frozenset[tuple[str, UUID]] | None = None,
 ) -> AclDecision:
@@ -81,6 +82,7 @@ def evaluate_acl(
 
     targets = {("KB", kb_id), ("DOCUMENT", document_id)}
     subjects = {("USER", str(user_id)), ("ROLE", role)}
+    subjects.update(("BUSINESS_ROLE", str(identifier)) for identifier in business_roles)
     if organization_subjects is not None:
         subjects.update((kind, str(identifier)) for kind, identifier in organization_subjects)
     matches = []

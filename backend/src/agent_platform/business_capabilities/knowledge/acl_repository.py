@@ -5,6 +5,7 @@ from uuid import UUID, uuid4
 
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
+from agent_platform.core_platform.authorization.business_roles import active_role
 from agent_platform.core_platform.platform_services.identity.access import Principal
 from agent_platform.core_platform.platform_services.persistence.store import (
     DomainError,
@@ -144,6 +145,10 @@ class AclRepository:
             connection, scope.tenant_id, UUID(key.subject_id)
         ):
             raise DomainError("ACL_SUBJECT_INVALID", 400)
+        if key.subject_type == "BUSINESS_ROLE" and not await active_role(
+            connection, scope, key.subject_id
+        ):
+            raise DomainError("INVALID_ACL_SUBJECT", 400)
         if key.subject_type in ORGANIZATION_SUBJECTS:
             if self.directory is None or self.directory.scope != scope:
                 raise DomainError("SUBJECT_TYPE_UNSUPPORTED", 422)

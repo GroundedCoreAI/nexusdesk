@@ -60,6 +60,8 @@ def _pilot_environment(scope: BusinessScope, readiness: UUID) -> dict[str, str]:
         "AGENT_KNOWLEDGE_RUNTIME_ENABLED": "true",
         "AGENT_ASSISTANT_PROFILE_MODE": "enforce",
         "AGENT_ASSISTANT_PROFILE_SCOPE": scope.model_dump_json(),
+        "AGENT_SKILL_QUERY_EXECUTION_ENABLED": "true",
+        "AGENT_SKILL_QUERY_CONTRACT_SCOPE": scope.model_dump_json(),
         "AGENT_KNOWLEDGE_DIRECTORY_SCOPE": json.dumps(
             {
                 "tenant": scope.tenant_id,

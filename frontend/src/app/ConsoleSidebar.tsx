@@ -48,6 +48,7 @@ interface ConsoleSidebarProps {
   page: string;
   showVersion: boolean;
   role: string;
+  visible?: (id: string) => boolean;
   collapsed: boolean;
   mobile: boolean;
   space: SpaceId;
@@ -111,12 +112,14 @@ const businesses = () => [
   },
 ];
 
-function BusinessSwitcher({ collapsed, space, onSelect }: {
+function BusinessSwitcher({ collapsed, space, onSelect, visible }: {
+  visible: (id: string) => boolean;
   collapsed: boolean;
   space: SpaceId;
   onSelect: (id: SpaceId) => void;
 }) {
   const items = businesses();
+  const canSwitch = ['overview', 'conversations', 'tickets', 'memory', 'service-apps', 'handoff'].some(visible);
   const isEnterprise = space === 'enterprise';
   const current = items.find(item => item.id === space) ?? items[0];
   return (
@@ -134,6 +137,7 @@ function BusinessSwitcher({ collapsed, space, onSelect }: {
         items: [
           {
             key: 'enterprise',
+            disabled: !visible('enterprise'),
             label: (
               <div className="business-option">
                 <span className="business-option-icon is-enterprise"><AppstoreOutlined /></span>
@@ -148,6 +152,7 @@ function BusinessSwitcher({ collapsed, space, onSelect }: {
           { type: 'divider' as const },
           ...items.map(business => ({
             key: business.id,
+            disabled: business.available && !canSwitch,
             label: (
               <div className="business-option">
                 <span className="business-option-icon">{business.icon}</span>
@@ -194,8 +199,8 @@ function BusinessSwitcher({ collapsed, space, onSelect }: {
   );
 }
 
-export function getConsoleSections({ role, space, extensionGroups, labelFor }:
-  Pick<ConsoleSidebarProps, 'role' | 'space' | 'extensionGroups' | 'labelFor'>): NavSection[] {
+export function getConsoleSections({ role, space, extensionGroups, labelFor, visible }:
+  Pick<ConsoleSidebarProps, 'role' | 'visible' | 'space' | 'extensionGroups' | 'labelFor'>): NavSection[] {
   const extensionIds = extensionGroups.flatMap(group => group.ids);
   const leaf = (id: string, icon: ReactNode, label?: string): NavLeaf => ({
     id,
@@ -270,10 +275,9 @@ export function getConsoleSections({ role, space, extensionGroups, labelFor }:
           icon: <SettingOutlined />,
           children: [
             leaf('access', <SafetyOutlined />),
-            ...(role === 'admin'
+            leaf('workspace-authorization', <LockOutlined />),
+            ...(role === 'admin' || visible?.('system-settings') || visible?.('extensions')
               ? [
-                leaf('members', <TeamOutlined />),
-                leaf('roles', <SafetyOutlined />),
                 leaf('system-settings', <SettingOutlined />),
                 leaf('extensions', <NodeIndexOutlined />, t('插件与扩展')),
               ]
@@ -286,7 +290,7 @@ export function getConsoleSections({ role, space, extensionGroups, labelFor }:
   ];
   const enterpriseHome = leaf('enterprise', <HomeOutlined />, t('企业总工作台'));
   const enterpriseSpace = space !== 'customer-service';
-  return enterpriseSpace ? [
+  const sections: NavSection[] = enterpriseSpace ? [
     {
       items: [
         enterpriseHome,
@@ -323,12 +327,23 @@ export function getConsoleSections({ role, space, extensionGroups, labelFor }:
     },
     ...platformSections,
   ];
+  if (!visible) return sections;
+  const include = (leaf: NavLeaf) => leaf.planned || visible(leaf.id);
+  return sections.map(section => ({
+    ...section,
+    items: section.items.flatMap<NavItem>(item => {
+      if (!item.children) return include(item) ? [item] : [];
+      const children = item.children.filter(include);
+      return children.length ? [{ ...item, children }] : [];
+    }),
+  })).filter(section => section.items.length);
 }
 
 export function ConsoleSidebar({
   page,
   showVersion,
   role,
+  visible,
   collapsed,
   mobile,
   space,
@@ -339,7 +354,7 @@ export function ConsoleSidebar({
   onCollapsedChange,
 }: ConsoleSidebarProps) {
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
-  const sections = getConsoleSections({ role, space, extensionGroups, labelFor });
+  const sections = getConsoleSections({ role, space, extensionGroups, labelFor, visible });
   const branches = sections.flatMap(section => section.items).filter(
     (item): item is NavBranch => Boolean(item.children),
   );
@@ -423,7 +438,7 @@ export function ConsoleSidebar({
   return (
     <div className="console-sidebar-inner">
       <div className="console-brand"><BrandMark /></div>
-      <BusinessSwitcher collapsed={collapsed} space={space} onSelect={onSpaceSelect} />
+      <BusinessSwitcher visible={visible ?? (() => true)} collapsed={collapsed} space={space} onSelect={onSpaceSelect} />
       <nav aria-label={t('主导航')} className="console-nav">
         {sections.map((section, sectionIndex) => (
           <div className="console-nav-section" key={section.title ?? sectionIndex}>

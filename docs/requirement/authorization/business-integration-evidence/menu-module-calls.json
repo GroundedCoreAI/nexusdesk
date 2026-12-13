@@ -1,0 +1,2034 @@
+[
+  {
+    "at": "2026-12-13T07:48:05.477Z",
+    "actor": "M",
+    "source": "ui",
+    "method": "GET",
+    "path": "/authorization/workspace/menu-access",
+    "status": 200
+  },
+  {
+    "at": "2026-12-13T07:48:06.535Z",
+    "actor": "O",
+    "source": "ui",
+    "method": "GET",
+    "path": "/authorization/workspace/menu-access",
+    "status": 200
+  },
+  {
+    "at": "2026-12-13T07:48:07.566Z",
+    "actor": "P",
+    "source": "ui",
+    "method": "GET",
+    "path": "/authorization/workspace/menu-access",
+    "status": 200
+  },
+  {
+    "at": "2026-12-13T07:48:08.591Z",
+    "actor": "V",
+    "source": "ui",
+    "method": "GET",
+    "path": "/authorization/workspace/menu-access",
+    "status": 200
+  },
+  {
+    "at": "2026-12-13T07:48:09.632Z",
+    "actor": "T",
+    "source": "ui",
+    "method": "GET",
+    "path": "/authorization/workspace/menu-access",
+    "status": 200
+  },
+  {
+    "at": "2026-12-13T07:48:10.494Z",
+    "actor": "M",
+    "source": "api",
+    "method": "GET",
+    "path": "/authorization/workspace/menu-access",
+    "status": 200
+  },
+  {
+    "at": "2026-12-13T07:48:10.507Z",
+    "actor": "O",
+    "source": "api",
+    "method": "GET",
+    "path": "/authorization/workspace/menu-access",
+    "status": 200
+  },
+  {
+    "at": "2026-12-13T07:48:10.517Z",
+    "actor": "P",
+    "source": "api",
+    "method": "GET",
+    "path": "/authorization/workspace/menu-access",
+    "status": 200
+  },
+  {
+    "at": "2026-12-13T07:48:10.527Z",
+    "actor": "V",
+    "source": "api",
+    "method": "GET",
+    "path": "/authorization/workspace/menu-access",
+    "status": 200
+  },
+  {
+    "at": "2026-12-13T07:48:10.537Z",
+    "actor": "T",
+    "source": "api",
+    "method": "GET",
+    "path": "/authorization/workspace/menu-access",
+    "status": 200
+  },
+  {
+    "at": "2026-12-13T07:48:10.543Z",
+    "actor": "M",
+    "source": "api",
+    "method": "GET",
+    "path": "/authorization/workspace/menus",
+    "status": 200
+  },
+  {
+    "at": "2026-12-13T07:48:10.551Z",
+    "actor": "M",
+    "source": "api",
+    "method": "GET",
+    "path": "/authorization/workspace/grants?offset=0&resource_type=MENU",
+    "status": 200
+  },
+  {
+    "at": "2026-12-13T07:48:10.558Z",
+    "actor": "M",
+    "source": "api",
+    "method": "GET",
+    "path": "/authorization/workspace/roles",
+    "status": 200
+  },
+  {
+    "at": "2026-12-13T07:48:10.565Z",
+    "actor": "M",
+    "source": "api",
+    "method": "GET",
+    "path": "/members?page_size=100",
+    "status": 200
+  },
+  {
+    "at": "2026-12-13T07:48:10.660Z",
+    "actor": "M",
+    "source": "ui",
+    "method": "GET",
+    "path": "/authorization/workspace/menu-access",
+    "status": 200
+  },
+  {
+    "at": "2026-12-13T07:48:10.682Z",
+    "actor": "M",
+    "source": "ui",
+    "method": "GET",
+    "path": "/authorization/workspace/roles",
+    "status": 200
+  },
+  {
+    "at": "2026-12-13T07:48:10.683Z",
+    "actor": "M",
+    "source": "ui",
+    "method": "GET",
+    "path": "/authorization/workspace/workspaces",
+    "status": 200
+  },
+  {
+    "at": "2026-12-13T07:48:10.705Z",
+    "actor": "M",
+    "source": "ui",
+    "method": "GET",
+    "path": "/authorization/workspace/workspaces",
+    "status": 200
+  },
+  {
+    "at": "2026-12-13T07:48:10.712Z",
+    "actor": "M",
+    "source": "ui",
+    "method": "GET",
+    "path": "/authorization/workspace/menus",
+    "status": 200
+  },
+  {
+    "at": "2026-12-13T07:48:10.713Z",
+    "actor": "M",
+    "source": "ui",
+    "method": "GET",
+    "path": "/members?q=&page_size=100",
+    "status": 200
+  },
+  {
+    "at": "2026-12-13T07:48:10.733Z",
+    "actor": "M",
+    "source": "ui",
+    "method": "GET",
+    "path": "/authorization/workspace/grants?offset=0&resource_type=MENU&resource_id=menu%3Aenterprise",
+    "status": 200
+  },
+  {
+    "at": "2026-12-13T07:48:13.166Z",
+    "actor": "M",
+    "source": "ui",
+    "method": "GET",
+    "path": "/authorization/workspace/grants?offset=0&resource_type=MENU&resource_id=menu%3Aknowledge",
+    "status": 200
+  },
+  {
+    "at": "2026-12-13T07:48:13.545Z",
+    "actor": "M",
+    "source": "ui",
+    "method": "GET",
+    "path": "/authorization/workspace/grants?offset=0&resource_type=MENU&resource_id=menu%3Askills",
+    "status": 200
+  },
+  {
+    "at": "2026-12-13T07:48:13.928Z",
+    "actor": "M",
+    "source": "ui",
+    "method": "GET",
+    "path": "/authorization/workspace/grants?offset=0&resource_type=MENU&resource_id=menu%3Atools",
+    "status": 200
+  },
+  {
+    "at": "2026-12-13T07:48:14.292Z",
+    "actor": "M",
+    "source": "api",
+    "method": "GET",
+    "path": "/authorization/workspace/grants?offset=0&resource_type=MENU&resource_id=menu:knowledge",
+    "status": 200
+  },
+  {
+    "at": "2026-12-13T07:48:14.327Z",
+    "actor": "M",
+    "source": "ui",
+    "method": "GET",
+    "path": "/authorization/workspace/grants?offset=0&resource_type=MENU&resource_id=menu%3Aknowledge",
+    "status": 200
+  },
+  {
+    "at": "2026-12-13T07:48:14.683Z",
+    "actor": "M",
+    "source": "ui",
+    "method": "GET",
+    "path": "/members?q=&page_size=100",
+    "status": 200
+  },
+  {
+    "at": "2026-12-13T07:48:15.560Z",
+    "actor": "Mn",
+    "source": "ui",
+    "method": "GET",
+    "path": "/authorization/workspace/menu-access",
+    "status": 200
+  },
+  {
+    "at": "2026-12-13T07:48:16.478Z",
+    "actor": "Mn",
+    "source": "ui",
+    "method": "GET",
+    "path": "/authorization/workspace/menu-access",
+    "status": 200
+  },
+  {
+    "at": "2026-12-13T07:48:16.501Z",
+    "actor": "Mn",
+    "source": "ui",
+    "method": "GET",
+    "path": "/authorization/workspace/roles",
+    "status": 200
+  },
+  {
+    "at": "2026-12-13T07:48:16.501Z",
+    "actor": "Mn",
+    "source": "ui",
+    "method": "GET",
+    "path": "/authorization/workspace/workspaces",
+    "status": 200
+  },
+  {
+    "at": "2026-12-13T07:48:16.525Z",
+    "actor": "Mn",
+    "source": "ui",
+    "method": "GET",
+    "path": "/authorization/workspace/workspaces",
+    "status": 200
+  },
+  {
+    "at": "2026-12-13T07:48:16.531Z",
+    "actor": "Mn",
+    "source": "ui",
+    "method": "GET",
+    "path": "/authorization/workspace/menus",
+    "status": 200
+  },
+  {
+    "at": "2026-12-13T07:48:16.531Z",
+    "actor": "Mn",
+    "source": "ui",
+    "method": "GET",
+    "path": "/members?q=&page_size=100",
+    "status": 200
+  },
+  {
+    "at": "2026-12-13T07:48:16.551Z",
+    "actor": "Mn",
+    "source": "ui",
+    "method": "GET",
+    "path": "/authorization/workspace/grants?offset=0&resource_type=MENU&resource_id=menu%3Aenterprise",
+    "status": 200
+  },
+  {
+    "at": "2026-12-13T07:48:32.863Z",
+    "actor": "Mn",
+    "source": "ui",
+    "method": "GET",
+    "path": "/authorization/workspace/grants?offset=0&resource_type=MENU&resource_id=menu%3Aknowledge",
+    "status": 200
+  },
+  {
+    "at": "2026-12-13T07:48:33.530Z",
+    "actor": "M",
+    "source": "ui",
+    "method": "GET",
+    "path": "/authorization/workspace/menu-access",
+    "status": 200
+  },
+  {
+    "at": "2026-12-13T07:48:33.550Z",
+    "actor": "M",
+    "source": "ui",
+    "method": "GET",
+    "path": "/authorization/workspace/roles",
+    "status": 200
+  },
+  {
+    "at": "2026-12-13T07:48:33.550Z",
+    "actor": "M",
+    "source": "ui",
+    "method": "GET",
+    "path": "/authorization/workspace/workspaces",
+    "status": 200
+  },
+  {
+    "at": "2026-12-13T07:48:33.566Z",
+    "actor": "M",
+    "source": "ui",
+    "method": "GET",
+    "path": "/authorization/workspace/workspaces",
+    "status": 200
+  },
+  {
+    "at": "2026-12-13T07:48:33.573Z",
+    "actor": "M",
+    "source": "ui",
+    "method": "GET",
+    "path": "/authorization/workspace/menus",
+    "status": 200
+  },
+  {
+    "at": "2026-12-13T07:48:33.585Z",
+    "actor": "M",
+    "source": "ui",
+    "method": "GET",
+    "path": "/members?q=&page_size=100",
+    "status": 200
+  },
+  {
+    "at": "2026-12-13T07:48:33.589Z",
+    "actor": "M",
+    "source": "ui",
+    "method": "GET",
+    "path": "/authorization/workspace/grants?offset=0&resource_type=MENU&resource_id=menu%3Aenterprise",
+    "status": 200
+  },
+  {
+    "at": "2026-12-13T07:48:34.539Z",
+    "actor": "M",
+    "source": "ui",
+    "method": "GET",
+    "path": "/authorization/workspace/grants?offset=0&resource_type=MENU&resource_id=menu%3Asystem-settings",
+    "status": 200
+  },
+  {
+    "at": "2026-12-13T07:48:34.541Z",
+    "actor": "M",
+    "source": "api",
+    "method": "GET",
+    "path": "/authorization/workspace/grants?offset=0&resource_type=MENU",
+    "status": 200
+  },
+  {
+    "at": "2026-12-13T07:48:34.599Z",
+    "actor": "M",
+    "source": "ui",
+    "method": "GET",
+    "path": "/members?q=&page_size=100",
+    "status": 200
+  },
+  {
+    "at": "2026-12-13T07:48:38.180Z",
+    "actor": "M",
+    "source": "api",
+    "method": "GET",
+    "path": "/authorization/workspace/grants?offset=0&resource_type=MENU",
+    "status": 200
+  },
+  {
+    "at": "2026-12-13T07:48:38.187Z",
+    "actor": "O",
+    "source": "api",
+    "method": "GET",
+    "path": "/authorization/workspace/menu-access",
+    "status": 200
+  },
+  {
+    "at": "2026-12-13T07:48:38.193Z",
+    "actor": "P",
+    "source": "api",
+    "method": "GET",
+    "path": "/authorization/workspace/menu-access",
+    "status": 200
+  },
+  {
+    "at": "2026-12-13T07:48:38.199Z",
+    "actor": "M",
+    "source": "api",
+    "method": "GET",
+    "path": "/authorization/workspace/menu-access",
+    "status": 200
+  },
+  {
+    "at": "2026-12-13T07:48:38.205Z",
+    "actor": "M",
+    "source": "api",
+    "method": "GET",
+    "path": "/authorization/workspace/grants?offset=0&resource_type=MENU",
+    "status": 200
+  },
+  {
+    "at": "2026-12-13T07:48:38.295Z",
+    "actor": "O",
+    "source": "ui",
+    "method": "GET",
+    "path": "/authorization/workspace/menu-access",
+    "status": 200
+  },
+  {
+    "at": "2026-12-13T07:48:38.323Z",
+    "actor": "O",
+    "source": "ui",
+    "method": "GET",
+    "path": "/authorization/workspace/menu-access",
+    "status": 200
+  },
+  {
+    "at": "2026-12-13T07:48:55.299Z",
+    "actor": "P",
+    "source": "ui",
+    "method": "GET",
+    "path": "/authorization/workspace/menu-access",
+    "status": 200
+  },
+  {
+    "at": "2026-12-13T07:48:55.321Z",
+    "actor": "P",
+    "source": "ui",
+    "method": "GET",
+    "path": "/authorization/workspace/menu-access",
+    "status": 200
+  },
+  {
+    "at": "2026-12-13T07:49:12.205Z",
+    "actor": "M",
+    "source": "api",
+    "method": "POST",
+    "path": "/authorization/grants",
+    "status": 201
+  },
+  {
+    "at": "2026-12-13T07:49:12.214Z",
+    "actor": "M",
+    "source": "api",
+    "method": "POST",
+    "path": "/authorization/grants",
+    "status": 201
+  },
+  {
+    "at": "2026-12-13T07:49:12.223Z",
+    "actor": "M",
+    "source": "api",
+    "method": "POST",
+    "path": "/authorization/grants",
+    "status": 201
+  },
+  {
+    "at": "2026-12-13T07:49:12.291Z",
+    "actor": "M",
+    "source": "ui",
+    "method": "GET",
+    "path": "/authorization/workspace/menu-access",
+    "status": 200
+  },
+  {
+    "at": "2026-12-13T07:49:12.309Z",
+    "actor": "M",
+    "source": "ui",
+    "method": "GET",
+    "path": "/authorization/workspace/roles",
+    "status": 200
+  },
+  {
+    "at": "2026-12-13T07:49:12.310Z",
+    "actor": "M",
+    "source": "ui",
+    "method": "GET",
+    "path": "/authorization/workspace/workspaces",
+    "status": 200
+  },
+  {
+    "at": "2026-12-13T07:49:12.326Z",
+    "actor": "M",
+    "source": "ui",
+    "method": "GET",
+    "path": "/authorization/workspace/workspaces",
+    "status": 200
+  },
+  {
+    "at": "2026-12-13T07:49:12.337Z",
+    "actor": "M",
+    "source": "ui",
+    "method": "GET",
+    "path": "/members?q=&page_size=100",
+    "status": 200
+  },
+  {
+    "at": "2026-12-13T07:49:12.337Z",
+    "actor": "M",
+    "source": "ui",
+    "method": "GET",
+    "path": "/authorization/workspace/menus",
+    "status": 200
+  },
+  {
+    "at": "2026-12-13T07:49:12.352Z",
+    "actor": "M",
+    "source": "ui",
+    "method": "GET",
+    "path": "/authorization/workspace/grants?offset=0&resource_type=MENU&resource_id=menu%3Aenterprise",
+    "status": 200
+  },
+  {
+    "at": "2026-12-13T07:49:13.821Z",
+    "actor": "O",
+    "source": "api",
+    "method": "GET",
+    "path": "/authorization/workspace/menu-access",
+    "status": 200
+  },
+  {
+    "at": "2026-12-13T07:49:13.826Z",
+    "actor": "P",
+    "source": "api",
+    "method": "GET",
+    "path": "/authorization/workspace/menu-access",
+    "status": 200
+  },
+  {
+    "at": "2026-12-13T07:49:13.832Z",
+    "actor": "M",
+    "source": "api",
+    "method": "GET",
+    "path": "/authorization/workspace/menu-access",
+    "status": 200
+  },
+  {
+    "at": "2026-12-13T07:49:13.895Z",
+    "actor": "O",
+    "source": "ui",
+    "method": "GET",
+    "path": "/authorization/workspace/menu-access",
+    "status": 200
+  },
+  {
+    "at": "2026-12-13T07:49:13.913Z",
+    "actor": "O",
+    "source": "ui",
+    "method": "GET",
+    "path": "/authorization/workspace/menu-access",
+    "status": 200
+  },
+  {
+    "at": "2026-12-13T07:49:30.839Z",
+    "actor": "P",
+    "source": "ui",
+    "method": "GET",
+    "path": "/authorization/workspace/menu-access",
+    "status": 200
+  },
+  {
+    "at": "2026-12-13T07:49:30.856Z",
+    "actor": "P",
+    "source": "ui",
+    "method": "GET",
+    "path": "/authorization/workspace/menu-access",
+    "status": 200
+  },
+  {
+    "at": "2026-12-13T07:49:47.785Z",
+    "actor": "M",
+    "source": "ui",
+    "method": "GET",
+    "path": "/authorization/workspace/menu-access",
+    "status": 200
+  },
+  {
+    "at": "2026-12-13T07:49:47.804Z",
+    "actor": "M",
+    "source": "ui",
+    "method": "GET",
+    "path": "/authorization/workspace/roles",
+    "status": 200
+  },
+  {
+    "at": "2026-12-13T07:49:47.804Z",
+    "actor": "M",
+    "source": "ui",
+    "method": "GET",
+    "path": "/authorization/workspace/workspaces",
+    "status": 200
+  },
+  {
+    "at": "2026-12-13T07:49:47.827Z",
+    "actor": "M",
+    "source": "ui",
+    "method": "GET",
+    "path": "/authorization/workspace/workspaces",
+    "status": 200
+  },
+  {
+    "at": "2026-12-13T07:49:47.835Z",
+    "actor": "M",
+    "source": "ui",
+    "method": "GET",
+    "path": "/authorization/workspace/menus",
+    "status": 200
+  },
+  {
+    "at": "2026-12-13T07:49:47.835Z",
+    "actor": "M",
+    "source": "ui",
+    "method": "GET",
+    "path": "/members?q=&page_size=100",
+    "status": 200
+  },
+  {
+    "at": "2026-12-13T07:49:47.858Z",
+    "actor": "M",
+    "source": "ui",
+    "method": "GET",
+    "path": "/authorization/workspace/grants?offset=0&subject_type=USER&subject_id=15b2e933-7836-4403-9efd-32dfe33108c1&resource_type=MENU&resource_id=menu%3Aenterprise",
+    "status": 200
+  },
+  {
+    "at": "2026-12-13T07:49:48.782Z",
+    "actor": "M",
+    "source": "ui",
+    "method": "GET",
+    "path": "/authorization/workspace/menu-access",
+    "status": 200
+  },
+  {
+    "at": "2026-12-13T07:50:05.136Z",
+    "actor": "O",
+    "source": "api",
+    "method": "GET",
+    "path": "/authorization/workspace/menus",
+    "status": 403
+  },
+  {
+    "at": "2026-12-13T07:50:05.145Z",
+    "actor": "O",
+    "source": "api",
+    "method": "GET",
+    "path": "/authorization/workspace/grants?resource_type=MENU",
+    "status": 403
+  },
+  {
+    "at": "2026-12-13T07:50:05.217Z",
+    "actor": "O",
+    "source": "ui",
+    "method": "GET",
+    "path": "/authorization/workspace/menu-access",
+    "status": 200
+  },
+  {
+    "at": "2026-12-13T07:50:06.261Z",
+    "actor": "P",
+    "source": "ui",
+    "method": "GET",
+    "path": "/authorization/workspace/menu-access",
+    "status": 200
+  },
+  {
+    "at": "2026-12-13T07:50:07.463Z",
+    "actor": "O",
+    "source": "ui",
+    "method": "GET",
+    "path": "/authorization/workspace/menu-access",
+    "status": 200
+  },
+  {
+    "at": "2026-12-13T07:50:08.506Z",
+    "actor": "O",
+    "source": "ui",
+    "method": "GET",
+    "path": "/authorization/workspace/menu-access",
+    "status": 200
+  },
+  {
+    "at": "2026-12-13T07:50:09.479Z",
+    "actor": "O",
+    "source": "ui",
+    "method": "GET",
+    "path": "/authorization/workspace/menu-access",
+    "status": 200
+  },
+  {
+    "at": "2026-12-13T07:50:10.291Z",
+    "actor": "M",
+    "source": "api",
+    "method": "POST",
+    "path": "/members/invite",
+    "status": 201
+  },
+  {
+    "at": "2026-12-13T07:50:10.707Z",
+    "actor": "MA",
+    "source": "ui",
+    "method": "GET",
+    "path": "/authorization/workspace/menu-access",
+    "status": 200
+  },
+  {
+    "at": "2026-12-13T07:50:13.289Z",
+    "actor": "M",
+    "source": "api",
+    "method": "POST",
+    "path": "/authorization/grants",
+    "status": 201
+  },
+  {
+    "at": "2026-12-13T07:50:13.303Z",
+    "actor": "MA",
+    "source": "api",
+    "method": "GET",
+    "path": "/authorization/workspace/menu-access",
+    "status": 200
+  },
+  {
+    "at": "2026-12-13T07:50:13.399Z",
+    "actor": "MA",
+    "source": "ui",
+    "method": "GET",
+    "path": "/authorization/workspace/menu-access",
+    "status": 200
+  },
+  {
+    "at": "2026-12-13T07:50:13.420Z",
+    "actor": "MA",
+    "source": "ui",
+    "method": "GET",
+    "path": "/authorization/workspace/roles",
+    "status": 200
+  },
+  {
+    "at": "2026-12-13T07:50:13.420Z",
+    "actor": "MA",
+    "source": "ui",
+    "method": "GET",
+    "path": "/authorization/workspace/workspaces",
+    "status": 200
+  },
+  {
+    "at": "2026-12-13T07:50:13.436Z",
+    "actor": "MA",
+    "source": "ui",
+    "method": "GET",
+    "path": "/authorization/workspace/workspaces",
+    "status": 200
+  },
+  {
+    "at": "2026-12-13T07:50:13.448Z",
+    "actor": "MA",
+    "source": "ui",
+    "method": "GET",
+    "path": "/authorization/workspace/libraries",
+    "status": 200
+  },
+  {
+    "at": "2026-12-13T07:50:13.451Z",
+    "actor": "MA",
+    "source": "ui",
+    "method": "GET",
+    "path": "/members?q=&page_size=100",
+    "status": 200
+  },
+  {
+    "at": "2026-12-13T07:50:13.451Z",
+    "actor": "MA",
+    "source": "ui",
+    "method": "GET",
+    "path": "/authorization/workspace/resources",
+    "status": 200
+  },
+  {
+    "at": "2026-12-13T07:50:13.451Z",
+    "actor": "MA",
+    "source": "ui",
+    "method": "GET",
+    "path": "/authorization/workspace/knowledge-rules?offset=0",
+    "status": 200
+  },
+  {
+    "at": "2026-12-13T07:50:14.809Z",
+    "actor": "M",
+    "source": "ui",
+    "method": "GET",
+    "path": "/authorization/workspace/menu-access",
+    "status": 200
+  },
+  {
+    "at": "2026-12-13T07:50:14.828Z",
+    "actor": "M",
+    "source": "ui",
+    "method": "GET",
+    "path": "/authorization/workspace/roles",
+    "status": 200
+  },
+  {
+    "at": "2026-12-13T07:50:14.828Z",
+    "actor": "M",
+    "source": "ui",
+    "method": "GET",
+    "path": "/authorization/workspace/workspaces",
+    "status": 200
+  },
+  {
+    "at": "2026-12-13T07:50:14.845Z",
+    "actor": "M",
+    "source": "ui",
+    "method": "GET",
+    "path": "/authorization/workspace/workspaces",
+    "status": 200
+  },
+  {
+    "at": "2026-12-13T07:50:14.851Z",
+    "actor": "M",
+    "source": "ui",
+    "method": "GET",
+    "path": "/members?q=&page_size=100",
+    "status": 200
+  },
+  {
+    "at": "2026-12-13T07:50:14.851Z",
+    "actor": "M",
+    "source": "ui",
+    "method": "GET",
+    "path": "/authorization/workspace/menus",
+    "status": 200
+  },
+  {
+    "at": "2026-12-13T07:50:14.868Z",
+    "actor": "M",
+    "source": "ui",
+    "method": "GET",
+    "path": "/authorization/workspace/grants?offset=0&resource_type=MENU&resource_id=menu%3Aenterprise",
+    "status": 200
+  },
+  {
+    "at": "2026-12-13T07:50:15.808Z",
+    "actor": "M",
+    "source": "ui",
+    "method": "GET",
+    "path": "/authorization/workspace/grants?offset=0&resource_type=MENU&resource_id=menu%3Aknowledge",
+    "status": 200
+  },
+  {
+    "at": "2026-12-13T07:50:31.280Z",
+    "actor": "M",
+    "source": "ui",
+    "method": "GET",
+    "path": "/members?q=U&page_size=100",
+    "status": 200
+  },
+  {
+    "at": "2026-12-13T07:50:31.280Z",
+    "actor": "M",
+    "source": "ui",
+    "method": "GET",
+    "path": "/members?q=UA&page_size=100",
+    "status": 200
+  },
+  {
+    "at": "2026-12-13T07:50:31.298Z",
+    "actor": "M",
+    "source": "ui",
+    "method": "GET",
+    "path": "/members?q=UAT&page_size=100",
+    "status": 200
+  },
+  {
+    "at": "2026-12-13T07:50:31.330Z",
+    "actor": "M",
+    "source": "ui",
+    "method": "GET",
+    "path": "/members?q=UAT-&page_size=100",
+    "status": 200
+  },
+  {
+    "at": "2026-12-13T07:50:31.344Z",
+    "actor": "M",
+    "source": "ui",
+    "method": "GET",
+    "path": "/members?q=UAT-R&page_size=100",
+    "status": 200
+  },
+  {
+    "at": "2026-12-13T07:50:31.344Z",
+    "actor": "M",
+    "source": "ui",
+    "method": "GET",
+    "path": "/members?q=UAT-RE&page_size=100",
+    "status": 200
+  },
+  {
+    "at": "2026-12-13T07:50:31.359Z",
+    "actor": "M",
+    "source": "ui",
+    "method": "GET",
+    "path": "/members?q=UAT-RER&page_size=100",
+    "status": 200
+  },
+  {
+    "at": "2026-12-13T07:50:31.359Z",
+    "actor": "M",
+    "source": "ui",
+    "method": "GET",
+    "path": "/members?q=UAT-RERU&page_size=100",
+    "status": 200
+  },
+  {
+    "at": "2026-12-13T07:50:31.393Z",
+    "actor": "M",
+    "source": "ui",
+    "method": "GET",
+    "path": "/members?q=UAT-RERUN&page_size=100",
+    "status": 200
+  },
+  {
+    "at": "2026-12-13T07:50:31.393Z",
+    "actor": "M",
+    "source": "ui",
+    "method": "GET",
+    "path": "/members?q=UAT-RERUN-&page_size=100",
+    "status": 200
+  },
+  {
+    "at": "2026-12-13T07:50:31.393Z",
+    "actor": "M",
+    "source": "ui",
+    "method": "GET",
+    "path": "/members?q=UAT-RERUN-1&page_size=100",
+    "status": 200
+  },
+  {
+    "at": "2026-12-13T07:50:31.393Z",
+    "actor": "M",
+    "source": "ui",
+    "method": "GET",
+    "path": "/members?q=UAT-RERUN-12&page_size=100",
+    "status": 200
+  },
+  {
+    "at": "2026-12-13T07:50:31.393Z",
+    "actor": "M",
+    "source": "ui",
+    "method": "GET",
+    "path": "/members?q=UAT-RERUN-121&page_size=100",
+    "status": 200
+  },
+  {
+    "at": "2026-12-13T07:50:31.393Z",
+    "actor": "M",
+    "source": "ui",
+    "method": "GET",
+    "path": "/members?q=UAT-RERUN-1213&page_size=100",
+    "status": 200
+  },
+  {
+    "at": "2026-12-13T07:50:31.393Z",
+    "actor": "M",
+    "source": "ui",
+    "method": "GET",
+    "path": "/members?q=UAT-RERUN-1213+&page_size=100",
+    "status": 200
+  },
+  {
+    "at": "2026-12-13T07:50:31.393Z",
+    "actor": "M",
+    "source": "ui",
+    "method": "GET",
+    "path": "/members?q=UAT-RERUN-1213+%E5%AE%A2&page_size=100",
+    "status": 200
+  },
+  {
+    "at": "2026-12-13T07:50:31.395Z",
+    "actor": "M",
+    "source": "ui",
+    "method": "GET",
+    "path": "/members?q=UAT-RERUN-1213+%E5%AE%A2%E6%9C%8D&page_size=100",
+    "status": 200
+  },
+  {
+    "at": "2026-12-13T07:50:31.397Z",
+    "actor": "M",
+    "source": "ui",
+    "method": "GET",
+    "path": "/members?q=UAT-RERUN-1213+%E5%AE%A2%E6%9C%8D%E7%94%B2&page_size=100",
+    "status": 200
+  },
+  {
+    "at": "2026-12-13T07:50:31.832Z",
+    "actor": "M",
+    "source": "ui",
+    "method": "GET",
+    "path": "/authorization/workspace/grants?offset=0&subject_type=USER&subject_id=15b2e933-7836-4403-9efd-32dfe33108c1&resource_type=MENU&resource_id=menu%3Aknowledge",
+    "status": 200
+  },
+  {
+    "at": "2026-12-13T07:50:47.377Z",
+    "actor": "M",
+    "source": "ui",
+    "method": "GET",
+    "path": "/authorization/workspace/grants?offset=0&subject_type=USER&subject_id=15b2e933-7836-4403-9efd-32dfe33108c1&rule_state=ACTIVE&resource_type=MENU&resource_id=menu%3Aknowledge",
+    "status": 200
+  },
+  {
+    "at": "2026-12-13T07:50:49.580Z",
+    "actor": "O",
+    "source": "api",
+    "method": "GET",
+    "path": "/authorization/workspace/menu-access",
+    "status": 200
+  },
+  {
+    "at": "2026-12-13T07:50:49.973Z",
+    "actor": "M",
+    "source": "ui",
+    "method": "DELETE",
+    "path": "/authorization/grants/8a960749-d589-4490-a686-a8eb9617e27d",
+    "status": 204
+  },
+  {
+    "at": "2026-12-13T07:50:49.992Z",
+    "actor": "M",
+    "source": "ui",
+    "method": "GET",
+    "path": "/authorization/workspace/menu-access",
+    "status": 200
+  },
+  {
+    "at": "2026-12-13T07:50:50.004Z",
+    "actor": "M",
+    "source": "ui",
+    "method": "GET",
+    "path": "/authorization/workspace/grants?offset=0&subject_type=USER&subject_id=15b2e933-7836-4403-9efd-32dfe33108c1&rule_state=ACTIVE&resource_type=MENU&resource_id=menu%3Aknowledge",
+    "status": 200
+  },
+  {
+    "at": "2026-12-13T07:50:50.685Z",
+    "actor": "O",
+    "source": "api",
+    "method": "GET",
+    "path": "/authorization/workspace/menu-access",
+    "status": 200
+  },
+  {
+    "at": "2026-12-13T07:50:50.778Z",
+    "actor": "M",
+    "source": "api",
+    "method": "DELETE",
+    "path": "/authorization/grants/cd758665-b4a9-44da-8f18-25925f8f768e",
+    "status": 204
+  },
+  {
+    "at": "2026-12-13T07:50:50.786Z",
+    "actor": "O",
+    "source": "api",
+    "method": "GET",
+    "path": "/authorization/workspace/menu-access",
+    "status": 200
+  },
+  {
+    "at": "2026-12-13T07:50:50.794Z",
+    "actor": "P",
+    "source": "api",
+    "method": "GET",
+    "path": "/authorization/workspace/menu-access",
+    "status": 200
+  },
+  {
+    "at": "2026-12-13T07:50:50.800Z",
+    "actor": "M",
+    "source": "api",
+    "method": "GET",
+    "path": "/authorization/workspace/grants?offset=0&resource_type=MENU&rule_state=REVOKED&subject_type=USER&subject_id=15b2e933-7836-4403-9efd-32dfe33108c1",
+    "status": 200
+  },
+  {
+    "at": "2026-12-13T07:50:50.844Z",
+    "actor": "M",
+    "source": "api",
+    "method": "POST",
+    "path": "/authorization/grants",
+    "status": 201
+  },
+  {
+    "at": "2026-12-13T07:50:50.851Z",
+    "actor": "M",
+    "source": "api",
+    "method": "POST",
+    "path": "/authorization/grants",
+    "status": 201
+  },
+  {
+    "at": "2026-12-13T07:50:50.856Z",
+    "actor": "O",
+    "source": "api",
+    "method": "GET",
+    "path": "/authorization/workspace/menu-access",
+    "status": 200
+  },
+  {
+    "at": "2026-12-13T07:50:50.861Z",
+    "actor": "P",
+    "source": "api",
+    "method": "GET",
+    "path": "/authorization/workspace/menu-access",
+    "status": 200
+  },
+  {
+    "at": "2026-12-13T07:50:50.931Z",
+    "actor": "O",
+    "source": "ui",
+    "method": "GET",
+    "path": "/authorization/workspace/menu-access",
+    "status": 200
+  },
+  {
+    "at": "2026-12-13T07:50:50.948Z",
+    "actor": "O",
+    "source": "ui",
+    "method": "GET",
+    "path": "/authorization/workspace/menu-access",
+    "status": 200
+  },
+  {
+    "at": "2026-12-13T07:51:07.858Z",
+    "actor": "M",
+    "source": "api",
+    "method": "DELETE",
+    "path": "/authorization/grants/197ff781-3f09-4737-be9e-6326a62cfdcb",
+    "status": 204
+  },
+  {
+    "at": "2026-12-13T07:51:07.864Z",
+    "actor": "O",
+    "source": "api",
+    "method": "GET",
+    "path": "/authorization/workspace/menu-access",
+    "status": 200
+  },
+  {
+    "at": "2026-12-13T07:51:07.869Z",
+    "actor": "P",
+    "source": "api",
+    "method": "GET",
+    "path": "/authorization/workspace/menu-access",
+    "status": 200
+  },
+  {
+    "at": "2026-12-13T07:51:07.877Z",
+    "actor": "M",
+    "source": "api",
+    "method": "DELETE",
+    "path": "/authorization/grants/9e82c12e-38d0-486d-9bd5-77e55a3e2df0",
+    "status": 204
+  },
+  {
+    "at": "2026-12-13T07:51:07.887Z",
+    "actor": "M",
+    "source": "api",
+    "method": "POST",
+    "path": "/authorization/grants",
+    "status": 201
+  },
+  {
+    "at": "2026-12-13T07:51:07.894Z",
+    "actor": "M",
+    "source": "api",
+    "method": "POST",
+    "path": "/authorization/grants",
+    "status": 201
+  },
+  {
+    "at": "2026-12-13T07:51:07.901Z",
+    "actor": "V",
+    "source": "api",
+    "method": "GET",
+    "path": "/authorization/workspace/menu-access",
+    "status": 200
+  },
+  {
+    "at": "2026-12-13T07:51:07.999Z",
+    "actor": "V",
+    "source": "ui",
+    "method": "GET",
+    "path": "/authorization/workspace/menu-access",
+    "status": 200
+  },
+  {
+    "at": "2026-12-13T07:51:09.110Z",
+    "actor": "V",
+    "source": "api",
+    "method": "GET",
+    "path": "/knowledge-workspace/libraries/d32763a9-0d2c-47ae-a7b4-f8c848776624/documents/1dd9130c-b593-4c8b-accb-fd2e4ec529dc/markdown",
+    "status": 404
+  },
+  {
+    "at": "2026-12-13T07:51:09.118Z",
+    "actor": "V",
+    "source": "api",
+    "method": "GET",
+    "path": "/knowledge-workspace/documents/1dd9130c-b593-4c8b-accb-fd2e4ec529dc/download",
+    "status": 404
+  },
+  {
+    "at": "2026-12-13T07:51:09.128Z",
+    "actor": "V",
+    "source": "api",
+    "method": "POST",
+    "path": "/knowledge-workspace/search",
+    "status": 200
+  },
+  {
+    "at": "2026-12-13T07:51:09.132Z",
+    "actor": "V",
+    "source": "api",
+    "method": "POST",
+    "path": "/knowledge-bases",
+    "status": 403
+  },
+  {
+    "at": "2026-12-13T07:51:09.135Z",
+    "actor": "V",
+    "source": "api",
+    "method": "POST",
+    "path": "/knowledge-workspace/libraries/d32763a9-0d2c-47ae-a7b4-f8c848776624/publish",
+    "status": 403
+  },
+  {
+    "at": "2026-12-13T07:51:09.196Z",
+    "actor": "V",
+    "source": "ui",
+    "method": "GET",
+    "path": "/authorization/workspace/menu-access",
+    "status": 200
+  },
+  {
+    "at": "2026-12-13T07:51:10.167Z",
+    "actor": "V",
+    "source": "api",
+    "method": "PUT",
+    "path": "/connectors/nonexistent",
+    "status": 404
+  },
+  {
+    "at": "2026-12-13T07:51:10.228Z",
+    "actor": "M",
+    "source": "api",
+    "method": "DELETE",
+    "path": "/authorization/grants/4a3a7b20-8be1-4517-8af2-5ad8816d56c3",
+    "status": 204
+  },
+  {
+    "at": "2026-12-13T07:51:10.235Z",
+    "actor": "M",
+    "source": "api",
+    "method": "DELETE",
+    "path": "/authorization/grants/97d07a04-1cbd-440f-856c-be85e88995f5",
+    "status": 204
+  },
+  {
+    "at": "2026-12-13T07:51:10.240Z",
+    "actor": "V",
+    "source": "api",
+    "method": "GET",
+    "path": "/authorization/workspace/menu-access",
+    "status": 200
+  },
+  {
+    "at": "2026-12-13T07:51:10.251Z",
+    "actor": "M",
+    "source": "api",
+    "method": "POST",
+    "path": "/authorization/grants",
+    "status": 201
+  },
+  {
+    "at": "2026-12-13T07:51:10.258Z",
+    "actor": "M",
+    "source": "api",
+    "method": "POST",
+    "path": "/authorization/grants",
+    "status": 201
+  },
+  {
+    "at": "2026-12-13T07:51:10.264Z",
+    "actor": "MA",
+    "source": "api",
+    "method": "GET",
+    "path": "/authorization/workspace/menu-access",
+    "status": 200
+  },
+  {
+    "at": "2026-12-13T07:51:10.351Z",
+    "actor": "MA",
+    "source": "ui",
+    "method": "GET",
+    "path": "/authorization/workspace/menu-access",
+    "status": 200
+  },
+  {
+    "at": "2026-12-13T07:51:10.370Z",
+    "actor": "MA",
+    "source": "ui",
+    "method": "GET",
+    "path": "/authorization/workspace/roles",
+    "status": 200
+  },
+  {
+    "at": "2026-12-13T07:51:10.371Z",
+    "actor": "MA",
+    "source": "ui",
+    "method": "GET",
+    "path": "/authorization/workspace/workspaces",
+    "status": 200
+  },
+  {
+    "at": "2026-12-13T07:51:10.388Z",
+    "actor": "MA",
+    "source": "ui",
+    "method": "GET",
+    "path": "/authorization/workspace/workspaces",
+    "status": 200
+  },
+  {
+    "at": "2026-12-13T07:51:10.393Z",
+    "actor": "MA",
+    "source": "ui",
+    "method": "GET",
+    "path": "/authorization/workspace/menus",
+    "status": 200
+  },
+  {
+    "at": "2026-12-13T07:51:10.393Z",
+    "actor": "MA",
+    "source": "ui",
+    "method": "GET",
+    "path": "/members?q=&page_size=100",
+    "status": 200
+  },
+  {
+    "at": "2026-12-13T07:51:10.410Z",
+    "actor": "MA",
+    "source": "ui",
+    "method": "GET",
+    "path": "/authorization/workspace/grants?offset=0&resource_type=MENU&resource_id=menu%3Aenterprise",
+    "status": 200
+  },
+  {
+    "at": "2026-12-13T07:51:11.388Z",
+    "actor": "MA",
+    "source": "api",
+    "method": "DELETE",
+    "path": "/authorization/grants/cd614273-820f-4c01-9667-6d4ba1542acd",
+    "status": 204
+  },
+  {
+    "at": "2026-12-13T07:51:11.396Z",
+    "actor": "MA",
+    "source": "api",
+    "method": "DELETE",
+    "path": "/authorization/grants/c8a80fcd-3246-4a6f-b078-49639940e7b9",
+    "status": 204
+  },
+  {
+    "at": "2026-12-13T07:51:11.402Z",
+    "actor": "MA",
+    "source": "api",
+    "method": "GET",
+    "path": "/authorization/workspace/menu-access",
+    "status": 200
+  },
+  {
+    "at": "2026-12-13T07:51:11.407Z",
+    "actor": "O",
+    "source": "api",
+    "method": "GET",
+    "path": "/authorization/workspace/menu-access",
+    "status": 200
+  },
+  {
+    "at": "2026-12-13T07:51:11.415Z",
+    "actor": "P",
+    "source": "api",
+    "method": "GET",
+    "path": "/authorization/workspace/menu-access",
+    "status": 200
+  },
+  {
+    "at": "2026-12-13T07:51:11.420Z",
+    "actor": "V",
+    "source": "api",
+    "method": "GET",
+    "path": "/authorization/workspace/menu-access",
+    "status": 200
+  },
+  {
+    "at": "2026-12-13T07:51:11.428Z",
+    "actor": "T",
+    "source": "api",
+    "method": "GET",
+    "path": "/authorization/workspace/menu-access",
+    "status": 200
+  },
+  {
+    "at": "2026-12-13T07:51:11.437Z",
+    "actor": "M",
+    "source": "api",
+    "method": "POST",
+    "path": "/authorization/grants",
+    "status": 201
+  },
+  {
+    "at": "2026-12-13T07:51:11.441Z",
+    "actor": "T",
+    "source": "api",
+    "method": "GET",
+    "path": "/authorization/workspace/menu-access",
+    "status": 200
+  },
+  {
+    "at": "2026-12-13T07:51:11.521Z",
+    "actor": "T",
+    "source": "ui",
+    "method": "GET",
+    "path": "/authorization/workspace/menu-access",
+    "status": 200
+  },
+  {
+    "at": "2026-12-13T07:51:12.269Z",
+    "actor": "T",
+    "source": "api",
+    "method": "GET",
+    "path": "/authorization/workspace/menu-access",
+    "status": 200
+  },
+  {
+    "at": "2026-12-13T07:51:12.358Z",
+    "actor": "T",
+    "source": "ui",
+    "method": "GET",
+    "path": "/authorization/workspace/menu-access",
+    "status": 200
+  },
+  {
+    "at": "2026-12-13T07:51:12.380Z",
+    "actor": "T",
+    "source": "ui",
+    "method": "GET",
+    "path": "/authorization/workspace/menu-access",
+    "status": 200
+  },
+  {
+    "at": "2026-12-13T07:51:29.277Z",
+    "actor": "M",
+    "source": "api",
+    "method": "GET",
+    "path": "/authorization/workspace/grants?offset=0&resource_type=MENU&subject_type=USER&subject_id=0170a4f2-8afa-418b-a188-b6f4a47b5043&rule_state=ACTIVE",
+    "status": 200
+  },
+  {
+    "at": "2026-12-13T07:52:19.295Z",
+    "actor": "T",
+    "source": "api",
+    "method": "GET",
+    "path": "/authorization/workspace/menu-access",
+    "status": 200
+  },
+  {
+    "at": "2026-12-13T07:52:19.306Z",
+    "actor": "M",
+    "source": "api",
+    "method": "GET",
+    "path": "/authorization/workspace/grants?offset=0&resource_type=MENU&subject_type=USER&subject_id=0170a4f2-8afa-418b-a188-b6f4a47b5043&rule_state=EXPIRED",
+    "status": 200
+  },
+  {
+    "at": "2026-12-13T07:52:19.383Z",
+    "actor": "T",
+    "source": "ui",
+    "method": "GET",
+    "path": "/authorization/workspace/menu-access",
+    "status": 200
+  },
+  {
+    "at": "2026-12-13T07:52:19.401Z",
+    "actor": "T",
+    "source": "ui",
+    "method": "GET",
+    "path": "/authorization/workspace/menu-access",
+    "status": 200
+  },
+  {
+    "at": "2026-12-13T07:52:36.252Z",
+    "actor": "M",
+    "source": "api",
+    "method": "GET",
+    "path": "/authorization/workspace/grants?offset=0&resource_type=MENU&subject_type=USER&subject_id=0170a4f2-8afa-418b-a188-b6f4a47b5043&rule_state=ACTIVE",
+    "status": 200
+  },
+  {
+    "at": "2026-12-13T07:52:36.258Z",
+    "actor": "M",
+    "source": "api",
+    "method": "POST",
+    "path": "/authorization/grants",
+    "status": 422
+  },
+  {
+    "at": "2026-12-13T07:52:36.325Z",
+    "actor": "M",
+    "source": "ui",
+    "method": "GET",
+    "path": "/authorization/workspace/menu-access",
+    "status": 200
+  },
+  {
+    "at": "2026-12-13T07:52:36.342Z",
+    "actor": "M",
+    "source": "ui",
+    "method": "GET",
+    "path": "/authorization/workspace/roles",
+    "status": 200
+  },
+  {
+    "at": "2026-12-13T07:52:36.342Z",
+    "actor": "M",
+    "source": "ui",
+    "method": "GET",
+    "path": "/authorization/workspace/workspaces",
+    "status": 200
+  },
+  {
+    "at": "2026-12-13T07:52:36.358Z",
+    "actor": "M",
+    "source": "ui",
+    "method": "GET",
+    "path": "/authorization/workspace/workspaces",
+    "status": 200
+  },
+  {
+    "at": "2026-12-13T07:52:36.363Z",
+    "actor": "M",
+    "source": "ui",
+    "method": "GET",
+    "path": "/authorization/workspace/menus",
+    "status": 200
+  },
+  {
+    "at": "2026-12-13T07:52:36.372Z",
+    "actor": "M",
+    "source": "ui",
+    "method": "GET",
+    "path": "/members?q=&page_size=100",
+    "status": 200
+  },
+  {
+    "at": "2026-12-13T07:52:36.379Z",
+    "actor": "M",
+    "source": "ui",
+    "method": "GET",
+    "path": "/authorization/workspace/grants?offset=0&resource_type=MENU&resource_id=menu%3Aenterprise",
+    "status": 200
+  },
+  {
+    "at": "2026-12-13T07:52:37.319Z",
+    "actor": "M",
+    "source": "ui",
+    "method": "GET",
+    "path": "/authorization/workspace/grants?offset=0&resource_type=MENU&resource_id=menu%3Askills",
+    "status": 200
+  },
+  {
+    "at": "2026-12-13T07:52:37.381Z",
+    "actor": "M",
+    "source": "ui",
+    "method": "GET",
+    "path": "/members?q=&page_size=100",
+    "status": 200
+  },
+  {
+    "at": "2026-12-13T07:52:37.942Z",
+    "actor": "M",
+    "source": "api",
+    "method": "POST",
+    "path": "/authorization/grants",
+    "status": 201
+  },
+  {
+    "at": "2026-12-13T07:52:37.949Z",
+    "actor": "M",
+    "source": "api",
+    "method": "GET",
+    "path": "/authorization/workspace/grants?offset=0&resource_type=MENU&subject_type=USER&subject_id=0170a4f2-8afa-418b-a188-b6f4a47b5043&rule_state=ACTIVE",
+    "status": 200
+  },
+  {
+    "at": "2026-12-13T07:52:37.954Z",
+    "actor": "T",
+    "source": "api",
+    "method": "GET",
+    "path": "/authorization/workspace/menu-access",
+    "status": 200
+  },
+  {
+    "at": "2026-12-13T07:52:37.961Z",
+    "actor": "M",
+    "source": "api",
+    "method": "DELETE",
+    "path": "/authorization/grants/133f8a8a-dbf5-44ec-b9c3-c8af62efb92b",
+    "status": 204
+  },
+  {
+    "at": "2026-12-13T07:52:37.965Z",
+    "actor": "T",
+    "source": "api",
+    "method": "GET",
+    "path": "/authorization/workspace/menu-access",
+    "status": 200
+  },
+  {
+    "at": "2026-12-13T07:52:37.974Z",
+    "actor": "M",
+    "source": "api",
+    "method": "POST",
+    "path": "/authorization/workspace/roles",
+    "status": 201
+  },
+  {
+    "at": "2026-12-13T07:52:37.981Z",
+    "actor": "M",
+    "source": "api",
+    "method": "PUT",
+    "path": "/authorization/workspace/roles/1b9ea6f5-3af6-4485-bcee-967da204053a/members/15b2e933-7836-4403-9efd-32dfe33108c1",
+    "status": 204
+  },
+  {
+    "at": "2026-12-13T07:52:37.990Z",
+    "actor": "M",
+    "source": "api",
+    "method": "POST",
+    "path": "/authorization/grants",
+    "status": 201
+  },
+  {
+    "at": "2026-12-13T07:52:37.996Z",
+    "actor": "O",
+    "source": "api",
+    "method": "GET",
+    "path": "/authorization/workspace/menu-access",
+    "status": 200
+  },
+  {
+    "at": "2026-12-13T07:52:38.004Z",
+    "actor": "P",
+    "source": "api",
+    "method": "GET",
+    "path": "/authorization/workspace/menu-access",
+    "status": 200
+  },
+  {
+    "at": "2026-12-13T07:52:38.074Z",
+    "actor": "O",
+    "source": "ui",
+    "method": "GET",
+    "path": "/authorization/workspace/menu-access",
+    "status": 200
+  },
+  {
+    "at": "2026-12-13T07:52:39.077Z",
+    "actor": "M",
+    "source": "api",
+    "method": "DELETE",
+    "path": "/authorization/workspace/roles/1b9ea6f5-3af6-4485-bcee-967da204053a/members/15b2e933-7836-4403-9efd-32dfe33108c1",
+    "status": 204
+  },
+  {
+    "at": "2026-12-13T07:52:39.084Z",
+    "actor": "O",
+    "source": "api",
+    "method": "GET",
+    "path": "/authorization/workspace/menu-access",
+    "status": 200
+  },
+  {
+    "at": "2026-12-13T07:52:39.090Z",
+    "actor": "P",
+    "source": "api",
+    "method": "GET",
+    "path": "/authorization/workspace/menu-access",
+    "status": 200
+  },
+  {
+    "at": "2026-12-13T07:52:39.152Z",
+    "actor": "O",
+    "source": "ui",
+    "method": "GET",
+    "path": "/authorization/workspace/menu-access",
+    "status": 200
+  },
+  {
+    "at": "2026-12-13T07:52:40.143Z",
+    "actor": "M",
+    "source": "api",
+    "method": "PUT",
+    "path": "/authorization/workspace/roles/1b9ea6f5-3af6-4485-bcee-967da204053a/members/15b2e933-7836-4403-9efd-32dfe33108c1",
+    "status": 204
+  },
+  {
+    "at": "2026-12-13T07:52:40.153Z",
+    "actor": "O",
+    "source": "api",
+    "method": "GET",
+    "path": "/authorization/workspace/menu-access",
+    "status": 200
+  },
+  {
+    "at": "2026-12-13T07:52:40.160Z",
+    "actor": "P",
+    "source": "api",
+    "method": "GET",
+    "path": "/authorization/workspace/menu-access",
+    "status": 200
+  },
+  {
+    "at": "2026-12-13T07:52:40.227Z",
+    "actor": "O",
+    "source": "ui",
+    "method": "GET",
+    "path": "/authorization/workspace/menu-access",
+    "status": 200
+  },
+  {
+    "at": "2026-12-13T07:52:41.209Z",
+    "actor": "M",
+    "source": "api",
+    "method": "DELETE",
+    "path": "/authorization/workspace/roles/1b9ea6f5-3af6-4485-bcee-967da204053a",
+    "status": 204
+  },
+  {
+    "at": "2026-12-13T07:52:41.219Z",
+    "actor": "O",
+    "source": "api",
+    "method": "GET",
+    "path": "/authorization/workspace/menu-access",
+    "status": 200
+  },
+  {
+    "at": "2026-12-13T07:52:41.226Z",
+    "actor": "P",
+    "source": "api",
+    "method": "GET",
+    "path": "/authorization/workspace/menu-access",
+    "status": 200
+  },
+  {
+    "at": "2026-12-13T07:52:41.298Z",
+    "actor": "O",
+    "source": "ui",
+    "method": "GET",
+    "path": "/authorization/workspace/menu-access",
+    "status": 200
+  },
+  {
+    "at": "2026-12-13T07:52:42.409Z",
+    "actor": "M",
+    "source": "api",
+    "method": "GET",
+    "path": "/authorization/workspace/roles",
+    "status": 200
+  },
+  {
+    "at": "2026-12-13T07:52:42.468Z",
+    "actor": "M",
+    "source": "ui",
+    "method": "GET",
+    "path": "/authorization/workspace/menu-access",
+    "status": 200
+  },
+  {
+    "at": "2026-12-13T07:52:42.485Z",
+    "actor": "M",
+    "source": "ui",
+    "method": "GET",
+    "path": "/authorization/workspace/roles",
+    "status": 200
+  },
+  {
+    "at": "2026-12-13T07:52:42.485Z",
+    "actor": "M",
+    "source": "ui",
+    "method": "GET",
+    "path": "/authorization/workspace/workspaces",
+    "status": 200
+  },
+  {
+    "at": "2026-12-13T07:52:42.501Z",
+    "actor": "M",
+    "source": "ui",
+    "method": "GET",
+    "path": "/authorization/workspace/workspaces",
+    "status": 200
+  },
+  {
+    "at": "2026-12-13T07:52:42.506Z",
+    "actor": "M",
+    "source": "ui",
+    "method": "GET",
+    "path": "/authorization/workspace/menus",
+    "status": 200
+  },
+  {
+    "at": "2026-12-13T07:52:42.518Z",
+    "actor": "M",
+    "source": "ui",
+    "method": "GET",
+    "path": "/members?q=&page_size=100",
+    "status": 200
+  },
+  {
+    "at": "2026-12-13T07:52:42.522Z",
+    "actor": "M",
+    "source": "ui",
+    "method": "GET",
+    "path": "/authorization/workspace/grants?offset=0&resource_type=MENU&resource_id=menu%3Aenterprise",
+    "status": 200
+  },
+  {
+    "at": "2026-12-13T07:52:43.490Z",
+    "actor": "M",
+    "source": "ui",
+    "method": "GET",
+    "path": "/members?q=&page_size=100",
+    "status": 200
+  },
+  {
+    "at": "2026-12-13T07:52:44.033Z",
+    "actor": "M",
+    "source": "api",
+    "method": "DELETE",
+    "path": "/authorization/grants/a8bfd5b6-28da-4640-b1f4-88ff4d9231e3",
+    "status": 204
+  },
+  {
+    "at": "2026-12-13T07:52:44.040Z",
+    "actor": "M",
+    "source": "api",
+    "method": "DELETE",
+    "path": "/authorization/grants/cd758665-b4a9-44da-8f18-25925f8f768e",
+    "status": 204
+  },
+  {
+    "at": "2026-12-13T07:52:44.044Z",
+    "actor": "M",
+    "source": "api",
+    "method": "DELETE",
+    "path": "/authorization/grants/8a960749-d589-4490-a686-a8eb9617e27d",
+    "status": 204
+  },
+  {
+    "at": "2026-12-13T07:52:44.050Z",
+    "actor": "M",
+    "source": "api",
+    "method": "DELETE",
+    "path": "/authorization/grants/1907dd74-fd07-4dd5-9cea-44212ac3a1cd",
+    "status": 204
+  },
+  {
+    "at": "2026-12-13T07:52:44.055Z",
+    "actor": "M",
+    "source": "api",
+    "method": "DELETE",
+    "path": "/authorization/grants/1b2c0fcc-f87e-42c4-b840-4e4b261da911",
+    "status": 204
+  },
+  {
+    "at": "2026-12-13T07:52:44.060Z",
+    "actor": "M",
+    "source": "api",
+    "method": "DELETE",
+    "path": "/authorization/grants/197ff781-3f09-4737-be9e-6326a62cfdcb",
+    "status": 204
+  },
+  {
+    "at": "2026-12-13T07:52:44.065Z",
+    "actor": "M",
+    "source": "api",
+    "method": "DELETE",
+    "path": "/authorization/grants/9e82c12e-38d0-486d-9bd5-77e55a3e2df0",
+    "status": 204
+  },
+  {
+    "at": "2026-12-13T07:52:44.070Z",
+    "actor": "M",
+    "source": "api",
+    "method": "DELETE",
+    "path": "/authorization/grants/4a3a7b20-8be1-4517-8af2-5ad8816d56c3",
+    "status": 204
+  },
+  {
+    "at": "2026-12-13T07:52:44.076Z",
+    "actor": "M",
+    "source": "api",
+    "method": "DELETE",
+    "path": "/authorization/grants/97d07a04-1cbd-440f-856c-be85e88995f5",
+    "status": 204
+  },
+  {
+    "at": "2026-12-13T07:52:44.080Z",
+    "actor": "M",
+    "source": "api",
+    "method": "DELETE",
+    "path": "/authorization/grants/cd614273-820f-4c01-9667-6d4ba1542acd",
+    "status": 204
+  },
+  {
+    "at": "2026-12-13T07:52:44.086Z",
+    "actor": "M",
+    "source": "api",
+    "method": "DELETE",
+    "path": "/authorization/grants/c8a80fcd-3246-4a6f-b078-49639940e7b9",
+    "status": 204
+  },
+  {
+    "at": "2026-12-13T07:52:44.091Z",
+    "actor": "M",
+    "source": "api",
+    "method": "DELETE",
+    "path": "/authorization/grants/1c0169ad-381e-4488-bda5-8b4a6397675f",
+    "status": 204
+  },
+  {
+    "at": "2026-12-13T07:52:44.095Z",
+    "actor": "M",
+    "source": "api",
+    "method": "DELETE",
+    "path": "/authorization/grants/133f8a8a-dbf5-44ec-b9c3-c8af62efb92b",
+    "status": 204
+  },
+  {
+    "at": "2026-12-13T07:52:44.100Z",
+    "actor": "M",
+    "source": "api",
+    "method": "DELETE",
+    "path": "/authorization/grants/a8bfd5b6-28da-4640-b1f4-88ff4d9231e3",
+    "status": 204
+  },
+  {
+    "at": "2026-12-13T07:52:44.104Z",
+    "actor": "M",
+    "source": "api",
+    "method": "DELETE",
+    "path": "/authorization/workspace/roles/1b9ea6f5-3af6-4485-bcee-967da204053a",
+    "status": 404
+  },
+  {
+    "at": "2026-12-13T07:52:44.113Z",
+    "actor": "M",
+    "source": "api",
+    "method": "POST",
+    "path": "/members/609e7cf3-d128-48eb-9c81-81ea35ea776f/enabled",
+    "status": 200
+  },
+  {
+    "at": "2026-12-13T07:52:44.117Z",
+    "actor": "M",
+    "source": "api",
+    "method": "GET",
+    "path": "/authorization/workspace/menu-access",
+    "status": 200
+  },
+  {
+    "at": "2026-12-13T07:52:44.123Z",
+    "actor": "O",
+    "source": "api",
+    "method": "GET",
+    "path": "/authorization/workspace/menu-access",
+    "status": 200
+  },
+  {
+    "at": "2026-12-13T07:52:44.127Z",
+    "actor": "P",
+    "source": "api",
+    "method": "GET",
+    "path": "/authorization/workspace/menu-access",
+    "status": 200
+  },
+  {
+    "at": "2026-12-13T07:52:44.133Z",
+    "actor": "V",
+    "source": "api",
+    "method": "GET",
+    "path": "/authorization/workspace/menu-access",
+    "status": 200
+  },
+  {
+    "at": "2026-12-13T07:52:44.137Z",
+    "actor": "T",
+    "source": "api",
+    "method": "GET",
+    "path": "/authorization/workspace/menu-access",
+    "status": 200
+  },
+  {
+    "at": "2026-12-13T07:52:44.143Z",
+    "actor": "Mn",
+    "source": "api",
+    "method": "GET",
+    "path": "/authorization/workspace/menu-access",
+    "status": 200
+  },
+  {
+    "at": "2026-12-13T07:52:44.147Z",
+    "actor": "MA",
+    "source": "api",
+    "method": "GET",
+    "path": "/authorization/workspace/menu-access",
+    "status": 401
+  }
+]

@@ -23,6 +23,8 @@ from pydantic import BaseModel, ValidationError
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 
+from agent_platform.applications.customer_service.menu_registry import valid_menu_identity
+from agent_platform.applications.customer_service.menu_routes import menu_access
 from agent_platform.applications.platform_runtime.api.authorization import (
     runtime_identity,
     verify_runtime_owner,
@@ -162,6 +164,9 @@ _GOV_CREDENTIAL_ACTIONS = frozenset(
 
 
 def _ui_manifest_payload(manifest, user=None, extensions=None):
+    if extensions is not None and not extensions.is_enabled(manifest.extension_id):
+        return None
+
     def allowed(permissions, capability):
         if user is not None and any(not user.can(permission) for permission in permissions):
             return False
@@ -176,7 +181,9 @@ def _ui_manifest_payload(manifest, user=None, extensions=None):
     navigation = tuple(
         item
         for item in manifest.navigation
-        if item.path in route_paths and allowed(item.required_permissions, item.required_capability)
+        if item.path in route_paths
+        and valid_menu_identity(manifest.extension_id, item.id, item.path)
+        and allowed(item.required_permissions, item.required_capability)
     )
     if user is not None and not navigation:
         return None
@@ -244,8 +251,9 @@ async def _run_extension_lifecycle_action(
 
 
 @router.get("/me")
-async def me(user: Reader):
+async def me(request: Request, user: Reader) -> dict:
     return {
+        "menu_access": await menu_access(request, user),
         "tenant": user.tenant,
         "role": user.role,
         "actor": user.actor,
@@ -707,12 +715,14 @@ async def execution_adapters(request: Request, user: Admin):
                 )
                 is None
             )
-        entries.append({
-            "engine_id": descriptor.engine_id,
-            "protocol_id": descriptor.protocol_id,
-            "adapter_version": descriptor.adapter_version,
-            "available": available,
-        })
+        entries.append(
+            {
+                "engine_id": descriptor.engine_id,
+                "protocol_id": descriptor.protocol_id,
+                "adapter_version": descriptor.adapter_version,
+                "available": available,
+            }
+        )
     return entries
 
 
@@ -1199,7 +1209,9 @@ def _activity_trend(rows: list[dict], window_start: datetime, window_end: dateti
         row = by_day.get(day) or {}
         completed = int(row.get("completed") or 0)
         failed = int(row.get("failed") or 0)
-        trend.append({"day": day, "total": completed + failed, "completed": completed, "failed": failed})
+        trend.append(
+            {"day": day, "total": completed + failed, "completed": completed, "failed": failed}
+        )
     return trend
 
 

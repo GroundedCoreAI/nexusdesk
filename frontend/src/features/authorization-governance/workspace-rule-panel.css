@@ -1,0 +1,122 @@
+.authorization-rule-panel {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+  gap: 12px;
+}
+
+.authorization-rule-toolbar,
+.authorization-rule-controls,
+.authorization-rule-actions,
+.authorization-rule-footer {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.authorization-rule-toolbar,
+.authorization-rule-footer {
+  justify-content: space-between;
+}
+
+.authorization-rule-controls .ant-select { min-width: 150px; }
+.authorization-rule-controls .ant-select:first-child { min-width: 200px; }
+.authorization-rule-panel .ant-table-cell { vertical-align: top; }
+.authorization-rule-label { display: grid; gap: 2px; }
+.authorization-rule-label small { color: var(--sk-muted, #617087); }
+.authorization-rule-details code { overflow-wrap: anywhere; }
+
+@media (max-width: 620px) {
+  .authorization-rule-controls { width: 100%; }
+  .authorization-rule-controls .ant-select { flex: 1 1 145px; }
+  .authorization-rule-controls .ant-select:first-child { flex-basis: 100%; }
+}
+
+.authorization-management .authorization-picker { color: var(--sk-muted); margin-inline-start: 12px; }
+.authorization-management > .ant-tabs > .ant-tabs-nav .ant-tabs-tab { font-weight: 500; font-size: 15px; }
+.authorization-management .authorization-resources {
+  container-type: inline-size;
+  padding: 18px;
+}
+.authorization-resources > .ant-tabs-nav { padding-bottom: 16px; }
+.authorization-resources > .ant-tabs-nav .ant-tabs-nav-list {
+  background: var(--sk-card-soft);
+  border-radius: 10px;
+  padding: 4px;
+  gap: 3px;
+}
+.authorization-resources > .ant-tabs-nav .ant-tabs-tab {
+  margin: 0;
+  padding: 7px 13px;
+  border-radius: 7px;
+}
+.authorization-resources > .ant-tabs-nav .ant-tabs-tab-active {
+  background: var(--sk-card);
+  box-shadow: 0 1px 4px #1a36551a;
+}
+.authorization-resources > .ant-tabs-nav .ant-tabs-ink-bar { display: none; }
+.console-layout .module-page .authorization-management .authorization-rule-toolbar.workspace-controls {
+  padding: 0;
+  background: transparent;
+  border: 0;
+}
+.authorization-management .authorization-rules-table .ant-table-cell { padding: 13px 10px; }
+.authorization-management .authorization-rule-label small { font-size: 12px; }
+.authorization-management .authorization-rule-label { gap: 4px; }
+.authorization-management .authorization-rule-actions .ant-btn-link { padding-inline: 5px; }
+.authorization-management .authorization-rule-panel { gap: 16px; align-content: start; }
+.authorization-management .authorization-rule-controls .ant-select { max-width: min(340px, 100%); }
+.authorization-menu-layout { display: grid; grid-template-columns: 220px minmax(0,1fr); gap: 20px; }
+.authorization-menu-title { display: flex; align-items: center; gap: 10px; font-size: 16px; }
+.authorization-menu-tree { border-inline-end: 1px solid var(--sk-line); padding-inline-end: 16px; min-width: 0; }
+.authorization-menu-tree .ant-tree { margin-top: 12px; max-height: 56vh; overflow-y: auto; }
+.authorization-menu-tree .ant-tree-node-content-wrapper { padding-block: 4px; }
+.authorization-menu-tree .ant-tree-treenode-switcher-open { font-weight: 600; }
+.authorization-menu-tree .authorization-mobile-menu { display: none; }
+.authorization-management .access-toolbar { margin-bottom: 12px; }
+.authorization-management .access-control-page .ant-btn-link { padding-inline: 6px; }
+.authorization-management > .ant-tabs > .ant-tabs-content-holder > .ant-tabs-content > .ant-tabs-tabpane > .access-control-page {
+  border: 1px solid var(--sk-line);
+  padding: 18px;
+  border-radius: var(--sk-r-lg);
+  background: var(--sk-card);
+}
+@container (max-width: 960px) {
+  .authorization-resources > .ant-tabs-nav { flex-wrap: wrap; gap: 12px; }
+  .authorization-resources > .ant-tabs-nav > .ant-tabs-nav-wrap { flex-basis: 100%; }
+  .authorization-menu-layout { grid-template-columns: minmax(0,1fr); gap: 12px; }
+  .authorization-menu-tree { border: 0; padding: 0; }
+  .authorization-menu-tree .authorization-desktop-menu { display: none; }
+  .authorization-menu-tree .authorization-mobile-menu { display: flex; width: 100%; }
+}
+@media (max-width: 720px) {
+  .authorization-management > .ant-tabs > .ant-tabs-nav { flex-wrap: wrap; padding-bottom: 8px; }
+  .authorization-management > .ant-tabs > .ant-tabs-nav > .ant-tabs-nav-wrap { flex-basis: 100%; }
+  .authorization-management .authorization-picker { margin: 8px 0 0; }
+  .authorization-management .authorization-resources { padding: 10px; }
+  .authorization-resources > .ant-tabs-nav .ant-tabs-tab { padding-inline: 8px; }
+  .authorization-resources .ant-tabs-extra-content { max-width: 100%; }
+}
+
+.authorization-rule-panel > *, .authorization-rule-controls { min-width: 0; }
+.authorization-management .ant-table-wrapper { min-width: 0; }
+@media (max-width: 720px) {
+  .authorization-management .ant-tabs-nav .ant-tabs-tab-icon { display: none; }
+  .authorization-management .ant-tabs-nav .ant-tabs-tab { font-size: 13px; }
+  .authorization-management .ant-tabs-nav .ant-tabs-nav-operations { flex: 0 0 auto; }
+  .authorization-management .authorization-rule-controls .ant-select { min-width: 0; }
+  .authorization-management .authorization-rule-actions { gap: 5px; }
+  .authorization-management .authorization-rule-actions .ant-btn { padding-inline: 8px; }
+  .authorization-management .ant-tabs-nav .ant-tabs-extra-content { max-width: 100%; }
+  .authorization-management .authorization-resources > .ant-tabs-nav > .ant-tabs-nav-wrap { width: 100%; }
+}
+
+.authorization-menu-layout > .authorization-rule-actions { grid-column: 1 / -1; }
+.authorization-resources .authorization-rule-actions { justify-content: flex-end; }
+.authorization-management > .authorization-picker { margin: 0 0 10px; }
+@media (max-width: 720px) {
+  .authorization-management .authorization-resources > .ant-tabs-nav .ant-tabs-tab { padding-inline: 7px; }
+  .authorization-management .authorization-resources > .ant-tabs-nav .ant-tabs-tab-btn { font-size: 13px; }
+  .authorization-management .authorization-rule-actions .ant-btn-link { margin-inline-end: auto; }
+}

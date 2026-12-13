@@ -53,4 +53,6 @@ With an authenticated administrator or operator session and `X-Workspace-ID: def
 
 Run the same request with `"mode": "vector"`. The query exactly matches the explicitly denied document. Both modes return the permitted 15-day standard policy with a rerank score and no `VECTOR-RESTRICTED` excerpt. A viewer can send the same request and receives no items. Existing Quickstart volumes acquire this separate library on their next opted-in startup. Re-running the installer preserves customized or revoked ACLs on enrolled fixtures.
 
+For browser-based configuration of business roles, Knowledge ACLs and reviewed Tool and Skill grants, use the [workspace authorization walkthrough](../phase-5-console-lifecycle/quickstart.md) on the same Quickstart deployment.
+
 On the integration test server, repeat the scenario against the deployed candidate SHA using a dedicated demo instance. Keep production authorization modes and real workspaces outside this check.

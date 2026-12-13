@@ -7,14 +7,25 @@ export type KnowledgeSection = typeof knowledgeSections[number];
 export const knowledgeLibraryPrefix = '/knowledge/manage/library/';
 export const employeeTeamCreatePath = '/employee-teams/create';
 export const knowledgeCreatePath = '/knowledge/manage/create';
-const pages = ['overview', 'enterprise', 'finance', 'sales', 'development', 'conversations', 'service-apps', 'employee-teams', 'employees', 'knowledge', 'tools', 'skills', 'handoff', 'tickets', 'memory', 'open-platform', 'evaluation', 'observability', 'access', 'members', 'roles', 'security', 'system-settings', 'extensions', 'approvals'];
+const pages = ['overview', 'enterprise', 'finance', 'sales', 'development', 'conversations', 'service-apps', 'employee-teams', 'employees', 'knowledge', 'tools', 'skills', 'handoff', 'tickets', 'memory', 'open-platform', 'evaluation', 'observability', 'access', 'members', 'roles', 'workspace-authorization', 'security', 'system-settings', 'extensions', 'approvals'];
 export function normalizeRoute(value: string) {
   const [base, query] = value.split('?');
   const path = normalizePath(base);
+  const legacy = base.replace(/^#/, '').replace(/\/+$/, '');
+  if (legacy === '/members' || legacy === '/roles' || legacy === '/authorization-check') {
+    const params = new URLSearchParams(query);
+    if (legacy === '/authorization-check') params.set('view', 'verify');
+    else {
+      params.set('section', legacy.slice(1));
+      if (legacy === '/roles' && !params.has('tab') && !params.has('role')) params.set('tab', 'platform');
+    }
+    return '/workspace-authorization?' + params.toString();
+  }
   const keepsQuery = (path === '/employees' || path.startsWith('/employees/'))
     || path.startsWith('/conversations')
     || path.startsWith('/memory')
     || path.startsWith('/skills')
+    || path === '/workspace-authorization'
     || path === '/open-platform/channels';
   return keepsQuery && query ? `${path}?${new URLSearchParams(query)}` : path;
 }
@@ -27,6 +38,8 @@ function normalizePath(value: string) {
     return normalizePath('/employees' + path.slice('/agents'.length));
   }
   if (path === '/login') return path;
+  if (path === '/sample-operations-home') return '/extensions/sample-operations';
+  if (path === '/extensions/sample-operations') return path;
   if (path === '/channels') return '/open-platform/channels';
   if (path === '/open-platform/channels') return path;
   if (/^\/knowledge\/manage\/library\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(?:\/import)?$/.test(path)) return path;
