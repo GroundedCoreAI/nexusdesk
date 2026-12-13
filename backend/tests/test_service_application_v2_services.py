@@ -703,7 +703,6 @@ async def test_governed_experience_uses_same_gate_for_discovery_and_reads(platfo
         assert response.status_code == 200 and marker not in response.text
     assert (await client.get(f"{root}/previews", headers=operator)).status_code == 404
     assert (await client.get(f"{root}/experience", headers=admin)).status_code == 200
-    settings.application_tab_enabled = True
     app_grant = await grant("APPLICATION", f"application:{app_id}", previous)
     assert app_grant.status_code == 201, app_grant.text
     assert await discovered() is None
@@ -719,11 +718,13 @@ async def test_governed_experience_uses_same_gate_for_discovery_and_reads(platfo
         assert foreign.status_code in (403, 404)
         assert marker not in foreign.text
     assert marker not in (await client.get(f"{root}/delivery", headers=operator)).text
-    settings.application_tab_enabled = False
+    tab_scope, tab_id = settings.application_tab_scope, settings.application_tab_id
+    settings.application_tab_scope = None
+    settings.application_tab_id = None
     assert await discovered() is None
     assert (await read(previous)).status_code == 404
     assert (await client.get(f"{root}/experience?version=2", headers=operator)).status_code == 404
-    settings.application_tab_enabled = True
+    settings.application_tab_scope, settings.application_tab_id = tab_scope, tab_id
     assert (
         await client.delete(f"{GRANTS}/{tab_grant.json()['id']}", headers=admin)
     ).status_code == 204

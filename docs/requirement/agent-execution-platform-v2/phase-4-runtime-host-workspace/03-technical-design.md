@@ -192,7 +192,7 @@ FR-10 数值均使用有界 Pydantic Field；启用时额外要求：
 - `execution_runtime_host_id` 非空且执行根未分配给另一 Host；`execution_workdir_root` 为平台所有、非软链的受信路径。
 - grace、kill、reconcile、sample、cleanup interval 均大于 0且有上限；wall timeout、CPU/memory/PID/disk/output 限额不得为 0 或负数。
 - `execution_resource_enforcement_required=true` 时启动前计算支持矩阵，缺少任一请求所需能力则不接纳新进程。
-- `execution_runtime_host_enabled=false` 不阻止已有记录恢复/清理；只有零活跃后才允许完全停止 Supervisor。
+- **（2026-12-13 起）** 总开关 `execution_runtime_host_enabled` 已删除：Host 由 `execution_runtime_host_id` 决定是否装配，装配后从「准入关闭」起步，`recover_on_startup` 完成恢复才调用 `open_admission()` 开放新启动；恢复/清理本身从不依赖准入状态，只有零活跃后才允许完全停止 Supervisor。
 - 指纹纪律（08 R-8，Phase 3 R-48 先例）：Phase 4 全部配置族（`execution_runtime_host_*`、`execution_workdir_*`、`execution_process_*`、`execution_resource_*`、`execution_sandbox_provider`）均从运行时配置指纹中排除；改开关或限额绝不让已入队 Run 报 `configuration_changed`。
 
 ### 5.2 部署先例与变更

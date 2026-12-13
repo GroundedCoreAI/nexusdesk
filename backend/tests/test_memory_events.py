@@ -114,28 +114,26 @@ def test_p3_ut_05_rank_hits_relevance_can_outweigh_decay():
 
 def test_p3_cm_01_event_settings_defaults_and_env_override(monkeypatch):
     settings = Settings(_env_file=None)
-    assert settings.memory_event_enabled is True
+    # Every ticket hook writes its event item and the store picks its search
+    # mode from the schema, so neither is a deployment switch any more.
+    assert "memory_event_enabled" not in Settings.model_fields
+    assert "memory_vector_enabled" not in Settings.model_fields
     assert settings.memory_event_ttl_days == 180
     assert settings.memory_search_limit_max == 10
-    assert settings.memory_vector_enabled == "auto"
     assert settings.memory_event_inject_max == 5
     assert settings.memory_search_half_life_days == 30
     assert settings.memory_embedding_profile_id is None
     assert settings.memory_embedding_profile_version is None
 
-    monkeypatch.setenv("AGENT_MEMORY_EVENT_ENABLED", "false")
     monkeypatch.setenv("AGENT_MEMORY_EVENT_TTL_DAYS", "90")
     monkeypatch.setenv("AGENT_MEMORY_SEARCH_LIMIT_MAX", "20")
-    monkeypatch.setenv("AGENT_MEMORY_VECTOR_ENABLED", "false")
     monkeypatch.setenv("AGENT_MEMORY_EVENT_INJECT_MAX", "3")
     monkeypatch.setenv("AGENT_MEMORY_SEARCH_HALF_LIFE_DAYS", "14")
     monkeypatch.setenv("AGENT_MEMORY_EMBEDDING_PROFILE_ID", "embed-profile")
     monkeypatch.setenv("AGENT_MEMORY_EMBEDDING_PROFILE_VERSION", "2")
     overridden = Settings(_env_file=None)
-    assert overridden.memory_event_enabled is False
     assert overridden.memory_event_ttl_days == 90
     assert overridden.memory_search_limit_max == 20
-    assert overridden.memory_vector_enabled == "false"
     assert overridden.memory_event_inject_max == 3
     assert overridden.memory_search_half_life_days == 14
     assert overridden.memory_embedding_profile_id == "embed-profile"

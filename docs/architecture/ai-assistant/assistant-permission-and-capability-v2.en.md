@@ -1,5 +1,7 @@
 # NexusDesk AI Assistant — Permission and Capability Summary
 
+Tools requiring resource-level control use the shared platform evaluator after permission mapping, security review and verification.
+
 | Item | Value |
 |---|---|
 | Version | 2.0 |

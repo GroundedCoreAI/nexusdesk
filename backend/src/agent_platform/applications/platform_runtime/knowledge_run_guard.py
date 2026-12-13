@@ -1,4 +1,13 @@
-"""Protect restored Runs before replay reaches any model or Tool handler."""
+"""Protect restored Runs before replay reaches any model or Tool handler.
+
+A Run whose scope is ACL-enrolled and whose Agent searches enrolled libraries is
+served by the protected knowledge harness, which replays history through a live
+per-document decision instead of trusting the stored transcript. Everything about
+that harness is a precondition: when any one of them is missing, the Run is
+refused with ``PROTECTED_KNOWLEDGE_RUNTIME_UNAVAILABLE`` rather than degraded to
+the plain path, because the stored history may contain documents the requester
+can no longer read.
+"""
 
 from collections.abc import Mapping
 from uuid import UUID
@@ -56,19 +65,8 @@ class KnowledgeRunGuard:
                 )
                 if not enrollment["total"]:
                     return baseline
-                if self.settings.knowledge_acl_mode != "enforce" or binding is None:
+                if binding is None:
                     raise DomainError("MEMBERSHIP_NOT_READY", 403)
-                try:
-                    user = UUID(binding.principal_id)
-                except ValueError:
-                    raise DomainError("MEMBERSHIP_NOT_READY", 403) from None
-                if not self.settings.knowledge_runtime_enabled:
-                    proof = await directory.proof(connection, user)
-                    if proof is None or not proof.subjects:
-                        raise DomainError("MEMBERSHIP_NOT_READY", 403)
-                    if proof.revision != binding.authorization_revision:
-                        raise DomainError("AUTHORIZATION_REVISION_CHANGED", 403)
-                    raise DomainError("PROTECTED_KNOWLEDGE_RUNTIME_UNAVAILABLE", 403)
                 state = await one(
                     connection,
                     "SELECT revision FROM tenant_authorization_revisions WHERE tenant_id=:tenant",
@@ -76,16 +74,11 @@ class KnowledgeRunGuard:
                 )
                 if state is None or state["revision"] != binding.authorization_revision:
                     raise DomainError("AUTHORIZATION_REVISION_CHANGED", 403)
-            readiness = self.settings.authorization_readiness_id
             execution = settings.get("engine") or {}
             if (
                 self.retrieval is None
                 or enrollment["total"] != len(libraries)
                 or len(libraries) > 20
-                or self.settings.authorization_mode != "enforce"
-                or readiness is None
-                or self.settings.execution_orchestrator_enabled
-                or self.settings.execution_phase3_enabled
                 or row["config"].get("application")
                 or "query_skill_version" in row["config"]
                 or row.get("customer_id") is not None
@@ -100,7 +93,6 @@ class KnowledgeRunGuard:
                 libraries,
                 AclReads(self.engine, "enforce", directory),
                 self.retrieval,
-                readiness,
                 self.settings.authorization_context_ttl_seconds,
             )
             return {

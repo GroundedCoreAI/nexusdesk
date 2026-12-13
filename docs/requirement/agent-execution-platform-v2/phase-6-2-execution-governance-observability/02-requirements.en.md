@@ -110,7 +110,7 @@ Traceability: SIG-7; Phase 6 FR-16; rulings R-4 / R-5.
 | Trigger | When `ParserDiagnosticCollector` records classified counts for `malformed/unknown_schema/unknown_type/size_limit/critical_terminal`, or when an Admin views diagnostic trends. |
 | Input | `ParserDiagnosticCollector` in `events/diagnostics.py` with in-memory `self._counts` / `self._suppressed` and an optional sink; a new table `execution_parser_diagnostics` (migration `0073_execution_parser_diagnostics`, planning). |
 | Output | An Admin query endpoint plus UI classified counts/trends; only classified counts and bounded, redacted reason codes are displayed. |
-| Execution mode | Migration 0073 plus collector/sink wiring in the composition root; reuse of the existing `execution_parser_raw_sample_enabled=false` switch; raw samples and Secrets never enter the UI (Class D sensitive). |
+| Execution mode | Migration 0073 plus collector/sink wiring in the composition root; raw samples are never retained because that is the pipeline's fixed behaviour (the `execution_parser_raw_sample_enabled` switch was removed 2026-12-13); raw samples and Secrets never enter the UI (Class D sensitive). |
 | Failure handling | When the collector is unwired or data is missing, the UI shows an empty state; raw samples or suspected Secrets are never emitted; a migration-number change requires the bilingual documents to be updated in sync. |
 
 ### FR-9 Credential revocation and audit
@@ -143,7 +143,7 @@ This phase introduces no new configuration switches. The table below lists only 
 
 | Switch | Level | Default | Description | Traceability |
 |---|---|---|---|---|
-| `execution_parser_raw_sample_enabled` | Global settings | `false` | Existing Phase 6 FR-16 switch: raw samples are not retained by default; this phase never brings raw samples or Secrets into the UI, displaying only classified counts and bounded, redacted reason codes. | SIG-7; Phase 6 FR-16; R-4 |
+| `execution_parser_raw_sample_enabled` (removed 2026-12-13) | Global settings | — | The former Phase 6 FR-16 switch is gone; raw samples are never retained; this phase never brings raw samples or Secrets into the UI, displaying only classified counts and bounded, redacted reason codes. | SIG-7; Phase 6 FR-16; R-4 |
 
 ## Non-functional Requirements
 

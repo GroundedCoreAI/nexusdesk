@@ -20,6 +20,8 @@ from agent_platform.applications.platform_runtime.react_adapter_factory import (
 )
 from agent_platform.applications.platform_runtime.runtime_composition import (
     _build_execution_orchestrator,
+    _execution_adapter_registry,
+    _react_adapter_descriptor,
     _runtime_fingerprint,
 )
 from agent_platform.applications.platform_runtime.runtime_factory import RuntimeFactory
@@ -1967,44 +1969,30 @@ async def test_real_react_claim_failure_cancels_owned_runner_without_collection(
     assert all(task.done() for task in adapter._owned_tasks)
 
 
-def test_execution_orchestrator_settings_default_and_process_lifetime(monkeypatch):
+def test_the_former_orchestrator_switch_is_no_longer_a_settings_field(monkeypatch):
+    """The execution platform is the only path: there is nothing to enable.
+
+    A deployment still exporting the old variable must boot, because ``Settings``
+    ignores unknown environment keys; the flag simply has no effect any more.
+    """
     monkeypatch.delenv("AGENT_EXECUTION_ORCHESTRATOR_ENABLED", raising=False)
-    settings = Settings(_env_file=None)
-    assert settings.execution_orchestrator_enabled is False
+    assert "execution_orchestrator_enabled" not in Settings.model_fields
 
-    monkeypatch.setenv("AGENT_EXECUTION_ORCHESTRATOR_ENABLED", "true")
-    assert settings.execution_orchestrator_enabled is False
-    assert Settings(_env_file=None).execution_orchestrator_enabled is True
-
-
-@pytest.mark.parametrize(
-    "value,expected", [("true", True), ("false", False), ("1", True), ("0", False)]
-)
-def test_execution_orchestrator_settings_parse_environment(monkeypatch, value, expected):
-    monkeypatch.setenv("AGENT_EXECUTION_ORCHESTRATOR_ENABLED", value)
-    assert Settings(_env_file=None).execution_orchestrator_enabled is expected
-
-
-def test_execution_orchestrator_settings_reject_invalid_environment(monkeypatch):
     monkeypatch.setenv("AGENT_EXECUTION_ORCHESTRATOR_ENABLED", "not-a-boolean")
-    with pytest.raises(ValueError):
-        Settings(_env_file=None)
+    settings = Settings(_env_file=None)
+    assert not hasattr(settings, "execution_orchestrator_enabled")
 
 
-def test_runtime_fingerprint_excludes_both_rollout_flags_and_the_phase3_tuning_family():
+def test_runtime_fingerprint_excludes_the_phase3_tuning_family():
     """R-48 repair of 03 §4.3: operational tuning must not invalidate queued Runs.
 
-    Two faces are pinned at once. An already-queued Run may never report
-    ``configuration_changed`` because an operator flipped ``execution_phase3_enabled``
-    or re-tuned a capability knob, while a change that really alters Runtime
-    assembly - the model, the retained window, the round budget - must still change
-    the fingerprint, otherwise the exclude set would be swallowing inputs the
-    Runtime is built from.
+    An already-queued Run may never report ``configuration_changed`` because an
+    operator re-tuned a capability knob, while a change that really alters
+    Runtime assembly - the model, the retained window, the round budget - must
+    still change the fingerprint, otherwise the exclude set would be swallowing
+    inputs the Runtime is built from.
     """
     base = Settings(_env_file=None)
-    off = Settings(_env_file=None, execution_orchestrator_enabled=False)
-    on = Settings(_env_file=None, execution_orchestrator_enabled=True)
-    phase3 = Settings(_env_file=None, execution_phase3_enabled=not base.execution_phase3_enabled)
     tuned = Settings(
         _env_file=None,
         execution_capability_probe_cache_seconds=base.execution_capability_probe_cache_seconds + 1,
@@ -2031,29 +2019,24 @@ def test_runtime_fingerprint_excludes_both_rollout_flags_and_the_phase3_tuning_f
         execution_capability_policy_version="v2",
         execution_snapshot_max_bytes=base.execution_snapshot_max_bytes + 4096,
     )
-    changed_runtime = Settings(
-        _env_file=None,
-        execution_orchestrator_enabled=True,
-        model_name="different-runtime-model",
-    )
+    changed_runtime = Settings(_env_file=None, model_name="different-runtime-model")
     changed_history = Settings(_env_file=None, history_turns=base.history_turns + 1)
     changed_rounds = Settings(_env_file=None, max_model_rounds=base.max_model_rounds + 1)
 
-    for unchanged in (off, on, phase3, tuned):
+    for unchanged in (tuned,):
         assert _runtime_fingerprint(base, []) == _runtime_fingerprint(unchanged, [])
     for changed in (changed_runtime, changed_history, changed_rounds):
         assert _runtime_fingerprint(base, []) != _runtime_fingerprint(changed, [])
 
 
-def test_runtime_fingerprint_exclude_set_names_every_phase3_field():
-    """The exclude set is a rule, not a coincidence: every Phase 3 field is listed."""
+def test_runtime_fingerprint_exclude_set_names_every_execution_tuning_field():
+    """The exclude set is a rule, not a coincidence: every knob is listed."""
     excluded = runtime_composition._runtime_fingerprint_exclude_fields()
-    phase3_fields = {name for name in Settings.model_fields if name.startswith("execution_")} - {
-        "execution_orchestrator_enabled"
+    execution_fields = {
+        name for name in Settings.model_fields if name.startswith("execution_")
     }
 
-    assert excluded >= phase3_fields | {"execution_phase3_enabled"}
-    assert "execution_orchestrator_enabled" in excluded
+    assert excluded >= execution_fields
     # A field that really changes Runtime assembly may never join the exclude set.
     for assembly_field in ("model_name", "model_backend", "history_turns", "max_model_rounds"):
         assert assembly_field not in excluded
@@ -2086,7 +2069,7 @@ def test_shared_composition_registers_fixed_descriptors_without_per_run_executio
     assert adapter._execution is None
 
 
-def test_worker_source_has_no_concrete_engine_branch_and_composition_injects_only_when_on():
+def test_worker_source_has_no_concrete_engine_branch():
     worker_source = Path("src/agent_platform/core_platform/agent_runtime/worker.py").read_text(
         encoding="utf-8"
     )
@@ -2096,9 +2079,9 @@ def test_worker_source_has_no_concrete_engine_branch_and_composition_injects_onl
 
     assert "ReactAdapter" not in worker_source
     assert "LocalTestAdapter" not in worker_source
-    assert "orchestrator=orchestrator if settings.execution_orchestrator_enabled else None" in (
-        composition_source
-    )
+    # The orchestrator is injected unconditionally; no settings gate survives.
+    assert "orchestrator=orchestrator," in composition_source
+    assert "execution_orchestrator_enabled" not in composition_source
 
 
 class ParityRepository:
@@ -2178,11 +2161,22 @@ class ParityMemory:
         }
 
 
+def plain_orchestrator(runtime_factory):
+    """An orchestrator with no startup-barrier seams.
+
+    Production always wires the Phase 3 seams, so this is the fixture reference:
+    these parity tests need the Adapter reached directly, with no published
+    snapshot to pin and no capability resolution to stage.
+    """
+    settings = Settings(_env_file=None)
+    registry = _execution_adapter_registry()
+    registry.register(_react_adapter_descriptor(settings), ReactAdapterFactory(runtime_factory))
+    return ExecutionOrchestrator(registry, selector=("react", "native", "v1"))
+
+
 class _OutcomeRecordingOrchestrator:
     def __init__(self, runtime_factory):
-        self.inner = _build_execution_orchestrator(
-            runtime_factory, settings=Settings(_env_file=None)
-        )
+        self.inner = plain_orchestrator(runtime_factory)
         self.selector = self.inner.selector
         self.outcomes = []
 
@@ -2234,8 +2228,14 @@ async def run_real_worker_path(
     factory_builder=None,
     runtime_wrapper=None,
 ):
-    """Run the real RuntimeFactory, RuntimeEngine, and enabled Orchestrator path."""
-    overrides = {"execution_orchestrator_enabled": enabled, **(settings_overrides or {})}
+    """Run the real RuntimeFactory, RuntimeEngine and the one Orchestrator path.
+
+    ``enabled`` is retained only so the existing pair call sites read unchanged.
+    The execution platform is the only execution path, so both halves of every
+    pair now exercise the orchestrator; the comparison they make is therefore a
+    determinism repeat of one path rather than a rollout parity.
+    """
+    overrides = {**(settings_overrides or {})}
     settings = Settings(_env_file=None, **overrides)
     model_call_offset = len(model.seen)
     repository = ParityRepository()
@@ -2253,7 +2253,8 @@ async def run_real_worker_path(
             if factory_builder is not None
             else RuntimeFactory(runtime, RuntimeBindings(), client, settings, engine.tools.limit)
         )
-        orchestrator = _OutcomeRecordingOrchestrator(factory) if enabled else None
+        orchestrator = _OutcomeRecordingOrchestrator(factory)
+        actual_row = deepcopy(row) if row is not None else parity_worker_row()
         worker = RuntimeWorker(
             repository,
             factory,
@@ -2263,9 +2264,8 @@ async def run_real_worker_path(
             memory=memory,
             orchestrator=orchestrator,
         )
-        actual_row = deepcopy(row) if row is not None else parity_worker_row()
         await worker._execute(actual_row)
-    outcome = orchestrator.outcomes[-1] if orchestrator is not None else None
+    outcome = orchestrator.outcomes[-1]
     return repository.capture(
         model_calls=_message_capture(model.seen[model_call_offset:]), outcome=outcome
     )

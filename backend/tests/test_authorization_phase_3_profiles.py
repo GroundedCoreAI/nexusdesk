@@ -21,10 +21,18 @@ from agent_platform.core_platform.platform_services.persistence.store import Dom
 from agent_platform.core_platform.platform_services.platform_settings.settings import Settings
 
 
-def test_profile_enforce_requires_explicit_scope_and_tool_enforce():
-    assert Settings().assistant_profile_mode == "off"
+def test_profile_scope_must_be_local_and_complete():
+    # An unscoped deployment serves no profiles at all; a configured scope must
+    # be exact, so a foreign tenant can never widen the binding.
+    assert Settings().assistant_profile_scope is None
     with pytest.raises(ValidationError, match="PROFILE_ENFORCE_NOT_READY"):
-        Settings(assistant_profile_mode="enforce")
+        Settings(
+            assistant_profile_scope={
+                "tenant_id": "foreign-tenant",
+                "business_id": "customer-service",
+                "workspace_id": "default",
+            }
+        )
 
 
 @pytest.mark.postgres
@@ -50,20 +58,17 @@ async def test_off_mode_does_not_enable_explicit_profile(platform):  # noqa: F81
     assert (await submit()).status_code == 202
 
 
-def test_profile_rollout_preserves_pre_feature_fingerprint():
+def test_profile_scope_stays_out_of_the_pre_feature_fingerprint():
     off = Settings(embedded_channel_worker=False)
-    shadow = _settings(off, "shadow")
+    scoped = _settings(off)
     before_feature = off.model_copy()
-    del before_feature.assistant_profile_mode
     del before_feature.assistant_profile_scope
     assert _runtime_fingerprint(off, []) == _runtime_fingerprint(before_feature, [])
-    assert _runtime_fingerprint(shadow, []) == _runtime_fingerprint(off, [])
+    assert _runtime_fingerprint(scoped, []) == _runtime_fingerprint(off, [])
 
 
 def test_profile_contract_requires_exact_version_and_authorized_scope():
-    settings = _settings(
-        Settings(), "enforce", authorization_mode="enforce", authorization_readiness_id=uuid4()
-    )
+    settings = _settings(Settings())
     profiles = AssistantProfiles(AsyncMock(), settings, AsyncMock())
     scope = settings.assistant_profile_scope
     principal = Principal(
@@ -98,12 +103,11 @@ async def _member(client, login, role):
     return {**headers, "X-Workspace-ID": "default"}
 
 
-def _settings(settings, mode, **overrides):
+def _settings(settings, **overrides):
     return Settings.model_validate(
         {
             **settings.model_dump(),
             "embedded_channel_worker": False,
-            "assistant_profile_mode": mode,
             "assistant_profile_scope": {
                 "tenant_id": settings.tenant_id,
                 "business_id": "customer-service",
@@ -174,15 +178,11 @@ async def test_published_profiles_and_runtime_tool_boundary(platform, monkeypatc
     ):
         foreign_agent, _ = await create_agent(foreign_client)
 
-    settings.authorization_mode = "shadow"
-    settings.authorization_readiness_id = uuid4()
     grants = await base.post(f"{GRANTS}/seed", headers=admin)
     assert grants.status_code == 201, grants.text
-    ready = await base.put(f"{GRANTS}/readiness", headers=admin)
-    assert ready.status_code == 204, ready.text
 
-    # Use the real API/DB startup check. Remove only the test operator's grant
-    # after preparing readiness. No grant is created by allowing the profile.
+    # Use the real API/DB startup check. Remove only the test operator's grant;
+    # no grant is created by allowing the profile.
     scope = {
         "tenant_id": settings.tenant_id,
         "business_id": "customer-service",
@@ -190,11 +190,7 @@ async def test_published_profiles_and_runtime_tool_boundary(platform, monkeypatc
     }
     enforce = _settings(
         settings,
-        "enforce",
-        authorization_mode="enforce",
-        authorization_explorer_mode="enforce",
         authorization_governance_scope=scope,
-        knowledge_acl_mode="enforce",
         knowledge_directory_scope={
             "tenant": settings.tenant_id,
             "business_id": "customer-service",
@@ -351,12 +347,13 @@ async def test_published_profiles_and_runtime_tool_boundary(platform, monkeypatc
         queued = await _submit(client, operator, agent["id"], 2)
         assert queued.status_code == 202
         row = await repository.claim(worker.owner, 30, settings.tenant_id)
-        enforce.assistant_profile_mode = "off"
+        enrolled_scope = enforce.assistant_profile_scope
+        enforce.assistant_profile_scope = None
         await worker._execute(row)
         denied = await client.get(f"{RUNS}/{queued.json()['id']}", headers=operator)
         assert denied.json()["error_code"] == "PROFILE_DENY"
         assert (await client.get(PROFILES, headers=operator)).status_code == 404
-        enforce.assistant_profile_mode = "enforce"
+        enforce.assistant_profile_scope = enrolled_scope
         runtime_start.assert_not_awaited()
 
         model_id = body["config"]["model_profile_id"]
@@ -367,10 +364,6 @@ async def test_published_profiles_and_runtime_tool_boundary(platform, monkeypatc
         assert disabled.status_code == 200, disabled.text
         assert (await client.get(PROFILES, headers=operator)).json()["items"] == []
         assert (await _submit(client, operator, agent["id"], 2)).status_code == 404
-        assert (await base.delete(f"{GRANTS}/readiness", headers=admin)).status_code == 204
-        assert (await client.get(PROFILES, headers=operator)).json() == {
-            "detail": "PROFILE_ENFORCE_NOT_READY"
-        }
 
         async with services.repository.engine.connect() as connection:
             params = {"tenant": settings.tenant_id, "run": run_id}
@@ -457,48 +450,6 @@ async def test_published_profiles_and_runtime_tool_boundary(platform, monkeypatc
 
 @pytest.mark.postgres
 @pytest.mark.asyncio
-async def test_shadow_keeps_profile_closed_and_preserves_legacy_admission(platform):  # noqa: F811
-    base, services, settings = platform
-    operator = await _member(base, "profile-shadow-operator", "operator")
-    agent, _ = await create_agent(base)
-    app = create_app(_settings(settings, "shadow"))
-    async with (
-        app.router.lifespan_context(app),
-        httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client,
-    ):
-        denied = await client.get(PROFILES, headers=operator)
-        assert denied.json() == {"detail": "PROFILE_DENY"}
-        selected = await _submit(client, operator, agent["id"], 1)
-        assert selected.status_code == 404 and selected.json() == denied.json()
-        stale = await _submit(client, operator, agent["id"], 2)
-        assert stale.status_code == 404 and stale.json() == denied.json()
-        legacy = await client.post(
-            RUNS,
-            headers=operator,
-            json={"conversation_id": str(uuid4()), "message": SYNTHETIC_MESSAGE},
-        )
-        assert legacy.status_code == 202, legacy.text
-
-    async with services.repository.engine.connect() as connection:
-        decisions = (
-            (
-                await connection.execute(
-                    text("SELECT decision FROM authorization_decision_records WHERE tenant_id=:t"),
-                    {"t": settings.tenant_id},
-                )
-            )
-            .scalars()
-            .all()
-        )
-    assert {(d["action"], d["decision"], d["reason_code"]) for d in decisions} == {
-        ("DISCOVER", "deny", "PROFILE_SHADOW_MATCH"),
-        ("ADMIT", "deny", "PROFILE_SHADOW_MATCH"),
-        ("ADMIT", "deny", "PROFILE_SHADOW_VERSION_MISMATCH"),
-    }
-
-
-@pytest.mark.postgres
-@pytest.mark.asyncio
 async def test_sso_profile_pagination_engine_filter_and_role_change(platform):  # noqa: F811
     base, services, settings = platform
     admin = await _member(base, "profile-sso-admin", "admin")
@@ -539,11 +490,8 @@ async def test_sso_profile_pagination_engine_filter_and_role_change(platform):  
         "X-Workspace-ID": "default",
     }
 
-    settings.authorization_mode = "shadow"
-    settings.authorization_readiness_id = uuid4()
     assert (await base.post(f"{GRANTS}/seed", headers=admin)).status_code == 201
-    assert (await base.put(f"{GRANTS}/readiness", headers=admin)).status_code == 204
-    app = create_app(_settings(settings, "enforce", authorization_mode="enforce"))
+    app = create_app(_settings(settings))
     async with (
         app.router.lifespan_context(app),
         httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client,

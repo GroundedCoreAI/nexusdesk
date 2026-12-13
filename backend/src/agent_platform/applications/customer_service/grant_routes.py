@@ -19,7 +19,6 @@ from agent_platform.business_capabilities.skill_library.query_authorization impo
 )
 from agent_platform.core_platform.authorization.repository import GrantInput, GrantRepository
 from agent_platform.core_platform.platform_services.identity.access import Principal, principal
-from agent_platform.core_platform.platform_services.persistence.store import DomainError
 from agent_platform.core_platform.platform_services.tenant_isolation.service import persisted_scope
 from agent_platform.extension_contracts import BusinessScope
 
@@ -61,8 +60,10 @@ def grant_repository(request: Request) -> GrantRepository:
             leaf.resource_id == key and leaf.enabled
             for leaf in menu_registry(request.app.state.runtime)
         ),
+        # A configured directory scope is what makes the deployment run a
+        # protected knowledge runtime; no separate switch gates the pilot scope.
         tool_pilot_scope=settings.knowledge_directory_scope.scope
-        if settings.knowledge_runtime_enabled and settings.knowledge_directory_scope
+        if settings.knowledge_directory_scope is not None
         else None,
     )
 
@@ -75,11 +76,8 @@ async def create_grant(
     return {"id": await repository.create(scope, actor, grant)}
 
 
-@router.post("/seed", status_code=201)
-async def seed_grants(
-    request: Request, authorization: Annotated[str | None, Header()] = None
-) -> dict[str, list[UUID]]:
-    scope, actor, repository = await _context(request, authorization)
+def reviewed_grant_inputs() -> list[GrantInput]:
+    """The reviewed permission baseline packaged with this business application."""
     grants: list[GrantInput] = []
     for item in _REVIEWED_RESOURCES:
         if (
@@ -101,28 +99,27 @@ async def seed_grants(
                     reason="REVIEWED_SEED",
                 ),
             )
-    return {"ids": await repository.create_many(scope, actor, tuple(grants))}
+    return grants
 
 
-@router.put("/readiness", status_code=204)
-async def prepare_readiness(
+async def provision_reviewed_grants(engine, settings) -> list[UUID]:
+    """Apply the packaged reviewed baseline to the deployment scope."""
+    repository = GrantRepository(
+        engine,
+        tool_pilot_scope=settings.knowledge_directory_scope.scope
+        if settings.knowledge_directory_scope is not None
+        else None,
+    )
+    scope = persisted_scope(settings.tenant_id, settings.authorization_governance_scope)
+    return await repository.provision_reviewed(scope, tuple(reviewed_grant_inputs()))
+
+
+@router.post("/seed", status_code=201)
+async def seed_grants(
     request: Request, authorization: Annotated[str | None, Header()] = None
-) -> Response:
+) -> dict[str, list[UUID]]:
     scope, actor, repository = await _context(request, authorization)
-    settings = request.app.state.settings
-    if settings.authorization_mode != "shadow" or settings.authorization_readiness_id is None:
-        raise DomainError("ENFORCE_NOT_READY", 409)
-    await repository.change_readiness(scope, actor, settings.authorization_readiness_id)
-    return Response(status_code=204)
-
-
-@router.delete("/readiness", status_code=204)
-async def clear_readiness(
-    request: Request, authorization: Annotated[str | None, Header()] = None
-) -> Response:
-    scope, actor, repository = await _context(request, authorization)
-    await repository.change_readiness(scope, actor, None)
-    return Response(status_code=204)
+    return {"ids": await repository.create_many(scope, actor, tuple(reviewed_grant_inputs()))}
 
 
 class TicketQueryAvailability(BaseModel):

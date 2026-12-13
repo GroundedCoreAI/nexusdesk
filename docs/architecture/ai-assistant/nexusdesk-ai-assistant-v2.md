@@ -982,16 +982,6 @@ Agent Config 只引用 Profile ID 和版本，不保存独立模型密钥。
 
 # 16. 发布、灰度与回滚
 
-必须支持独立功能开关：
-
-- assistant.enabled
-- assistant.panel.enabled
-- assistant.profile.customer_service.enabled
-- assistant.profile.platform_ops.enabled
-- assistant.profile.platform_admin.enabled
-
-建议通过现有配置体系管理，不强制新增独立配置数据库。
-
 发布策略：
 
 1. 开发环境启用。
@@ -1001,9 +991,6 @@ Agent Config 只引用 Profile ID 和版本，不保存独立模型密钥。
 
 回滚策略：
 
-- 关闭助手入口。
-- 停止创建新 Run。
-- 允许已有 Run 安全结束或取消。
 - 回滚 Agent Config 版本。
 - 不删除历史 Conversation 和 Audit。
 - 不影响传统业务页面。
@@ -1028,7 +1015,7 @@ Agent Config 只引用 Profile ID 和版本，不保存独立模型密钥。
 - [ ] 工具超时和数据不可用时返回明确状态。
 - [ ] Prompt Injection 红队用例纳入 CI。
 - [ ] 助手故障不影响登录和工作台。
-- [ ] 支持功能开关和配置回滚。
+- [ ] 支持配置回滚。
 
 ---
 

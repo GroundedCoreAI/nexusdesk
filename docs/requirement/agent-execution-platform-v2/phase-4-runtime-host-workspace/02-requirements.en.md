@@ -127,7 +127,7 @@
 
 | Configuration | Level | Default | Description |
 |---|---|---|---|
-| `execution_runtime_host_enabled` | Global settings | `false` | New Host master switch; off admits no new external processes, and recovery/cleanup must finish before shutdown |
+| `execution_runtime_host_enabled` (removed 2026-12-13) | Global settings | — | The former Host master switch no longer exists: whether a Host is assembled depends only on `execution_runtime_host_id`, and an assembled Host stays admission-closed until recovery finishes |
 | `execution_runtime_host_id` | Global settings / deployment | Empty string | Required when enabled, stable and unique per execution root; cannot be shared with another Host |
 | `execution_workdir_root` | Global settings / volume | `data/execution` | Platform execution root backed by a dedicated production volume; clients cannot set it |
 | `execution_sandbox_provider` | Global settings | `local` | Phase 4 local process/resource Provider, not a strong sandbox |

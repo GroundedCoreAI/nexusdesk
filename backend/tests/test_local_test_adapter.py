@@ -287,9 +287,12 @@ def test_cumulative_t2_t3_t4_modules_and_dependency_direction_are_exact():
         "adapters/codex/app_server.py",
         "adapters/codex/cli_exec.py",
         "adapters/codex/config.py",
-            "adapters/codex/events.py",
-            "adapters/codex/home_config.py",
-            "adapters/codex/jsonrpc.py",
+        "adapters/codex/events.py",
+        "adapters/codex/home_config.py",
+        "adapters/codex/jsonrpc.py",
+        # Persistent sessions copy the Codex rollout between private homes;
+        # the module stays inside the adapter package for the same reason.
+        "adapters/codex/session_storage.py",
     }
     t2_modules = {
         "orchestration/__init__.py",
@@ -407,7 +410,9 @@ def test_cumulative_t2_t3_t4_modules_and_dependency_direction_are_exact():
         | phase4_workspace_modules
         | phase6_modules
     )
-    actual_modules = {str(path.relative_to(package_root)) for path in package_root.rglob("*.py")}
+    actual_modules = {
+        path.relative_to(package_root).as_posix() for path in package_root.rglob("*.py")
+    }
     assert actual_modules == expected_modules
 
     common_forbidden = (

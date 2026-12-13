@@ -59,13 +59,13 @@ invocation, platform runtime data, and implemented alert queries. They do not gr
 write, execution, approval, or document-level content access. A knowledge search Tool
 grant authorizes invoking that Tool only; it does not constitute document ACL.
 
-## 4. Shadow rollout
+## 4. Verification
 
-Use one representative internal usage cycle (target: five business days). If volume is
-low, exercise agreed scenarios and record the limitation. Any unexplained new allow,
-principal/scope mix-up, or execution bypass blocks enforcement. Explainable extra denies
-may be fixed or explicitly accepted by the authorization owner. Verify rollback to
-`off` before enabling enforcement for the reviewed slice.
+Exercise one representative internal usage cycle (target: five business days). If volume
+is low, use agreed scenarios and record the limitation. Any unexplained new allow,
+principal/scope mix-up, or execution bypass is a defect to fix before the slice is
+accepted. Explainable extra denies may be fixed or explicitly accepted by the
+authorization owner.
 
 ## 5. Principal and execution boundary
 
@@ -100,15 +100,11 @@ A Context ID is a correlation reference, not a bearer token. Missing, expired, o
 
 ## 8. Rollout and implementation gates
 
-Use `off → shadow → enforce`:
-
 1. Add the table and indexes with an Alembic migration; do not migrate existing permissions automatically.
-2. Deploy in `off` mode and verify schema and audit behavior.
-3. Populate only reviewed read-only Tool grants.
-4. Run shadow decisions and investigate every unexplained mismatch.
-5. Enable enforcement only after Phase 0 bypass closure, Principal propagation, Tool key mapping, negative cases, and rollback verification. For the initial internal rollout, use one representative usage cycle (target five business days); if volume is low, exercise agreed scenarios and record the limitation. Any unexplained new allow, principal/scope mix-up, or bypass blocks enforcement.
+2. Populate only reviewed read-only Tool grants. The reviewed baseline ships with the application and is applied by the process at startup, so a fresh deployment is authorized out of the box.
+3. Close every Phase 0 bypass, propagate the Principal, complete the Tool key mapping, and cover the negative cases before the slice is accepted. For the initial internal rollout, exercise one representative usage cycle (target five business days); if volume is low, use agreed scenarios and record the limitation. Any unexplained new allow, principal/scope mix-up, or bypass is a defect to fix.
 
-Rollback disables grant enforcement and retains grant/audit data. Never restore an insecure legacy execution path.
+The resource-grant decision is always evaluated, recorded and applied: authorization is a baseline platform capability, so no configuration may stage, gate or disable it. Rollback happens through a release or migration that retains grant and audit data. Never restore an insecure legacy execution path.
 
 ## 9. Architecture decisions
 

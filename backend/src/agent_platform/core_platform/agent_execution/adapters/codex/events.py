@@ -31,6 +31,7 @@ from ...contracts import (
     ExecutionErrorCode,
 )
 from ...events.diagnostics import ParserDiagnosticCollector
+from .cli_exec import CODEX_CLI_SESSION_ID_PATTERN
 from .config import CodexProtocol
 
 logger = logging.getLogger(__name__)
@@ -76,6 +77,7 @@ _FORBIDDEN_PAYLOAD_KEYS: frozenset[str] = frozenset(
         "token",
         "credential",
         "credential_ref",
+        "thread_id",
         "environment",
         "env",
     }
@@ -87,6 +89,22 @@ class CodexNativeEvent(BaseModel):
 
     event_type: str = Field(min_length=1, max_length=128)
     payload: dict[str, Any] = Field(default_factory=dict)
+
+
+def native_thread_id(events: Iterable[CodexNativeEvent]) -> UUID | None:
+    """Read the canonical session identifier from the CLI startup event."""
+    session_id = None
+    for event in events:
+        if event.event_type != "thread.started":
+            continue
+        value = event.payload.get("thread_id")
+        if not isinstance(value, str) or not CODEX_CLI_SESSION_ID_PATTERN.fullmatch(value):
+            raise ValueError("Invalid Codex thread identifier")
+        candidate = UUID(value)
+        if session_id is not None and session_id != candidate:
+            raise ValueError("Conflicting Codex thread identifiers")
+        session_id = candidate
+    return session_id
 
 
 def parse_usage(payload: Mapping[str, Any]) -> dict[str, Any]:

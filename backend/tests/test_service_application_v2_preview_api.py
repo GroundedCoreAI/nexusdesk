@@ -369,11 +369,11 @@ async def test_preview_excludes_write_skills_unless_both_gates_allow_them(platfo
     )
     assert read_only.status_code == 200, read_only.text
 
-    setting_only = await client.post(
+    rules_closed = await client.post(
         f"/api/v1/service-apps/{application['key']}/preview",
         json={"message": "测试写预览", "allow_write": True},
     )
-    assert setting_only.status_code == 403, setting_only.text
+    assert rules_closed.status_code == 403, rules_closed.text
 
     detail = (await client.get(f"/api/v1/service-apps/{application['key']}")).json()
     await _update_application(
@@ -390,13 +390,6 @@ async def test_preview_excludes_write_skills_unless_both_gates_allow_them(platfo
         },
     )
 
-    application_only = await client.post(
-        f"/api/v1/service-apps/{application['key']}/preview",
-        json={"message": "测试写预览", "allow_write": True},
-    )
-    assert application_only.status_code == 403, application_only.text
-
-    settings.service_app_preview_write_enabled = True
     enabled = await client.post(
         f"/api/v1/service-apps/{application['key']}/preview",
         json={"message": "测试写预览", "allow_write": True},

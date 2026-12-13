@@ -471,15 +471,14 @@ def test_composition_builds_runtime_only_with_stable_host_id():
     staged = Settings(
         **base,
         execution_runtime_host_id="worker-composition",
-        execution_runtime_host_enabled=False,
         execution_workdir_root="/tmp/phase4-composition-root",
     )
     subsystem = runtime_composition._build_execution_runtime_subsystem(
         staged, engine=None, boot_id="boot-test", clock=lambda: 0.0
     )
     assert subsystem is not None
-    # enabled=false still assembles the recovery/cleanup lane (03 §5.1, R-8),
-    # but admission inside the Host refuses starts.
+    # One host id is what assembles the Host; admission stays closed until
+    # recover_on_startup opens it (08 R-8, pinned by the PG case below).
     assert subsystem.host.health().admission_enabled is False
     assert subsystem.registry.host_instance_id == "boot-test"
 
@@ -804,7 +803,6 @@ def test_composition_recovery_before_admission(orch_database, tmp_path):
             database_url=str(engine.url).replace("asyncpg://", "asyncpg://"),
             tenant_id=TENANT,
             execution_runtime_host_id=host_id,
-            execution_runtime_host_enabled=False,
             execution_workdir_root=root,
             execution_process_reconcile_interval_seconds=0.05,
             execution_workdir_cleanup_interval_seconds=0.05,
@@ -815,6 +813,9 @@ def test_composition_recovery_before_admission(orch_database, tmp_path):
         assert subsystem is not None
         assert subsystem.host.health().admission_enabled is False
         await subsystem.recover_on_startup()
+        # Recovery opened admission in the same call; the latch is the only
+        # thing that can, so a start can never race an earlier boot instance.
+        assert subsystem.host.health().admission_enabled is True
         assert not process_alive(managed.os_pid)
         row = await subsystem.registry.fetch_one(managed.managed_id)
         assert row is not None

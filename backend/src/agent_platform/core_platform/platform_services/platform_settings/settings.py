@@ -44,19 +44,45 @@ BUILTIN_MODEL_GATEWAY_HOSTS: tuple[str, ...] = (
 
 
 class Settings(BaseSettings):
+    """Deployment configuration for the platform.
+
+    Baseline platform capabilities are standard equipment, not options. Being
+    available is the minimum bar a running system must clear, so no field here
+    may gate, stage, or disable one of them: authorization is always enforced,
+    the execution path is always wired, and the memory, knowledge, Skill,
+    streaming, observability and event loops always run. A capability that
+    misbehaves is a severe system defect to be surfaced and fixed, never
+    something an operator can mask by flipping a switch.
+
+    Concretely, a field added here must not:
+
+    * turn a baseline capability on or off, or give it an ``off`` / ``shadow``
+      staging mode in which a decision is recorded but not applied;
+    * let a deployment skip a broken subsystem instead of failing loudly;
+    * re-introduce a retired switch in any form. ``tests/test_platform_settings``
+      pins the deleted ``AGENT_*`` keys under a guardrail precisely because
+      ``extra="ignore"`` below would otherwise swallow a leftover template line
+      without a word.
+
+    What belongs here is deployment shape and tuning: endpoints, credentials,
+    scopes, limits, timeouts, retention windows, provider selection, and the
+    seed/demo switches that separate business data from demonstration data.
+    Those decide how a capability is wired and how much it may use; they never
+    decide whether a baseline capability exists.
+
+    Fail closed and fail loudly. When a required capability cannot be provided,
+    startup or the Run must fail with a stable error code rather than degrade
+    into a mode where the platform only pretends to work.
+    """
+
     model_config = SettingsConfigDict(env_prefix="AGENT_", env_file=".env", extra="ignore")
     app_name: str = "nexusdesk"
     quickstart_mode: bool = False
     environment: str = "development"
-    authorization_mode: Literal["off", "shadow", "enforce"] = "off"
-    authorization_readiness_id: UUID | None = None
+    # Authorization is enforced, never staged: a decision is always evaluated,
+    # recorded, and applied.
     authorization_governance_scope: BusinessScope | None = None
-    authorization_explorer_mode: Literal["off", "shadow", "enforce"] = "off"
-    authorization_bulk_mode: Literal["off", "shadow", "enforce"] = "off"
-    authorization_simulation_mode: Literal["off", "shadow", "enforce"] = "off"
-    authorization_emergency_mode: Literal["off", "shadow", "enforce"] = "off"
     authorization_context_ttl_seconds: int | None = Field(default=None, gt=0)
-    assistant_profile_mode: Literal["off", "shadow", "enforce"] = "off"
     assistant_profile_scope: BusinessScope | None = None
     database_url: SecretStr = SecretStr(
         "postgresql+asyncpg://agent:agent_dev@127.0.0.1:5432/agent_platform"
@@ -77,12 +103,6 @@ class Settings(BaseSettings):
     # standalone ``agent_platform.applications.worker.channel`` container. Set this
     # explicitly to decouple the two.
     embedded_channel_worker: bool | None = None
-    # Knowledge is a first-class capability, so every deployment is expected to
-    # run a consumer: the API embeds one when ``embedded_worker`` is on, and the
-    # production topology runs ``worker.knowledge`` as its own container. Only a
-    # deployment that deliberately removed knowledge should set this false,
-    # otherwise a missing consumer never reaches the checklist.
-    knowledge_worker_expected: bool = True
     # Deployments seed the default administrator password and force a change on the
     # first login. Development can set AGENT_REQUIRE_PASSWORD_CHANGE=false to skip
     # that gate; leave it enabled for any shared or production deployment.
@@ -108,27 +128,20 @@ class Settings(BaseSettings):
     service_app_connection_timeout_seconds: int = Field(default=10, ge=1, le=60)
     service_app_connection_timeout_max: int = Field(default=60, ge=1, le=60)
     service_app_default_page_size: int = Field(default=10, ge=1, le=100)
-    # Global Skill authoring, testing, and release controls. AI generation and
-    # live read-tool tests stay off until an operator explicitly configures a
-    # chat profile and trusts the target environment. Write-action tests are
-    # always blocked regardless of this switch.
-    skill_ai_generation_enabled: bool = False
+    # Global Skill authoring, testing, and release controls. AI draft generation
+    # is available as soon as an operator configures a chat profile; without one
+    # it fails closed with ``skill_ai_generation_unavailable``. Tests execute
+    # inside the sandbox, and write-action tests are always blocked.
     skill_ai_profile_id: UUID | None = None
     skill_ai_profile_version: int = Field(default=1, ge=1)
     skill_test_timeout_seconds: int = Field(default=30, ge=1, le=60)
     skill_test_max_input_chars: int = Field(default=20000, ge=1, le=100000)
     skill_test_max_output_chars: int = Field(default=20000, ge=1, le=100000)
-    skill_live_tool_tests_enabled: bool = False
     skill_query_contract_scope: BusinessScope | None = None
-    skill_query_execution_enabled: bool = False
     metric_run_count_scope: BusinessScope | None = None
     metric_run_count_day: date | None = None
     application_tab_scope: BusinessScope | None = None
     application_tab_id: UUID | None = None
-    application_tab_enabled: bool = False
-    # Draft previews are side-effect free by default. Enabling writes is an
-    # explicit deployment decision and must still pass skill safety rules.
-    service_app_preview_write_enabled: bool = False
     # Application debug previews run through the real queue path and then wait
     # for the run to finish so the drawer can show the actual reply. 0 disables
     # the wait and returns the queued run id (used by tests that drive the
@@ -162,13 +175,9 @@ class Settings(BaseSettings):
     tenant_capacity: int = Field(default=50, ge=1)
     queue_timeout_seconds: int = Field(default=120, ge=1)
     run_timeout_seconds: int = Field(default=90, ge=1, le=600)
-    # Process-level rollout switch; changing it requires a restart and never
-    # changes the runtime configuration fingerprint used by claimed rows.
-    execution_orchestrator_enabled: bool = False
-    # Phase 3 remains opt-in. Capability and snapshot settings are non-secret
-    # deployment controls; runtime composition and fail-closed semantics are wired
-    # by the execution orchestration tasks that consume them.
-    execution_phase3_enabled: bool = False
+    # The execution platform is the only execution path: one orchestrator, the
+    # Phase 3 capability subsystem, and the shaping snapshot are always wired.
+    # Capability and snapshot settings below are non-secret deployment controls.
     # R-20: same grammar as the execution contracts' AdapterVersion, inlined so
     # platform_services keeps importing nothing from agent_execution (v1, v2, ...
     # never "v0", bare digits, or empty). Consumed for provenance by T7 wiring.
@@ -200,16 +209,15 @@ class Settings(BaseSettings):
         StringConstraints(min_length=1, max_length=200, pattern=r"^[a-z0-9]+(?:[._-][a-z0-9]+)*$"),
     ] = "default"
     execution_snapshot_max_bytes: int = Field(default=65536, ge=4096, le=262144)
-    # Phase 4 (FR-10) stays opt-in. The whole execution_runtime_host_* /
-    # execution_workdir_* / execution_process_* / execution_resource_* family
-    # plus execution_sandbox_provider is rollout/limit controls excluded from
-    # the runtime fingerprint (08 R-8): re-tuning a limit or flipping the Host
-    # switch must never force already-queued Runs to configuration_changed.
-    execution_runtime_host_enabled: bool = False
-    # Required nonempty while the Host is enabled with the deployment slug
-    # grammar (see validate_execution_runtime_host below); stable per execution
-    # root and unique per deployment (03 §5.1). The off-state default stays the
-    # empty string so operators can stage values before flipping the switch.
+    # The whole execution_workdir_* / execution_process_* / execution_resource_*
+    # family plus execution_sandbox_provider is rollout/limit control excluded
+    # from the runtime fingerprint (08 R-8): re-tuning a limit must never force
+    # already-queued Runs to configuration_changed.
+    # A deployment identity turns the Runtime Host on. Empty means this process
+    # assembles no Host and refuses admission, while recovery keeps running.
+    # Required nonempty when configured, with the deployment slug grammar (see
+    # validate_execution_runtime_host below); stable per execution root and
+    # unique per deployment (03 §5.1).
     execution_runtime_host_id: Annotated[str, StringConstraints(max_length=200)] = ""
     # Platform-owned execution root. The relative default is the development
     # fallback only; deployments always set an absolute volume path (08 R-7).
@@ -253,50 +261,41 @@ class Settings(BaseSettings):
     execution_workdir_retention_seconds: int = Field(default=86_400, ge=0, le=7_776_000)
     execution_workdir_failed_retention_seconds: int = Field(default=604_800, ge=0, le=31_536_000)
     execution_workdir_cleanup_interval_seconds: float = Field(default=60.0, gt=0, le=86_400)
-    # Phase 6 reliability/event governance (02 FR-16, 03 §7). Every default is
-    # fail closed: untrusted execution off, sandbox required, egress denied,
-    # raw parser samples off, historical event cleanup off. The whole family is
-    # rollout/limit control and never enters the runtime configuration
-    # fingerprint, so flipping a switch cannot invalidate queued Runs.
+    # Phase 6 reliability/event governance (02 FR-16, 03 §7). Raw parser samples
+    # are never retained and sandbox egress is denied by the provider itself
+    # (``--network none`` unless an Execution grants egress), so neither is a
+    # configuration question. The remaining limits never enter the runtime
+    # configuration fingerprint, so re-tuning one cannot invalidate queued Runs.
     execution_untrusted_tenants_enabled: bool = False
     execution_sandbox_required: bool = True
-    execution_network_default_deny: bool = True
     # Short-lived grant TTL with the deployment hard ceiling of 3600 seconds.
     execution_credential_grant_ttl_seconds: int = Field(default=300, ge=30, le=3600)
     # Installation-key path only; the key itself never lives in the repository
     # and a missing/unreadable key fails closed (no auto-creation).
     execution_credential_key_file: Path = Path("data/credentials/execution.key")
-    # Outbox controls only the publisher. Event identity, the trigger,
-    # Fencing, and redaction stay on in every state.
-    execution_outbox_enabled: bool = False
+    # Outbox delivery is part of the event store contract; the limits below are
+    # the only tunables. Event identity, the trigger, Fencing, and redaction stay
+    # on unconditionally.
     execution_outbox_batch_size: int = Field(default=100, ge=1, le=1000)
     execution_outbox_poll_seconds: float = Field(default=1.0, gt=0, le=300)
-    # Eligible-data retention policy; cleanup stays off during rollout and can
-    # only advance the floor atomically with deletion when explicitly enabled.
+    # Eligible-data retention policy. Cleanup advances the retention floor
+    # atomically with deletion; the interval bounds how often it may run.
     execution_event_retention_days: int = Field(default=30, ge=1, le=3650)
-    execution_event_cleanup_enabled: bool = False
     execution_event_cleanup_interval_seconds: float = Field(default=60.0, gt=0, le=3600)
-    execution_parser_raw_sample_enabled: bool = False
+    # Raw parser samples are never retained: diagnostics carry only the bounded,
+    # secret-free summary the sink accepts.
     execution_parser_sample_max_bytes: int = Field(default=1024, ge=64, le=4096)
     execution_parser_max_diagnostics_per_minute: int = Field(default=10, ge=1, le=600)
-    # Phase 5 (FR-12) stays opt-in and fail-closed. Every Codex switch defaults to
-    # false and both allowlists default to empty, so an unconfigured deployment
-    # denies every Codex execution at the stage gate instead of starting one. The
-    # whole ``codex_*`` family is rollout control, not a Runtime assembly input,
-    # and is excluded from the runtime fingerprint for the same reason as the
-    # Phase 3/4 families (changing a switch must not fail queued Runs).
-    codex_cli_enabled: bool = False
-    codex_app_server_enabled: bool = False
-    # Stage A evidence gate: Stage B (App-Server/Session) cannot be enabled until
-    # the acceptance owner has recorded the Stage A unlock decision.
-    codex_stage_a_verified: bool = False
-    # Pinned provider versions and trusted tenants. Empty means "nothing is
-    # trusted"; there is no wildcard value.
+    # The Codex lane has no enable switch, neither for the CLI nor for persistent
+    # sessions. Whether a deployment may run it is a question about facts it must
+    # state -- pinned versions, trusted tenants, an absolute CLI path -- not a
+    # rollout flag, because a flag only ever restated what those facts already
+    # said. Both allowlists still default to empty, so an unconfigured deployment
+    # denies every Codex execution instead of starting one, and the whole
+    # ``codex_*`` family stays out of the runtime fingerprint so re-pinning a
+    # version never fails queued Runs.
     codex_allowed_versions: tuple[str, ...] = ()
     codex_trusted_tenants: tuple[str, ...] = ()
-    # Stage B Session persistence is not implemented in this phase; the switch
-    # exists so a deployment can never half-enable it.
-    codex_session_persistence_enabled: bool = False
     # The only environment value the Codex lane contributes (Phase 5 08 R17).
     # The Host starts targets with an empty environment and the installed CLI is
     # a ``#!/usr/bin/env node`` launcher, so without PATH the exec itself fails
@@ -324,33 +323,29 @@ class Settings(BaseSettings):
     codex_credential_env_key: str = "OPENAI_API_KEY"
     model_timeout_seconds: float = Field(default=30, gt=0)
 
-    # Stream transient token deltas to the internal console over LISTEN/NOTIFY.
-    # Enabled by default for the typewriter UI. A deployment can opt out with
-    # AGENT_STREAM_MODEL_DELTAS=false. Deltas are best-effort; the durable answer
-    # is unaffected.
-    stream_model_deltas: bool = True
+    # Transient token deltas always stream to the internal console over
+    # LISTEN/NOTIFY: the typewriter UI is the product's rendering contract, not a
+    # deployment option. Deltas stay best-effort; the durable answer is
+    # unaffected, so a dropped delta degrades the animation and never the result.
     max_model_rounds: int = Field(default=6, ge=1, le=30)
     max_tool_calls: int = Field(default=12, ge=1, le=100)
     tool_concurrency: int = Field(default=8, ge=1, le=64)
     lease_seconds: int = Field(default=30, ge=10)
     history_turns: int = Field(default=10, ge=0, le=50)
-    # Rolling conversation summary (Phase 1 memory). Platform-wide kill switch:
-    # when off, no summary is injected and no summary task is dispatched, which
-    # degrades behaviour exactly to the pre-summary sliding window.
-    summary_enabled: bool = True
+    # Rolling conversation summary (Phase 1 memory) has no platform kill switch:
+    # whether one Agent uses it is that Agent's own ``summary_enabled``. A
+    # deployment-wide off would turn every long conversation into a sliding
+    # window without saying so, which is a behaviour regression, not a setting.
     # Cap on dropped messages entering one summary call; older ones are covered
     # by the previous rolling summary.
     summary_max_input_messages: int = Field(default=40, ge=1, le=200)
     # 500 Chinese characters of summary prose is roughly 1000 characters.
     summary_max_output_chars: int = Field(default=1000, ge=100, le=8000)
-    # Customer profile/preference memory (Phase 2). Platform-wide kill switch
-    # for the write side: when off, no extraction task is dispatched and
-    # behaviour degrades exactly to Phase 1.
-    memory_extract_enabled: bool = True
-    # Read-side kill switch (Phase 5, D1): when off, no customer memory is
-    # injected, regardless of any agent config. Complements the Phase 2
-    # write-side ``memory_extract_enabled`` above.
-    memory_inject_enabled: bool = True
+    # Customer profile/preference memory (Phase 2 write side, Phase 5 read side)
+    # has no platform kill switch: ``memory_enabled`` / ``memory_read_enabled`` /
+    # ``memory_write`` on the Agent are the whole statement of what it may read
+    # and write. Extraction failures surface as task errors instead of being
+    # masked by a deployment-wide off.
     # Recent messages feeding one extraction call.
     memory_extract_recent_messages: int = Field(default=20, ge=1, le=100)
     # Per-conversation extraction debounce: at most one task per window.
@@ -362,10 +357,9 @@ class Settings(BaseSettings):
     # Injection cap: at most this many active items enter the prompt (the
     # 1000-token budget is a fixed module constant in memory.service).
     memory_inject_max_items: int = Field(default=20, ge=1, le=100)
-    # Event memory (Phase 3). Kill switch for the write side only: when off,
-    # the ticket hooks stop dispatching event_write tasks; already queued
-    # tasks still run to completion and search/injection stay available.
-    memory_event_enabled: bool = True
+    # Event memory (Phase 3) is written by every ticket hook: a closed ticket
+    # that leaves no event item is a silent hole in the customer history, so
+    # there is no write-side kill switch.
     # Retention for event items; the worker's daily scan soft-expires them.
     # Commitment items are the exception and never expire on TTL.
     memory_event_ttl_days: int = Field(default=180, ge=1, le=3650)
@@ -375,17 +369,19 @@ class Settings(BaseSettings):
     # D2): the agent-level memory_search_limit is min-capped at this value.
     # memory_search_limit_max above remains the store's second-line clamp.
     memory_search_limit: int = Field(default=5, ge=1, le=50)
-    # Search mode: auto probes pgvector plus the embedding profile at startup,
-    # false forces keyword (TSVECTOR) mode, true forces vector mode.
-    memory_vector_enabled: Literal["auto", "true", "false"] = "auto"
+    # Search mode follows the schema, not a switch: with a pgvector
+    # ``memory_items.embedding`` column the store runs vector search, without one
+    # it runs keyword search. A missing embedding profile next to an existing
+    # column is a configuration fault and fails startup instead of degrading.
     # High-priority event items (open tickets, pending commitments) injected
     # after the profile/preference section of every customer-bound run.
     memory_event_inject_max: int = Field(default=5, ge=1, le=20)
     # Half-life of the search ranking decay, based on last_referenced_at.
     memory_search_half_life_days: int = Field(default=30, ge=1, le=365)
-    # Deployment-level embedding profile binding for memory vectors. Unset (or
-    # not resolving to an embed profile of dimension 1536) degrades the store
-    # to keyword mode with a warning — that is the P3-DP-05 "rejection".
+    # Deployment-level embedding profile binding for memory vectors. Unset or
+    # not resolving to an embed profile of dimension 1536 fails startup whenever
+    # the pgvector column exists, because the store would otherwise answer
+    # keyword results while every operator believes it runs vectors (P3-DP-05).
     memory_embedding_profile_id: str | None = None
     memory_embedding_profile_version: int | None = None
     # Governance, decay and flag memories (Phase 4). All scalar (AGENT_ env
@@ -403,9 +399,9 @@ class Settings(BaseSettings):
     # When on, an inbound message from a blacklisted customer is handed off
     # to a human immediately instead of submitting a run (R13).
     memory_blacklist_auto_handoff: bool = False
-    # Decay master switch: off keeps every Phase 3 behaviour bit-identical
-    # (no status migration, no capacity eviction, no injection threshold).
-    memory_decay_enabled: bool = True
+    # Decay always runs: status migration, capacity eviction and the injection
+    # threshold are how memory stays bounded, so a deployment-wide off would let
+    # every customer's item count grow without limit.
     # Half-lives per item type, in days (R9: three scalars, not a dict).
     memory_decay_half_life_days_profile: int = Field(default=365, ge=1, le=3650)
     memory_decay_half_life_days_preference: int = Field(default=90, ge=1, le=3650)
@@ -420,21 +416,17 @@ class Settings(BaseSettings):
     # Reference-reinforcement write sampling at dispatch time: 1.0 records
     # every run's hits, 0 disables reinforcement writes entirely (R11).
     memory_reinforce_sample_rate: float = Field(default=1.0, ge=0, le=1)
-    # Injection explainability (Phase 6, FR-1). Master switch for the
-    # run × item detail rows in memory_injection_log: when off the run-finish
-    # path degrades to the Phase 4 behaviour (counts-only memory.injected
-    # event) with zero detail writes.
-    memory_injection_log_enabled: bool = True
+    # Injection explainability (Phase 6, FR-1) always writes the run × item
+    # detail rows in memory_injection_log; retention below bounds the growth.
     # Retention for injection detail rows (D3); the worker's daily
     # maintenance pass deletes rows older than this alongside the event TTL
     # sweep.
     memory_injection_log_retention_days: int = Field(default=90, ge=1, le=3650)
-    # Production alerting (Phase 7, Task 2). Master switch: off disables the
-    # alert scan, the standalone worker's heartbeat record and webhook
-    # delivery; metrics and Task 1 audits are unaffected.
-    memory_alert_enabled: bool = True
+    # Production alerting (Phase 7, Task 2) always scans, records the worker
+    # heartbeat and delivers webhooks; an alerting path that can be switched off
+    # is one nobody watches.
     # Alert scan cadence in minutes on the memory worker's idle cycle;
-    # 0 disables the scan (the master switch stays the kill switch).
+    # 0 disables the scan.
     memory_alert_scan_interval_minutes: int = Field(default=15, ge=0, le=1440)
     # Per-rule cooldown: a rule that fired stays quiet for this long,
     # deduplicated against existing memory.alert.* audit rows.
@@ -483,11 +475,12 @@ class Settings(BaseSettings):
     # Upper bound for trusted extension lifecycle hooks. A hung external
     # implementation is degraded instead of blocking application startup.
     extension_lifecycle_timeout_seconds: float = Field(default=30.0, gt=0, le=300)
-    # Monitoring centre (health checklist + notification events). The scanner
-    # never runs on a request path; these cadences decide how fresh a snapshot
-    # may be. Thresholds are starting values, not invariants: every one of them
-    # is configurable so tuning never needs a code change.
-    monitor_enabled: bool = True
+    # Monitoring centre (health checklist + notification events) always runs:
+    # a health surface that a deployment can switch off is a surface nobody can
+    # rely on. The scanner never runs on a request path; these cadences decide
+    # how fresh a snapshot may be. Thresholds are starting values, not
+    # invariants: every one of them is configurable so tuning never needs a code
+    # change.
     monitor_fast_interval_seconds: int = Field(default=60, ge=5, le=3600)
     monitor_business_interval_seconds: int = Field(default=300, ge=30, le=86400)
     monitor_integration_interval_seconds: int = Field(default=300, ge=30, le=86400)
@@ -535,8 +528,9 @@ class Settings(BaseSettings):
     monitor_scan_retention_days: int = Field(default=7, ge=1, le=365)
     knowledge_parser_url: str | None = None
     knowledge_mineru_api_token: SecretStr | None = None
-    knowledge_acl_mode: Literal["off", "shadow", "enforce"] = "off"
-    knowledge_runtime_enabled: bool = False
+    # Configuring a directory scope is what turns the protected knowledge
+    # runtime on; there is no separate switch. Without a scope no Run is treated
+    # as protected and ACL routes stay unregistered.
     knowledge_directory_scope: ScopedDirectoryBinding | None = None
     knowledge_parser_mode: Literal["internal", "external"] | None = None
     knowledge_internal_parser_formats: list[str] = Field(
@@ -693,16 +687,11 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def validate_governance_scope(self) -> "Settings":
-        modes = (
-            self.authorization_explorer_mode,
-            self.authorization_bulk_mode,
-            self.authorization_simulation_mode,
-            self.authorization_emergency_mode,
-        )
+        # Governance routes 404 when no scope is configured; a configured scope
+        # must be exact, otherwise it would widen every governance decision.
         scope = self.authorization_governance_scope
-        if any(mode != "off" for mode in modes) and (
-            scope is None
-            or scope.tenant_id != self.tenant_id
+        if scope is not None and (
+            scope.tenant_id != self.tenant_id
             or scope.business_id is None
             or scope.workspace_id is None
         ):
@@ -710,31 +699,21 @@ class Settings(BaseSettings):
         return self
 
     @model_validator(mode="after")
-    def validate_authorization_mode(self):
-        if self.authorization_mode == "enforce" and self.authorization_readiness_id is None:
-            raise ValueError("ENFORCE_NOT_READY")
-        if self.knowledge_runtime_enabled and (
-            self.authorization_mode != "enforce"
-            or self.knowledge_acl_mode != "enforce"
-            or self.knowledge_directory_scope is None
-            or self.knowledge_directory_scope.tenant != self.tenant_id
-            or self.execution_orchestrator_enabled
-            or self.execution_phase3_enabled
-        ):
+    def validate_authorization_scopes(self):
+        # Both the protected knowledge runtime and assistant profiles bind to one
+        # exact local scope; a foreign binding would silently widen them, so it is
+        # rejected at configuration time. A missing scope is not an error: it
+        # means this deployment runs no protected knowledge runtime at all.
+        directory = self.knowledge_directory_scope
+        if directory is not None and directory.tenant != self.tenant_id:
             raise ValueError("PROTECTED_KNOWLEDGE_RUNTIME_NOT_READY")
-        if self.assistant_profile_mode != "off":
-            scope = self.assistant_profile_scope
-            if (
-                scope is None
-                or scope.tenant_id != self.tenant_id
-                or not scope.business_id
-                or not scope.workspace_id
-                or (
-                    self.assistant_profile_mode == "enforce"
-                    and self.authorization_mode != "enforce"
-                )
-            ):
-                raise ValueError("PROFILE_ENFORCE_NOT_READY")
+        scope = self.assistant_profile_scope
+        if scope is not None and (
+            scope.tenant_id != self.tenant_id
+            or not scope.business_id
+            or not scope.workspace_id
+        ):
+            raise ValueError("PROFILE_ENFORCE_NOT_READY")
         return self
 
     @model_validator(mode="after")
@@ -765,12 +744,8 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def validate_execution_capability_window(self):
-        # R-18: while Phase 3 runs, the warmer must fire before any capability
-        # cache entry expires, so the cadence must stay strictly below the
-        # shortest of the two TTLs. Off-state deployments are exempt: operators
-        # may stage the values independently before flipping the rollout switch.
-        if not self.execution_phase3_enabled:
-            return self
+        # R-18: the warmer must fire before any capability cache entry expires,
+        # so the cadence must stay strictly below the shortest of the two TTLs.
         shortest_ttl = min(
             self.execution_capability_probe_cache_seconds,
             self.execution_capability_policy_cache_seconds,
@@ -778,26 +753,20 @@ class Settings(BaseSettings):
         if self.execution_capability_warm_refresh_seconds >= shortest_ttl:
             raise ValueError(
                 "execution_capability_warm_refresh_seconds must stay strictly below "
-                "the shortest capability cache TTL while execution_phase3_enabled is true"
+                "the shortest capability cache TTL"
             )
         return self
 
     @model_validator(mode="after")
     def validate_execution_runtime_host(self):
-        # 03 §5.1 cross-validation while the Host is enabled: the deployment
-        # identity must be present and follow the slug grammar (same shape as
-        # the capability deployment identity). Off-state deployments are exempt
-        # so operators can stage the values before flipping the rollout switch;
-        # root-ownership and support-matrix checks are composition concerns
-        # (T11/T12/T14), not settings validation.
-        if not self.execution_runtime_host_enabled:
-            return self
+        # 03 §5.1 cross-validation: a configured deployment identity must follow
+        # the slug grammar (same shape as the capability deployment identity).
+        # An empty id means this process runs no Host, so there is nothing to
+        # validate; root-ownership and support-matrix checks are composition
+        # concerns (T11/T12/T14), not settings validation.
         host_id = self.execution_runtime_host_id
         if not host_id.strip():
-            raise ValueError(
-                "execution_runtime_host_id must be nonempty when "
-                "execution_runtime_host_enabled is true"
-            )
+            return self
         if not re.fullmatch(r"[a-z0-9]+(?:[._-][a-z0-9]+)*", host_id):
             raise ValueError(
                 "execution_runtime_host_id must use the deployment slug grammar "
@@ -837,22 +806,6 @@ class Settings(BaseSettings):
         return self
 
     @model_validator(mode="after")
-    def validate_codex_stage_gate(self):
-        # FR-1/FR-12 fail-closed matrix: Stage B (App-Server) may only be
-        # configured when Stage A is both enabled and verified. Rejecting the
-        # configuration outright is stronger than silently denying the Protocol
-        # at run time, and it keeps "Stage B locked" a deployment fact rather
-        # than an operator expectation. Off-state deployments are exempt; the
-        # empty allowlists already deny everything.
-        if not self.codex_app_server_enabled:
-            return self
-        if not self.codex_cli_enabled:
-            raise ValueError("codex_app_server_enabled requires codex_cli_enabled")
-        if not self.codex_stage_a_verified:
-            raise ValueError("codex_app_server_enabled requires codex_stage_a_verified")
-        return self
-
-    @model_validator(mode="after")
     def validate_codex_cli_executable_path(self):
         # The Runner descriptor rejects relative paths before spawn; surface the
         # same rule at configuration time so a bad deployment cannot look healthy
@@ -874,15 +827,15 @@ class Settings(BaseSettings):
         # completes a turn. Refuse the configuration instead of accepting a
         # deployment whose every Codex Run is doomed.
         #
-        # The check is scoped to a fully staged lane: a partial gate already
-        # denies every execution, so it keeps its own (cheaper) refusal path.
-        if not (self.codex_cli_enabled and self.codex_stage_a_verified):
-            return self
+        # The check follows the one fact that says this deployment intends to
+        # launch the CLI at all: a pinned executable path. Without one the lane
+        # registers no trusted target and denies every execution, so the generic
+        # ceiling stays untouched.
         if not self.codex_cli_executable_path:
             return self
         if self.execution_resource_memory_bytes < CODEX_CLI_MIN_MEMORY_BYTES:
             raise ValueError(
-                "codex_cli_enabled requires execution_resource_memory_bytes >= "
+                "codex_cli_executable_path requires execution_resource_memory_bytes >= "
                 f"{CODEX_CLI_MIN_MEMORY_BYTES}"
             )
         return self
@@ -903,21 +856,14 @@ class Settings(BaseSettings):
 
     @property
     def memory_loops_enabled(self) -> bool:
-        """Whether any memory loop is expected to run at all.
+        """Memory loops always run: memory is a first-class capability.
 
-        Mirrors the gate in ``business_capabilities.memory.bootstrap``: a
-        deployment that turned every memory feature off legitimately has no
-        memory loop, embedded or standalone, so it must not be expected to
-        beat either.
+        Summary, extraction, events, decay, roadmapped rule scans and alerting
+        are unconditional, so every deployment must beat the ``memory`` role.
+        The property stays as the single place that decision is read.
         """
 
-        return (
-            self.summary_enabled
-            or self.memory_extract_enabled
-            or self.memory_event_enabled
-            or self.memory_decay_enabled
-            or self.memory_rule_scan_interval_minutes > 0
-        )
+        return True
 
     @property
     def expected_worker_roles(self) -> tuple[str, ...]:
@@ -943,8 +889,11 @@ class Settings(BaseSettings):
             roles += ["runtime", "channel_delivery", "channel_inbound"]
         if self.memory_loops_enabled:
             roles.append("memory")
-        if self.embedded_worker or self.knowledge_worker_expected:
-            roles.append("knowledge")
+        # Knowledge is a first-class capability: the API embeds its consumer when
+        # ``embedded_worker`` is on, and every other topology runs
+        # ``worker.knowledge`` as its own container. A deployment that removed
+        # knowledge entirely breaks the checklist, which is the intent.
+        roles.append("knowledge")
         return tuple(roles)
 
     @property

@@ -163,10 +163,14 @@ async def decide_ingress(
 
     agent_snapshot: dict[str, Any] | None = None
     if conv.get("agent_id"):
+        version = (
+            {"version": conv["agent_version"]} if conv.get("session_mode") == "persistent" else {}
+        )
         agent_snapshot = await agents.snapshot(
             str(conv["tenant_id"]),
             conv["agent_id"],
             conn,
+            **version,
         )
 
     if memory is not None and conv.get("customer_id"):

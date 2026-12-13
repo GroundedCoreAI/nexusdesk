@@ -30,3 +30,20 @@ def test_menu_migration_preserves_history(migration_database: str) -> None:
     result = migrate(migration_database, prior, "downgrade", success=False)
     assert "Menu grants must be retained" in result.stderr
     assert query(migration_database, "SELECT count(*) FROM resource_grants")[0][0] == 2
+
+
+@pytest.mark.postgres
+@pytest.mark.parametrize("parent", ["0101_menu_access", "0099_engine_sessions"])
+def test_workspace_authorization_and_engine_sessions_share_one_head(
+    migration_database: str, parent: str
+) -> None:
+    migrate(migration_database, parent)
+    migrate(migration_database, "head")
+    assert list(query(migration_database, "SELECT version_num FROM alembic_version")[0]) == [
+        "0102_authz_engine_merge"
+    ]
+    query(migration_database, _INSERT_GRANT, "MENU", "menu:tools", "ACCESS")
+    assert query(
+        migration_database,
+        "SELECT to_regclass('runtime_engine_sessions') IS NOT NULL",
+    )[0][0]

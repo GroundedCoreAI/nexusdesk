@@ -64,7 +64,7 @@ class AssistantProfiles:
     def _request_identity(
         self, principal: Principal | None, scope: BusinessScope | None
     ) -> RunIdentity:
-        if self.settings.assistant_profile_mode == "off" or not self._in_scope(scope):
+        if not self._in_scope(scope):
             raise DomainError("PROFILE_DENY", 404)
         identity = identity_for(principal, scope) if principal is not None and scope else None
         if identity is None or identity.role not in _RUN_ROLES:
@@ -95,17 +95,12 @@ class AssistantProfiles:
     async def _live_revision(self, connection: AsyncConnection, tenant: str) -> int:
         revision = await one(
             connection,
-            """SELECT revision, readiness_id FROM tenant_authorization_revisions
+            """SELECT revision FROM tenant_authorization_revisions
                WHERE tenant_id=:tenant FOR SHARE""",
             tenant=tenant,
         )
-        if self.settings.assistant_profile_mode == "enforce" and (
-            self.settings.authorization_mode != "enforce"
-            or self.settings.authorization_readiness_id is None
-            or revision is None
-            or revision["readiness_id"] != self.settings.authorization_readiness_id
-        ):
-            raise DomainError("PROFILE_ENFORCE_NOT_READY", 503)
+        # No row means nothing has changed the tenant's authorization yet, so
+        # its revision is zero, which is what every binding starts from.
         return revision["revision"] if revision else 0
 
     async def _current_version(
@@ -123,13 +118,8 @@ class AssistantProfiles:
     def _require_version(self, current: int | None, requested: int, revision: int) -> None:
         if current is None:
             raise ProfileAdmissionDenied("PROFILE_DENY", 404, revision)
-        shadow = self.settings.assistant_profile_mode == "shadow"
         if current != requested:
-            if shadow:
-                raise ProfileAdmissionDenied("PROFILE_SHADOW_VERSION_MISMATCH", 404, revision)
             raise ProfileAdmissionDenied("RESOURCE_VERSION_MISMATCH", 409, revision)
-        if shadow:
-            raise ProfileAdmissionDenied("PROFILE_SHADOW_MATCH", 404, revision)
 
     async def discover(
         self, principal: Principal, scope: BusinessScope | None, page: int, page_size: int
@@ -168,8 +158,6 @@ class AssistantProfiles:
                 principal, scope, "DISCOVER", "PROFILE_DECISION_UNAVAILABLE", started=started
             )
             raise DomainError("PROFILE_DECISION_UNAVAILABLE", 503) from None
-        if self.settings.assistant_profile_mode != "enforce":
-            raise DomainError("PROFILE_DENY", 404)
         return {
             "items": rows[:page_size],
             "page": page,
@@ -212,11 +200,9 @@ class AssistantProfiles:
         started: float | None = None,
         connection: AsyncConnection | None = None,
     ) -> None:
-        mode = self.settings.assistant_profile_mode
-        if mode == "off" or scope is None or not self._in_scope(scope):
+        if scope is None or not self._in_scope(scope):
             return
-        allowed = mode == "enforce" and reason == "AUTHORIZED"
-        shadow = mode == "shadow" and reason in {"AUTHORIZED", "PROFILE_SHADOW_MATCH"}
+        allowed = reason == "AUTHORIZED"
         resource = f"assistant:{profile.agent_id}" if profile else "assistant:catalog"
         principal_id = (
             principal.principal_id
@@ -225,7 +211,7 @@ class AssistantProfiles:
             if principal
             else None
         )
-        await DecisionLedger(self.engine, mode).record(
+        await DecisionLedger(self.engine, "enforce").record(
             principal_id=principal_id,
             tenant_id=scope.tenant_id,
             business_id=scope.business_id,
@@ -233,7 +219,7 @@ class AssistantProfiles:
             resource=resource,
             action=action,
             allowed=allowed,
-            reason_code="PROFILE_SHADOW_MATCH" if shadow else reason,
+            reason_code=reason,
             correlation_id=run["id"] if run else uuid4(),
             policy_version="authorization-phase-3-profile",
             grant_comparison={
@@ -272,7 +258,6 @@ class AssistantProfiles:
         )
         if (
             binding is None
-            or self.settings.assistant_profile_mode != "enforce"
             or not self._in_scope(scope)
         ):
             raise DomainError("PROFILE_DENY", 404)

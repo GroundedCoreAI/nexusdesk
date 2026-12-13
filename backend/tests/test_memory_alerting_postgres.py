@@ -456,17 +456,14 @@ async def test_webhook_payload_shape_and_failure_isolated(platform):
 
 
 # ---------------------------------------------------------------------------
-# Master switch: no scan, no heartbeat, no audits
+# Default scheduling for standalone workers
 # ---------------------------------------------------------------------------
 
 
-async def test_master_switch_off_writes_nothing(platform):
+async def test_alerts_are_scheduled_by_default(platform):
     _client, services, settings = platform
-    engine, tenant = services.repository.engine, settings.tenant_id
-    await make_task(engine, tenant, status="failed")
-    off = settings.model_copy(update={"memory_alert_enabled": False})
-    worker = make_worker(services, off, embedded=False)
-    assert worker.alert_scan_due() is False
-    assert worker.heartbeat_audit_due() is False
-    assert await worker.alert_scan() == []
-    assert await alert_audits(engine, tenant) == []
+    worker = make_worker(services, settings, embedded=False)
+    assert worker.alert_scan_due()
+    assert worker.heartbeat_audit_due()
+    assert "worker_heartbeat" in await worker.alert_scan()
+    assert await alert_audits(services.repository.engine, settings.tenant_id, "worker_heartbeat")

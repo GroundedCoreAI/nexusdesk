@@ -331,8 +331,7 @@ async def resources(request: Request, user: Admin) -> dict:
     async with workspace_admin(request, user) as (conn, scope):
         settings = request.app.state.settings
         protected_knowledge = (
-            settings.knowledge_acl_mode == "enforce"
-            and settings.knowledge_directory_scope is not None
+            settings.knowledge_directory_scope is not None
             and settings.knowledge_directory_scope.scope == scope
         )
         items = [
@@ -345,10 +344,7 @@ async def resources(request: Request, user: Admin) -> dict:
                 "action": "INVOKE",
             }
             for (_, name), tool in QUERY_RESOURCES.items()
-            if tool.enabled
-            and (
-                not tool.enforce_only or protected_knowledge and settings.knowledge_runtime_enabled
-            )
+            if tool.enabled and (not tool.enforce_only or protected_knowledge)
         ]
         items.extend(
             {
@@ -379,7 +375,7 @@ async def resources(request: Request, user: Admin) -> dict:
             )
         return {
             "workspace_id": scope.workspace_id,
-            "authorization_mode": settings.authorization_mode,
+            "authorization_mode": "enforce",
             "knowledge_protection": protected_knowledge,
             "reviewed_skill_authoring": settings.skill_query_contract_scope == scope,
             "items": items,
@@ -521,7 +517,7 @@ async def protect_library(library_id: UUID, request: Request, user: Admin) -> No
     async with workspace_admin(request, user) as (conn, scope):
         settings = request.app.state.settings
         directory = settings.knowledge_directory_scope
-        if settings.knowledge_acl_mode != "enforce" or not directory or directory.scope != scope:
+        if not directory or directory.scope != scope:
             raise DomainError("ACL_ENFORCE_NOT_READY", 409)
         await AclRepository._lock_revision(conn, scope)
         if not await one(

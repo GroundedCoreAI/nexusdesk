@@ -96,7 +96,7 @@ Can Execute Tool
 
 - Profile / Agent Config 是助手能力白名单，只能缩小用户可用能力，不能授予权限。
 - RBAC 与 ExecutionPolicy 继续承担现有职责。
-- Resource Grant 是统一授权架构中的可选 L2，不等于新建通用 ABAC 引擎；只有完成映射、Shadow 验证和安全评审后才启用。
+- Resource Grant 是统一授权架构中的可选 L2，不等于新建通用 ABAC 引擎；只有完成映射和安全评审后才启用。
 - Handler 使用可信上下文执行数据范围过滤；模型参数只能进一步缩小范围，不能覆盖服务端范围。
 - Skill 依赖只作为候选能力/指令元数据，不参与最终授权判断，也不授予权限。
 
@@ -325,7 +325,7 @@ profile:
 - 现有 IAM / RBAC 权限点
 - Capability Handler 的 `scope_predicate`
 
-统一资源授权架构可能为明确需要资源级授权的 Tool 增加 L2 Resource Grant。该能力必须由平台 Authorization 模块统一提供，不允许 Assistant 专项自行实现另一套 evaluator。初期先完成权限点映射和 Shadow Mode，再按统一授权架构的质量门禁启用。
+统一资源授权架构可能为明确需要资源级授权的 Tool 增加 L2 Resource Grant。该能力必须由平台 Authorization 模块统一提供，不允许 Assistant 专项自行实现另一套 evaluator。初期先完成权限点映射，再按统一授权架构的质量门禁启用。
 
 当前 ExecutionPolicy 是固定角色到操作的授权矩阵，不应将其描述成已经支持通用 ABAC。不得引入通用 ABAC DSL、策略脚本或第二套 IAM。
 
@@ -693,7 +693,7 @@ Write Execution Ledger
 - 实现无副作用的能力发现接口和 Profile Resolver。
 - 复用 Agent Config 发布快照。
 - 映射现有 RBAC 权限点与 Tool resource/action。
-- 对明确需要资源级授权的 Tool 接入统一 L2 Resource Grant；先 Shadow，再按质量门禁 Enforce。
+- 对明确需要资源级授权的 Tool 接入统一 L2 Resource Grant，并按质量门禁验证。
 - 继续由 ExecutionPolicy 执行现有能力/操作级判断。
 - 实现 Handler 数据范围过滤。
 - 实现 Tool 输出治理。

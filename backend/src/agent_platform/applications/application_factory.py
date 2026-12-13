@@ -2,7 +2,7 @@
 
 import asyncio
 import logging
-from contextlib import asynccontextmanager
+from contextlib import AsyncExitStack, asynccontextmanager
 from typing import Any
 from uuid import uuid4
 
@@ -25,7 +25,10 @@ from agent_platform.applications.platform_runtime.api.routes import ingress as p
 from agent_platform.applications.platform_runtime.api.routes import router as platform_router
 from agent_platform.applications.platform_runtime.runtime_composition import runtime_services
 from agent_platform.applications.platform_runtime.worker_heartbeat import serve_heartbeats
-from agent_platform.applications.platform_runtime.worker_probe import serve_runtime_worker
+from agent_platform.applications.platform_runtime.worker_probe import (
+    local_codex_defaults,
+    serve_runtime_worker,
+)
 from agent_platform.applications.security_audit import (
     CATEGORY_FORGED_OR_INVALID_BODY,
     is_audited_path,
@@ -189,14 +192,16 @@ def create_app(
 ) -> FastAPI:
     """Create an application using one shared Runtime and registered businesses."""
 
+    discover_local = settings is None
     settings = settings or Settings()
 
     @asynccontextmanager
-    async def lifespan(app: FastAPI):
-        emergency_enforced = settings.authorization_emergency_mode == "enforce"
+    async def running_services(app: FastAPI):
+        nonlocal settings
+        if discover_local:
+            settings = await local_codex_defaults(settings)
+            app.state.settings = settings
         scope = settings.authorization_governance_scope
-        if emergency_enforced and (emergency_adapters is None or scope is None):
-            raise RuntimeError("EMERGENCY_GOVERNANCE_NOT_READY")
         async with runtime_services(
             settings,
             trusted_extension_binder=business_registry.bind_extensions,
@@ -211,7 +216,7 @@ def create_app(
                     emergency_adapters.boundaries,
                     enrolled_scope=scope,
                 )
-                if emergency_enforced and emergency_adapters is not None
+                if emergency_adapters is not None and scope is not None
                 else None
             )
             try:
@@ -224,6 +229,14 @@ def create_app(
                     "Tenant business scope hydration unavailable during startup (%s)",
                     type(exc).__name__,
                 )
+            # Permission control is a requirement of running, so every business
+            # slice applies the baseline it ships with before the first Run can
+            # be claimed. A failure here is a broken deployment, not a degraded
+            # mode: startup fails instead of serving Runs the authorization
+            # layer would refuse.
+            for registered in business_registry.all():
+                if registered.provision_baseline is not None:
+                    await registered.provision_baseline(services.repository.engine, settings)
             application = services.groups.application
             business = services.groups.business
             task = (
@@ -240,11 +253,7 @@ def create_app(
                 asyncio.create_task(knowledge_worker.serve()) if knowledge_worker else None
             )
             webhook_task = asyncio.create_task(application.open_platform.webhooks.serve())
-            monitor_task = (
-                asyncio.create_task(application.monitoring.serve())
-                if settings.monitor_enabled
-                else None
-            )
+            monitor_task = asyncio.create_task(application.monitoring.serve())
             channel_task = (
                 asyncio.create_task(business.channels.serve_deliveries())
                 if settings.channel_worker_embedded
@@ -303,6 +312,41 @@ def create_app(
                 if task:
                     await task
 
+    @asynccontextmanager
+    async def lifespan(app: FastAPI):
+        # Runtime recovery and grant provisioning both require a live database.
+        # Only expose requests after the complete startup sequence succeeds.
+        app.state.database_unavailable = True
+        async with AsyncExitStack() as stack:
+            async def start() -> bool:
+                try:
+                    await stack.enter_async_context(running_services(app))
+                except (ConnectionError, TimeoutError) as exc:
+                    logger.warning(
+                        "Startup deferred until database reconnects (%s)", type(exc).__name__
+                    )
+                    return False
+                app.state.database_unavailable = False
+                return True
+
+            async def reconnect() -> None:
+                while True:
+                    await asyncio.sleep(5)
+                    try:
+                        if await start():
+                            return
+                    except Exception:
+                        logger.exception("Runtime initialization failed during reconnection")
+                        raise
+
+            retry = None if await start() else asyncio.create_task(reconnect())
+            try:
+                yield
+            finally:
+                if retry is not None:
+                    retry.cancel()
+                    await asyncio.gather(retry, return_exceptions=True)
+
     app = FastAPI(title=title or settings.app_name, version="0.1.0", lifespan=lifespan)
     app.state.settings = settings
     app.state.business_registry = business_registry
@@ -310,6 +354,8 @@ def create_app(
 
     @app.middleware("http")
     async def private_identity_responses(request: Request, call_next: Any):
+        if getattr(request.app.state, "database_unavailable", False):
+            return JSONResponse(status_code=503, content={"detail": "database_unavailable"})
         try:
             scope = BusinessScope(
                 tenant_id=settings.tenant_id,

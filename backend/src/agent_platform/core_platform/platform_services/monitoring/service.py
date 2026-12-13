@@ -110,6 +110,10 @@ class MonitoringService:
         self.stop_event = asyncio.Event()
         self._last_run: dict[str, float] = {}
         self._last_prune = 0.0
+        # A scan that cannot run is a system fault, so it is counted and logged
+        # with a traceback instead of being skipped quietly.
+        self.scan_failures = 0
+        self.last_scan_error: str | None = None
 
     # -- registration -----------------------------------------------------
 
@@ -119,17 +123,21 @@ class MonitoringService:
     # -- loop -------------------------------------------------------------
 
     async def serve(self) -> None:
-        """Idle-cycle scanner; mirrors the memory worker's cadence gating."""
+        """Idle-cycle scanner; mirrors the memory worker's cadence gating.
 
-        if not self.settings.monitor_enabled:
-            return
+        There is no off state: a health surface a deployment can switch off is
+        one nobody can rely on, so the scanner always runs and a failing scan is
+        reported instead of silently skipped.
+        """
         while not self.stop_event.is_set():
             try:
                 await self._record_heartbeat()
                 await self.scan()
                 await self._prune_if_due()
             except (SQLAlchemyError, OSError, TimeoutError) as exc:
-                logger.warning("Monitoring scan skipped (%s)", type(exc).__name__)
+                self.scan_failures += 1
+                self.last_scan_error = f"{type(exc).__name__}: {exc}"
+                logger.exception("Monitoring scan failed")
             try:
                 await asyncio.wait_for(self.stop_event.wait(), timeout=5)
             except TimeoutError:
@@ -173,11 +181,7 @@ class MonitoringService:
             await self._persist(outcomes)
             await self._transitions(outcomes, tenant)
         scope = getattr(self.settings, "authorization_governance_scope", None)
-        if (
-            scope is not None
-            and scope.tenant_id == tenant
-            and getattr(self.settings, "authorization_simulation_mode", "off") == "enforce"
-        ):
+        if scope is not None and scope.tenant_id == tenant:
             try:
                 await GovernanceAlerts(self.engine).collect(
                     scope, self.settings.knowledge_directory_scope

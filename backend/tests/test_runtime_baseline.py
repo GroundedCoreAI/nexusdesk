@@ -20,14 +20,12 @@ from test_execution_orchestrator import (
     assert_real_worker_parity,
     canonicalize_parity_capture,
     parity_worker_row,
+    plain_orchestrator,
     run_real_worker_pair,
 )
 from test_runtime_engine import SequenceModel, call, spec
 
 from agent_platform.applications.customer_service.runtime_routes import stream_events
-from agent_platform.applications.platform_runtime.runtime_composition import (
-    _build_execution_orchestrator,
-)
 from agent_platform.applications.platform_runtime.runtime_factory import RuntimeFactory
 from agent_platform.core_platform.agent_execution.adapters.react import ReactAdapter
 from agent_platform.core_platform.agent_execution.contracts import (
@@ -91,6 +89,16 @@ class WorkerRuntime:
         return self.result
 
 
+class ProtectedHarnessMark:
+    """The harness marker a guarded protected knowledge Run carries.
+
+    The Worker reads only presence: the value is the guard's own protected Run
+    object in production, and the fake Runtime here never dereferences it. It is
+    what routes this claim onto the Runtime engine loop instead of the
+    orchestrator, which is the only path that can serve it.
+    """
+
+
 def worker_row():
     return {
         "id": uuid4(),
@@ -107,6 +115,9 @@ def worker_row():
 async def execute_worker(runtime, *, notifier=None):
     repository = RecordingRepository()
     row = worker_row()
+    # Everything below exercises the Runtime engine loop, which now serves only
+    # a protected knowledge Run: mark the row exactly as the guard would.
+    row["_knowledge_runtime"] = ProtectedHarnessMark()
     worker = RuntimeWorker(
         repository,
         runtime,
@@ -426,25 +437,6 @@ async def test_worker_legacy_positional_and_keyword_construction_stays_compatibl
     assert keyword.memory is memory and keyword.orchestrator is None
     assert with_orchestrator.memory is memory
     assert with_orchestrator.orchestrator is not None
-
-
-async def test_worker_off_with_injected_orchestrator_uses_only_legacy(caplog):
-    repository = RecordingRepository()
-    row = worker_row()
-    worker = RuntimeWorker(
-        repository,
-        WorkerRuntime(),
-        Settings(_env_file=None),
-        "baseline-fingerprint",
-        orchestrator=ExplodingOrchestrator(),
-    )
-
-    with caplog.at_level(logging.INFO, logger="agent_platform.core_platform.agent_runtime.worker"):
-        await worker._execute(row)
-
-    assert repository.finished[0][2] == "completed"
-    assert repository.finished[0][3]["output"] == "answer"
-    assert not any("path=orchestrator" in record.getMessage() for record in caplog.records)
 
 
 async def test_worker_on_never_touches_legacy_factory_or_runtime():
@@ -873,7 +865,7 @@ async def test_real_react_orchestrator_worker_never_logs_unknown_legacy_code(cap
         async def for_run(self, row, emit):
             return FaultRuntime()
 
-    orchestrator = _build_execution_orchestrator(FaultFactory())
+    orchestrator = plain_orchestrator(FaultFactory())
     worker, repository, row = orchestrated_worker(orchestrator)
 
     with caplog.at_level(logging.INFO):
@@ -905,7 +897,9 @@ def _spy_real_no_snapshot_runtime_factory(monkeypatch):
                 "base_runtime": base_runtime,
                 "runtime": runtime,
                 "row": row,
-                "enabled": factory.settings.execution_orchestrator_enabled,
+                # There is one execution path now, so the old rollout column is a
+                # constant: every factory resolution happens on the orchestrator.
+                "enabled": True,
             }
         )
         return runtime
@@ -921,7 +915,7 @@ def _spy_real_no_snapshot_runtime_factory(monkeypatch):
 
 def _assert_real_no_snapshot_factory_calls(calls, worker_rows):
     assert len(calls) == len(worker_rows) == 2
-    assert [factory_call["enabled"] for factory_call in calls] == [False, True]
+    assert [factory_call["enabled"] for factory_call in calls] == [True, True]
     for factory_call, worker_row in zip(calls, worker_rows, strict=True):
         assert isinstance(factory_call["factory"], RuntimeFactory)
         assert factory_call["runtime"] is factory_call["base_runtime"]
@@ -1318,7 +1312,7 @@ async def _execute_t9_orchestrated_runtime(runtime_factory, monkeypatch):
             return runtime_factory()
 
     on_repository, _, on_row = await execute_orchestrated_worker(
-        _build_execution_orchestrator(RuntimeFactory()), repository=ParityRepository()
+        plain_orchestrator(RuntimeFactory()), repository=ParityRepository()
     )
     assert len(observations) == 1
     observation = observations[0]
@@ -1329,10 +1323,13 @@ async def _execute_t9_orchestrated_runtime(runtime_factory, monkeypatch):
 async def _execute_t9_failure_pair(error_factory, monkeypatch):
     off_repository = ParityRepository()
     off_row = worker_row()
+    # The Worker's own engine loop now serves only a protected knowledge Run, so
+    # the reference half is marked exactly as the guard would mark it.
+    off_row["_knowledge_runtime"] = ProtectedHarnessMark()
     off_worker = RuntimeWorker(
         off_repository,
         WorkerRuntime(error=error_factory()),
-        Settings(_env_file=None, execution_orchestrator_enabled=False),
+        Settings(_env_file=None),
         "baseline-fingerprint",
     )
     await off_worker._execute(off_row)
@@ -1397,7 +1394,8 @@ async def test_p2_t9_a2_real_engine_budget_fault_off_on_parity(legacy_code, monk
         settings_overrides=settings_overrides,
     )
 
-    assert len(observations) == 1
+    # Both halves of the pair run the one real path, so each yields an observation.
+    assert len(observations) == 2
     _assert_t9_real_chain_failure(
         off,
         on,
@@ -1610,7 +1608,7 @@ async def _execute_failure_pair(error):
             return WorkerRuntime(error=error)
 
     on_repository, _, _ = await execute_orchestrated_worker(
-        _build_execution_orchestrator(FaultFactory())
+        plain_orchestrator(FaultFactory())
     )
     return off_repository, on_repository
 
@@ -1702,7 +1700,9 @@ class _GatedModel:
 async def _cancel_real_model_path(enabled):
     model = _GatedModel()
     repository = ParityRepository()
-    settings = Settings(_env_file=None, execution_orchestrator_enabled=enabled)
+    settings = Settings(_env_file=None)
+    # One execution path: ``enabled`` now only keeps the parametrized ids.
+    del enabled
     async with httpx.AsyncClient() as client:
         engine = RuntimeEngine(model, ToolGateway(client, []), settings)
 
@@ -1716,7 +1716,7 @@ async def _cancel_real_model_path(enabled):
             factory,
             settings,
             "parity-fingerprint",
-            orchestrator=_build_execution_orchestrator(factory) if enabled else None,
+            orchestrator=plain_orchestrator(factory),
         )
         task = asyncio.create_task(worker._execute(parity_worker_row()))
         try:

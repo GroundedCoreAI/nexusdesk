@@ -167,6 +167,9 @@ async def test_subsystem_starts_and_stops_outbox_and_retention_loops():
             return 4
 
     class Host:
+        def open_admission(self):
+            return None
+
         async def reconcile(self):
             return None
 
@@ -213,9 +216,13 @@ async def test_subsystem_starts_and_stops_outbox_and_retention_loops():
     assert subsystem._tasks == []
 
 
-def test_off_state_builds_no_execution_runtime():
+def test_no_host_id_builds_no_execution_runtime():
     settings = Settings(_env_file=None)
     assert runtime_composition._build_execution_runtime_subsystem(settings, object()) is None
+    # Blank ids count as unconfigured, the same way settings validation reads
+    # them; they must never assemble a Host with no usable identity.
+    blank = Settings(_env_file=None, execution_runtime_host_id="   ")
+    assert runtime_composition._build_execution_runtime_subsystem(blank, object()) is None
 
 
 def test_docker_settings_select_the_docker_provider():
@@ -230,35 +237,49 @@ def test_docker_settings_select_the_docker_provider():
     assert subsystem.resources.sandbox_provider.provider_id == "docker"
 
 
-def test_env_and_compose_are_secret_free_and_carry_phase6_switches():
+def test_env_and_compose_are_secret_free_and_carry_phase6_settings():
     env = (BACKEND / ".env.example").read_text()
     for key in (
         "AGENT_EXECUTION_UNTRUSTED_TENANTS_ENABLED",
         "AGENT_EXECUTION_SANDBOX_PROVIDER",
         "AGENT_EXECUTION_SANDBOX_DOCKER_IMAGE",
-        "AGENT_EXECUTION_OUTBOX_ENABLED",
         "AGENT_EXECUTION_EVENT_RETENTION_DAYS",
-        "AGENT_EXECUTION_EVENT_CLEANUP_ENABLED",
+        "AGENT_EXECUTION_EVENT_CLEANUP_INTERVAL_SECONDS",
         "AGENT_EXECUTION_CREDENTIAL_KEY_FILE",
-        "AGENT_EXECUTION_PARSER_RAW_SAMPLE_ENABLED",
     ):
         assert key in env
+    # The three deployment switches that used to sit in this block are gone:
+    # Outbox publication, retention cleanup and parser sampling are fixed
+    # behaviour, so the template must not advertise a knob.
+    for gone in (
+        "AGENT_EXECUTION_OUTBOX_ENABLED",
+        "AGENT_EXECUTION_EVENT_CLEANUP_ENABLED",
+        "AGENT_EXECUTION_PARSER_RAW_SAMPLE_ENABLED",
+    ):
+        assert gone not in env, gone
     production_env = (REPO / "deploy/production/.env.example").read_text()
     for key in (
         "AGENT_EXECUTION_UNTRUSTED_TENANTS_ENABLED",
         "AGENT_EXECUTION_SANDBOX_DOCKER_IMAGE",
-        "AGENT_EXECUTION_OUTBOX_ENABLED",
-        "AGENT_EXECUTION_EVENT_CLEANUP_ENABLED",
+        "AGENT_EXECUTION_EVENT_RETENTION_DAYS",
         "AGENT_EXECUTION_CREDENTIAL_KEY_FILE",
     ):
         assert key in production_env
+    for gone in (
+        "AGENT_EXECUTION_OUTBOX_ENABLED",
+        "AGENT_EXECUTION_EVENT_CLEANUP_ENABLED",
+        "AGENT_EXECUTION_PARSER_RAW_SAMPLE_ENABLED",
+    ):
+        assert gone not in production_env, gone
     for compose in (
         REPO / "deploy/quickstart/compose.yaml",
         REPO / "deploy/production/compose.yaml",
     ):
         text = compose.read_text()
         assert "AGENT_EXECUTION_UNTRUSTED_TENANTS_ENABLED" in text
-        assert "AGENT_EXECUTION_OUTBOX_ENABLED" in text
+        # No rollout knob for the publisher: the Outbox is part of the event
+        # store contract, so compose must not pass a switch for it.
+        assert "AGENT_EXECUTION_OUTBOX_ENABLED" not in text
     for text in (env, production_env):
         assert "BEGIN PRIVATE KEY" not in text
         assert "fernet:" not in text

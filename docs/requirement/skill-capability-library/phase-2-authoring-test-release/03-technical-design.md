@@ -513,7 +513,7 @@ Rollback cannot target the current version, cannot rewrite any version, and cann
 
 The `execution_kind` field makes the evidence honest: model/knowledge/read-tool tests are `live`; queue validation is `contract`. UI copy must expose this distinction and release readiness must not describe a contract check as a live side effect.
 
-Live read-tool tests are additionally gated by `skill_live_tool_tests_enabled` (default `false`). With the switch off, query/action tests return `blocked` and the UI explains that live tool tests are disabled for this deployment.
+Live read-tool tests run inside the execution sandbox and are constrained by the tool gateway allowlist rather than by a feature flag. Write-action tests always return `blocked`.
 
 ## 8. AI-Assisted Draft Generation
 
@@ -566,7 +566,6 @@ skill_ai_profile_version: int = 1
 skill_test_timeout_seconds: int = 30
 skill_test_max_input_chars: int = 20000
 skill_test_max_output_chars: int = 20000
-skill_live_tool_tests_enabled: bool = False
 ```
 
 Defaults are safe:

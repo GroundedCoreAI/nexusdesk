@@ -192,7 +192,7 @@ Every FR-10 number uses bounded Pydantic Fields; when enabled, additionally requ
 - Nonempty `execution_runtime_host_id`, with no other Host assigned to the execution root; `execution_workdir_root` is platform-owned, trusted, and not a symlink.
 - Positive bounded grace, kill, reconcile, sample, and cleanup intervals; nonzero nonnegative wall timeout, CPU/memory/PID/disk/output limits.
 - With `execution_resource_enforcement_required=true`, compute the support matrix before start and admit no process missing any requested capability.
-- `execution_runtime_host_enabled=false` does not stop recovery/cleanup for existing records; only zero active processes permits full Supervisor shutdown.
+- **(From 2026-12-13)** the `execution_runtime_host_enabled` master switch is gone: `execution_runtime_host_id` alone decides whether a Host is assembled, an assembled Host starts admission-closed, and `recover_on_startup` calls `open_admission()` only after recovery finishes; recovery/cleanup never depends on the admission state, and only zero active processes permits full Supervisor shutdown.
 - Fingerprint discipline (08 R-8, Phase 3 R-48 precedent): the entire Phase 4 settings family (`execution_runtime_host_*`, `execution_workdir_*`, `execution_process_*`, `execution_resource_*`, `execution_sandbox_provider`) is excluded from the runtime configuration fingerprint, so changing a rollout flag or a limit never forces already-queued Runs to `configuration_changed`.
 
 ### 5.2 Deployment precedents and changes

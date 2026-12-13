@@ -1065,7 +1065,6 @@ Work:
 6. Normalize ExecutionResult and ExecutionError.
 7. Map existing Runtime Events to AgentEvent incrementally.
 8. Preserve existing API and SSE behavior.
-9. Add a feature flag for controlled migration and rollback.
 
 Acceptance:
 
@@ -1439,7 +1438,7 @@ Every PR should state:
 - Compatibility requirements.
 - Automated tests.
 - Database migration, if any.
-- Feature flag and rollback strategy, if relevant.
+- Rollback strategy, if relevant.
 - Acceptance criteria.
 
 ---

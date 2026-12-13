@@ -20,6 +20,8 @@
 
 **非默认验收参数**（均为缩短观察窗的验收调参，非默认值变更）：`AGENT_MEMORY_ALERT_SCAN_INTERVAL_MINUTES=1`（默认 15）、`AGENT_MEMORY_ALERT_WEBHOOK_URL`（仅 A8）、`AGENT_MEMORY_ALERT_ENABLED=false`（仅 A9）、`AGENT_MEMORY_EMBEDDING_PROFILE_ID/VERSION`（仅演练 2）、`AGENT_MEMORY_VECTOR_ENABLED=false`（仅演练 3）、`AGENT_EMBEDDED_WORKER=false`（仅演练 1 独立 Worker）。
 
+**状态变更（2026-12-13）**：`AGENT_MEMORY_ALERT_ENABLED` 与 `AGENT_MEMORY_VECTOR_ENABLED` 已从 `Settings` 删除（记忆开关收敛，见 `../README.md`）。本文 A9 与演练 3 的参数属当时的验收动作，现已无法复现：告警扫描恒执行；检索模式由 schema 决定（存在 `memory_items.embedding` 列即向量），有列但 embedding profile 不可用属配置故障、启动即失败而非降级。
+
 **时间类用例执行原则**：所有时间条件（61 分钟积压、24h 静默、冷却过期、心跳超窗等）均通过 `UPDATE` 数据库时间字段构造老化状态实现，未做任何真实等待；数值结论均以「库直查 vs API 响应」对账为准。
 
 ## 2. AC 执行记录表（A1~A12）

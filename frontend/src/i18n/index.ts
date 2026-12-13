@@ -99,6 +99,9 @@ export function validationFieldErrors(message:string):string[] {
 export function errorText(message:string) {
   const code=message.match(/^(?:\d{3} · )?([a-z][a-z0-9_]+)$/)?.[1];
   const known:Record<string,string>={
+    persistent_session_disabled:'employeeDetail.codexPersistentDisabled',
+    persistent_session_protocol_unsupported:'employeeDetail.codexPersistentProtocolUnsupported',
+    tenant_not_allowed:'employeeDetail.codexTenantUnavailable',
     tool_host_not_allowed:"服务地址不在服务器允许的主机列表中，请检查地址或联系管理员。",
     tool_revision_conflict_or_archived:"配置已修改或归档，请刷新后重试。",
     tool_revision_conflict_or_disabled:"配置已修改或停用，请刷新并检查启用状态。",
@@ -135,7 +138,6 @@ export function errorText(message:string) {
     // Phase 3 execution domain errors (03-technical-design.md §7.3). The code is
     // the contract; the sentence below only explains it and stays free of any
     // internal snapshot, probe or policy detail.
-    execution_phase3_disabled:'Phase 3 执行能力尚未启用，无法预览。',
     execution_engine_unavailable:'所选 Engine 未注册或已停用，无法预览或发布。',
     execution_configuration_invalid:'执行配置不合法，请检查标记的字段。',
     execution_policy_unavailable:'能力策略源暂不可用，请稍后重试。',

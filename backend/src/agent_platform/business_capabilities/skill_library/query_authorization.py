@@ -47,13 +47,7 @@ class SkillQueryAuthorization:
     async def _resolve_release(
         self, connection: AsyncConnection, scope: BusinessScope, version: int | None
     ) -> dict[str, Any]:
-        if (
-            not self.settings.skill_query_execution_enabled
-            or self.settings.authorization_mode != "enforce"
-            or self.settings.assistant_profile_mode != "enforce"
-            or self.settings.execution_orchestrator_enabled
-            or (version is not None and (type(version) is not int or version < 1))
-        ):
+        if version is not None and (type(version) is not int or version < 1):
             raise DomainError("SKILL_NOT_READY", 404)
         return await resolve_ticket_query_version(
             connection, scope, self.settings.skill_query_contract_scope, _KEY, version

@@ -27,7 +27,7 @@ The target design therefore **does not introduce a general-purpose ABAC Policy E
 
 The layers are cumulative. A grant at one layer never bypasses another layer.
 
-The first implementation slice is deliberately narrow: propagate the real user principal to the run and Tool execution path, close legacy bypasses, map existing permission points to reviewed query-only Tool resource grants, and run the new resource decision in shadow mode before enforcement. It excludes all write, execution, approval, and document-level content permissions.
+The first implementation slice is deliberately narrow: propagate the real user principal to the run and Tool execution path, close legacy bypasses, and map existing permission points to reviewed query-only Tool resource grants. The resource decision is enforced from the first deployment; there is no staging mode in which it is recorded but not applied. It excludes all write, execution, approval, and document-level content permissions.
 
 Document ACL, organization/department grants, Metric authorization, Skill authorization, and Application/Tab authorization are later capabilities. They must not be represented as available until their owning runtime and enforcement points exist.
 
@@ -299,30 +299,22 @@ ON resource_grants (
 );
 ```
 
-Migration and rollback:
+Migration:
 
 1. Add the table and indexes through an Alembic migration; do not hand-edit the database. No existing IAM or ExecutionPolicy rows are migrated automatically until the permission mapping is reviewed.
-2. Deploy with resource-grant mode `off`; verify schema, audit writes, and read paths without affecting authorization outcomes.
-3. Populate only the explicitly approved read-only Tool slice, then run `shadow` and compare decisions before enabling `enforce`.
-4. Roll back enforcement by switching the feature flag to `off`; retain grant rows and audit history for diagnosis. A destructive downgrade that drops the table is allowed only before any production grant is written or after an approved export/retention procedure. Never roll back by reopening a legacy Tool bypass.
+2. Populate only the explicitly approved read-only Tool slice. The reviewed baseline ships with the application and is applied by the process at startup, so a fresh deployment is authorized out of the box; an administrator may still narrow or revoke individual grants through the grant routes.
+3. A destructive downgrade that drops the table is allowed only before any production grant is written or after an approved export/retention procedure. Never roll back by reopening a legacy Tool bypass, and never by making an enforced decision stop applying.
 
-### 6.3 Shadow mode and cutover
+### 6.3 Enforcement and verification
 
-Introduce a server-side configuration mode:
+The resource-grant decision is always evaluated, recorded and applied. Authorization is a baseline platform capability, so no configuration may stage, gate or disable it; rollout and rollback happen through releases and migrations.
 
-- `off`: existing enforcement only; no new decision affects execution.
-- `shadow`: evaluate the new resource grant and record the result, but do not change the existing allow/deny result.
-- `enforce`: require both existing enforcement and the new resource grant.
-
-The default is `off` until Phase 0 prerequisites are complete. Shadow mode must compare decisions against the existing path and record differences.
-
-Cutover criteria, scaled to the initial internal rollout:
+Verification criteria, scaled to the initial internal rollout:
 
 - All Tools in the approved read-only slice have an explicit mapping; unreviewed Tools receive no grant.
 - Every mapped Tool is exercised by representative positive and negative cases, including cross-user, cross-business/workspace, disabled Tool, missing/revoked/expired grant, and expired context.
-- Run shadow mode for one representative internal usage cycle (target: five business days). If volume is low, use the agreed representative scenarios and record that limitation instead of waiting for an arbitrary traffic threshold.
-- Investigate and document observed mismatches. Any unexplained new allow, principal/scope mix-up, or bypass blocks enforcement. Explainable extra denies may be fixed or explicitly accepted by the authorization owner.
-- Verify the feature flag and rollback to `off` before enabling enforcement for the approved slice.
+- Exercise one representative internal usage cycle (target: five business days). If volume is low, use the agreed representative scenarios and record that limitation instead of waiting for an arbitrary traffic threshold.
+- Investigate and document every unexpected allow or deny. Any unexplained new allow, principal/scope mix-up, or bypass is a defect to fix before the slice is accepted. Explainable extra denies may be fixed or explicitly accepted by the authorization owner.
 
 Do not maintain two independent long-term policy sources. Existing RBAC/ExecutionPolicy remains authoritative for its current responsibilities; resource grants add only the missing resource-level dimension.
 
@@ -594,7 +586,7 @@ On grant, role, Agent Config, resource lifecycle, or document ACL changes, inval
 - Policy/resource decision failure: deny for protected operations.
 - Handler cannot resolve required data scope: deny.
 - Audit persistence failure: follow an explicit policy; for protected Tool execution, fail closed if the required security ledger cannot be written.
-- Emit metrics for decision latency, allow/deny counts, shadow mismatches, cache hit rate, policy errors, and bypass-contract failures.
+- Emit metrics for decision latency, allow/deny counts, cache hit rate, policy errors, and bypass-contract failures.
 - Alert on repeated authorization failures, broad grant changes, and break-glass use.
 
 ### 12.4 Break-glass
@@ -623,7 +615,6 @@ Every call must authenticate the service or user and validate context ownership.
 - Propagate the principal into Run, Worker, ToolExecutionContext, and PolicyContext.
 - Map the 36 permission points and current ExecutionPolicy actions to the intended Tool slice.
 - Define immutable Tool resource IDs and manifest requirements.
-- Add `authorization.mode = off | shadow | enforce` with safe defaults.
 - Decide and document that organization/department authorization is out of scope until the identity model exists.
 
 **Exit criteria:** no reachable Tool execution bypass; cross-user and cross-business/workspace context spoofing checks pass; principal propagation is durable across worker restart. The initial scope covers reviewed query-only read access to business data, knowledge search invocation, platform runtime data, and implemented alert queries; no write, execution, approval, or document-level content authorization is included.
@@ -636,11 +627,10 @@ Every call must authenticate the service or user and validate context ownership.
 - Keep ExecutionPolicy as the capability/action decision.
 - Enforce through the single Tool execution path.
 - Reuse existing ledgers or add one focused decision record.
-- Run shadow mode, compare decisions, then enable enforcement by feature flag.
 - Add read-only manifest verification and Tool Scope Contract Tests.
 - Grant only reviewed query-only Tools covering business data, knowledge search invocation, platform runtime data, and implemented alert queries. Exclude all write, execution, approval, and document-level content access.
 
-**Exit criteria:** reviewed query-only Tool mapping is complete; no unexplained shadow mismatch remains; the representative internal usage cycle and negative cases pass; rollback flag verified.
+**Exit criteria:** reviewed query-only Tool mapping is complete; no unexplained allow or deny remains; the representative internal usage cycle and negative cases pass.
 
 ### Phase 2 — Knowledge ACL (USER/ROLE only)
 
@@ -692,8 +682,7 @@ Only after a separate security review:
 - [ ] Principal is resolved only from trusted server authentication.
 - [ ] Conversation, run, worker, and tool execution are bound to the same principal.
 - [ ] Existing 36 permission points and ExecutionPolicy actions have a reviewed mapping.
-- [ ] Shadow mode records decision and reason without changing existing behavior.
-- [ ] Enforcement cutover and rollback are feature-flagged.
+- [ ] The reviewed grant slice is applied and every decision is explained by positive and negative cases.
 
 ### Tool enforcement
 
@@ -738,8 +727,8 @@ Only after a separate security review:
 | Context | AI Assistant V2 review decision D4 prohibits a new ABAC Policy Engine. The authorization architecture review identifies a missing resource-level grant dimension but also confirms existing IAM/RBAC, ExecutionPolicy, PolicyProvider, and handler scope enforcement. |
 | Decision | Keep IAM/RBAC, ExecutionPolicy/PolicyProvider, and handler `scope_predicate` as the existing sources of truth for their responsibilities. Add a thin exact-resource grant evaluator as L2. Do not introduce a generic ABAC DSL, standalone policy engine, organization/department subjects, or duplicate handler data-scope logic in the initial phases. |
 | Consequence | This supersedes only the broad interpretation of the earlier D4 that would prohibit any additional resource-level authorization. D4 remains valid in prohibiting a new general-purpose ABAC Policy Engine. The AI Assistant permission and overall architecture V2 documents are aligned to this L0–L3 model and reference this baseline. The earlier AI Assistant D4 decision is explicitly superseded only to the extent that it was interpreted to prohibit all resource-level grants; its prohibition on a general-purpose ABAC engine remains in force. |
-| Migration | Map existing permission points; close bypass paths; propagate principal; run `off → shadow → enforce`; preserve a rollback flag. |
-| Rollback | Disable resource-grant enforcement and return to existing IAM/RBAC + ExecutionPolicy + handler scope checks. This rollback is permitted only after bypass paths are closed, so it does not restore an insecure direct execution route. |
+| Migration | Map existing permission points; close bypass paths; propagate principal; apply the reviewed read-only grant slice. |
+| Rollback | Revert through a release or migration that preserves grant rows and audit history for diagnosis. Never roll back by reopening a legacy Tool bypass, and never by making an enforced decision stop applying. |
 
 ### ADR-022 — Defer organization and department authorization
 
@@ -798,7 +787,7 @@ Authenticated Identity / Existing RBAC
 The key implementation order is security-first:
 
 1. Close execution bypasses and propagate the real user identity.
-2. Map existing permissions and validate with shadow decisions.
+2. Map existing permissions and validate the reviewed read-only grant slice.
 3. Enforce exact Tool resource grants for the read-only slice.
 4. Add Knowledge-owned Document ACL only after its retrieval contract is testable.
 5. Add other resource types only when their runtime and server-side enforcement points exist.

@@ -19,7 +19,7 @@ import type { ModelResource } from '../models/ModelsPage';
 
 /** Stable domain errors the execution endpoints answer with (03-technical-design.md §7.3). */
 const EXECUTION_ERROR_CODES = [
-  'execution_phase3_disabled', 'execution_engine_unavailable', 'execution_configuration_invalid',
+  'execution_engine_unavailable', 'execution_configuration_invalid',
   'execution_policy_unavailable', 'execution_credential_unavailable',
   'codex_credential_invalid', 'codex_model_profile_invalid',
 ];
@@ -297,10 +297,16 @@ export function ExecutionConfigSection({ config, onChange, agentId, canEdit, bus
           disabled={codexReadOnly || !codexCliSelected}
           options={[
             { value: 'ephemeral', label: t('employeeDetail.codexEphemeral') },
-            { value: 'persistent', label: t('employeeDetail.codexPersistentUnavailable'), disabled: true },
+            {
+              value: 'persistent',
+              label: t(schema?.codex?.persistent_sessions
+                ? 'employeeDetail.codexPersistent' : 'employeeDetail.codexPersistentUnavailable'),
+              disabled: !schema?.codex?.persistent_sessions,
+            },
           ]}
           onChange={value => {
-            if (codexCliSelected && value === 'ephemeral') {
+            if (codexCliSelected && (value === 'ephemeral'
+              || (value === 'persistent' && schema?.codex?.persistent_sessions))) {
               onChange(patchCodexConfig(config, { session_mode: value }));
             }
           }}

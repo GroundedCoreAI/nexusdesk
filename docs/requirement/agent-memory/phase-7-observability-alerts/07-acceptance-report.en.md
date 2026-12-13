@@ -22,6 +22,8 @@
 
 **Execution principle for time-based scenarios**: all time conditions (61-minute backlog age, 24h silence, cooldown expiry, heartbeat window breach, etc.) were constructed by `UPDATE`-ing database timestamp fields to aged states — no real waiting was performed; all numeric conclusions are reconciled as "direct SQL query vs API response".
 
+**Status change (2026-12-13)**: `AGENT_MEMORY_ALERT_ENABLED` and `AGENT_MEMORY_VECTOR_ENABLED` have been removed from `Settings` (memory switch convergence, see `../README.md`). The parameters recorded for A9 and Drill 3 are historical acceptance actions that can no longer be reproduced: the alert scanner always runs, and search mode follows the schema (the `memory_items.embedding` column means vector search) - an existing column with an unusable embedding profile now fails startup instead of degrading.
+
 ## 2. AC Execution Record (A1–A12)
 
 All scenarios below: executor = AI acceptance agent (Claude Code); date = 2026-10-27; environment = the acceptance stack in §1.

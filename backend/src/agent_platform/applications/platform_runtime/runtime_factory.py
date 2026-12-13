@@ -168,8 +168,7 @@ class RuntimeFactory:
                 "max_model_rounds": self.bindings.policy.check_rounds(
                     snapshot["config"]["max_model_rounds"], self.settings
                 ),
-                "summary_enabled": self.settings.summary_enabled
-                and snapshot["config"].get("summary_enabled", True),
+                "summary_enabled": snapshot["config"].get("summary_enabled", True),
             }
         )
 

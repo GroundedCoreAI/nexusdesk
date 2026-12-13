@@ -52,15 +52,12 @@ def _id(scope: BusinessScope, name: str) -> UUID:
     )
 
 
-def _pilot_environment(scope: BusinessScope, readiness: UUID) -> dict[str, str]:
+def _pilot_environment(scope: BusinessScope) -> dict[str, str]:
+    # Authorization, knowledge ACL and assistant profiles are always enforced;
+    # a pilot deployment only states the exact directory/assistant scopes they
+    # bind to.
     return {
-        "AGENT_AUTHORIZATION_MODE": "enforce",
-        "AGENT_AUTHORIZATION_READINESS_ID": str(readiness),
-        "AGENT_KNOWLEDGE_ACL_MODE": "enforce",
-        "AGENT_KNOWLEDGE_RUNTIME_ENABLED": "true",
-        "AGENT_ASSISTANT_PROFILE_MODE": "enforce",
         "AGENT_ASSISTANT_PROFILE_SCOPE": scope.model_dump_json(),
-        "AGENT_SKILL_QUERY_EXECUTION_ENABLED": "true",
         "AGENT_SKILL_QUERY_CONTRACT_SCOPE": scope.model_dump_json(),
         "AGENT_KNOWLEDGE_DIRECTORY_SCOPE": json.dumps(
             {
@@ -334,12 +331,7 @@ async def seed_knowledge_runtime_demo(
 ) -> dict[str, str]:
     if not settings.quickstart_mode or settings.model_backend != "demo":
         raise RuntimeError("Protected Knowledge sample data requires quickstart demo mode")
-    if settings.execution_orchestrator_enabled or settings.execution_phase3_enabled:
-        raise RuntimeError(
-            "Set AGENT_EXECUTION_ORCHESTRATOR_ENABLED and AGENT_EXECUTION_PHASE3_ENABLED "
-            "to false for the Knowledge Runtime demo"
-        )
-    if settings.authorization_mode != "off" or settings.knowledge_directory_scope is not None:
+    if settings.knowledge_directory_scope is not None:
         raise RuntimeError(
             "Use a quickstart workspace without a separately configured authorization rollout"
         )
@@ -348,7 +340,6 @@ async def seed_knowledge_runtime_demo(
         business_id=DEFAULT_BUSINESS_ID,
         workspace_id=DEFAULT_WORKSPACE_ID,
     )
-    readiness = _id(scope, "readiness")
     disposition = _id(scope, "enrollment")
     engine = runtime.repository.engine
     grants = GrantRepository(engine, tool_pilot_scope=scope)
@@ -359,20 +350,7 @@ async def seed_knowledge_runtime_demo(
                 lock, "SELECT pg_advisory_lock(hashtextextended(:key,0))", key=str(disposition)
             )
             try:
-                current = await one(
-                    lock,
-                    "SELECT readiness_id FROM tenant_authorization_revisions WHERE tenant_id=:tenant_id",
-                    tenant_id=scope.tenant_id,
-                )
-                current_id = current["readiness_id"] if current else None
-                if current_id not in {None, readiness}:
-                    raise RuntimeError(
-                        "A different authorization rollout already owns this quickstart tenant"
-                    )
                 complete = await _enrolled(lock, scope, disposition)
-                if complete and not current_id:
-                    return {}
-
                 account = await one(
                     lock,
                     """SELECT user_id FROM local_admin_credentials
@@ -392,7 +370,7 @@ async def seed_knowledge_runtime_demo(
                 )
                 if complete:
                     await _seed_vector_demo(runtime, lock, scope, actor)
-                    return _pilot_environment(scope, readiness)
+                    return _pilot_environment(scope)
 
                 kb, denied = await _seed_documents(runtime, lock, scope)
                 await _seed_agent(runtime, scope, kb)
@@ -417,11 +395,9 @@ async def seed_knowledge_runtime_demo(
                         for role in roles
                     ),
                 )
-                if current_id != readiness:
-                    await grants.change_readiness(scope, actor, readiness)
                 await _enroll(runtime, scope, kb, disposition)
                 await _seed_vector_demo(runtime, lock, scope, actor)
-                return _pilot_environment(scope, readiness)
+                return _pilot_environment(scope)
             finally:
                 await execute(
                     lock,

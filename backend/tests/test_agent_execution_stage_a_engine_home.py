@@ -36,8 +36,6 @@ _POLICY = ResourcePolicy(
     output_max_bytes_per_stream=65_536,
 )
 _GATE = CodexStageGate(
-    cli_enabled=True,
-    stage_a_verified=True,
     allowed_versions=("0.169.0",),
     trusted_tenants=(_TENANT,),
 )

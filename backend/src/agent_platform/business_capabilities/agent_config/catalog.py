@@ -143,7 +143,6 @@ FIELDS: tuple[_Field, ...] = (
         "boolean",
         "agentConfig.field.summaryEnabled",
         110,
-        platform_caps=("summary_enabled",),
     ),
     _Field(
         "memory_enabled",
@@ -151,7 +150,6 @@ FIELDS: tuple[_Field, ...] = (
         "boolean",
         "agentConfig.field.memoryEnabled",
         120,
-        platform_caps=("memory_inject_enabled", "memory_extract_enabled"),
     ),
     _Field(
         "memory_read_enabled",
@@ -159,7 +157,6 @@ FIELDS: tuple[_Field, ...] = (
         "boolean",
         "agentConfig.field.memoryRead",
         130,
-        platform_caps=("memory_inject_enabled",),
     ),
     _Field(
         "memory_write",
@@ -167,7 +164,6 @@ FIELDS: tuple[_Field, ...] = (
         "boolean",
         "agentConfig.field.memoryWrite",
         140,
-        platform_caps=("memory_extract_enabled",),
     ),
     _Field(
         "memory_types",

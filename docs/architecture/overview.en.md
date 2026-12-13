@@ -40,3 +40,14 @@ The shared development and extension rules are documented in [Capability Develop
 ## Architecture rules
 
 The diagram and planning tables describe collaboration responsibilities, not direct imports. Models and tools are injected through composition roots. Applications compose the system but do not own platform or domain implementations. The system remains a modular monolith; no immediate microservice split is required.
+
+## Baseline capabilities are standard equipment, not gated
+
+Baseline platform capabilities are the minimum bar for a running system, not options. Authorization decisions, execution orchestration, memory loops, knowledge retrieval, Skill execution, streaming delivery, observability and event persistence are wired at process start and always in effect. **No environment variable, configuration field, or operator switch may turn one off, degrade it, or reduce it to record-only.**
+
+- **Failures must surface, never be masked.** An unavailable baseline capability is a severe system defect: startup must fail, or the Run must fail with a stable error code, and a human fixes it. A switch that skips the broken path so the system "looks like it works" is not allowed.
+- **No admission gates.** There is no `off / shadow / enforce` staging mode, and no readiness, kill-switch or rollback flag that can return an already-effective capability to a non-effective state. Rollout and rollback happen through releases and migrations, not configuration.
+- **Settings describe deployment shape and tuning only.** Endpoints, credentials, scopes, limits, timeouts, retention windows and provider selection belong here, as do the `seed_*` switches that separate business data from demonstration data. They decide how a capability is wired and how much it may use, never whether it exists. The authoritative statement is the `Settings` class docstring.
+- **Retired keys are guarded.** `backend/tests/test_platform_settings.py` pins the deleted `AGENT_*` keys. Because `Settings` uses `extra="ignore"`, a leftover template line is swallowed silently, so a new field must never reintroduce a deleted switch in any form.
+
+A proposed configuration field has exactly one review question: **can it make a baseline capability stop working, start working later, or only record instead of apply?** If the answer is yes, the field is not allowed.

@@ -50,9 +50,7 @@ async def test_worker_persists_adapter_native_usage_and_terminal_usage(repo):  #
                 usage={"total_tokens": 8},
             )
 
-    configured = settings.model_copy(
-        update={"execution_phase3_enabled": True, "execution_orchestrator_enabled": True}
-    )
+    configured = settings
     worker = RuntimeWorker(repository, object(), configured, "t12", orchestrator=Orchestrator())
     worker.owner = owner
     await worker._execute(claimed)

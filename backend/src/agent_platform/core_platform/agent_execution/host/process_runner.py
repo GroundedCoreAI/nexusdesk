@@ -88,6 +88,8 @@ class TrustedTargetDescriptor:
     fixed_prefix: tuple[str, ...]
     max_parameters: int = 8
     parameter_pattern: re.Pattern[str] = field(default=_PARAMETER_TOKEN)
+    min_parameters: int = 0
+    fixed_suffix: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
         if not os.path.isabs(self.executable_path):
@@ -102,6 +104,13 @@ class TrustedTargetDescriptor:
         if argv[:prefix_length] != self.fixed_prefix:
             raise UntrustedTargetError("argv prefix is not the fixed target", self.executable_id)
         parameters = argv[prefix_length:]
+        if self.fixed_suffix:
+            suffix_length = len(self.fixed_suffix)
+            if parameters[-suffix_length:] != self.fixed_suffix:
+                raise UntrustedTargetError("argv suffix is not the fixed target", self.executable_id)
+            parameters = parameters[:-suffix_length]
+        if len(parameters) < self.min_parameters:
+            raise UntrustedTargetError("too few parameters", self.executable_id)
         if len(parameters) > self.max_parameters:
             raise UntrustedTargetError("too many parameters", self.executable_id)
         for token in parameters:

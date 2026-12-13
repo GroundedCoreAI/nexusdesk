@@ -158,22 +158,6 @@ def p2_terminal_events(events):
     ]
 
 
-def p2_configure_worker(services, enabled):
-    """Select the real off/on composition path without changing claimed rows."""
-    from agent_platform.applications.platform_runtime.runtime_composition import (
-        _build_execution_orchestrator,
-    )
-
-    settings = services.worker.settings.model_copy(
-        update={"execution_orchestrator_enabled": enabled}
-    )
-    services.worker.settings = settings
-    services.worker.orchestrator = (
-        _build_execution_orchestrator(services.worker.runtime) if enabled else None
-    )
-    return settings
-
-
 async def p2_execute_next(services, settings):
     row = await services.repository.claim(services.worker.owner, 30, settings.tenant_id)
     assert row is not None
@@ -1206,7 +1190,7 @@ async def test_p2_it11_worker_heartbeat_loss_is_worker_lost_not_user_cancellatio
     database, monkeypatch
 ):
     repo, base_settings = database
-    settings = base_settings.model_copy(update={"execution_orchestrator_enabled": True})
+    settings = base_settings
     row = await submit(repo, settings)
     gate = asyncio.Event()
     runtime = P2ScriptedRuntime(completion_gate=gate)

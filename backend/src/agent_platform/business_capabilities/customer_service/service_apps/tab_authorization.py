@@ -81,7 +81,7 @@ class PublishedExperienceAuthorization:
         return {str(row["id"]) for row in rows}
 
     async def _release(self, connection: AsyncConnection, scope: BusinessScope) -> dict[str, Any]:
-        if not self.configured(scope) or not self.settings.application_tab_enabled:
+        if not self.configured(scope):
             raise DomainError("RESOURCE_UNAVAILABLE", 404)
         result = await one(
             connection,

@@ -1,5 +1,7 @@
 # NexusDesk AI Assistant — Overall Product and Architecture Summary
 
+Recovery requires configuration rollback. The assistant has no separate deployment switches for the panel or individual profiles.
+
 | Item | Value |
 |---|---|
 | Version | 2.0 |

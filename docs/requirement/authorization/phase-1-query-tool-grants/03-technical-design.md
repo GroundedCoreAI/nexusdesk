@@ -42,6 +42,13 @@ The authoritative allowlist and seed artifact are the appendix in `08-implementa
 
 ## Rollout and rollback
 
+> **Status change 2026-12-13.** `AGENT_AUTHORIZATION_MODE` (off/shadow/enforce) and
+> `AGENT_AUTHORIZATION_READINESS_ID` were removed. L2 authorization is always
+> enforced and the reviewed grant set is its only input: `PUT /api/v1/authorization/grants/seed`
+> prepares a deployment, and there is no readiness reference or mode switch in
+> front of dispatch. The paragraph below records the rollout flow that applied
+> while the three modes existed; it is no longer the operating procedure.
+
 Apply migrations with mode off and Phase 0 protections on. Flag-only rollback sets mode off and retains grants/audits/revisions. Destructive downgrade is allowed only before any production grant is written or after approved export with row-count/audit-retention evidence; it is not ordinary rollback. Five business days is advisory scenario observation, not a gate or traffic quota. An independently approved rollout supplies the server-owned
 `AGENT_AUTHORIZATION_READINESS_ID`. An authenticated admin prepares that
 reference via PUT `/api/v1/authorization/grants/readiness` while the service

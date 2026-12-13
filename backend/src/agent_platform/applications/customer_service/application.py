@@ -20,6 +20,7 @@ from agent_platform.business_capabilities.skill_library.routes import (
 
 from .customer_routes import router as customer_router
 from .governance_routes import router as governance_router
+from .grant_routes import provision_reviewed_grants
 from .grant_routes import router as grant_router
 from .metric_routes import router as metric_router
 from .routes import router
@@ -77,6 +78,7 @@ def customer_service_application(route_prefix: str = "") -> BusinessApplication:
         route_prefix=route_prefix,
         register_routes=register_customer_service_routes,
         trusted_extension_binder=register_trusted_external_bindings,
+        provision_baseline=provision_reviewed_grants,
     )
 
 

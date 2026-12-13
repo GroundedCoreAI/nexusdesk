@@ -46,6 +46,11 @@ _DIR_FD_SUPPORTED = hasattr(os, "O_DIRECTORY") and hasattr(os, "O_NOFOLLOW")
 _DIR_OPEN = os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0)
 
 
+def private_workdir_supported() -> bool:
+    """Whether this host supports the guarded directory operations used by Codex."""
+    return _DIR_FD_SUPPORTED
+
+
 def _require_dir_fd_support(name: str) -> None:
     if not _DIR_FD_SUPPORTED:
         raise WorkdirOperationError(WORKDIR_UNSUPPORTED_OBJECT, name)
