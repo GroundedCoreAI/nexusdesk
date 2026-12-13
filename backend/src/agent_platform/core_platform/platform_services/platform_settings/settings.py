@@ -49,9 +49,7 @@ class Settings(BaseSettings):
     quickstart_mode: bool = False
     environment: str = "development"
     # Authorization is enforced, never staged: a decision is always evaluated,
-    # recorded, and applied. The readiness id below identifies the revision the
-    # ACL data was prepared at.
-    authorization_readiness_id: UUID | None = None
+    # recorded, and applied.
     authorization_governance_scope: BusinessScope | None = None
     authorization_context_ttl_seconds: int | None = Field(default=None, gt=0)
     assistant_profile_scope: BusinessScope | None = None

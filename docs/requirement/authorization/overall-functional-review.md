@@ -41,7 +41,7 @@
   - [grant_routes.py](../../../backend/src/agent_platform/applications/customer_service/grant_routes.py)、[authorization_allowlist.yaml](../../../backend/src/agent_platform/applications/customer_service/authorization_allowlist.yaml)
 - **开发复核要点**：
   1. **全路径无旁路**：确认 HTTP Tool、内置 Tool、Skill 测试/调试路径（`skill_library/testing.py`）、Worker 异步恢复路径均携带真实用户主体与 `RunBinding`，不存在回退到合成 `runtime:<run_id>` 身份的情况。
-  2. **Enforce 门控与 Readiness**：确认 `AGENT_AUTHORIZATION_MODE=enforce` 时强校验 `AGENT_AUTHORIZATION_READINESS_ID`，且无 grant 时严格 fail-closed。
+  2. **Enforce 恒定**：授权判定只看 `resource_grants`——当前 scope 下存在 ACTIVE ALLOW 即通过，无 grant 或已撤销即拒绝。不存在额外的就绪凭据挡在判定之前，也不存在 off/shadow 档位。
   3. **资源键一致性**：[resources.py](../../../backend/src/agent_platform/core_platform/authorization/resources.py) 中 `QUERY_RESOURCES` 与 [authorization_allowlist.yaml](../../../backend/src/agent_platform/applications/customer_service/authorization_allowlist.yaml) 当前仅注册 `tool:customer.ticket.lookup`，需确认新增只读 Tool 时双方配置保持强同步。
 
 ### 2.2 Phase 2A & 架构 Phase 2b：Knowledge ACL 与组织目录投影

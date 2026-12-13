@@ -42,10 +42,10 @@ async def test_quickstart_knowledge_runtime_seed_preserves_revoke(platform, monk
                 AsyncMock(return_value=False),
             )
         first = await seed_knowledge_runtime_demo(runtime, settings)
-    # The pilot environment states only facts that still exist: readiness plus
-    # the assistant and directory scopes. Enforcement keys are gone.
+    # The pilot environment states only facts that still exist: the assistant
+    # and directory scopes. Enforcement keys are gone.
     assert "AGENT_KNOWLEDGE_RUNTIME_ENABLED" not in first
-    assert first["AGENT_AUTHORIZATION_READINESS_ID"]
+    assert "AGENT_AUTHORIZATION_READINESS_ID" not in first
     assert json.loads(first["AGENT_KNOWLEDGE_DIRECTORY_SCOPE"])["tenant"] == settings.tenant_id
     async with engine.connect() as conn:
         kb = await conn.scalar(
@@ -69,7 +69,6 @@ async def test_quickstart_knowledge_runtime_seed_preserves_revoke(platform, monk
             {
                 **settings.model_dump(),
                 "embedded_channel_worker": False,
-                "authorization_readiness_id": first["AGENT_AUTHORIZATION_READINESS_ID"],
                 "assistant_profile_scope": json.loads(first["AGENT_ASSISTANT_PROFILE_SCOPE"]),
                 "knowledge_directory_scope": json.loads(first["AGENT_KNOWLEDGE_DIRECTORY_SCOPE"]),
             }

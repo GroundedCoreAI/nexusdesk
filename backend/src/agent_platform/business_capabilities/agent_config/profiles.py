@@ -95,16 +95,12 @@ class AssistantProfiles:
     async def _live_revision(self, connection: AsyncConnection, tenant: str) -> int:
         revision = await one(
             connection,
-            """SELECT revision, readiness_id FROM tenant_authorization_revisions
+            """SELECT revision FROM tenant_authorization_revisions
                WHERE tenant_id=:tenant FOR SHARE""",
             tenant=tenant,
         )
-        if (
-            self.settings.authorization_readiness_id is None
-            or revision is None
-            or revision["readiness_id"] != self.settings.authorization_readiness_id
-        ):
-            raise DomainError("PROFILE_ENFORCE_NOT_READY", 503)
+        # No row means nothing has changed the tenant's authorization yet, so
+        # its revision is zero, which is what every binding starts from.
         return revision["revision"] if revision else 0
 
     async def _current_version(

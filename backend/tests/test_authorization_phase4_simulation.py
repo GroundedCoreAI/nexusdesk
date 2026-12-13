@@ -12,7 +12,6 @@ from test_ticket_migrations import migrate
 
 from agent_platform.core_platform.platform_services.persistence.store import (
     DomainError,
-    execute,
 )
 
 migration_database = _migration_database
@@ -72,7 +71,6 @@ async def test_p4_it03_revision_comparison_and_coalesced_alerts(migration_databa
         triggers = (
             "repeated_denials",
             "broad_grant",
-            "readiness_change",
             "projection_failure",
             "emergency_use",
         )
@@ -81,7 +79,7 @@ async def test_p4_it03_revision_comparison_and_coalesced_alerts(migration_databa
                 for _ in range(2):
                     await events.record(conn, SCOPE, trigger, NOW, uuid4())
         assert {item.trigger for item in await events.list(SCOPE, actor)} == set(triggers)
-        assert len(await events.list(SCOPE, actor)) == 5
+        assert len(await events.list(SCOPE, actor)) == 4
         assert await events.list(OTHER, actor) == []
     finally:
         await engine.dispose()
@@ -135,14 +133,6 @@ async def test_p4_alert_collector_uses_the_live_sources_and_exact_scope(migratio
             workspace_id=SCOPE.workspace_id,
             max_age_seconds=60,
         )
-        async with engine.begin() as conn:
-            await execute(
-                conn,
-                """INSERT INTO audit_records(tenant_id,business_id,workspace_id,actor,action,resource,details)
-                    VALUES(:tenant_id,:business_id,:workspace_id,'fixture',
-                        'authorization.readiness.clear','fixture','{"outcome":"accepted"}')""",
-                **SCOPE.model_dump(),
-            )
         directory_repository = DirectoryRepository(engine, max_age=timedelta(seconds=60))
         wrong_stream = directory.binding().model_copy(update={"stream": "foreign"})
         assert (
@@ -157,11 +147,10 @@ async def test_p4_alert_collector_uses_the_live_sources_and_exact_scope(migratio
         ).reason == "MEMBERSHIP_SCOPE_MISMATCH"
         await asyncio.gather(alerts.collect(SCOPE, directory), alerts.collect(SCOPE, directory))
         items = await alerts.list(SCOPE, actor)
-        assert len(items) == 4
+        assert len(items) == 3
         assert {item.trigger for item in items} == {
             "repeated_denials",
             "broad_grant",
-            "readiness_change",
             "projection_failure",
         }
         repeated = next(item for item in items if item.trigger == "repeated_denials")

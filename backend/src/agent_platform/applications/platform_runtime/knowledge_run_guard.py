@@ -74,13 +74,11 @@ class KnowledgeRunGuard:
                 )
                 if state is None or state["revision"] != binding.authorization_revision:
                     raise DomainError("AUTHORIZATION_REVISION_CHANGED", 403)
-            readiness = self.settings.authorization_readiness_id
             execution = settings.get("engine") or {}
             if (
                 self.retrieval is None
                 or enrollment["total"] != len(libraries)
                 or len(libraries) > 20
-                or readiness is None
                 or row["config"].get("application")
                 or "query_skill_version" in row["config"]
                 or row.get("customer_id") is not None
@@ -95,7 +93,6 @@ class KnowledgeRunGuard:
                 libraries,
                 AclReads(self.engine, "enforce", directory),
                 self.retrieval,
-                readiness,
                 self.settings.authorization_context_ttl_seconds,
             )
             return {

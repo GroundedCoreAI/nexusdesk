@@ -64,9 +64,7 @@ async def test_protected_tool_replay_uses_live_document_and_tool_grants(platform
     )
     assert denied_doc.status_code == 201, denied_doc.text
     agent, _ = await create_agent(base, ["knowledge_search"], [kb])
-    settings.authorization_readiness_id = uuid4()
     assert (await base.post(f"{GRANTS}/seed", headers=admin)).status_code == 201
-    assert (await base.put(f"{GRANTS}/readiness", headers=admin)).status_code == 204
     engine = runtime.repository.engine
     params = {"tenant": settings.tenant_id, "kb": UUID(kb)}
     async with engine.begin() as conn:

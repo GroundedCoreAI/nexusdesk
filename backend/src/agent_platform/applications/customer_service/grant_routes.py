@@ -18,7 +18,6 @@ from agent_platform.business_capabilities.skill_library.query_authorization impo
 )
 from agent_platform.core_platform.authorization.repository import GrantInput, GrantRepository
 from agent_platform.core_platform.platform_services.identity.access import Principal, principal
-from agent_platform.core_platform.platform_services.persistence.store import DomainError
 from agent_platform.core_platform.platform_services.tenant_isolation.service import persisted_scope
 from agent_platform.extension_contracts import BusinessScope
 
@@ -96,27 +95,6 @@ async def seed_grants(
                 ),
             )
     return {"ids": await repository.create_many(scope, actor, tuple(grants))}
-
-
-@router.put("/readiness", status_code=204)
-async def prepare_readiness(
-    request: Request, authorization: Annotated[str | None, Header()] = None
-) -> Response:
-    scope, actor, repository = await _context(request, authorization)
-    settings = request.app.state.settings
-    if settings.authorization_readiness_id is None:
-        raise DomainError("ENFORCE_NOT_READY", 409)
-    await repository.change_readiness(scope, actor, settings.authorization_readiness_id)
-    return Response(status_code=204)
-
-
-@router.delete("/readiness", status_code=204)
-async def clear_readiness(
-    request: Request, authorization: Annotated[str | None, Header()] = None
-) -> Response:
-    scope, actor, repository = await _context(request, authorization)
-    await repository.change_readiness(scope, actor, None)
-    return Response(status_code=204)
 
 
 class TicketQueryAvailability(BaseModel):

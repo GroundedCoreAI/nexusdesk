@@ -77,7 +77,7 @@
 
 ## Configuration
 
-Server mode defaults to `off`. Context expiry is a server-configured value; tests use a controlled fixture duration and do not assert an unapproved production default. No client TTL override.
+L2 authorization is always enforced; there is no server mode to set. Context expiry is a server-configured value; tests use a controlled fixture duration and do not assert an unapproved production default. No client TTL override.
 
 ## Nonfunctional requirements
 

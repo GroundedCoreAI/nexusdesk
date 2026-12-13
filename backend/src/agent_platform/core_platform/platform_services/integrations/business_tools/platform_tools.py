@@ -300,20 +300,8 @@ class PlatformTools:
                     "authorization_revision": grant.revision,
                     "baseline_authorization_revision": binding.authorization_revision,
                 }
-            if mode == "enforce" and baseline_allowed:
-                try:
-                    ready = self.bindings.engine is not None and await GrantRepository(
-                        self.bindings.engine
-                    ).is_ready(
-                        binding.tenant_id, self.bindings.settings.authorization_readiness_id
-                    )
-                except (SQLAlchemyError, OSError, TimeoutError):
-                    ready = False
-                if not ready:
-                    candidate_allowed = False
-                    grant_reason = "ENFORCE_NOT_READY"
-                if not candidate_allowed:
-                    reason = grant_reason
+            if baseline_allowed and not candidate_allowed:
+                reason = grant_reason
         try:
             await self.authorization_ledger.record(
                 principal_id=binding.principal_id

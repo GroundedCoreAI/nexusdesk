@@ -212,7 +212,8 @@ async def test_authenticated_seed_and_live_shadow(platform):
     enabled = await client.put(resource_url, headers=admin_headers, json={"enabled": True})
     assert enabled.status_code == 204, enabled.text
 
-    # Exercise the enforce branch internally while the server readiness gate rejects it.
+    # Enforce applies the grant decision directly: nothing sits between a
+    # correct grant and its call.
     tools.authorization_ledger.mode = "enforce"
     allowed = await tools.execute("ticket_lookup", {"ticket_id": str(uuid4())})
     assert allowed["ok"], allowed
@@ -410,7 +411,12 @@ def test_phase_one_clean_downgrade_and_reupgrade(migration_database):
 
 @pytest.mark.postgres
 @pytest.mark.asyncio
-async def test_deployed_readiness_and_rollback(platform):
+async def test_seeded_grant_is_enough_to_serve_the_query(platform):
+    """A seeded role grant is the whole prerequisite for the protected query.
+
+    Authorization is always enforced, and the grant set is the only thing that
+    decides it: there is no signature reference a deployment must also prepare
+    before a correct grant can serve a call."""
     from dataclasses import replace
     from unittest.mock import AsyncMock
     from uuid import uuid4
@@ -422,24 +428,15 @@ async def test_deployed_readiness_and_rollback(platform):
     from agent_platform.core_platform.platform_services.platform_settings.settings import Settings
 
     client, _, settings = platform
-    viewer = await invite(client, "cutover-viewer", "viewer")
-    member = await invite(client, "cutover-admin", "admin")
-    _, headers = await activate(client, "cutover-admin", member["temporary_password"])
+    viewer = await invite(client, "grant-viewer", "viewer")
+    member = await invite(client, "grant-admin", "admin")
+    _, headers = await activate(client, "grant-admin", member["temporary_password"])
     url = "/api/v1/authorization/grants"
-    reference = uuid4()
-    config = {
-        **settings.model_dump(),
-        "authorization_readiness_id": reference,
-        "embedded_channel_worker": False,
-    }
-    enforce_settings = Settings.model_validate(config)
+    enforce_settings = Settings.model_validate(
+        {**settings.model_dump(), "embedded_channel_worker": False}
+    )
     app = create_app(enforce_settings)
-    settings.authorization_readiness_id = reference
-    assert (await client.put(f"{url}/readiness", headers=headers)).status_code == 409
     assert (await client.post(f"{url}/seed", headers=headers)).status_code == 201
-    assert (await client.put(f"{url}/readiness")).status_code == 403
-    prepared = await client.put(f"{url}/readiness", headers=headers)
-    assert prepared.status_code == 204, prepared.text
     async with app.router.lifespan_context(app):
         assert app.state.runtime.repository.authorization_ledger.mode == "enforce"
         engine = app.state.runtime.repository.engine
@@ -449,10 +446,6 @@ async def test_deployed_readiness_and_rollback(platform):
         tools.bindings = replace(tools.bindings, settings=enforce_settings)
         tools.authorization_ledger = app.state.runtime.repository.authorization_ledger
         assert (await tools.execute("ticket_lookup", {"ticket_id": str(uuid4())}))["ok"]
-        assert (await client.delete(f"{url}/readiness", headers=headers)).status_code == 204
-        denied = await tools.execute("ticket_lookup", {"ticket_id": str(uuid4())})
-        assert denied["error"] == "ENFORCE_NOT_READY"
-        handler.assert_awaited_once()
 
 
 

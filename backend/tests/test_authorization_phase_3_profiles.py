@@ -68,7 +68,7 @@ def test_profile_scope_stays_out_of_the_pre_feature_fingerprint():
 
 
 def test_profile_contract_requires_exact_version_and_authorized_scope():
-    settings = _settings(Settings(), authorization_readiness_id=uuid4())
+    settings = _settings(Settings())
     profiles = AssistantProfiles(AsyncMock(), settings, AsyncMock())
     scope = settings.assistant_profile_scope
     principal = Principal(
@@ -178,14 +178,11 @@ async def test_published_profiles_and_runtime_tool_boundary(platform, monkeypatc
     ):
         foreign_agent, _ = await create_agent(foreign_client)
 
-    settings.authorization_readiness_id = uuid4()
     grants = await base.post(f"{GRANTS}/seed", headers=admin)
     assert grants.status_code == 201, grants.text
-    ready = await base.put(f"{GRANTS}/readiness", headers=admin)
-    assert ready.status_code == 204, ready.text
 
-    # Use the real API/DB startup check. Remove only the test operator's grant
-    # after preparing readiness. No grant is created by allowing the profile.
+    # Use the real API/DB startup check. Remove only the test operator's grant;
+    # no grant is created by allowing the profile.
     scope = {
         "tenant_id": settings.tenant_id,
         "business_id": "customer-service",
@@ -367,10 +364,6 @@ async def test_published_profiles_and_runtime_tool_boundary(platform, monkeypatc
         assert disabled.status_code == 200, disabled.text
         assert (await client.get(PROFILES, headers=operator)).json()["items"] == []
         assert (await _submit(client, operator, agent["id"], 2)).status_code == 404
-        assert (await base.delete(f"{GRANTS}/readiness", headers=admin)).status_code == 204
-        assert (await client.get(PROFILES, headers=operator)).json() == {
-            "detail": "PROFILE_ENFORCE_NOT_READY"
-        }
 
         async with services.repository.engine.connect() as connection:
             params = {"tenant": settings.tenant_id, "run": run_id}
@@ -497,9 +490,7 @@ async def test_sso_profile_pagination_engine_filter_and_role_change(platform):  
         "X-Workspace-ID": "default",
     }
 
-    settings.authorization_readiness_id = uuid4()
     assert (await base.post(f"{GRANTS}/seed", headers=admin)).status_code == 201
-    assert (await base.put(f"{GRANTS}/readiness", headers=admin)).status_code == 204
     app = create_app(_settings(settings))
     async with (
         app.router.lifespan_context(app),

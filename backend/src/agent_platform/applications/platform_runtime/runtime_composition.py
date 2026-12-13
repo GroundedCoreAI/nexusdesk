@@ -447,7 +447,6 @@ def _runtime_fingerprint_exclude_fields() -> set[str]:
         "model_api_key",
         "embedded_worker",
         "worker_concurrency",
-        "authorization_readiness_id",
         "authorization_context_ttl_seconds",
         "assistant_profile_scope",
         "skill_query_contract_scope",
