@@ -19,6 +19,9 @@ from agent_platform.core_platform.platform_services.persistence.store import (
     many,
     one,
 )
+from agent_platform.core_platform.platform_services.platform_settings.managed import (
+    tenant_overrides,
+)
 from agent_platform.core_platform.platform_services.storage.objects import S3Archive
 from agent_platform.core_platform.platform_services.tenant_isolation.service import (
     persisted_scope,
@@ -628,15 +631,19 @@ class SkillLibraryService:
                 )
                 if existing:
                     return _run(existing)
+            limits = await tenant_overrides(connection, tenant, "skill")
         definition = _validated_definition(skill["draft_definition"])
         input_chars = len(json.dumps(body.input, ensure_ascii=False, sort_keys=True))
-        if input_chars > self.settings.skill_test_max_input_chars:
+        if input_chars > limits.get(
+            "skill_test_max_input_chars", self.settings.skill_test_max_input_chars
+        ):
             raise DomainError("skill_test_input_invalid", 422)
         try:
             validate_parameter_input(definition, body.input)
         except ValueError:
             raise DomainError("skill_test_input_invalid", 422) from None
         outcome = await self.executor.execute(
+            limits=limits,
             tenant=tenant,
             actor=actor,
             definition=definition,

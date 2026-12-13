@@ -55,6 +55,9 @@ from agent_platform.core_platform.platform_services.persistence.store import (
     one,
     transaction,
 )
+from agent_platform.core_platform.platform_services.platform_settings.managed import (
+    tenant_overrides,
+)
 from agent_platform.core_platform.platform_services.tenant_isolation.service import (
     persisted_scope,
     resolve_scope,
@@ -345,7 +348,9 @@ class RunRepository:
                                 "workspace": resolved_scope.workspace_id,
                                 "input": request.message,
                                 "config": json.dumps(config),
-                                "seconds": queue_timeout,
+                                "seconds": (
+                                    await tenant_overrides(conn, tenant, "conversation")
+                                ).get("queue_timeout_seconds", queue_timeout),
                             },
                         )
                     )
@@ -1344,7 +1349,10 @@ class RunRepository:
                     SELECT e.run_id,e.seq
                     FROM runtime_events e
                     JOIN runtime_runs r ON r.id=e.run_id
-                    WHERE e.created_at < now() - (:days * interval '1 day')
+                    LEFT JOIN system_settings ss ON ss.tenant_id=r.tenant_id AND ss.group_key='retention'
+                    WHERE e.created_at < now() - (COALESCE(
+                        CAST(ss.overrides->>'execution_event_retention_days' AS integer), :days
+                    ) * interval '1 day')
                       AND NOT EXISTS (
                         SELECT 1 FROM runtime_event_outbox o
                         WHERE o.run_id=e.run_id AND o.seq=e.seq
@@ -1541,7 +1549,9 @@ class RunRepository:
                             "workspace": original["workspace_id"],
                             "input": original["input"],
                             "config": json.dumps(original["config"]),
-                            "seconds": queue_timeout_seconds,
+                            "seconds": (await tenant_overrides(conn, tenant, "conversation")).get(
+                                "queue_timeout_seconds", queue_timeout_seconds
+                            ),
                             "retry_of": original_run_id,
                             "attempt_no": int(original["attempt_no"]) + 1,
                             "principal": original["authorization_owner_id"],

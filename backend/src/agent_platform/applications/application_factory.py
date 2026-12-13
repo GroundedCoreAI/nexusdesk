@@ -19,6 +19,9 @@ from agent_platform.applications.platform_runtime.api.execution_credentials impo
 )
 from agent_platform.applications.platform_runtime.api.routes import ingress as platform_ingress
 from agent_platform.applications.platform_runtime.api.routes import router as platform_router
+from agent_platform.applications.platform_runtime.api.system_settings import (
+    router as settings_router,
+)
 from agent_platform.applications.platform_runtime.runtime_composition import runtime_services
 from agent_platform.applications.platform_runtime.worker_heartbeat import serve_heartbeats
 from agent_platform.applications.platform_runtime.worker_probe import (
@@ -236,7 +239,9 @@ def create_app(
             task = (
                 asyncio.create_task(
                     serve_runtime_worker(services.worker, services.groups.runtime.engine, settings)
-                ) if settings.embedded_worker else None
+                )
+                if settings.embedded_worker
+                else None
             )
             memory_worker = embedded_memory_worker(services.groups, settings)
             memory_task = asyncio.create_task(memory_worker.serve()) if memory_worker else None
@@ -310,6 +315,7 @@ def create_app(
         # Only expose requests after the complete startup sequence succeeds.
         app.state.database_unavailable = True
         async with AsyncExitStack() as stack:
+
             async def start() -> bool:
                 try:
                     await stack.enter_async_context(running_services(app))
@@ -400,6 +406,7 @@ def create_app(
     app.include_router(access_control_router, prefix="/api/v1")
     app.include_router(gateway_management_router, prefix="/api/v1")
     app.include_router(model_router, prefix="/api/v1")
+    app.include_router(settings_router, prefix="/api/v1")
     app.include_router(platform_router, prefix="/api/v1")
     app.include_router(platform_ingress, prefix="/api/v1")
     app.include_router(notifications_router, prefix="/api/v1")

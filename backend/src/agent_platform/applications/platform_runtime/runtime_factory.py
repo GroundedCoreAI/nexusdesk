@@ -1,5 +1,6 @@
 """Runtime-specific adapters assembled by the shared application runtime."""
 
+import asyncio
 import json
 import re
 from collections import OrderedDict
@@ -32,6 +33,7 @@ from agent_platform.core_platform.platform_services.integrations.business_tools.
 )
 from agent_platform.core_platform.platform_services.model_gateway.gateway import GatewayChatModel
 from agent_platform.core_platform.platform_services.model_gateway.service import build_model
+from agent_platform.core_platform.platform_services.platform_settings.managed import effective
 from agent_platform.core_platform.tool_gateway.egress import ToolEgressPolicy
 from agent_platform.core_platform.tool_gateway.service import HttpTool, ToolGateway
 from agent_platform.extension_contracts import RuntimeBindings
@@ -100,6 +102,37 @@ def _instruction_engine(config: Mapping[str, object]) -> EngineIdentity:
         raise RuntimeFault(AGENT_SNAPSHOT_INVALID) from None
 
 
+class _ToolLimit:
+    """Gate HTTP tools across runs while preserving the shared deployment semaphore."""
+
+    def __init__(self, shared, settings):
+        self.shared = shared
+        self.settings = settings
+        self.condition = asyncio.Condition()
+        self.active = 0
+
+    async def __aenter__(self):
+        async with self.condition:
+            await self.condition.wait_for(
+                lambda: self.active < effective(self.settings).tool_concurrency
+            )
+            self.active += 1
+        try:
+            await self.shared.acquire()
+        except BaseException:
+            await self._leave()
+            raise
+
+    async def _leave(self):
+        async with self.condition:
+            self.active -= 1
+            self.condition.notify_all()
+
+    async def __aexit__(self, *args):
+        self.shared.release()
+        await self._leave()
+
+
 class RuntimeFactory:
     """Build one Runtime instance from a run snapshot and explicit bindings."""
 
@@ -119,7 +152,7 @@ class RuntimeFactory:
             raise TypeError("RuntimeFactory requires RuntimeBindings")
         self.base_runtime, self.client, self.settings = base_runtime, client, settings
         self.bindings = bindings
-        self.limit = shared_limit
+        self.limit = _ToolLimit(shared_limit, settings)
         self.network_policy: ToolEgressPolicy | None = network_policy
         self.application_runtime = application_runtime or ApplicationRuntimeResolver(
             bindings.engine,
@@ -157,7 +190,7 @@ class RuntimeFactory:
             "hi": "Reply in Hindi using the Devanagari script.",
         }
         language_rule = languages[snapshot["config"].get("reply_language", "auto")]
-        return self.settings.model_copy(
+        return effective(self.settings).model_copy(
             update={
                 "system_prompt": self.settings.system_prompt
                 + "\n"
@@ -166,7 +199,7 @@ class RuntimeFactory:
                 + language_rule
                 + " Preserve proper names, identifiers and quoted source text when appropriate.",
                 "max_model_rounds": self.bindings.policy.check_rounds(
-                    snapshot["config"]["max_model_rounds"], self.settings
+                    snapshot["config"]["max_model_rounds"], effective(self.settings)
                 ),
                 "summary_enabled": snapshot["config"].get("summary_enabled", True),
             }

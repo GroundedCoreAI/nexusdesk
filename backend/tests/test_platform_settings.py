@@ -97,3 +97,85 @@ def test_deployment_templates_do_not_advertise_retired_switches():
         text = template.read_text(encoding="utf-8")
         for key in RETIRED_AGENT_KEYS:
             assert key not in text, f"{key} is still advertised in {template}"
+
+
+def test_runtime_overrides_stay_out_of_deployment_templates():
+    from agent_platform.core_platform.platform_services.platform_settings.managed import FIELDS
+
+    managed = {f"AGENT_{key.upper()}" for group in FIELDS.values() for key in group}
+    for path in (
+        BACKEND / ".env.example",
+        REPO / "deploy/production/.env.example",
+        REPO / "deploy/quickstart/.env.example",
+    ):
+        names = {
+            line.lstrip("# ").split("=", 1)[0].strip()
+            for line in path.read_text(encoding="utf-8").splitlines()
+            if "=" in line
+        }
+        assert not names.intersection(managed), path
+        if path.parent.name != "quickstart":
+            assert {
+                "AGENT_DATABASE_URL",
+                "AGENT_MILVUS_URL",
+                "AGENT_KNOWLEDGE_PARSER_MODE",
+                "AGENT_KNOWLEDGE_INTERNAL_PARSER_FORMATS",
+                "AGENT_KNOWLEDGE_EXTERNAL_PARSER_FORMATS",
+                "AGENT_KNOWLEDGE_MINERU_API_TOKEN",
+                "AGENT_KNOWLEDGE_PARSER_URL",
+                "AGENT_KNOWLEDGE_VECTOR_BACKEND",
+                "AGENT_KNOWLEDGE_S3_ENDPOINT",
+                "AGENT_SKILL_S3_BUCKET",
+            } <= names
+
+
+@pytest.mark.parametrize(
+    "path", [BACKEND / ".env.example", REPO / "deploy/production/.env.example"]
+)
+def test_optional_deployment_entries_documented_once_without_activation(path):
+    from collections import Counter
+
+    groups = {
+        "CODEX": "PATH_ENV CREDENTIAL_REF MODEL MODEL_PROVIDER MODEL_BASE_URL CREDENTIAL_ENV_KEY CLI_EXECUTABLE_PATH",
+        "EXECUTION": "SANDBOX_PROVIDER SANDBOX_DOCKER_IMAGE SANDBOX_DOCKER_PROXY_ENDPOINT SANDBOX_DOCKER_ALLOWLIST SANDBOX_REQUIRED RESOURCE_ENFORCEMENT_REQUIRED UNTRUSTED_TENANTS_ENABLED",
+        "MEMORY_ALERT": "WEBHOOK_URL WEBHOOK_TIMEOUT_SECONDS SCAN_INTERVAL_MINUTES",
+    }
+    expected = {
+        f"AGENT_{group}_{field}" for group, fields in groups.items() for field in fields.split()
+    }
+    expected.update(
+        f"AGENT_{k}"
+        for k in (
+            "OPERATOR_API_TOKEN",
+            "VIEWER_API_TOKEN",
+            "SERVICE_APP_CREDENTIAL_KEY_FILE",
+            "MODEL_GATEWAY_ALLOWED_HOSTS",
+            "TOOL_ALLOWED_HOSTS",
+            "TOOL_ALLOW_PRIVATE_NETWORKS",
+            "WORKER_CONCURRENCY",
+            "EMBEDDED_CHANNEL_WORKER",
+            "QUEUE_CAPACITY",
+            "TENANT_CAPACITY",
+        )
+    )
+    if path.parent.name == "production":
+        expected.update(
+            {
+                "NEXUSDESK_VERSION",
+                "NEXUSDESK_BIND",
+                "NEXUSDESK_PORT",
+                "NEXUSDESK_IMAGE_REGISTRY",
+                "NEXUSDESK_DATABASE_MODE",
+                "POSTGRES_USER",
+                "POSTGRES_PASSWORD",
+                "POSTGRES_DB",
+            }
+        )
+    lines = path.read_text(encoding="utf-8").splitlines()
+    names = Counter(line.lstrip("# ").partition("=")[0] for line in lines if "=" in line)
+    for key in expected:
+        assert names[key] == 1, key
+        assert any(line.startswith(f"# {key}=") for line in lines), key
+    for key in ("AGENT_OPERATOR_API_TOKEN", "AGENT_VIEWER_API_TOKEN", "POSTGRES_PASSWORD"):
+        if key in expected:
+            assert f"# {key}=" in lines

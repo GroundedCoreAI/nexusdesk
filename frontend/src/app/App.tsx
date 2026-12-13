@@ -1,6 +1,6 @@
 import { GovernancePanel } from '../features/authorization-governance/GovernancePanel';
 import { SystemSettingsPage } from '../features/system-settings/SystemSettingsPage';
-import { readSettings, storeSettings, type SystemSettings } from '../features/system-settings/settings';
+import { defaultSettings, type Snapshot, type SystemSettings } from '../features/system-settings/settings';
 import { SystemAssistant, type AssistantRequest } from './SystemAssistant';
 import '../styles/console-frame.css';
 import '../styles/workspace-surfaces.css';
@@ -9,11 +9,11 @@ import {AccountMenu} from '../features/auth/AccountMenu';
 import { NotificationButton } from '../features/notifications/NotificationButton';
 import { useTranslation } from 'react-i18next';
 import { LanguageSelector } from '../i18n/LanguageSelector';
-import { t } from '../i18n/index';
+import { applyPreferences, t } from '../i18n/index';
 import { lazy, Suspense, useState, useRef, useEffect, type ReactNode } from 'react';
 import { Alert as AntAlert, Layout, Button, Avatar, Tag, Spin, Grid } from 'antd';
 import { DownOutlined, MenuFoldOutlined, MenuUnfoldOutlined } from '@ant-design/icons';
-import { type CapabilityObservability, setToken, token } from '../shared/api/client';
+import { api, type CapabilityObservability, setToken, token } from '../shared/api/client';
 import { Alert, Empty, Field, Panel, Role, useResource } from '../shared/components/ui';
 import type { UiExtensionManifest, UiNavigationItem } from '../contracts';
 import { EmployeeTeamsPage } from '../features/agents/EmployeeTeamsPage';
@@ -76,11 +76,34 @@ function Access({ onChange }: {
 function Shell({ reset }: {
     reset: () => void;
 }) {
-    const [systemSettings, setSystemSettings] = useState(readSettings);
-    function saveSystemSettings(value: SystemSettings) {
-      if (!storeSettings(value)) return false;
-      setSystemSettings(value);
-      return true;
+    const [preferences, setPreferences] = useState<Snapshot<SystemSettings>>();
+    const systemSettings = preferences?.values ?? defaultSettings;
+    useEffect(() => {
+      if (!preferences) return;
+      return applyPreferences(preferences.values);
+    }, [preferences]);
+    const [settingsError, setSettingsError] = useState(false);
+    const [settingsReload, reloadSettings] = useState(0);
+    useEffect(() => {
+      const controller = new AbortController();
+      setSettingsError(false);
+      api<Snapshot<SystemSettings>>('/system/settings/preferences', { signal: controller.signal })
+        .then(data => { if (!controller.signal.aborted) setPreferences(data); })
+        .catch(() => { if (!controller.signal.aborted) setSettingsError(true); });
+      return () => controller.abort();
+    }, [settingsReload]);
+    async function saveSystemSettings(value: SystemSettings) {
+      if (!preferences) return false;
+      try {
+        const values = Object.fromEntries(Object.entries(value).filter(([key, v]) =>
+          v !== preferences.values[key as keyof SystemSettings]).map(([key, v]) =>
+            [key, v === defaultSettings[key as keyof SystemSettings] ? null : v]));
+        const result = await api<Snapshot<SystemSettings>>('/system/settings/general', {
+          method: 'PUT', body: JSON.stringify({ version: preferences.version, values }),
+        });
+        setPreferences(result);
+        return true;
+      } catch { return false; }
     }
     const leaveGuard = useRef<((destination?: string) => boolean) | null>(null);
     const router = useHashRouter(destination => !leaveGuard.current || leaveGuard.current(destination));
@@ -156,7 +179,7 @@ function Shell({ reset }: {
         title: group === 'approval' ? t('审批工作') : group,
         ids,
     }));
-  const pages: Partial<Record<Page, ReactNode>> = { enterprise: <EnterpriseWorkspacePage />, finance: <SpacePlaceholderPage kind="finance" />, sales: <SpacePlaceholderPage kind="sales" />, development: <SpacePlaceholderPage kind="development" />, 'service-apps': <ServiceAppsPage route={router.path} onNavigate={router.navigate}/>, 'open-platform': <OpenPlatformPage route={router.path} onNavigate={router.navigate}/>, models: <ModelsPage routeSection={router.path.split('/')[2] as ModelSection} onNavigate={section => router.navigate(`/models/${section}`)}/>, overview: <OverviewPage onAskAssistant={text => setAssistantRequest({ text })} />, conversations: <ConversationsPage route={router.path} onNavigate={router.navigate} />, 'employee-teams': <EmployeeTeamsPage route={router.path} onNavigate={router.navigate} />, employees: <AgentsPage route={router.path} onNavigate={router.navigate} onConfigureModels={() => navigate('models', 'profiles')} onWorkspaceChange={workspaceChanged} onGuardChange={guard => { leaveGuard.current = guard; }}/>, knowledge: <KnowledgePage routeSection={router.path.split('/')[2] as KnowledgeSection} libraryId={router.path.startsWith(knowledgeLibraryPrefix) ? router.path.slice(knowledgeLibraryPrefix.length).split('/')[0] : undefined} importing={router.path.endsWith('/import')} onLibrary={(id, importing) => router.navigate(knowledgeLibraryPrefix + id + (importing ? '/import' : ''))} creating={router.path === knowledgeCreatePath} onCreate={() => router.navigate(knowledgeCreatePath)} onNavigate={section => router.navigate(`/knowledge/${section}`)} />, skills: <SkillsPage route={router.path} onNavigate={router.navigate} onGuardChange={guard => { leaveGuard.current = guard; }} />, tools: <ToolsPage route={router.path} onNavigate={router.navigate}/>, handoff: <HandoffPage />, tickets: <TicketsPage />, memory: <MemoryPage route={router.path} onNavigate={router.navigate} />, evaluation: <QualityPage onNavigate={router.navigate} />, observability: <ObservabilityPage />, access: <><Access onChange={reset}/><GovernancePanel /><StaffPanel /></>, members: <MembersPage />, roles: <RolesPage />, 'system-settings': role === 'admin' ? <SystemSettingsPage value={systemSettings} onSave={saveSystemSettings} onNavigate={router.navigate} /> : undefined, security: <SecurityPage />, extensions: <ExtensionsPage /> };
+  const pages: Partial<Record<Page, ReactNode>> = { enterprise: <EnterpriseWorkspacePage />, finance: <SpacePlaceholderPage kind="finance" />, sales: <SpacePlaceholderPage kind="sales" />, development: <SpacePlaceholderPage kind="development" />, 'service-apps': <ServiceAppsPage route={router.path} onNavigate={router.navigate}/>, 'open-platform': <OpenPlatformPage route={router.path} onNavigate={router.navigate}/>, models: <ModelsPage routeSection={router.path.split('/')[2] as ModelSection} onNavigate={section => router.navigate(`/models/${section}`)}/>, overview: <OverviewPage onAskAssistant={text => setAssistantRequest({ text })} />, conversations: <ConversationsPage route={router.path} onNavigate={router.navigate} />, 'employee-teams': <EmployeeTeamsPage route={router.path} onNavigate={router.navigate} />, employees: <AgentsPage route={router.path} onNavigate={router.navigate} onConfigureModels={() => navigate('models', 'profiles')} onWorkspaceChange={workspaceChanged} onGuardChange={guard => { leaveGuard.current = guard; }}/>, knowledge: <KnowledgePage routeSection={router.path.split('/')[2] as KnowledgeSection} libraryId={router.path.startsWith(knowledgeLibraryPrefix) ? router.path.slice(knowledgeLibraryPrefix.length).split('/')[0] : undefined} importing={router.path.endsWith('/import')} onLibrary={(id, importing) => router.navigate(knowledgeLibraryPrefix + id + (importing ? '/import' : ''))} creating={router.path === knowledgeCreatePath} onCreate={() => router.navigate(knowledgeCreatePath)} onNavigate={section => router.navigate(`/knowledge/${section}`)} />, skills: <SkillsPage route={router.path} onNavigate={router.navigate} onGuardChange={guard => { leaveGuard.current = guard; }} />, tools: <ToolsPage route={router.path} onNavigate={router.navigate}/>, handoff: <HandoffPage />, tickets: <TicketsPage />, memory: <MemoryPage route={router.path} onNavigate={router.navigate} />, evaluation: <QualityPage onNavigate={router.navigate} />, observability: <ObservabilityPage />, access: <><Access onChange={reset}/><GovernancePanel /><StaffPanel /></>, members: <MembersPage />, roles: <RolesPage />, 'system-settings': role === 'admin' ? preferences ? <SystemSettingsPage key={preferences.version + "-" + settingsReload} value={systemSettings} version={preferences.version} onReload={() => reloadSettings(n => n + 1)} onSave={saveSystemSettings} onNavigate={router.navigate} /> : settingsError ? <button onClick={() => reloadSettings(n => n + 1)}>{t("managed.retry")}</button> : <span>{t("managed.loading")}</span> : undefined, security: <SecurityPage />, extensions: <ExtensionsPage /> };
     const extensionPage = extensionNavigation.find(item => item.id === page);
     const pageContent = extensionPage ? uiFeatureRenderers[extensionPage.feature]?.() : pages[page];
     const serviceAppsShell = page === 'service-apps';
@@ -195,6 +218,7 @@ function Shell({ reset }: {
       <ConsoleSidebar
         page={page}
         role={role}
+        systemName={systemSettings.name}
         showVersion={systemSettings.showVersion}
         collapsed={collapsed}
         mobile={mobile}

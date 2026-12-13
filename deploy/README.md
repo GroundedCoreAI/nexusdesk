@@ -69,6 +69,35 @@ $ErrorActionPreference = 'Stop'
 
 默认内置 PostgreSQL。打开 <http://localhost:8081>，用 `admin` 和 `deploy/production/.env` 中的 `AGENT_INITIAL_ADMIN_PASSWORD` 登录，首次登录按提示改密。对外访问请由 HTTPS 反向代理接入，具体做法见[生产环境 HTTPS 接入](#production-https-entry)。
 
+初始化只生成数据库、管理员和 API 所需的独立凭据，其余参数继承生产模板。已有文件不会被覆盖。新生产实例不自动导入行业数据和示例技能，演示数据请使用 quickstart。部署前运行数据库迁移。管理员可在系统设置中调整对话与运行、记忆管理、监控与告警、数据管理和 Skill 管理共 65 项参数，详见[系统参数清单](../docs/requirement/system-settings/catalog.md)。
+
+**已有部署升级**
+
+先备份 `.env`，完成数据库迁移后再启动 API 和 Worker。页面中的租户配置优先，未设置的参数继承部署环境变量，其次使用代码默认值。恢复默认会清除该组页面覆盖值。
+
+对照清单检查旧环境变量。与代码默认值相同的运行参数可以移除。自定义值请先在页面保存并核对，再从部署文件移除。工具并发的部署值同时是进程资源上限，需要高于默认上限时请保留 `AGENT_TOOL_CONCURRENCY` 并重新部署。缩短数据保留期可能永久清除历史记录，配置回滚无法恢复已删除的数据。
+
+**外接 Milvus 和 S3（可选）**
+
+在 `deploy/production/.env` 中按需追加对应的一组，源码启动后端时写入 `backend/.env`。替换地址和凭据，保存后重新部署应用或重启源码进程。请勿提交真实凭据。
+
+```dotenv
+# 切换向量后端后需重新发布已向量化的知识库。未开启认证时省略 TOKEN
+AGENT_KNOWLEDGE_VECTOR_BACKEND=milvus
+AGENT_MILVUS_URL=http://milvus.example.com:19530
+AGENT_MILVUS_TOKEN=REPLACE_ME
+
+# S3 兼容对象存储，使用已创建的存储桶
+AGENT_KNOWLEDGE_S3_ENDPOINT=https://s3.example.com
+AGENT_KNOWLEDGE_S3_BUCKET=agent-knowledge
+AGENT_KNOWLEDGE_S3_ACCESS_KEY=REPLACE_ME
+AGENT_KNOWLEDGE_S3_SECRET_KEY=REPLACE_ME
+```
+
+使用 `--bundled` 时，Compose 会覆盖上面两组连接参数，自动连接内置 Milvus 和 MinIO。请在生产 `.env` 设置 `MINIO_ROOT_USER` 和 URL 安全的随机密码 `MINIO_ROOT_PASSWORD`，可通过 `KNOWLEDGE_S3_BUCKET` 修改默认桶名。
+
+外部镜像部署（`--pull`）需设置 `NEXUSDESK_IMAGE_REGISTRY` 和 `NEXUSDESK_VERSION`。
+
 使用外部 PostgreSQL 时，在 `init` 之后、`deploy` 之前编辑同一个 `.env`，将 `NEXUSDESK_DATABASE_MODE` 改为 `external`，并将 `AGENT_DATABASE_URL` 改为实际连接串。
 
 ```sh

@@ -96,12 +96,8 @@ def test_quickstart_and_production_both_opt_into_the_codex_lane():
         "AGENT_EXECUTION_ORCHESTRATOR_ENABLED",
     ):
         assert gone not in env, gone
-    assert env["AGENT_CODEX_ALLOWED_VERSIONS"] == (
-        '${AGENT_CODEX_ALLOWED_VERSIONS:-["0.177.0"]}'
-    )
-    assert env["AGENT_CODEX_TRUSTED_TENANTS"] == (
-        '${AGENT_CODEX_TRUSTED_TENANTS:-["local"]}'
-    )
+    assert env["AGENT_CODEX_ALLOWED_VERSIONS"] == ('${AGENT_CODEX_ALLOWED_VERSIONS:-["0.177.0"]}')
+    assert env["AGENT_CODEX_TRUSTED_TENANTS"] == ('${AGENT_CODEX_TRUSTED_TENANTS:-["local"]}')
     # The 1 GiB floor is enforced by Settings for a fully staged lane (D-3).
     assert env["AGENT_EXECUTION_RESOURCE_MEMORY_BYTES"] == (
         "${AGENT_EXECUTION_RESOURCE_MEMORY_BYTES:-1073741824}"
@@ -173,8 +169,7 @@ def test_quickstart_codex_mounts_are_narrow_and_read_only():
     # default source would shadow the in-image /opt/nexusdesk/codex/bin and make
     # the bundled binary disappear.
     assert (
-        "${NEXUSDESK_CODEX_BIN_DIR:-./codex-empty}:/opt/nexusdesk/codex/override/bin:ro"
-        in volumes
+        "${NEXUSDESK_CODEX_BIN_DIR:-./codex-empty}:/opt/nexusdesk/codex/override/bin:ro" in volumes
     )
     assert (
         "${NEXUSDESK_CODEX_NODE_DIR:-./codex-empty}:/opt/nexusdesk/codex/override/node:ro"
@@ -338,9 +333,7 @@ def test_production_prepares_the_execution_volume_before_the_host_starts():
     }
     # The ordering is a precondition, not a convenience: the Host must not
     # assemble onto a root whose shape is still wrong.
-    assert worker["depends_on"]["migrate"] == {
-        "condition": "service_completed_successfully"
-    }
+    assert worker["depends_on"]["migrate"] == {"condition": "service_completed_successfully"}
 
 
 def test_only_the_init_and_the_host_mount_the_execution_volume():
@@ -355,30 +348,32 @@ def test_only_the_init_and_the_host_mount_the_execution_volume():
     assert holders == {"execution-volume-init", "runtime-worker"}
 
 
-def test_production_env_example_carries_the_fr10_block_with_no_secrets():
-    text = (ROOT / "deploy/production/.env.example").read_text(encoding="utf-8")
+def test_production_template_uses_compose_and_settings_defaults():
+    from agent_platform.core_platform.platform_services.platform_settings.settings import Settings
+
+    prod = _production_env()
+    assert "AGENT_EXECUTION_RUNTIME_HOST_ENABLED" not in prod
+    assert "AGENT_EXECUTION_RUNTIME_HOST_ID" not in prod
+    assert prod["NEXUSDESK_RUNTIME_HOST_ID"] == "production-runtime"
+    assert prod["AGENT_EXECUTION_CREDENTIAL_KEY_FILE"] == "/data/credentials/execution.key"
+    assert "AGENT_TOOL_ALLOW_PRIVATE_NETWORKS" not in prod
+    assert "AGENT_MILVUS_TOKEN" not in prod
     for key in FR10_KEYS:
-        assert f"{key}=" in text, key
-    assert "AGENT_EXECUTION_RUNTIME_HOST_ENABLED" not in text
-    # The host id must NOT be an env_file key (that would leak assembly to
-    # every service); it is interpolated from NEXUSDESK_RUNTIME_HOST_ID.
-    assert "AGENT_EXECUTION_RUNTIME_HOST_ID=" not in text
-    assert "NEXUSDESK_RUNTIME_HOST_ID=production-runtime" in text
-    phase4_lines = [
-        line
-        for line in text.splitlines()
-        if line.startswith(FR10_KEYS) or line.startswith("NEXUSDESK_RUNTIME_HOST_ID=")
-    ]
-    assert all("REPLACE" not in line for line in phase4_lines)
-    # The darwin enforcement note and the stop-timeout note are documented.
-    assert "darwin" in text
-    assert "stop_grace_period" in text
+        if key in prod:
+            assert "REPLACE" not in prod[key]
+        else:
+            assert not Settings.model_fields[key.removeprefix("AGENT_").lower()].is_required()
+    assert set(prod).intersection(FR10_KEYS) == {"AGENT_EXECUTION_RESOURCE_MEMORY_BYTES"}
 
 
-def test_backend_env_example_mirrors_the_fr10_defaults():
+def test_backend_env_does_not_duplicate_execution_defaults():
+    from agent_platform.core_platform.platform_services.platform_settings.settings import Settings
+
     text = (ROOT / "backend/.env.example").read_text(encoding="utf-8")
+    active = {line.strip().partition("=")[0] for line in text.splitlines() if "=" in line}
     for key in FR10_KEYS:
-        assert key in text, key
+        assert key not in active
+        assert not Settings.model_fields[key.removeprefix("AGENT_").lower()].is_required()
 
 
 @pytest.mark.parametrize("compose", ["deploy/quickstart/compose.yaml"])

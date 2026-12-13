@@ -247,7 +247,17 @@ def test_env_and_compose_are_secret_free_and_carry_phase6_settings():
         "AGENT_EXECUTION_EVENT_CLEANUP_INTERVAL_SECONDS",
         "AGENT_EXECUTION_CREDENTIAL_KEY_FILE",
     ):
-        assert key in env
+        if key in {
+            "AGENT_EXECUTION_SANDBOX_PROVIDER",
+            "AGENT_EXECUTION_CREDENTIAL_KEY_FILE",
+            "AGENT_EXECUTION_UNTRUSTED_TENANTS_ENABLED",
+            "AGENT_EXECUTION_SANDBOX_DOCKER_IMAGE",
+        }:
+            assert f"# {key}=" in env
+            assert not any(line.startswith(f"{key}=") for line in env.splitlines())
+        else:
+            assert key not in env
+        assert not Settings.model_fields[key.removeprefix("AGENT_").lower()].is_required()
     # The three deployment switches that used to sit in this block are gone:
     # Outbox publication, retention cleanup and parser sampling are fixed
     # behaviour, so the template must not advertise a knob.
@@ -264,7 +274,17 @@ def test_env_and_compose_are_secret_free_and_carry_phase6_settings():
         "AGENT_EXECUTION_EVENT_RETENTION_DAYS",
         "AGENT_EXECUTION_CREDENTIAL_KEY_FILE",
     ):
-        assert key in production_env
+        if key == "AGENT_EXECUTION_CREDENTIAL_KEY_FILE":
+            assert f"{key}=/data/credentials/execution.key" in production_env
+        elif key in {
+            "AGENT_EXECUTION_UNTRUSTED_TENANTS_ENABLED",
+            "AGENT_EXECUTION_SANDBOX_DOCKER_IMAGE",
+        }:
+            assert f"# {key}=" in production_env
+            assert not any(line.startswith(f"{key}=") for line in production_env.splitlines())
+        else:
+            assert key not in production_env
+            assert not Settings.model_fields[key.removeprefix("AGENT_").lower()].is_required()
     for gone in (
         "AGENT_EXECUTION_OUTBOX_ENABLED",
         "AGENT_EXECUTION_EVENT_CLEANUP_ENABLED",

@@ -15,6 +15,7 @@ from agent_platform.core_platform.agent_execution.contracts.instructions import 
     react_native_input_parts,
 )
 from agent_platform.core_platform.agent_runtime.schemas import RuntimeFault
+from agent_platform.core_platform.platform_services.platform_settings.managed import effective
 
 
 class RunState(TypedDict):
@@ -91,7 +92,7 @@ class RuntimeEngine:
             raise RuntimeFault("invalid_model_response")
         if len({call["id"] for call in reply.tool_calls}) != len(reply.tool_calls):
             raise RuntimeFault("duplicate_tool_call_id")
-        if state["tool_calls"] + len(reply.tool_calls) > self.settings.max_tool_calls:
+        if state["tool_calls"] + len(reply.tool_calls) > effective(self.settings).max_tool_calls:
             raise RuntimeFault("tool_call_limit")
         output = (
             reply.content
@@ -335,7 +336,11 @@ class RuntimeEngine:
         window the Engine writes back and reports as ``dropped``, which is why
         preparation hands over the same retained slice instead of replacing it.
         """
-        kept = history[-self.settings.history_turns * 2 :] if self.settings.history_turns else []
+        kept = (
+            history[-effective(self.settings).history_turns * 2 :]
+            if effective(self.settings).history_turns
+            else []
+        )
         messages = (
             self._prepared_messages(
                 prepared_instructions, message, kept, summary_message, customer_memory
@@ -343,7 +348,7 @@ class RuntimeEngine:
             if prepared_instructions is not None
             else self._baseline_messages(message, kept, summary_message, customer_memory)
         )
-        async with asyncio.timeout(self.settings.run_timeout_seconds):
+        async with asyncio.timeout(effective(self.settings).run_timeout_seconds):
             result = await self.graph.ainvoke(
                 {
                     "messages": messages,
@@ -377,7 +382,9 @@ class RuntimeEngine:
             },
         ]
         final = (
-            new_history[-self.settings.history_turns * 2 :] if self.settings.history_turns else []
+            new_history[-effective(self.settings).history_turns * 2 :]
+            if effective(self.settings).history_turns
+            else []
         )
         # Messages that fell out of the window this run; finish() feeds them to
         # the rolling-summary task queue. They always come from the old history,
