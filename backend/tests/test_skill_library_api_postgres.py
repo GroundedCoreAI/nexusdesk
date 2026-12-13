@@ -1985,9 +1985,7 @@ async def test_reviewed_skill_worker_requires_both_live_grants(skill_platform, m
 
     first = await publish(1)
     assert first["version"] == 1
-    settings.authorization_readiness_id = uuid4()
     assert (await base.post(f"{GRANTS}/seed", headers=admin)).status_code == 201
-    assert (await base.put(f"{GRANTS}/readiness", headers=admin)).status_code == 204
 
     config = _settings(settings)
     app = create_app(config)

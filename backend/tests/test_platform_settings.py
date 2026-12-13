@@ -94,6 +94,6 @@ def test_retired_switches_are_not_settings_fields():
 
 def test_deployment_templates_do_not_advertise_retired_switches():
     for template in DEPLOYMENT_TEMPLATES:
-        text = template.read_text()
+        text = template.read_text(encoding="utf-8")
         for key in RETIRED_AGENT_KEYS:
             assert key not in text, f"{key} is still advertised in {template}"

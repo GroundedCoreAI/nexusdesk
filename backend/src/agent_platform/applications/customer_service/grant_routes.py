@@ -68,11 +68,8 @@ async def create_grant(
     return {"id": await repository.create(scope, actor, grant)}
 
 
-@router.post("/seed", status_code=201)
-async def seed_grants(
-    request: Request, authorization: Annotated[str | None, Header()] = None
-) -> dict[str, list[UUID]]:
-    scope, actor, repository = await _context(request, authorization)
+def reviewed_grant_inputs() -> list[GrantInput]:
+    """The reviewed permission baseline packaged with this business application."""
     grants: list[GrantInput] = []
     for item in _REVIEWED_RESOURCES:
         if (
@@ -94,7 +91,27 @@ async def seed_grants(
                     reason="REVIEWED_SEED",
                 ),
             )
-    return {"ids": await repository.create_many(scope, actor, tuple(grants))}
+    return grants
+
+
+async def provision_reviewed_grants(engine, settings) -> list[UUID]:
+    """Apply the packaged reviewed baseline to the deployment scope."""
+    repository = GrantRepository(
+        engine,
+        tool_pilot_scope=settings.knowledge_directory_scope.scope
+        if settings.knowledge_directory_scope is not None
+        else None,
+    )
+    scope = persisted_scope(settings.tenant_id, settings.authorization_governance_scope)
+    return await repository.provision_reviewed(scope, tuple(reviewed_grant_inputs()))
+
+
+@router.post("/seed", status_code=201)
+async def seed_grants(
+    request: Request, authorization: Annotated[str | None, Header()] = None
+) -> dict[str, list[UUID]]:
+    scope, actor, repository = await _context(request, authorization)
+    return {"ids": await repository.create_many(scope, actor, tuple(reviewed_grant_inputs()))}
 
 
 class TicketQueryAvailability(BaseModel):

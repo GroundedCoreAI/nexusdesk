@@ -21,7 +21,10 @@ from agent_platform.applications.platform_runtime.api.routes import ingress as p
 from agent_platform.applications.platform_runtime.api.routes import router as platform_router
 from agent_platform.applications.platform_runtime.runtime_composition import runtime_services
 from agent_platform.applications.platform_runtime.worker_heartbeat import serve_heartbeats
-from agent_platform.applications.platform_runtime.worker_probe import serve_runtime_worker
+from agent_platform.applications.platform_runtime.worker_probe import (
+    local_codex_defaults,
+    serve_runtime_worker,
+)
 from agent_platform.applications.security_audit import (
     CATEGORY_FORGED_OR_INVALID_BODY,
     is_audited_path,
@@ -183,10 +186,15 @@ def create_app(
 ) -> FastAPI:
     """Create an application using one shared Runtime and registered businesses."""
 
+    discover_local = settings is None
     settings = settings or Settings()
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
+        nonlocal settings
+        if discover_local:
+            settings = await local_codex_defaults(settings)
+            app.state.settings = settings
         scope = settings.authorization_governance_scope
         async with runtime_services(
             settings,
@@ -215,6 +223,14 @@ def create_app(
                     "Tenant business scope hydration unavailable during startup (%s)",
                     type(exc).__name__,
                 )
+            # Permission control is a requirement of running, so every business
+            # slice applies the baseline it ships with before the first Run can
+            # be claimed. A failure here is a broken deployment, not a degraded
+            # mode: startup fails instead of serving Runs the authorization
+            # layer would refuse.
+            for registered in business_registry.all():
+                if registered.provision_baseline is not None:
+                    await registered.provision_baseline(services.repository.engine, settings)
             application = services.groups.application
             business = services.groups.business
             task = (

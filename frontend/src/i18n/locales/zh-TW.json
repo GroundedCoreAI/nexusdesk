@@ -14,6 +14,7 @@
   "executionWorkers.status.missing": "未安裝 CLI",
   "executionWorkers.status.configurationRequired": "未設定版本白名單",
   "executionWorkers.status.incompatible": "版本不相容",
+  "executionWorkers.status.unsupportedWorkdir": "需使用 Linux Worker（Docker 或 WSL）",
   "executionWorkers.status.unsupportedLauncher": "啟動器不可用",
   "executionWorkers.status.probeFailed": "探測失敗",
   "employeeDetail.codexEphemeral": "一次性執行",

@@ -44,6 +44,37 @@ BUILTIN_MODEL_GATEWAY_HOSTS: tuple[str, ...] = (
 
 
 class Settings(BaseSettings):
+    """Deployment configuration for the platform.
+
+    Baseline platform capabilities are standard equipment, not options. Being
+    available is the minimum bar a running system must clear, so no field here
+    may gate, stage, or disable one of them: authorization is always enforced,
+    the execution path is always wired, and the memory, knowledge, Skill,
+    streaming, observability and event loops always run. A capability that
+    misbehaves is a severe system defect to be surfaced and fixed, never
+    something an operator can mask by flipping a switch.
+
+    Concretely, a field added here must not:
+
+    * turn a baseline capability on or off, or give it an ``off`` / ``shadow``
+      staging mode in which a decision is recorded but not applied;
+    * let a deployment skip a broken subsystem instead of failing loudly;
+    * re-introduce a retired switch in any form. ``tests/test_platform_settings``
+      pins the deleted ``AGENT_*`` keys under a guardrail precisely because
+      ``extra="ignore"`` below would otherwise swallow a leftover template line
+      without a word.
+
+    What belongs here is deployment shape and tuning: endpoints, credentials,
+    scopes, limits, timeouts, retention windows, provider selection, and the
+    seed/demo switches that separate business data from demonstration data.
+    Those decide how a capability is wired and how much it may use; they never
+    decide whether a baseline capability exists.
+
+    Fail closed and fail loudly. When a required capability cannot be provided,
+    startup or the Run must fail with a stable error code rather than degrade
+    into a mode where the platform only pretends to work.
+    """
+
     model_config = SettingsConfigDict(env_prefix="AGENT_", env_file=".env", extra="ignore")
     app_name: str = "nexusdesk"
     quickstart_mode: bool = False

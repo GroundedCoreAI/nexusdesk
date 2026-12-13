@@ -1096,7 +1096,6 @@ backend/src/agent_platform/
 6. 统一 ExecutionResult 和 ExecutionError。
 7. 逐步将现有 Runtime Event 映射为 AgentEvent。
 8. 保持现有 API 与 SSE 行为。
-9. 增加功能开关，支持受控迁移和回滚。
 
 验收：
 
@@ -1470,7 +1469,7 @@ backend/src/agent_platform/
 - 兼容性要求。
 - 自动化测试。
 - 数据库迁移（如有）。
-- 功能开关与回滚策略（如适用）。
+- 回滚策略（如适用）。
 - 验收标准。
 
 ---

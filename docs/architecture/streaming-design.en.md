@@ -1,5 +1,7 @@
 # Agent Answer Streaming (LISTEN/NOTIFY)
 
+Embedded workers also deliver every delta. Tune batching with `AGENT_STREAM_*` settings to reduce LISTEN overhead while preserving incremental rendering.
+
 [中文](streaming-design.md) · **English**
 
 **Status: implemented.** The Runtime and open API stream model text through `model.delta` events using PostgreSQL LISTEN/NOTIFY.

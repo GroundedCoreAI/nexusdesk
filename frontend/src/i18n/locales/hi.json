@@ -14,6 +14,7 @@
   "executionWorkers.status.missing": "CLI नहीं मिला",
   "executionWorkers.status.configurationRequired": "संस्करण स्वीकृति सूची सेट नहीं है",
   "executionWorkers.status.incompatible": "संस्करण असंगत",
+  "executionWorkers.status.unsupportedWorkdir": "Linux Worker आवश्यक है (Docker या WSL)",
   "executionWorkers.status.unsupportedLauncher": "लॉन्चर असमर्थित",
   "executionWorkers.status.probeFailed": "प्रोब विफल",
   "employeeDetail.codexEphemeral": "एक बार चलाएँ",

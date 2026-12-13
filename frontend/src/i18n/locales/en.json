@@ -14,6 +14,7 @@
   "executionWorkers.status.missing": "CLI missing",
   "executionWorkers.status.configurationRequired": "Version allowlist not configured",
   "executionWorkers.status.incompatible": "Version incompatible",
+  "executionWorkers.status.unsupportedWorkdir": "Requires a Linux worker (Docker or WSL)",
   "executionWorkers.status.unsupportedLauncher": "Unsupported launcher",
   "executionWorkers.status.probeFailed": "Probe failed",
   "employeeDetail.codexEphemeral": "One-off run",

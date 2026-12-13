@@ -246,7 +246,7 @@ Constraint: `data` for `type=metric/table` must come directly from tool results,
 - Apply uniform redaction, field allowlists and size caps to tool results.
 - Allowlist Markdown, links and image rendering; block arbitrary external URLs.
 - Add policy decision-table tests, cross-business/workspace isolation tests and Prompt Injection red-team cases to CI.
-- Assistant failures must not block login or the workbench; provide an independent feature flag and kill switch.
+- Assistant failures must not block login or the workbench.
 
 ### 7.4 Measurable acceptance criteria
 

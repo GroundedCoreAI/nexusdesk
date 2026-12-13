@@ -23,10 +23,15 @@ from agent_platform.core_platform.platform_services.persistence.store import (
 from agent_platform.core_platform.platform_services.tenant_isolation.service import persisted_scope
 from agent_platform.extension_contracts import BusinessScope
 
-_ACTIVE_GRANT_KEY = """tenant_id=:tenant_id AND business_id=:business_id AND workspace_id=:workspace_id
+_GRANT_KEY = """tenant_id=:tenant_id AND business_id=:business_id AND workspace_id=:workspace_id
     AND subject_type=:subject_type AND subject_id=:subject_id AND resource_type=:resource_type
     AND resource_id=:resource_id AND resource_version=:resource_version
-    AND action=:action AND effect=:effect AND status='ACTIVE'"""
+    AND action=:action AND effect=:effect"""
+_ACTIVE_GRANT_KEY = _GRANT_KEY + " AND status='ACTIVE'"
+
+# The reviewed baseline is applied by the process, so its audit and provenance
+# carry a stable non-principal actor instead of an administrator's user id.
+REVIEWED_BASELINE_ACTOR = "system:reviewed-baseline"
 
 
 class GrantInput(BaseModel):
@@ -151,6 +156,58 @@ class GrantRepository:
                 )
         if error:
             raise error
+        return ids
+
+    async def provision_reviewed(
+        self, scope: BusinessScope, grants: tuple[GrantInput, ...]
+    ) -> list[UUID]:
+        """Apply the reviewed permission baseline that ships with the application.
+
+        Permission control is a requirement of running, not something a
+        deployment opts into, so the reviewed baseline is applied by the process
+        itself instead of waiting for an administrator to call the seed route.
+        This is deliberately not an administration surface: the grants come from
+        the packaged reviewed manifest and never from a caller, no actor is
+        accepted, and the ordinary grant routes stay the only way to narrow or
+        revoke what was provisioned here.
+        """
+        scope = persisted_scope(scope.tenant_id, scope)
+        ids: list[UUID] = []
+        async with self.engine.begin() as connection:
+            for grant in grants:
+                await self.validate_grant(connection, scope, grant)
+            # Serialize startup replicas with administrative changes. Any prior
+            # decision, including expiry or revocation, supersedes this default.
+            await self.lock_revision(connection, scope)
+            for grant in grants:
+                if await connection.scalar(
+                    text(f"SELECT EXISTS(SELECT 1 FROM resource_grants WHERE {_GRANT_KEY})"),
+                    {**scope.model_dump(), **grant.model_dump()},
+                ):
+                    continue
+                identifier, created = await self._insert(
+                    connection, scope, REVIEWED_BASELINE_ACTOR, grant
+                )
+                if not created:
+                    continue
+                ids.append(identifier)
+                await audit(
+                    connection,
+                    scope.tenant_id,
+                    REVIEWED_BASELINE_ACTOR,
+                    "authorization.grant.provision",
+                    grant.resource_id,
+                    business_id=scope.business_id,
+                    workspace_id=scope.workspace_id,
+                    subject_type=grant.subject_type,
+                    subject_id=grant.subject_id,
+                    resource_version=grant.resource_version,
+                    grant_action=grant.action,
+                    resource_type=grant.resource_type,
+                    effect=grant.effect,
+                    reason=grant.reason,
+                    outcome="accepted",
+                )
         return ids
 
     async def validate_grant(

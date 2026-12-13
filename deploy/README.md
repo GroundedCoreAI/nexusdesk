@@ -229,13 +229,14 @@ sh nexusdesk quickstart
 
 `quickstart` / `demo` 镜像自带固定版本的 Codex CLI
 （`/opt/nexusdesk/codex/bin/codex`，构建期校验版本号与 `codex exec --ephemeral`），
-并默认打开 Phase 4 开关、写满 Codex 的两份白名单，因此登录后「系统设置 → 执行引擎」会把
-`Codex CLI` 显示为可用，员工配置里可以直接选它。信任租户名单默认只有 `local`，
-版本白名单默认等于镜像内构建的版本。Codex 没有独立的启用开关：能否运行只由
-「版本白名单 + 信任租户 + 可执行文件路径」这三件事决定。
+默认信任租户 `local`，版本白名单与镜像内置版本一致。Worker 通过 CLI 和工作目录能力探测并上报心跳后，管理端才会显示可用。
 
-- 执行平台只有一条执行路径：没有 Phase 2/3 总开关可退，`AGENT_EXECUTION_PHASE3_ENABLED`
-  之类的旧变量会被静默忽略。
+本地开发使用默认 API 入口、`development` 环境及内嵌 Worker 时，启动阶段会从 PATH 查找 Codex，
+自动补齐未配置的版本、当前租户和本地主机标识。显式设置的白名单（包括空数组）优先。
+生产和独立 Worker 需要显式配置受信任的路径、版本、租户和执行主机标识。
+
+Windows 原生环境可以探测 CLI，但执行宿主依赖 POSIX 目录隔离。请在 Docker 或 WSL 的 Linux 文件系统中运行 Worker。
+
 - 关掉 Codex：清空两份白名单（`AGENT_CODEX_ALLOWED_VERSIONS=[]` 或
   `AGENT_CODEX_TRUSTED_TENANTS=[]`）——空名单等于「谁都不信」，比记一个开关更难配错。
 - 真跑一轮仍需要模型方案（连接 + `tool_calling` + `codex_wire_api=responses` + 凭据引用）：

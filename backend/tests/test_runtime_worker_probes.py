@@ -24,10 +24,7 @@ REVISION = "0098_runtime_worker_probes"
 PREVIOUS_REVISION = "0097_conversation_channel"
 
 VERSION_LINE = "codex-cli 0.177.0"
-EXEC_HELP = (
-    "Usage: codex exec [OPTIONS]\n"
-    "  --ephemeral  Run without persisting session files\n"
-)
+EXEC_HELP = "Usage: codex exec [OPTIONS]\n  --ephemeral  Run without persisting session files\n"
 EXEC_HELP_WITHOUT_EPHEMERAL = "Usage: codex exec [OPTIONS]\n  --sandbox <MODE>\n"
 
 
@@ -116,16 +113,12 @@ def test_probe_requires_a_version_allowlist_even_when_the_cli_is_configured(monk
 
 
 def test_probe_flags_a_version_outside_the_allowlist(monkeypatch, tmp_path):
-    (status, version), _ = _probe(
-        monkeypatch, _settings(str(tmp_path / "codex"), ("0.169.0",))
-    )
+    (status, version), _ = _probe(monkeypatch, _settings(str(tmp_path / "codex"), ("0.169.0",)))
     assert (status, version) == ("incompatible", "0.177.0")
 
 
 def test_probe_verifies_the_pinned_cli(monkeypatch, tmp_path):
-    (status, version), calls = _probe(
-        monkeypatch, _settings(str(tmp_path / "codex"), ("0.177.0",))
-    )
+    (status, version), calls = _probe(monkeypatch, _settings(str(tmp_path / "codex"), ("0.177.0",)))
     assert (status, version) == ("cli_verified", "0.177.0")
     assert calls[-1][1] == ("exec", "--help")
 
@@ -195,3 +188,40 @@ def test_0098_downgrade_drops_the_probe_table(monkeypatch):
     migration.downgrade()
 
     assert recorder.statements == ["DROP TABLE runtime_worker_probes"]
+
+
+def test_local_defaults_pin_only_the_detected_version_and_current_tenant(monkeypatch, tmp_path):
+    cli = str(tmp_path / "codex")
+    monkeypatch.setattr(worker_probe, "_detected_cli", lambda: cli)
+
+    async def output(path, *args):
+        assert path == cli
+        return VERSION_LINE if args == ("--version",) else EXEC_HELP
+
+    monkeypatch.setattr(worker_probe, "_cli_output", output)
+    settings = Settings(_env_file=None, tenant_id="mine", environment="development")
+    resolved = asyncio.run(worker_probe.local_codex_defaults(settings))
+    assert resolved.codex_allowed_versions == ("0.177.0",)
+    assert resolved.codex_trusted_tenants == ("mine",)
+    assert resolved.execution_runtime_host_id.startswith("local-")
+    assert resolved.execution_resource_memory_bytes >= CODEX_CLI_MIN_MEMORY_BYTES
+    assert asyncio.run(worker_probe.probe_codex(resolved)) == ("cli_verified", "0.177.0")
+    for override in ({"environment": "production"}, {"embedded_worker": False}):
+        isolated = settings.model_copy(update=override)
+        assert asyncio.run(worker_probe.local_codex_defaults(isolated)) is isolated
+    denied = settings.model_copy(update={"codex_trusted_tenants": (), "codex_allowed_versions": ()})
+    resolved = asyncio.run(worker_probe.local_codex_defaults(denied))
+    assert resolved.codex_trusted_tenants == resolved.codex_allowed_versions == ()
+
+
+def test_runtime_probe_requires_guarded_workdir(monkeypatch):
+    async def verified(settings):
+        return "cli_verified", "0.177.0"
+
+    monkeypatch.setattr(worker_probe, "probe_codex", verified)
+    for supported, status in [(False, "unsupported_workdir"), (True, "cli_verified")]:
+        monkeypatch.setattr(worker_probe, "private_workdir_supported", lambda ok=supported: ok)
+        assert asyncio.run(worker_probe.probe_runtime(Settings(_env_file=None))) == (
+            status,
+            "0.177.0",
+        )

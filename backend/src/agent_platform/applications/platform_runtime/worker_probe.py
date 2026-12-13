@@ -1,6 +1,7 @@
 """Probe Codex in the environment that actually claims runtime jobs."""
 
 import asyncio
+import hashlib
 import logging
 import platform
 import re
@@ -13,7 +14,14 @@ from pathlib import Path
 from sqlalchemy.exc import SQLAlchemyError
 
 from agent_platform.applications.platform_runtime.worker_heartbeat import BEAT_SECONDS
+from agent_platform.core_platform.agent_execution.workspace.execution_workdir import (
+    private_workdir_supported,
+)
 from agent_platform.core_platform.platform_services.persistence.store import execute, many
+from agent_platform.core_platform.platform_services.platform_settings.settings import (
+    CODEX_CLI_MIN_MEMORY_BYTES,
+    Settings,
+)
 
 logger = logging.getLogger(__name__)
 VERSION = re.compile(r"\bcodex(?:-cli)?\s+(\d+\.\d+\.\d+(?:[-+][\w.-]+)?)\b")
@@ -93,13 +101,48 @@ async def probe_codex(settings) -> tuple[str, str | None]:
     return VERIFIED_STATUS, version
 
 
+async def local_codex_defaults(settings: Settings) -> Settings:
+    """Resolve missing local defaults before building the host and adapter registry."""
+    if settings.environment != "development" or not settings.embedded_worker:
+        return settings
+    fields = settings.model_fields_set
+    path = settings.codex_cli_executable_path or _detected_cli()
+    if not path or not Path(path).is_absolute():
+        return settings
+    updates = {"codex_cli_executable_path": path}
+    if not settings.execution_runtime_host_id:
+        digest = hashlib.sha256(socket.gethostname().encode()).hexdigest()[:16]
+        updates["execution_runtime_host_id"] = f"local-{digest}"
+    if "execution_resource_memory_bytes" not in fields:
+        updates["execution_resource_memory_bytes"] = max(
+            settings.execution_resource_memory_bytes, CODEX_CLI_MIN_MEMORY_BYTES
+        )
+    elif settings.execution_resource_memory_bytes < CODEX_CLI_MIN_MEMORY_BYTES:
+        return settings
+    if "codex_trusted_tenants" not in fields:
+        updates["codex_trusted_tenants"] = (settings.tenant_id,)
+    if "codex_allowed_versions" not in fields:
+        status, version = await probe_codex(settings.model_copy(update=updates))
+        if status != "configuration_required" or not version:
+            return settings
+        updates["codex_allowed_versions"] = (version,)
+    return Settings.model_validate({**settings.model_dump(), **updates})
+
+
+async def probe_runtime(settings: Settings) -> tuple[str, str | None]:
+    status, version = await probe_codex(settings)
+    if status == VERIFIED_STATUS and not private_workdir_supported():
+        return "unsupported_workdir", version
+    return status, version
+
+
 async def _report(engine, worker_id, settings) -> None:
     host = socket.gethostname()
     loop = asyncio.get_running_loop()
     next_probe = 0.0
     while True:
         if loop.time() >= next_probe:
-            status, version = await probe_codex(settings)
+            status, version = await probe_runtime(settings)
             checked_at = datetime.now(UTC)
             next_probe = loop.time() + 60
         try:

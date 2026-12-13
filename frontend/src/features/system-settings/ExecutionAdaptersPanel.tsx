@@ -20,8 +20,8 @@ interface ExecutionWorker {
 }
 
 // The probe already classified *why* a worker cannot run the CLI; collapsing
-// that to online/offline threw the diagnosis away. All six states are reported
-// by `worker_probe.probe_codex`, and each one names a different operator
+// that to online/offline threw the diagnosis away. Runtime statuses are reported
+// by `worker_probe.probe_runtime`, and each one names a different operator
 // action: install the CLI, pin the version allowlist, upgrade the binary,
 // replace a shell shim, or read the worker log.
 const PROBE_STATUS: Record<string, { label: string; color: string }> = {
@@ -32,6 +32,10 @@ const PROBE_STATUS: Record<string, { label: string; color: string }> = {
     color: 'warning',
   },
   incompatible: { label: 'executionWorkers.status.incompatible', color: 'error' },
+  unsupported_workdir: {
+    label: 'executionWorkers.status.unsupportedWorkdir',
+    color: 'warning',
+  },
   unsupported_launcher: {
     label: 'executionWorkers.status.unsupportedLauncher',
     color: 'warning',
