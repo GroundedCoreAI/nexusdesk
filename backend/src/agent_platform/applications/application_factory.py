@@ -14,6 +14,12 @@ from pydantic import ValidationError
 from sqlalchemy.exc import SQLAlchemyError
 
 from agent_platform.applications.business_registry import BusinessRegistry
+from agent_platform.applications.customer_service.authorization_console_routes import (
+    router as authorization_console_router,
+)
+from agent_platform.applications.customer_service.menu_registry import valid_menu_identity
+from agent_platform.applications.customer_service.menu_routes import menu_access
+from agent_platform.applications.customer_service.menu_routes import router as menu_router
 from agent_platform.applications.platform_runtime.api.execution_credentials import (
     router as execution_credential_router,
 )
@@ -75,12 +81,14 @@ logger = logging.getLogger(__name__)
 
 def _private_identity_path(path: str) -> bool:
     return (
-        path.startswith(
+        path == "/api/v1/me"
+        or path.startswith(
             (
                 "/api/v1/auth/local/",
                 "/api/v1/sso/",
                 "/api/v1/open-platform/identity/",
                 "/api/v1/members/",
+                "/api/v1/authorization/workspace/menu",
                 "/api/v1/sessions",
                 "/api/v1/roles",
                 "/api/v1/permissions",
@@ -236,7 +244,9 @@ def create_app(
             task = (
                 asyncio.create_task(
                     serve_runtime_worker(services.worker, services.groups.runtime.engine, settings)
-                ) if settings.embedded_worker else None
+                )
+                if settings.embedded_worker
+                else None
             )
             memory_worker = embedded_memory_worker(services.groups, settings)
             memory_task = asyncio.create_task(memory_worker.serve()) if memory_worker else None
@@ -398,6 +408,10 @@ def create_app(
     app.include_router(local_auth_router, prefix="/api/v1")
     app.include_router(tool_workspace_router, prefix="/api/v1")
     app.include_router(access_control_router, prefix="/api/v1")
+    app.state.console_menu_access = menu_access
+    app.state.valid_console_menu_identity = valid_menu_identity
+    app.include_router(menu_router, prefix="/api/v1")
+    app.include_router(authorization_console_router, prefix="/api/v1")
     app.include_router(gateway_management_router, prefix="/api/v1")
     app.include_router(model_router, prefix="/api/v1")
     app.include_router(platform_router, prefix="/api/v1")

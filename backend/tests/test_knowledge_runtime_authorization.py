@@ -128,6 +128,14 @@ async def test_protected_tool_replay_uses_live_document_and_tool_grants(platform
                 },
             )
             assert forbidden.status_code == 201, forbidden.text
+            overview = await client.get(
+                "/api/v1/authorization/workspace/knowledge-rules", headers=admin
+            )
+            assert overview.status_code == 200, overview.text
+            rules = {row["target_id"]: row for row in overview.json()["items"]}
+            assert rules[kb]["library_name"] == "Runtime pilot"
+            assert rules[kb]["subject_id"] == "operator"
+            assert rules[denied_doc.json()["id"]]["document_title"] == "Denied synthetic policy"
             worker = app.state.runtime.worker
             repository = app.state.runtime.repository
             payloads = []
@@ -238,6 +246,48 @@ async def test_protected_tool_replay_uses_live_document_and_tool_grants(platform
             payloads.clear()
             await turn("Continue while access is active")
             assert MARKER in payloads[0]
+
+            connector_rule = {
+                "subject_type": "ROLE",
+                "subject_id": "operator",
+                "resource_type": "CONNECTOR",
+                "action": "INVOKE",
+                "resource_id": "connector:platform-builtin",
+                "resource_version": "v1",
+                "effect": "ALLOW",
+                "reason": "PILOT",
+                "effective_at": datetime.now(UTC).isoformat(),
+            }
+            connector = await client.post(GRANTS, headers=admin, json=connector_rule)
+            assert connector.status_code == 201, connector.text
+            disclose = ProtectedKnowledgeModel.ainvoke
+            connector_rounds = 0
+
+            async def revoke_connector_before_disclosure(self, messages):
+                nonlocal connector_rounds
+                connector_rounds += 1
+                if connector_rounds == 2:
+                    revoked = await client.delete(
+                        f"{GRANTS}/{connector.json()['id']}", headers=admin
+                    )
+                    assert revoked.status_code == 204, revoked.text
+                return await disclose(self, messages)
+
+            with monkeypatch.context() as patch:
+                patch.setattr(
+                    ProtectedKnowledgeModel, "ainvoke", revoke_connector_before_disclosure
+                )
+                payloads.clear()
+                tool_call = True
+                raced = await turn(
+                    "Ask before connector access changes", "failed", "connector-revocation-race"
+                )
+                assert raced["error_code"] == "CONNECTOR_GRANT_DENY"
+                assert connector_rounds == 2 and len(payloads) == 1
+                assert MARKER not in payloads[0]
+
+            restored = await client.post(GRANTS, headers=admin, json=connector_rule)
+            assert restored.status_code == 201, restored.text
 
             async with engine.begin() as conn:
                 await conn.execute(

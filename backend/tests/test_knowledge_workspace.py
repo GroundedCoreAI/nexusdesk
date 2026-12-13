@@ -1,5 +1,6 @@
 import io
 import os
+from datetime import UTC, datetime
 from uuid import UUID
 
 import pytest
@@ -686,3 +687,52 @@ async def test_legacy_library_gets_default_embedding_without_changing_explicit_k
     assert not first["published_settings"].get("embedding")
     keyword = (await client.get(ROOT + f"/libraries/{explicit['id']}")).json()
     assert keyword["settings"]["embedding"] is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.postgres
+async def test_exchange_policy_visible_only_after_second_publication(platform):
+    client, services, settings = platform
+    workspace = services.groups.business.knowledge_workspace
+    kb = (await client.post("/api/v1/knowledge-bases", json={"name": "Exchanges"})).json()["id"]
+    library = f"{ROOT}/libraries/{kb}"
+    start = datetime.now(UTC).date()
+
+    async def upload(name: str, content: bytes) -> None:
+        response = await client.post(
+            ROOT + "/uploads", params={"filename": name, "kb": kb}, content=content
+        )
+        assert response.status_code == 202, response.text
+        assert await workspace.run_next(settings.tenant_id)
+
+    async def publish() -> None:
+        response = await client.post(library + "/publish")
+        assert response.status_code == 202, response.text
+        assert await workspace.run_next(settings.tenant_id)
+
+    async def search() -> list[dict]:
+        result = await client.post(ROOT + "/search", json={"query": "exchange", "kb_ids": [kb]})
+        assert result.status_code == 200, result.text
+        return result.json()["items"]
+
+    await upload("returns.md", b"Returns within fourteen days.")
+    await publish()
+    await upload("exchange.md", b"Exchange within 21 days.")
+    draft = (await client.get(library)).json()
+    assert draft["published_document_count"] == 1
+    assert len(draft["documents"]) == 2
+    assert await search() == []
+    await publish()
+    live = (await client.get(library)).json()
+    assert live["published_document_count"] == 2
+    [hit] = await search()
+    exchange = next(doc for doc in live["documents"] if doc["document_id"] == hit["document_id"])
+    assert hit["version"] == exchange["published_version"] == exchange["draft_version"]
+    assert exchange["chunk_count"] == 1 and "21 days" in hit["excerpt"]
+    analytics = await client.get(
+        ROOT + "/analytics/overview",
+        params={"kb": kb, "start": start, "end": datetime.now(UTC).date()},
+    )
+    assert analytics.status_code == 200, analytics.text
+    assert analytics.json()["search_total"] == 2
+    assert analytics.json()["search_hit_total"] == 1

@@ -119,6 +119,11 @@ class MoveInput(BaseModel):
     enabled: bool | None = None
 
 
+@router.get("/search-library-choices")
+async def search_library_choices(request: Request, user: Reader) -> dict:
+    return {"items": await acl_reads(request).search_library_choices(user)}
+
+
 @router.get("/capabilities")
 async def capabilities(request: Request, user: Reader):
     s = settings(request)

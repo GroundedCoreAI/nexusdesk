@@ -58,6 +58,7 @@ def _pilot_environment(scope: BusinessScope) -> dict[str, str]:
     # bind to.
     return {
         "AGENT_ASSISTANT_PROFILE_SCOPE": scope.model_dump_json(),
+        "AGENT_SKILL_QUERY_CONTRACT_SCOPE": scope.model_dump_json(),
         "AGENT_KNOWLEDGE_DIRECTORY_SCOPE": json.dumps(
             {
                 "tenant": scope.tenant_id,

@@ -1,3 +1,4 @@
+import { KnowledgePolicyTab } from '../authorization-governance/WorkspaceAuthorization';
 import { SearchField } from '../../shared/components/SearchField';
 import { StatusLabel } from '../../shared/components/StatusLabel';
 import { useState } from 'react';
@@ -195,6 +196,8 @@ export function KnowledgeLibraryDetail({ library, workspace, showDocuments, onIm
       documents={documents} onOpenDocument={title => { setQuery(title); setTab(1); }} />
       : tab === 3 ? <section className="kd-panel kl-section"><h3>{t(tabs[tab])}</h3>
         <KnowledgeIndexSettings workspace={workspace} onSaved={onSettingsSaved} />
+      </section> : tab === 5 && admin ? <section className="kd-panel kl-section"><h3>{t(tabs[tab])}</h3>
+        <KnowledgePolicyTab id={library.id} documents={documents} />
       </section> : <section className="kd-panel kl-section"><h3>{t(tabs[tab])}</h3>
       <Table rowKey={(_, index) => String(index)} pagination={false} dataSource={sections}
         columns={[{ title:t('名称'), render:(_,row) => row[0] }, { title:t('详情'), render:(_,row) => row[1] }, { title:t('更新记录'), render:(_,row) => row[2] ?? '—' }]} />

@@ -60,7 +60,7 @@ async def resolve_ticket_query_version(
         raise DomainError("SKILL_NOT_READY", 404)
     row = await one(
         connection,
-        """SELECT v.*
+        """SELECT v.*,s.name AS skill_name
            FROM skills s
            JOIN skill_versions v ON v.skill_id=s.id AND v.version=s.published_version
              AND v.tenant_id=s.tenant_id AND v.business_id=s.business_id

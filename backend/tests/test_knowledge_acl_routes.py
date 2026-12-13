@@ -329,7 +329,7 @@ async def test_acl_http_path_precedence_revoke_and_metadata_only_ledger(platform
 
     binding_a = await bind(path_a)
     await bind(path_b)
-    await bind(path_b, effect="DENY")
+    deny_b = await bind(path_b, effect="DENY")
     allowed = await client.get(source, params={"kb": path_a}, headers=headers)
     assert allowed.status_code == 200 and allowed.json()["text"] == marker
     download = await client.get(
@@ -368,13 +368,26 @@ async def test_acl_http_path_precedence_revoke_and_metadata_only_ledger(platform
     assert (await client.get(source, headers=headers)).status_code == 404
     service = await client.get(source, params={"kb": path_a}, headers={"X-Workspace-ID": "default"})
     assert service.status_code == 404
+
+    async def assert_both_readable():
+        for kb in (path_a, path_b):
+            response = await client.get(source, params={"kb": kb}, headers=headers)
+            assert response.status_code == 200 and marker in response.text
+
+    assert (
+        await client.delete(f"{ROOT}/acl/bindings/{deny_b}", headers=headers)
+    ).status_code == 204
+    await assert_both_readable()
     document_deny = await bind(document, kind="DOCUMENT", effect="DENY")
     for kb in (path_a, path_b):
         assert (await client.get(source, params={"kb": kb}, headers=headers)).status_code == 404
 
-    for binding in (document_deny, binding_a):
-        revoked = await client.delete(f"{ROOT}/acl/bindings/{binding}", headers=headers)
-        assert revoked.status_code == 204, revoked.text
+    revoked = await client.delete(f"{ROOT}/acl/bindings/{document_deny}", headers=headers)
+    assert revoked.status_code == 204, revoked.text
+    await assert_both_readable()
+    await bind(path_b, effect="DENY")
+    revoked = await client.delete(f"{ROOT}/acl/bindings/{binding_a}", headers=headers)
+    assert revoked.status_code == 204, revoked.text
 
     revoked_result = await client.get(
         f"{ROOT}/tasks/{task_id}/result", params={"kb": path_a}, headers=headers

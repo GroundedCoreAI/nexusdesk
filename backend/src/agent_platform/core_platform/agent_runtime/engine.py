@@ -6,6 +6,7 @@ from typing import TypedDict
 
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage, ToolMessage
 from langgraph.graph import END, START, StateGraph
+from pydantic_core import to_jsonable_python
 
 from agent_platform.core_platform.agent_execution.contracts.instructions import (
     PreparedInstructions,
@@ -152,6 +153,7 @@ class RuntimeEngine:
             )
             tool_started = time.monotonic()
             result = await self.tools.execute(call["name"], call["args"])
+            content = json.dumps(result, ensure_ascii=False, default=to_jsonable_python)
             await emit(
                 "tool.completed",
                 {
@@ -168,14 +170,10 @@ class RuntimeEngine:
                     "tool_version": result.get("tool_version"),
                     "duration_ms": int((time.monotonic() - tool_started) * 1000),
                     # Result size explains jumps in the next round's input tokens.
-                    "result_chars": len(
-                        json.dumps(result, ensure_ascii=False, default=str, sort_keys=True)
-                    ),
+                    "result_chars": len(content),
                 },
             )
-            return ToolMessage(
-                content=json.dumps(result, ensure_ascii=False), tool_call_id=call["id"]
-            )
+            return ToolMessage(content=content, tool_call_id=call["id"])
 
         # The gateway only exposes independent read-only GET tools in this release.
         async with asyncio.TaskGroup() as group:

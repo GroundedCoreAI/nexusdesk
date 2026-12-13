@@ -922,6 +922,8 @@ class SkillLibraryService:
                 can_publish=True,
             )
             if not readiness["ready"]:
+                if any(check["code"] == "draft_already_published" for check in readiness["checks"]):
+                    raise DomainError("skill_draft_already_published", 409)
                 raise DomainError("skill_readiness_blocked", 409)
             latest = await one(
                 connection,
@@ -941,25 +943,6 @@ class SkillLibraryService:
             if latest is None:
                 raise DomainError("skill_readiness_blocked", 409)
             digest = definition_digest(definition)
-            duplicate = await one(
-                connection,
-                """
-                SELECT id FROM skill_versions
-                WHERE tenant_id=:tenant AND business_id=:business
-                  AND workspace_id=:workspace AND skill_id=:skill
-                  AND source_draft_revision=:revision
-                  AND definition_digest=:digest
-                LIMIT 1
-                """,
-                tenant=tenant,
-                business=resolved.business_id,
-                workspace=resolved.workspace_id,
-                skill=locked["id"],
-                revision=body.revision,
-                digest=digest,
-            )
-            if duplicate:
-                raise DomainError("skill_publish_in_progress", 409)
             next_version = (
                 await one(
                     connection,
@@ -1844,17 +1827,46 @@ class SkillLibraryService:
                 None if can_publish else "permission",
             )
         )
-        publish_available = skill["status"] != "archived"
-        checks.append(
-            _check(
-                "publish_available",
-                "pass" if publish_available else "fail",
-                "A new version can be published."
-                if publish_available
-                else "Archived Skills cannot be published.",
-                "versions",
+        duplicate = None
+        if definition is not None and skill.get("published_version") is not None:
+            duplicate = await one(
+                connection,
+                """
+                SELECT id FROM skill_versions
+                WHERE tenant_id=:tenant AND business_id=:business
+                  AND workspace_id=:workspace AND skill_id=:skill
+                  AND source_draft_revision=:revision
+                  AND definition_digest=:digest
+                LIMIT 1
+                """,
+                tenant=tenant,
+                business=scope.business_id,
+                workspace=scope.workspace_id,
+                skill=skill["id"],
+                revision=revision,
+                digest=definition_digest(definition),
             )
-        )
+        publish_available = skill["status"] != "archived" and not duplicate
+        if duplicate:
+            checks.append(
+                _check(
+                    "draft_already_published",
+                    "fail",
+                    "Edit and save a new draft, then test it before publishing again.",
+                    "editor",
+                )
+            )
+        else:
+            checks.append(
+                _check(
+                    "publish_available",
+                    "pass" if publish_available else "fail",
+                    "A new version can be published."
+                    if publish_available
+                    else "Archived Skills cannot be published.",
+                    "versions",
+                )
+            )
         ready = (
             valid
             and available

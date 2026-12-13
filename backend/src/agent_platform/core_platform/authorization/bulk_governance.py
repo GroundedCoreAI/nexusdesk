@@ -314,12 +314,16 @@ class GrantBatchStore:
         role: str,
     ) -> None:
         if isinstance(operation, CreateGrantOperation):
+            if operation.grant.resource_type == "MENU" and role != "admin":
+                raise DomainError("BATCH_NOT_AVAILABLE", 404)
             grant = operation.grant.model_dump()
             expands = grant["effect"] == "ALLOW"
         else:
             grant = await self._get_grant(conn, scope, operation.id)
             if grant is None:
                 raise DomainError("GRANT_NOT_FOUND", 404)
+            if grant["resource_type"] == "MENU" and role != "admin":
+                raise DomainError("BATCH_NOT_AVAILABLE", 404)
             expands = grant["effect"] == "DENY"
         if role != "admin" and expands and grant["subject_id"] in (str(user), role):
             raise DomainError("BATCH_NOT_AVAILABLE", 404)
@@ -372,7 +376,7 @@ class GrantBatchStore:
     ) -> dict | None:
         return await one(
             conn,
-            """SELECT subject_id, effect FROM resource_grants WHERE tenant_id=:tenant_id
+            """SELECT subject_id, effect, resource_type FROM resource_grants WHERE tenant_id=:tenant_id
                 AND business_id=:business_id AND workspace_id=:workspace_id AND id=:id""",
             **scope.model_dump(),
             id=grant_id,

@@ -110,6 +110,7 @@ Evidence and the candidate fingerprint are recorded in
 | `workspace GET /knowledge-workspace/libraries/{kid}/versions library_versions` | Filter persisted document content and metadata on the authorized path. |
 | `workspace GET /knowledge-workspace/reviews list_reviews` | Filter persisted document content and metadata on the authorized path. |
 | `workspace GET /knowledge-workspace/reviews/{review_id}/diff review_diff` | Filter persisted document content and metadata on the authorized path. |
+| `workspace GET /knowledge-workspace/search-library-choices search_library_choices` | Return IDs and names of enabled libraries in the active scope. Require SEARCH for protected selections and omit content. |
 | `workspace GET /knowledge-workspace/tasks tasks` | Resolve the stored target and guard content and task metadata. |
 | `workspace GET /knowledge-workspace/tasks/{tid}/result preview_task_result` | Resolve the stored target and guard content and task metadata. |
 | `workspace PATCH /knowledge-workspace/documents/{did} move` | Retain existing authorization and verify protected targets and response fields. |
