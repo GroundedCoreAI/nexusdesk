@@ -43,6 +43,15 @@ EMBEDDING_DIMENSION = 1536
 current_search_mode: ContextVar[str | None] = ContextVar("memory_search_mode", default=None)
 
 
+class MemoryStoreConfigurationError(RuntimeError):
+    """The schema promises vector search but the deployment cannot serve it.
+
+    Raised at startup instead of degrading to keyword mode: a store that
+    silently answers worse results than its schema advertises is a fault no
+    operator would ever see in a dashboard.
+    """
+
+
 class MemoryHit(TypedDict):
     id: UUID
     content: str
@@ -313,56 +322,60 @@ async def _embedding_ready(gateway, settings):
 
 
 async def build_memory_store(engine, gateway, settings) -> MemoryStore:
-    """Probe once at startup and pick the implementation (P3-UT-01/02/03).
+    """Pick the implementation from the schema, never from a switch.
 
-    ``memory_vector_enabled`` overrides: ``false`` always picks keyword mode,
-    ``true`` picks vector mode whenever the column physically exists (a forced
-    vector mode with a broken profile surfaces as per-item embedding_failed
-    marks, which the retry pass handles). ``auto`` requires the column plus a
-    fully resolving embed profile of the right dimension.
+    ``memory_items.embedding`` is a deployment fact: its presence means vector
+    search is the deployment's contract, its absence means the schema can only
+    answer keyword queries. There is no third mode, and no ``auto`` that reads
+    two different deployments as the same thing.
 
-    Probe failures (e.g. database unreachable during startup) degrade to
-    keyword mode with a warning instead of crashing the lifespan: the 503
-    contract for outages belongs to the readiness endpoint, and vector mode
-    is re-probed on the next process start.
+    With the column present, a broken embedding profile (unset, unresolvable,
+    wrong dimension) is a configuration fault, so it raises and fails startup
+    instead of quietly answering keyword results while every operator believes
+    vectors are in use. The keyword lane remains for schemas that never had the
+    column, plus the half-migrated case below, which logs at error level because
+    it silently loses recall.
+
+    One exception, and it is an outage rather than a choice: if the schema
+    cannot be read at all (database not reachable yet), the probe serves the
+    keyword store and logs at error level with the traceback. The lifespan
+    deliberately tolerates a database that is not up yet elsewhere, and inventing
+    a vector store without a probe would be worse; the next start re-probes, so
+    the outage is never mistaken for a supported mode.
     """
-    configured = settings.memory_vector_enabled
-    if configured == "false":
-        return TsVectorStore(engine, settings)
     try:
-        if not await _has_vector_column(engine):
-            if configured == "true":
-                logger.warning(
-                    "memory_vector_enabled=true but memory_items.embedding is absent "
-                    "(no pgvector at migration time); using keyword mode"
-                )
-            elif await _has_vector_extension(engine):
-                # R16: the manual enable steps were only half done — the
-                # extension is installed but the column/index DDL never ran.
-                # The probe must not pick vector mode (every query would fail
-                # at runtime), so degrade with a loud pointer instead.
-                logger.warning(
-                    "vector extension is installed but memory_items.embedding is "
-                    "missing (manual enable steps incomplete); using keyword mode — "
-                    "run the idempotent DDL documented in deploy/README.md to "
-                    "enable vector mode"
-                )
-            return TsVectorStore(engine, settings)
-        if configured == "true":
-            return PgVectorStore(engine, gateway, settings)
-        ready, reason = await _embedding_ready(gateway, settings)
-        if not ready:
-            logger.warning(
-                "Memory vector search unavailable: %s; using TSVECTOR keyword mode",
-                reason,
-            )
-            return TsVectorStore(engine, settings)
-        return PgVectorStore(engine, gateway, settings)
-    except Exception as exc:  # noqa: BLE001 - outage must not crash startup (D4)
-        logger.warning(
-            "Memory store probe failed (%s: %s); using keyword mode "
-            "until next restart",
-            type(exc).__name__,
-            exc,
+        has_column = await _has_vector_column(engine)
+    except Exception:
+        logger.exception(
+            "Memory schema probe failed; serving keyword mode until the database "
+            "is reachable (this is an outage, not a configuration choice)"
         )
         return TsVectorStore(engine, settings)
+    if not has_column:
+        try:
+            half_migrated = await _has_vector_extension(engine)
+        except Exception:
+            logger.exception(
+                "Memory vector extension probe failed; serving keyword mode until "
+                "the database is reachable"
+            )
+            return TsVectorStore(engine, settings)
+        if half_migrated:
+            # R16: the manual enable steps were only half done - the extension
+            # is installed but the column/index DDL never ran. Vector mode would
+            # fail on every query, so keyword mode is the only mode this schema
+            # can serve; the error line points at the missing DDL.
+            logger.error(
+                "vector extension is installed but memory_items.embedding is "
+                "missing (manual enable steps incomplete); serving keyword mode - "
+                "run the idempotent DDL documented in deploy/README.md"
+            )
+        return TsVectorStore(engine, settings)
+    ready, reason = await _embedding_ready(gateway, settings)
+    if not ready:
+        raise MemoryStoreConfigurationError(
+            f"memory vector search is configured but unusable: {reason}. "
+            "Fix the embedding profile (dimension 1536) or drop the pgvector "
+            "column to run keyword mode."
+        )
+    return PgVectorStore(engine, gateway, settings)

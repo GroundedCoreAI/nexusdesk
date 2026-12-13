@@ -303,23 +303,20 @@ class Settings(BaseSettings):
     tool_concurrency: int = Field(default=8, ge=1, le=64)
     lease_seconds: int = Field(default=30, ge=10)
     history_turns: int = Field(default=10, ge=0, le=50)
-    # Rolling conversation summary (Phase 1 memory). Platform-wide kill switch:
-    # when off, no summary is injected and no summary task is dispatched, which
-    # degrades behaviour exactly to the pre-summary sliding window.
-    summary_enabled: bool = True
+    # Rolling conversation summary (Phase 1 memory) has no platform kill switch:
+    # whether one Agent uses it is that Agent's own ``summary_enabled``. A
+    # deployment-wide off would turn every long conversation into a sliding
+    # window without saying so, which is a behaviour regression, not a setting.
     # Cap on dropped messages entering one summary call; older ones are covered
     # by the previous rolling summary.
     summary_max_input_messages: int = Field(default=40, ge=1, le=200)
     # 500 Chinese characters of summary prose is roughly 1000 characters.
     summary_max_output_chars: int = Field(default=1000, ge=100, le=8000)
-    # Customer profile/preference memory (Phase 2). Platform-wide kill switch
-    # for the write side: when off, no extraction task is dispatched and
-    # behaviour degrades exactly to Phase 1.
-    memory_extract_enabled: bool = True
-    # Read-side kill switch (Phase 5, D1): when off, no customer memory is
-    # injected, regardless of any agent config. Complements the Phase 2
-    # write-side ``memory_extract_enabled`` above.
-    memory_inject_enabled: bool = True
+    # Customer profile/preference memory (Phase 2 write side, Phase 5 read side)
+    # has no platform kill switch: ``memory_enabled`` / ``memory_read_enabled`` /
+    # ``memory_write`` on the Agent are the whole statement of what it may read
+    # and write. Extraction failures surface as task errors instead of being
+    # masked by a deployment-wide off.
     # Recent messages feeding one extraction call.
     memory_extract_recent_messages: int = Field(default=20, ge=1, le=100)
     # Per-conversation extraction debounce: at most one task per window.
@@ -331,10 +328,9 @@ class Settings(BaseSettings):
     # Injection cap: at most this many active items enter the prompt (the
     # 1000-token budget is a fixed module constant in memory.service).
     memory_inject_max_items: int = Field(default=20, ge=1, le=100)
-    # Event memory (Phase 3). Kill switch for the write side only: when off,
-    # the ticket hooks stop dispatching event_write tasks; already queued
-    # tasks still run to completion and search/injection stay available.
-    memory_event_enabled: bool = True
+    # Event memory (Phase 3) is written by every ticket hook: a closed ticket
+    # that leaves no event item is a silent hole in the customer history, so
+    # there is no write-side kill switch.
     # Retention for event items; the worker's daily scan soft-expires them.
     # Commitment items are the exception and never expire on TTL.
     memory_event_ttl_days: int = Field(default=180, ge=1, le=3650)
@@ -344,17 +340,19 @@ class Settings(BaseSettings):
     # D2): the agent-level memory_search_limit is min-capped at this value.
     # memory_search_limit_max above remains the store's second-line clamp.
     memory_search_limit: int = Field(default=5, ge=1, le=50)
-    # Search mode: auto probes pgvector plus the embedding profile at startup,
-    # false forces keyword (TSVECTOR) mode, true forces vector mode.
-    memory_vector_enabled: Literal["auto", "true", "false"] = "auto"
+    # Search mode follows the schema, not a switch: with a pgvector
+    # ``memory_items.embedding`` column the store runs vector search, without one
+    # it runs keyword search. A missing embedding profile next to an existing
+    # column is a configuration fault and fails startup instead of degrading.
     # High-priority event items (open tickets, pending commitments) injected
     # after the profile/preference section of every customer-bound run.
     memory_event_inject_max: int = Field(default=5, ge=1, le=20)
     # Half-life of the search ranking decay, based on last_referenced_at.
     memory_search_half_life_days: int = Field(default=30, ge=1, le=365)
-    # Deployment-level embedding profile binding for memory vectors. Unset (or
-    # not resolving to an embed profile of dimension 1536) degrades the store
-    # to keyword mode with a warning — that is the P3-DP-05 "rejection".
+    # Deployment-level embedding profile binding for memory vectors. Unset or
+    # not resolving to an embed profile of dimension 1536 fails startup whenever
+    # the pgvector column exists, because the store would otherwise answer
+    # keyword results while every operator believes it runs vectors (P3-DP-05).
     memory_embedding_profile_id: str | None = None
     memory_embedding_profile_version: int | None = None
     # Governance, decay and flag memories (Phase 4). All scalar (AGENT_ env
@@ -372,9 +370,9 @@ class Settings(BaseSettings):
     # When on, an inbound message from a blacklisted customer is handed off
     # to a human immediately instead of submitting a run (R13).
     memory_blacklist_auto_handoff: bool = False
-    # Decay master switch: off keeps every Phase 3 behaviour bit-identical
-    # (no status migration, no capacity eviction, no injection threshold).
-    memory_decay_enabled: bool = True
+    # Decay always runs: status migration, capacity eviction and the injection
+    # threshold are how memory stays bounded, so a deployment-wide off would let
+    # every customer's item count grow without limit.
     # Half-lives per item type, in days (R9: three scalars, not a dict).
     memory_decay_half_life_days_profile: int = Field(default=365, ge=1, le=3650)
     memory_decay_half_life_days_preference: int = Field(default=90, ge=1, le=3650)
@@ -389,21 +387,17 @@ class Settings(BaseSettings):
     # Reference-reinforcement write sampling at dispatch time: 1.0 records
     # every run's hits, 0 disables reinforcement writes entirely (R11).
     memory_reinforce_sample_rate: float = Field(default=1.0, ge=0, le=1)
-    # Injection explainability (Phase 6, FR-1). Master switch for the
-    # run × item detail rows in memory_injection_log: when off the run-finish
-    # path degrades to the Phase 4 behaviour (counts-only memory.injected
-    # event) with zero detail writes.
-    memory_injection_log_enabled: bool = True
+    # Injection explainability (Phase 6, FR-1) always writes the run × item
+    # detail rows in memory_injection_log; retention below bounds the growth.
     # Retention for injection detail rows (D3); the worker's daily
     # maintenance pass deletes rows older than this alongside the event TTL
     # sweep.
     memory_injection_log_retention_days: int = Field(default=90, ge=1, le=3650)
-    # Production alerting (Phase 7, Task 2). Master switch: off disables the
-    # alert scan, the standalone worker's heartbeat record and webhook
-    # delivery; metrics and Task 1 audits are unaffected.
-    memory_alert_enabled: bool = True
+    # Production alerting (Phase 7, Task 2) always scans, records the worker
+    # heartbeat and delivers webhooks; an alerting path that can be switched off
+    # is one nobody watches.
     # Alert scan cadence in minutes on the memory worker's idle cycle;
-    # 0 disables the scan (the master switch stays the kill switch).
+    # 0 disables the scan.
     memory_alert_scan_interval_minutes: int = Field(default=15, ge=0, le=1440)
     # Per-rule cooldown: a rule that fired stays quiet for this long,
     # deduplicated against existing memory.alert.* audit rows.
@@ -833,21 +827,14 @@ class Settings(BaseSettings):
 
     @property
     def memory_loops_enabled(self) -> bool:
-        """Whether any memory loop is expected to run at all.
+        """Memory loops always run: memory is a first-class capability.
 
-        Mirrors the gate in ``business_capabilities.memory.bootstrap``: a
-        deployment that turned every memory feature off legitimately has no
-        memory loop, embedded or standalone, so it must not be expected to
-        beat either.
+        Summary, extraction, events, decay, roadmapped rule scans and alerting
+        are unconditional, so every deployment must beat the ``memory`` role.
+        The property stays as the single place that decision is read.
         """
 
-        return (
-            self.summary_enabled
-            or self.memory_extract_enabled
-            or self.memory_event_enabled
-            or self.memory_decay_enabled
-            or self.memory_rule_scan_interval_minutes > 0
-        )
+        return True
 
     @property
     def expected_worker_roles(self) -> tuple[str, ...]:

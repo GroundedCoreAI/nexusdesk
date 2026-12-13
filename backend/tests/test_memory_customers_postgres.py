@@ -713,19 +713,6 @@ async def test_p2_it_09_agent_switches_split_read_and_write(platform):
     assert [task["status"] for task in await extract_tasks(engine, tenant)] == ["done"]
 
 
-async def test_p2_it_10_global_extract_switch_off_dispatches_nothing(platform):
-    client, services, settings = platform
-    settings.memory_extract_enabled = False
-    agent, _ = await create_agent(client)
-    channel = await make_channel(client, agent)
-    incoming = await ingest(services, client, channel, "m1", "customer1", "我叫张三")
-    final = await execute_next(services, settings)
-    assert final["status"] == "completed", final
-    # Identity resolution is independent of the write-side kill switch.
-    assert (await conversation_detail(client, incoming["conversation_id"]))["customer_id"]
-    assert await memory_tasks(services.repository.engine, settings.tenant_id) == []
-
-
 async def test_p2_it_11_ticket_from_bound_conversation_carries_customer(platform):
     client, services, settings = platform
     tenant = settings.tenant_id

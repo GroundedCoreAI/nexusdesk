@@ -764,16 +764,15 @@ async def agent_tool_catalog(request: Request, user: Reader):
 async def agent_memory_config_caps(request: Request, user: Reader):
     """Platform-side memory capability caps for the agent config form (C-6).
 
-    Returns the platform-level switches and ceilings the form uses to show
-    "platform disabled" hints and to warn about numeric truncation. These are
-    tenant-agnostic deployment settings; authentication is still required, and
-    no tenant-scoped data is exposed.
+    Returns the platform ceilings the form uses to warn about numeric
+    truncation, plus the one deployment-level business policy left in this
+    family (blacklist handoff). Memory read/write/summary are decided by the
+    Agent alone now, so there is no "platform disabled" hint to render. These
+    are tenant-agnostic deployment settings; authentication is still required,
+    and no tenant-scoped data is exposed.
     """
     s = runtime(request).settings
     return {
-        "summary_enabled": s.summary_enabled,
-        "memory_inject_enabled": s.memory_inject_enabled,
-        "memory_extract_enabled": s.memory_extract_enabled,
         "memory_inject_max_items": s.memory_inject_max_items,
         # The agent-facing ceiling (D2), not the store's second-line clamp
         # memory_search_limit_max: the form warns against the value the
@@ -797,8 +796,8 @@ async def agent_execution_config_flags(request: Request, user: Reader):
     and the local catalogue — no capability caches, probes, adapters, factories,
     runs, snapshots, warmers or audit writes — and it never answers an
     ``execution_*`` domain error. The values are non-secret, tenant-agnostic
-    deployment configuration (same disclosure level as ``summary_enabled`` in
-    memory-config-caps).
+    deployment configuration (same disclosure level as ``memory_inject_max_items``
+    in memory-config-caps).
     """
     s = runtime(request).settings
     return ExecutionConfigFlagsOutput(

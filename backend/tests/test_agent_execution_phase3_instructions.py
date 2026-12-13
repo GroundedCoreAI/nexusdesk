@@ -352,20 +352,21 @@ def test_p3_ut_16_empty_summary_and_memory_produce_no_empty_messages():
 
 
 def test_p3_ut_16_summary_switch_off_keeps_the_baseline_sequence():
-    # Agent-level switch stays on: the platform kill switch is what turns the
-    # summary off here, which is the only combination the Engine ever saw.
-    row = _row()
+    # The Agent's own switch is the only one there is: a draft that turned the
+    # summary off gets none, a draft that left it on gets it verbatim. The
+    # platform used to have a kill switch on top of it; that is gone.
     rendered = "SUMMARY: rolled up"
     provider = _react_provider()
 
-    switched_off = _factory_settings(summary_enabled=False)
-    instructions_off = switched_off.prepare_instructions(
-        row, history=[{"role": "user", "content": "earlier"}], summary_message=rendered
+    instructions_off = _factory_settings().prepare_instructions(
+        _row({"summary_enabled": False}),
+        history=[{"role": "user", "content": "earlier"}],
+        summary_message=rendered,
     )
     assert instructions_off.summary_message is None
 
-    instructions_on = _factory_settings(summary_enabled=True).prepare_instructions(
-        row, history=[{"role": "user", "content": "earlier"}], summary_message=rendered
+    instructions_on = _factory_settings().prepare_instructions(
+        _row(), history=[{"role": "user", "content": "earlier"}], summary_message=rendered
     )
     assert instructions_on.summary_message == rendered
 

@@ -354,8 +354,8 @@ class MemoryWorker:
         replicas can run them safely (R11). The pass is attempt-stamped up
         front: a persistently failing pass retries at the next interval, not
         on every idle cycle. Phase 4 (R14): the daily decay migration and
-        capacity eviction ride along, gated by ``memory_decay_enabled`` —
-        with the switch off the pass is exactly the Phase 3 one (AC-13).
+        capacity eviction ride along unconditionally — decay is what keeps the
+        per-customer item count bounded.
         Phase 7: every completed job pass writes one
         ``memory.maintenance.completed`` audit ({job, result, stats}) — quiet
         passes included, with zeroed stats (see _maintenance_completed); a
@@ -455,15 +455,14 @@ class MemoryWorker:
             job,
             {"scanned": len(retry), "succeeded": succeeded, "failed": failed},
         )
-        # Phase 4 decay rides the same daily window (R14).
-        if getattr(self.settings, "memory_decay_enabled", False):
-            job = "decay"
-            try:
-                stats = await daily_migration(self.engine, self.settings)
-            except Exception as exc:
-                await self._maintenance_failed(job, exc)
-                raise
-            await self._maintenance_completed(job, stats)
+        # Phase 4 decay rides the same daily window (R14), unconditionally.
+        job = "decay"
+        try:
+            stats = await daily_migration(self.engine, self.settings)
+        except Exception as exc:
+            await self._maintenance_failed(job, exc)
+            raise
+        await self._maintenance_completed(job, stats)
 
     def alert_scan_due(self):
         """Phase 7 alert scan gate: master switch and interval 0 disable it."""
@@ -476,16 +475,10 @@ class MemoryWorker:
     def heartbeat_audit_due(self):
         """R8 liveness record: standalone only, at most once per interval.
 
-        The master switch off means no heartbeat record (and no R8 scan), so
-        an alerting-disabled deployment stays exactly as quiet as before.
-        Scan interval 0 also suppresses the record: with the scanner off
-        nothing consumes it, and it would still add ~288 audit rows/day.
+        Scan interval 0 suppresses the record: with the scanner off nothing
+        consumes it, and it would still add ~288 audit rows/day.
         """
-        if (
-            self.embedded
-            or not self.settings.memory_alert_enabled
-            or self.settings.memory_alert_scan_interval_minutes <= 0
-        ):
+        if self.embedded or self.settings.memory_alert_scan_interval_minutes <= 0:
             return False
         return (
             self.last_heartbeat_audit is None

@@ -459,11 +459,14 @@ export interface ExecutionCredentialSummary {
 export function listExecutionCredentials() {
   return api<{ items: ExecutionCredentialSummary[] }>('/execution-credentials');
 }
-/** Platform-side memory capability caps exposed by GET /agents/memory-config-caps. */
+/**
+ * Platform-side memory ceilings exposed by GET /agents/memory-config-caps.
+ *
+ * There are no platform-side memory switches: read, write, search and summary
+ * are exactly what the Agent declares, so the form has no "platform disabled"
+ * hint to render and only warns about numeric truncation here.
+ */
 export interface MemoryConfigCaps {
-  summary_enabled: boolean;
-  memory_inject_enabled: boolean;
-  memory_extract_enabled: boolean;
   memory_inject_max_items: number;
   memory_search_limit: number;
   memory_blacklist_auto_handoff: boolean;

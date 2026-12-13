@@ -326,19 +326,6 @@ async def test_p1_it_08_handoff_without_summary_matches_legacy_format(platform):
     assert "user: 帮我查订单" in handoff["summary"]
 
 
-async def test_p1_it_09_global_switch_off_dispatches_nothing(platform):
-    client, services, settings = platform
-    settings.history_turns = 1
-    settings.summary_enabled = False
-    agent, _ = await create_agent(client)
-    conv = await make_conversation(client, agent)
-    for i in range(3):
-        final = await send_and_run(client, services, settings, conv["id"], f"第{i}轮")
-        assert final["status"] == "completed"
-    assert await memory_tasks(services.repository.engine, settings.tenant_id) == []
-    assert await conversation_summary(services.repository.engine, conv["id"]) is None
-
-
 async def test_p1_it_10_agent_switch_follows_draft_publish_rollback(platform):
     client, services, settings = platform
     settings.history_turns = 1

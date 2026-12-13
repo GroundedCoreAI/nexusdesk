@@ -11,7 +11,6 @@ themselves on plain PG; tests that assert the degraded path skip themselves
 when the column is present.
 """
 
-import logging
 from uuid import UUID, uuid4
 
 import pytest
@@ -21,6 +20,7 @@ from test_platform_postgres import platform as _platform
 from agent_platform.business_capabilities.memory.pii import mask
 from agent_platform.business_capabilities.memory.store import (
     EMBEDDING_DIMENSION,
+    MemoryStoreConfigurationError,
     PgVectorStore,
     TsVectorStore,
     build_memory_store,
@@ -171,49 +171,30 @@ async def test_p3_ut_02_probe_text_without_vector_column(platform):
     assert probed.available() == "text"
 
 
-async def test_p3_ut_02_probe_text_when_profile_missing(platform):
+async def test_p3_ut_02_unbound_profile_fails_startup(platform):
+    """A schema with the vector column but no usable profile is a fault.
+
+    The deployment either binds an embed profile or drops the column; starting
+    up in keyword mode here would serve worse results than the schema promises
+    while every operator believes vector search is running (P3-DP-05)."""
     _client, services, settings = platform
     engine = services.repository.engine
     if not await has_embedding_column(engine):
         pytest.skip("profile-probing variant needs the embedding column present")
-    probed = await build_memory_store(
-        engine, services.groups.runtime.gateway, store_settings(settings)
-    )
-    assert isinstance(probed, TsVectorStore)
-    assert probed.available() == "text"
+    with pytest.raises(MemoryStoreConfigurationError):
+        await build_memory_store(
+            engine, services.groups.runtime.gateway, store_settings(settings)
+        )
 
 
-async def test_p3_ut_02_probe_text_when_profile_not_embed(platform):
+async def test_p3_ut_02_non_embed_profile_fails_startup(platform):
     client, services, settings = platform
     engine = services.repository.engine
     if not await has_embedding_column(engine):
         pytest.skip("profile-probing variant needs the embedding column present")
     profile = await make_embed_profile(client, operation="chat")
-    probed = await build_memory_store(
-        engine,
-        services.groups.runtime.gateway,
-        store_settings(
-            settings,
-            memory_embedding_profile_id=profile["id"],
-            memory_embedding_profile_version=1,
-        ),
-    )
-    assert isinstance(probed, TsVectorStore)
-    assert probed.available() == "text"
-
-
-async def test_p3_dp_05_probe_text_with_warning_on_dimension_mismatch(platform, caplog):
-    """P3-DP-05 per R14: a wrong-dimension profile degrades probing to text
-    mode with a clear warning (there is no binding-time validation entry)."""
-    client, services, settings = platform
-    engine = services.repository.engine
-    if not await has_embedding_column(engine):
-        pytest.skip("dimension probing needs the embedding column present")
-    profile = await make_embed_profile(client, dimension=8)
-    with caplog.at_level(
-        logging.WARNING, logger="agent_platform.business_capabilities.memory.store"
-    ):
-        probed = await build_memory_store(
+    with pytest.raises(MemoryStoreConfigurationError):
+        await build_memory_store(
             engine,
             services.groups.runtime.gateway,
             store_settings(
@@ -222,63 +203,62 @@ async def test_p3_dp_05_probe_text_with_warning_on_dimension_mismatch(platform, 
                 memory_embedding_profile_version=1,
             ),
         )
-    assert isinstance(probed, TsVectorStore)
-    assert probed.available() == "text"
-    assert any(
-        "8" in record.getMessage() and str(EMBEDDING_DIMENSION) in record.getMessage()
-        for record in caplog.records
-    )
 
 
-async def test_p3_ut_03_vector_enabled_false_forces_text(platform):
+async def test_p3_dp_05_dimension_mismatch_fails_startup(platform):
+    """P3-DP-05 per R14: a wrong-dimension profile cannot serve the column, so
+    probing fails startup and names both dimensions instead of degrading."""
     client, services, settings = platform
     engine = services.repository.engine
     if not await has_embedding_column(engine):
-        pytest.skip("override assertion needs the embedding column present")
-    profile = await make_embed_profile(client)
-    probed = await build_memory_store(
-        engine,
-        services.groups.runtime.gateway,
-        store_settings(
-            settings,
-            memory_embedding_profile_id=profile["id"],
-            memory_embedding_profile_version=1,
-            memory_vector_enabled="false",
-        ),
-    )
-    assert isinstance(probed, TsVectorStore)
-    assert probed.available() == "text"
+        pytest.skip("dimension probing needs the embedding column present")
+    profile = await make_embed_profile(client, dimension=8)
+    with pytest.raises(MemoryStoreConfigurationError) as rejected:
+        await build_memory_store(
+            engine,
+            services.groups.runtime.gateway,
+            store_settings(
+                settings,
+                memory_embedding_profile_id=profile["id"],
+                memory_embedding_profile_version=1,
+            ),
+        )
+    message = str(rejected.value)
+    assert "8" in message and str(EMBEDDING_DIMENSION) in message
 
 
-async def test_p3_ut_03_vector_enabled_true_forces_vector_without_profile(platform):
+async def test_p3_ut_03_schema_presence_decides_the_store(platform):
+    """The embedding column is the deployment fact, not a switch.
+
+    With the column the store answers vector search; without it the schema can
+    only serve keyword queries. There is no third mode for a deployment to
+    pick, so two identical schemas can never behave differently here."""
+    _client, services, settings = platform
+    engine = services.repository.engine
+    probed = await build_memory_store(engine, services.groups.runtime.gateway, settings)
+    if await has_embedding_column(engine):
+        assert isinstance(probed, PgVectorStore)
+        assert probed.available() == "vector"
+    else:
+        assert isinstance(probed, TsVectorStore)
+        assert probed.available() == "text"
+
+
+async def test_p3_ut_03_unusable_profile_fails_instead_of_degrading(platform):
+    """An existing column with no usable profile is a configuration fault.
+
+    The store raises at startup rather than quietly answering keyword results
+    while every operator believes vector search is in use (P3-DP-05)."""
     _client, services, settings = platform
     engine = services.repository.engine
     if not await has_embedding_column(engine):
-        pytest.skip("override assertion needs the embedding column present")
-    probed = await build_memory_store(
-        engine,
-        services.groups.runtime.gateway,
-        store_settings(settings, memory_vector_enabled="true"),
-    )
-    assert isinstance(probed, PgVectorStore)
-    assert probed.available() == "vector"
-
-
-async def test_p3_ut_03_vector_enabled_true_without_column_still_text(platform, caplog):
-    _client, services, settings = platform
-    engine = services.repository.engine
-    if await has_embedding_column(engine):
-        pytest.skip("needs a database without the embedding column")
-    with caplog.at_level(
-        logging.WARNING, logger="agent_platform.business_capabilities.memory.store"
-    ):
-        probed = await build_memory_store(
+        pytest.skip("needs the embedding column present")
+    with pytest.raises(MemoryStoreConfigurationError):
+        await build_memory_store(
             engine,
             services.groups.runtime.gateway,
-            store_settings(settings, memory_vector_enabled="true"),
+            store_settings(settings, memory_embedding_profile_id=None),
         )
-    assert isinstance(probed, TsVectorStore)
-    assert any("memory_vector_enabled=true" in r.getMessage() for r in caplog.records)
 
 
 # ---------------------------------------------------------------------------

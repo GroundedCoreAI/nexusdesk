@@ -199,12 +199,13 @@ class RuntimeEngine:
         supplied this is the only assembly the Engine performs.
         """
         messages: list[BaseMessage] = [SystemMessage(content=self.settings.system_prompt)]
-        if summary_message and self.settings.summary_enabled:
+        if summary_message:
             # Rolling summary of everything the sliding window dropped. It sits
-            # between the system prompt and the kept history; an empty summary
-            # (or the kill switch) keeps the message sequence exactly as before.
-            # The text is rendered by the memory capability and inserted verbatim:
-            # the Runtime only owns the switch, not the wording.
+            # between the system prompt and the kept history; an absent summary
+            # keeps the message sequence exactly as before. The text is rendered
+            # by the memory capability and inserted verbatim, and whether one
+            # exists at all is the Agent's own ``summary_enabled`` — the Runtime
+            # owns neither the wording nor a deployment-wide switch.
             messages.append(SystemMessage(content=summary_message))
         if customer_memory:
             # Customer profile/preference memory (Phase 2, FR-3): right after

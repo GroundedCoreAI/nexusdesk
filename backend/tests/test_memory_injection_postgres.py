@@ -580,37 +580,32 @@ async def test_p6_it_10_audit_and_injection_payloads_carry_no_content_or_pii(pla
 
 
 # ---------------------------------------------------------------------------
-# P6-IT-11 switch degradation (03 配置: 关时退化为仅计数事件)
+# P6-IT-11 detail persistence is unconditional
 # ---------------------------------------------------------------------------
 
 
-async def test_p6_it_11_switch_off_writes_counts_only_and_queries_degrade_empty(platform):
+async def test_p6_it_11_injection_detail_is_always_written(platform):
+    """A run that injects always writes its run × item rows.
+
+    The deployment switch that used to drop them left the console showing
+    counts it could not explain, so it is gone; retention is what bounds the
+    table now, not a kill switch."""
     client, services, settings = platform
     engine, tenant = services.repository.engine, settings.tenant_id
-    memory = services.groups.business.memory
     customer_id = await make_customer(engine, tenant)
     await add_item(engine, tenant, customer_id, "profile", "name", "张三")
     conversation_id = await _bound_conversation(engine, tenant, customer_id)
 
-    settings.memory_injection_log_enabled = False
     await _run_and_capture(client, services, settings, conversation_id, _CaptureModel())
 
-    # Zero detail writes; the counts event is exactly the Phase 4 shape.
-    assert await log_rows(engine, tenant) == []
+    assert len(await log_rows(engine, tenant)) == 1
     events = await injected_events(engine, tenant)
     assert len(events) == 1
     assert events[0]["data"]["items"] == 1
     assert events[0]["data"]["flags"] == 0 and events[0]["data"]["events"] == 0
-    # Query interfaces degrade to empty, never error.
-    assert (await memory.list_injections(tenant, customer_id))["items"] == []
     run = await only_run(engine, tenant)
     response = await client.get(f"/api/v1/memory/runs/{run['id']}/injections")
-    assert response.status_code == 200 and response.json()["items"] == []
-
-    # Flipping the switch back on restores detail persistence.
-    settings.memory_injection_log_enabled = True
-    await _run_and_capture(client, services, settings, conversation_id, _CaptureModel())
-    assert len(await log_rows(engine, tenant)) == 1
+    assert response.status_code == 200 and len(response.json()["items"]) == 1
 
 
 # ---------------------------------------------------------------------------
