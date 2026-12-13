@@ -255,7 +255,23 @@ def effective(settings):
     return settings
 
 
+async def settings_table_present(conn) -> bool:
+    """Whether tenant-scoped settings have been migrated into this schema.
+
+    Runtime paths can execute against a pre-0100 schema during a rolling
+    migration, a rollback window, or migration compatibility tests (which
+    deliberately migrate a database back to an older revision and then drive
+    current code against it). In that case the table does not exist yet and
+    callers must fall back to the deployment defaults in Settings instead of
+    failing the operation with an undefined-table error.
+    """
+    row = await one(conn, "SELECT to_regclass('system_settings') IS NOT NULL AS present")
+    return bool(row and row["present"])
+
+
 async def tenant_overrides(conn, tenant, group):
+    if not await settings_table_present(conn):
+        return {}
     row = await one(
         conn,
         "SELECT overrides FROM system_settings WHERE tenant_id=:t AND group_key=:g",
