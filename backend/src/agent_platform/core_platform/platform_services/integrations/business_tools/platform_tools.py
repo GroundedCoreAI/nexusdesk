@@ -300,7 +300,7 @@ class PlatformTools:
                     "authorization_revision": grant.revision,
                     "baseline_authorization_revision": binding.authorization_revision,
                 }
-            if baseline_allowed and not candidate_allowed:
+            if mode == "enforce" and baseline_allowed and not candidate_allowed:
                 reason = grant_reason
         try:
             await self.authorization_ledger.record(
