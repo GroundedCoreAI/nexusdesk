@@ -229,11 +229,7 @@ def create_app(
                 asyncio.create_task(knowledge_worker.serve()) if knowledge_worker else None
             )
             webhook_task = asyncio.create_task(application.open_platform.webhooks.serve())
-            monitor_task = (
-                asyncio.create_task(application.monitoring.serve())
-                if settings.monitor_enabled
-                else None
-            )
+            monitor_task = asyncio.create_task(application.monitoring.serve())
             channel_task = (
                 asyncio.create_task(business.channels.serve_deliveries())
                 if settings.channel_worker_embedded

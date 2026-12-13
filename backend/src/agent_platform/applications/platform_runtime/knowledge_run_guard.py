@@ -67,17 +67,6 @@ class KnowledgeRunGuard:
                     return baseline
                 if binding is None:
                     raise DomainError("MEMBERSHIP_NOT_READY", 403)
-                try:
-                    user = UUID(binding.principal_id)
-                except ValueError:
-                    raise DomainError("MEMBERSHIP_NOT_READY", 403) from None
-                if not self.settings.knowledge_runtime_enabled:
-                    proof = await directory.proof(connection, user)
-                    if proof is None or not proof.subjects:
-                        raise DomainError("MEMBERSHIP_NOT_READY", 403)
-                    if proof.revision != binding.authorization_revision:
-                        raise DomainError("AUTHORIZATION_REVISION_CHANGED", 403)
-                    raise DomainError("PROTECTED_KNOWLEDGE_RUNTIME_UNAVAILABLE", 403)
                 state = await one(
                     connection,
                     "SELECT revision FROM tenant_authorization_revisions WHERE tenant_id=:tenant",

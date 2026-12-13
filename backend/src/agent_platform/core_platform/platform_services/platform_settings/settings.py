@@ -294,11 +294,10 @@ class Settings(BaseSettings):
     codex_credential_env_key: str = "OPENAI_API_KEY"
     model_timeout_seconds: float = Field(default=30, gt=0)
 
-    # Stream transient token deltas to the internal console over LISTEN/NOTIFY.
-    # Enabled by default for the typewriter UI. A deployment can opt out with
-    # AGENT_STREAM_MODEL_DELTAS=false. Deltas are best-effort; the durable answer
-    # is unaffected.
-    stream_model_deltas: bool = True
+    # Transient token deltas always stream to the internal console over
+    # LISTEN/NOTIFY: the typewriter UI is the product's rendering contract, not a
+    # deployment option. Deltas stay best-effort; the durable answer is
+    # unaffected, so a dropped delta degrades the animation and never the result.
     max_model_rounds: int = Field(default=6, ge=1, le=30)
     max_tool_calls: int = Field(default=12, ge=1, le=100)
     tool_concurrency: int = Field(default=8, ge=1, le=64)
@@ -453,11 +452,12 @@ class Settings(BaseSettings):
     # Upper bound for trusted extension lifecycle hooks. A hung external
     # implementation is degraded instead of blocking application startup.
     extension_lifecycle_timeout_seconds: float = Field(default=30.0, gt=0, le=300)
-    # Monitoring centre (health checklist + notification events). The scanner
-    # never runs on a request path; these cadences decide how fresh a snapshot
-    # may be. Thresholds are starting values, not invariants: every one of them
-    # is configurable so tuning never needs a code change.
-    monitor_enabled: bool = True
+    # Monitoring centre (health checklist + notification events) always runs:
+    # a health surface that a deployment can switch off is a surface nobody can
+    # rely on. The scanner never runs on a request path; these cadences decide
+    # how fresh a snapshot may be. Thresholds are starting values, not
+    # invariants: every one of them is configurable so tuning never needs a code
+    # change.
     monitor_fast_interval_seconds: int = Field(default=60, ge=5, le=3600)
     monitor_business_interval_seconds: int = Field(default=300, ge=30, le=86400)
     monitor_integration_interval_seconds: int = Field(default=300, ge=30, le=86400)
@@ -505,7 +505,9 @@ class Settings(BaseSettings):
     monitor_scan_retention_days: int = Field(default=7, ge=1, le=365)
     knowledge_parser_url: str | None = None
     knowledge_mineru_api_token: SecretStr | None = None
-    knowledge_runtime_enabled: bool = False
+    # Configuring a directory scope is what turns the protected knowledge
+    # runtime on; there is no separate switch. Without a scope no Run is treated
+    # as protected and ACL routes stay unregistered.
     knowledge_directory_scope: ScopedDirectoryBinding | None = None
     knowledge_parser_mode: Literal["internal", "external"] | None = None
     knowledge_internal_parser_formats: list[str] = Field(
@@ -676,12 +678,11 @@ class Settings(BaseSettings):
     @model_validator(mode="after")
     def validate_authorization_scopes(self):
         # Both the protected knowledge runtime and assistant profiles bind to one
-        # exact local scope; an unscoped or foreign binding would silently widen
-        # them, so it is rejected at configuration time.
-        if self.knowledge_runtime_enabled and (
-            self.knowledge_directory_scope is None
-            or self.knowledge_directory_scope.tenant != self.tenant_id
-        ):
+        # exact local scope; a foreign binding would silently widen them, so it is
+        # rejected at configuration time. A missing scope is not an error: it
+        # means this deployment runs no protected knowledge runtime at all.
+        directory = self.knowledge_directory_scope
+        if directory is not None and directory.tenant != self.tenant_id:
             raise ValueError("PROTECTED_KNOWLEDGE_RUNTIME_NOT_READY")
         scope = self.assistant_profile_scope
         if scope is not None and (

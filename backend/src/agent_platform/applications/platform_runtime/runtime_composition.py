@@ -449,7 +449,6 @@ def _runtime_fingerprint_exclude_fields() -> set[str]:
         "worker_concurrency",
         "authorization_readiness_id",
         "authorization_context_ttl_seconds",
-        "knowledge_runtime_enabled",
         "assistant_profile_scope",
         "skill_query_contract_scope",
         "metric_run_count_scope",

@@ -53,12 +53,11 @@ def _id(scope: BusinessScope, name: str) -> UUID:
 
 
 def _pilot_environment(scope: BusinessScope, readiness: UUID) -> dict[str, str]:
+    # Authorization, knowledge ACL and assistant profiles are always enforced;
+    # the only thing a pilot deployment still states is the readiness reference
+    # and the exact directory/assistant scopes they bind to.
     return {
-        "AGENT_AUTHORIZATION_MODE": "enforce",
         "AGENT_AUTHORIZATION_READINESS_ID": str(readiness),
-        "AGENT_KNOWLEDGE_ACL_MODE": "enforce",
-        "AGENT_KNOWLEDGE_RUNTIME_ENABLED": "true",
-        "AGENT_ASSISTANT_PROFILE_MODE": "enforce",
         "AGENT_ASSISTANT_PROFILE_SCOPE": scope.model_dump_json(),
         "AGENT_KNOWLEDGE_DIRECTORY_SCOPE": json.dumps(
             {

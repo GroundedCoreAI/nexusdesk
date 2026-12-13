@@ -53,8 +53,10 @@ def grant_repository(request: Request) -> GrantRepository:
         resolve_skill=skill.resolve_grant,
         resolve_metric=metric.resolve_grant,
         resolve_access=tab.resolve_grant,
+        # A configured directory scope is what makes the deployment run a
+        # protected knowledge runtime; no separate switch gates the pilot scope.
         tool_pilot_scope=settings.knowledge_directory_scope.scope
-        if settings.knowledge_runtime_enabled and settings.knowledge_directory_scope
+        if settings.knowledge_directory_scope is not None
         else None,
     )
 

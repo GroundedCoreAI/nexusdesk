@@ -81,7 +81,7 @@ class RuntimeEngine:
         try:
             async with asyncio.timeout(self.settings.model_timeout_seconds):
                 stream = getattr(self.model, "ainvoke_stream", None)
-                if self.settings.stream_model_deltas and stream is not None:
+                if stream is not None:
                     reply = await stream(state["messages"], on_delta)
                 else:
                     reply = await self.model.ainvoke(state["messages"])

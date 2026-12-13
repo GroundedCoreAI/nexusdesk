@@ -25,10 +25,23 @@ MARKER = "synthetic-compensation-policy-5000"
 DENIED_MARKER = "synthetic-vip-compensation-policy"
 
 
-def test_protected_runtime_defaults_off_and_requires_enforce_readiness():
-    assert not Settings().knowledge_runtime_enabled
+def test_protected_runtime_is_turned_on_by_its_scope_not_a_switch():
+    # No switch exists: an unscoped deployment simply treats no Run as
+    # protected, and a scope bound to another tenant is rejected outright.
+    assert Settings(_env_file=None).knowledge_directory_scope is None
+    assert "knowledge_runtime_enabled" not in Settings.model_fields
     with pytest.raises(ValidationError, match="PROTECTED_KNOWLEDGE_RUNTIME_NOT_READY"):
-        Settings(knowledge_runtime_enabled=True)
+        Settings(
+            _env_file=None,
+            knowledge_directory_scope={
+                "tenant": "another-tenant",
+                "business_id": "customer-service",
+                "workspace_id": "default",
+                "namespace": "runtime",
+                "stream": "main",
+                "max_age_seconds": 60,
+            },
+        )
 
 
 @pytest.mark.postgres
@@ -74,7 +87,6 @@ async def test_protected_tool_replay_uses_live_document_and_tool_grants(platform
         )
     enforce = _settings(
         settings,
-        knowledge_runtime_enabled=True,
         knowledge_directory_scope={
             "tenant": settings.tenant_id,
             "business_id": "customer-service",
