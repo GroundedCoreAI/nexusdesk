@@ -314,7 +314,6 @@ class GrantBatchStore:
         role: str,
     ) -> None:
         if isinstance(operation, CreateGrantOperation):
-            await self.repository.validate_batch_create(conn, scope, operation.grant)
             grant = operation.grant.model_dump()
             expands = grant["effect"] == "ALLOW"
         else:
@@ -324,6 +323,9 @@ class GrantBatchStore:
             expands = grant["effect"] == "DENY"
         if role != "admin" and expands and grant["subject_id"] in (str(user), role):
             raise DomainError("BATCH_NOT_AVAILABLE", 404)
+        # Reject self-escalation before a conflict could reveal an existing grant.
+        if isinstance(operation, CreateGrantOperation):
+            await self.repository.validate_batch_create(conn, scope, operation.grant)
 
     async def read_revision(self, conn: AsyncConnection, scope: BusinessScope) -> int:
         row = await one(

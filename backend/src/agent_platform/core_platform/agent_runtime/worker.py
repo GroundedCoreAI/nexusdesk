@@ -226,15 +226,13 @@ class RuntimeWorker:
             # Fixed once for this claim, from structure rather than settings.
             protected = row.get("_knowledge_runtime") is not None
             orchestrated = orchestrated and not protected
-            # A row without a published Agent snapshot is the RuntimeFactory
-            # no-snapshot legacy shape. The barrier refuses it by design (R-52:
-            # there is no canonical ExecutionConfig to pin), so the Runtime
-            # engine loop is the only path that can serve it. Like ``protected``
-            # this is read from the claimed row's own structure, never from a
-            # mutable setting, so nothing can re-decide a claimed Run mid-flight.
+            # Only a snapshot barrier needs a published agent. A standalone
+            # orchestrator can serve legacy rows and still owns usage, lease
+            # loss and cancellation. Never route a persistent run as legacy.
             config = row.get("config")
             has_snapshot = isinstance(config, Mapping) and config.get("agent") is not None
-            orchestrated = orchestrated and has_snapshot
+            if not has_snapshot and getattr(self.orchestrator, "phase3_enabled", False):
+                orchestrated = False
             expected_fingerprint = self.fingerprint
             if row["config"].get("assistant_profile"):
                 expected_fingerprint = assistant_profile_fingerprint(expected_fingerprint)
@@ -246,7 +244,7 @@ class RuntimeWorker:
             # The protected harness owns its own model loop, so an engine
             # session (a persistent Codex conversation) has no owner there.
             if row.get("session_mode") == "persistent" and (
-                protected or not orchestrated or lease_epoch is None
+                not has_snapshot or protected or not orchestrated or lease_epoch is None
             ):
                 raise RuntimeFault("persistent_session_execution_unavailable")
             if has_snapshot and not protected and self.orchestrator is None:

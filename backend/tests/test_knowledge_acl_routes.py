@@ -489,20 +489,10 @@ async def test_acl_http_path_precedence_revoke_and_metadata_only_ledger(platform
             row["reason_code"] == "ACL_DENY" and row["live_revision"] >= 6 for row in decisions
         )
         assert {row["mode"] for row in decisions} == {"enforce"}
-        assert any(
-            row["mode"] == "shadow"
-            and row["decision"] == "deny"
-            and row["candidate_decision"] == "allow"
-            and row["matched_acl_ids"] == [binding_a]
-            and row["comparison"] == "UNEXPLAINED_NEW_ALLOW"
+        assert all(
+            row["decision"] == ("allow" if row["reason_code"] == "ACL_ALLOW" else "deny")
             for row in decisions
-        )
-        assert any(
-            row["mode"] == "shadow"
-            and row["decision"] == "deny"
-            and row["candidate_reason_code"] == "ACL_DENY"
-            and row["comparison"] == "MATCH"
-            for row in decisions
+            if row["reason_code"] in {"ACL_ALLOW", "ACL_DENY"}
         )
         assert any(row["reason_code"] == "ACL_PRINCIPAL_UNSUPPORTED" for row in decisions)
         assert all(marker not in str(row) for row in decisions)

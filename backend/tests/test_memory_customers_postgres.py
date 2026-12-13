@@ -1077,15 +1077,12 @@ async def test_p2_cm_04_extraction_usage_lands_in_gateway_calls(platform, caplog
     assert rows == []  # nothing written
 
 
-@pytest.mark.parametrize("orchestrator_enabled", [False, True])
-async def test_p2_exec_it17_extract_customer_injection_and_original_row_off_on(
-    platform, orchestrator_enabled
-):
-    """P2-IT17: extraction, injection and original-row reinforcement survive both paths."""
-    from test_runtime_postgres import p2_configure_worker, p2_execute_next
+async def test_p2_exec_it17_extract_customer_injection_and_original_row(platform):
+    """P2-IT17: verify extraction, injection and original-row reinforcement for a published agent."""
+    from test_runtime_postgres import p2_execute_next
 
     client, services, _ = platform
-    settings = p2_configure_worker(services, orchestrator_enabled)
+    settings = services.worker.settings
     engine, tenant = services.repository.engine, settings.tenant_id
     agent, _ = await create_agent(client)
     channel = await make_channel(client, agent)

@@ -2,7 +2,7 @@
 
 import asyncio
 import logging
-from contextlib import asynccontextmanager
+from contextlib import AsyncExitStack, asynccontextmanager
 from typing import Any
 from uuid import uuid4
 
@@ -190,7 +190,7 @@ def create_app(
     settings = settings or Settings()
 
     @asynccontextmanager
-    async def lifespan(app: FastAPI):
+    async def running_services(app: FastAPI):
         nonlocal settings
         if discover_local:
             settings = await local_codex_defaults(settings)
@@ -304,6 +304,41 @@ def create_app(
                 if task:
                     await task
 
+    @asynccontextmanager
+    async def lifespan(app: FastAPI):
+        # Runtime recovery and grant provisioning both require a live database.
+        # Only expose requests after the complete startup sequence succeeds.
+        app.state.database_unavailable = True
+        async with AsyncExitStack() as stack:
+            async def start() -> bool:
+                try:
+                    await stack.enter_async_context(running_services(app))
+                except (ConnectionError, TimeoutError) as exc:
+                    logger.warning(
+                        "Startup deferred until database reconnects (%s)", type(exc).__name__
+                    )
+                    return False
+                app.state.database_unavailable = False
+                return True
+
+            async def reconnect() -> None:
+                while True:
+                    await asyncio.sleep(5)
+                    try:
+                        if await start():
+                            return
+                    except Exception:
+                        logger.exception("Runtime initialization failed during reconnection")
+                        raise
+
+            retry = None if await start() else asyncio.create_task(reconnect())
+            try:
+                yield
+            finally:
+                if retry is not None:
+                    retry.cancel()
+                    await asyncio.gather(retry, return_exceptions=True)
+
     app = FastAPI(title=title or settings.app_name, version="0.1.0", lifespan=lifespan)
     app.state.settings = settings
     app.state.business_registry = business_registry
@@ -311,6 +346,8 @@ def create_app(
 
     @app.middleware("http")
     async def private_identity_responses(request: Request, call_next: Any):
+        if getattr(request.app.state, "database_unavailable", False):
+            return JSONResponse(status_code=503, content={"detail": "database_unavailable"})
         try:
             scope = BusinessScope(
                 tenant_id=settings.tenant_id,

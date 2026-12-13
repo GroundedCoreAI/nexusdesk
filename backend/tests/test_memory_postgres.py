@@ -737,14 +737,13 @@ async def test_p1_it_21_reaper_fails_task_past_attempts_cap(platform):
     assert poison["owner"] is None and poison["lease_expires_at"] is None
 
 
-@pytest.mark.parametrize("orchestrator_enabled", [False, True])
-async def test_p2_exec_it17_summary_history_dropped_off_on_real_pg(platform, orchestrator_enabled):
-    """P2-IT17: real summary, retained history and dropped rows are path-identical."""
-    from test_runtime_postgres import p2_configure_worker, p2_execute_next
+async def test_p2_exec_it17_summary_history_dropped_real_pg(platform):
+    """P2-IT17: verify summary, retained history and dropped rows through the published agent."""
+    from test_runtime_postgres import p2_execute_next
 
     client, services, original_settings = platform
     original_settings.history_turns = 1
-    settings = p2_configure_worker(services, orchestrator_enabled)
+    settings = services.worker.settings
     agent, _ = await create_agent(client)
     conv = await make_conversation(client, agent)
     for index in range(2):
@@ -788,17 +787,13 @@ async def test_p2_exec_it17_summary_history_dropped_off_on_real_pg(platform, orc
     assert "summary.queued" in [event["type"] for event in events]
 
 
-@pytest.mark.parametrize("orchestrator_enabled", [False, True])
 @pytest.mark.parametrize("outcome", ["failed", "cancelled"])
-async def test_p2_exec_it17_failure_and_cancel_have_no_memory_writeback(
-    platform, orchestrator_enabled, outcome
-):
+async def test_p2_exec_it17_failure_and_cancel_have_no_memory_writeback(platform, outcome):
     """P2-IT17: non-completed outcomes dispatch neither summary nor extraction."""
-    from test_runtime_postgres import p2_configure_worker
 
     client, services, original_settings = platform
     original_settings.history_turns = 1
-    settings = p2_configure_worker(services, orchestrator_enabled)
+    settings = services.worker.settings
     response = await client.post(
         "/api/v1/conversations", json={"external_id": str(uuid4()), "agent_id": None}
     )

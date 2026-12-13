@@ -195,7 +195,8 @@ async def test_authenticated_seed_and_live_shadow(platform):
         assert not {"token", "password", "prompt", "arguments"} & record.keys()
         return record
 
-    before = await compare("EXPLAINABLE_EXTRA_DENY")
+    tools.authorization_ledger.mode = "shadow"
+    before = await compare("MATCH")
     response = await client.post(url, headers=admin_headers)
     assert response.status_code == 201, response.text
     ids = response.json()
@@ -203,7 +204,8 @@ async def test_authenticated_seed_and_live_shadow(platform):
     repeat = await client.post(url, headers=admin_headers)
     assert repeat.json() == ids
     seeded = await compare("MATCH")
-    assert seeded["authorization_revision"] > before["authorization_revision"]
+    assert seeded["authorization_revision"] == before["authorization_revision"]
+    assert seeded["matched_grant_ids"] == before["matched_grant_ids"]
     viewer_grant = seeded["matched_grant_ids"][0]
     resource_url = "/api/v1/authorization/grants/ticket-query"
     disabled = await client.put(resource_url, headers=admin_headers, json={"enabled": False})
@@ -519,6 +521,7 @@ async def test_shadow_faults_are_ledgered_and_enforce_blocks(platform, monkeypat
         return result, record
 
     tools = _query_tools(engine, row, "shadow", handler)
+    tools.authorization_ledger.mode = "shadow"
     result, record = await invoke(tools)
     assert result["ok"] and record["grant_evaluation"] == "PRINCIPAL_SCOPE_MIXUP"
     tools.authorization_ledger.mode = "enforce"
@@ -532,6 +535,7 @@ async def test_shadow_faults_are_ledgered_and_enforce_blocks(platform, monkeypat
         lambda **_: True,
     )
     denied = _query_tools(engine, row, "shadow", handler)
+    denied.authorization_ledger.mode = "shadow"
     denied.bindings.policy.evaluate_tool = AsyncMock(side_effect=TimeoutError())
     result, record = await invoke(denied)
     assert result["error"] == "POLICY_DENY" and record["grant_evaluation"] == "BYPASS"

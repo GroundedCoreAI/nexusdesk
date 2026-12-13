@@ -149,7 +149,7 @@ async def test_p4_http_session_delegation_export_shadow_and_off(migration_databa
                     "operation": "create",
                     "grant": {
                         "subject_type": "ROLE",
-                        "subject_id": "viewer",
+                        "subject_id": "admin",
                         "effect": "ALLOW",
                         "resource_id": "tool:customer.ticket.lookup",
                         "resource_version": "v1",

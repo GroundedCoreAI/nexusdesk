@@ -263,6 +263,11 @@ async def test_membership_expiry_and_live_user_status(directory):
 @pytest.mark.asyncio
 async def test_off_rejects_org_subjects_at_both_http_boundaries_without_rows(platform):
     client, runtime, settings = platform
+    async with runtime.repository.engine.connect() as connection:
+        initial = await connection.scalar(
+            text("SELECT count(*) FROM resource_grants WHERE tenant_id=:tenant"),
+            {"tenant": settings.tenant_id},
+        )
     admin = "phase-2b-admin"
     member = await invite(client, admin, "admin")
     _, headers = await activate(client, admin, member["temporary_password"])
@@ -297,7 +302,7 @@ async def test_off_rejects_org_subjects_at_both_http_boundaries_without_rows(pla
         acl = await connection.scalar(
             text("SELECT count(*) FROM knowledge_acl_bindings WHERE tenant_id = :tenant"), scope
         )
-        assert grants == acl == 0
+        assert grants == initial and acl == 0
 
 
 @pytest.mark.postgres
