@@ -342,7 +342,20 @@ class ConversationService:
                    AND r.status='failed') AS failed_count,
                 (SELECT r.status FROM runtime_runs r
                  WHERE r.conversation_id=runtime_conversations.id AND r.tenant_id=:t
-                 ORDER BY r.created_at DESC LIMIT 1) AS last_run_status
+                 ORDER BY r.created_at DESC LIMIT 1) AS last_run_status,
+                COALESCE(
+                  (SELECT r.config #>> '{agent,config,engine,engine_id}' FROM runtime_runs r
+                   WHERE r.conversation_id=runtime_conversations.id AND r.tenant_id=:t
+                   ORDER BY r.created_at DESC LIMIT 1),
+                  session_execution_config #>> '{engine,engine_id}'
+                ) AS last_engine_id,
+                COALESCE(
+                  (SELECT r.config #>> '{agent,config,engine,protocol_id}' FROM runtime_runs r
+                   WHERE r.conversation_id=runtime_conversations.id AND r.tenant_id=:t
+                   ORDER BY r.created_at DESC LIMIT 1),
+                  session_execution_config #>> '{engine,protocol_id}'
+                ) AS last_engine_protocol,
+                session_mode
                 FROM runtime_conversations WHERE """
                 + where
                 + " ORDER BY updated_at DESC,id DESC LIMIT :lim OFFSET :off",

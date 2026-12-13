@@ -4368,6 +4368,7 @@
   "{{v0}} 次运行": "{{v0}} runs",
   "{{v0}} 次失败": "{{v0}} failed",
   "末次运行": "Last run",
+  "运行引擎": "Execution engine",
   "governance.title": "Authorization governance",
   "governance.workspace {{workspace}}": "Workspace {{workspace}}",
   "governance.decisions": "Decision explorer",

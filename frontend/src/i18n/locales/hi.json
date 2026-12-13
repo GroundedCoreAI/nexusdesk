@@ -4368,6 +4368,7 @@
   "{{v0}} 次运行": "{{v0}} रन",
   "{{v0}} 次失败": "{{v0}} विफल",
   "末次运行": "अंतिम रन",
+  "运行引擎": "निष्पादन इंजन",
   "governance.title": "प्राधिकरण प्रबंधन",
   "governance.workspace {{workspace}}": "कार्यस्थान {{workspace}}",
   "governance.decisions": "निर्णय खोज",

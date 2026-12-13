@@ -4368,6 +4368,7 @@
   "{{v0}} 次运行": "{{v0}} 次運行",
   "{{v0}} 次失败": "{{v0}} 次失敗",
   "末次运行": "末次運行",
+  "运行引擎": "運行引擎",
   "governance.title": "授權治理",
   "governance.workspace {{workspace}}": "工作區 {{workspace}}",
   "governance.decisions": "決策查詢",
