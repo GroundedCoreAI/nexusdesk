@@ -34,14 +34,32 @@ export function changeLanguage(value:Locale) {void i18n.changeLanguage(value);}
 // The browser tab carries the platform mark (`NexusDesk.` + product name), which
 // is deliberately not the same copy as the in-app console brand: the tab is what
 // users recognise in a crowded tab strip, the sidebar names the console module.
-const TITLE_BRAND='NexusDesk.';
+let TITLE_BRAND='NexusDesk.';
+let displayZone: string | undefined;
+let compactDates = false;
+export function applyPreferences(value: { name:string; timezone:string; language:string; compactDates:boolean }) {
+  TITLE_BRAND = value.name + '.';
+  displayZone = value.timezone;
+  compactDates = value.compactDates;
+  const preferred = resolveLocale(value.language);
+  try {
+    if (preferred && !localStorage.getItem(LOCALE_KEY)) changeLanguage(preferred);
+  } catch { /* Per-device language choice may be inaccessible. */ }
+  updateDocument();
+  return () => {
+    TITLE_BRAND = 'NexusDesk.';
+    displayZone = undefined;
+    compactDates = false;
+    updateDocument();
+  };
+}
 function updateDocument() {
   document.documentElement.lang=locale();document.title=TITLE_BRAND+t('企业 AI 运营平台');
 }
 i18n.on('languageChanged',()=>{try{localStorage.setItem(LOCALE_KEY,locale());}catch{/* Preference remains for this session. */}updateDocument();});
 updateDocument();
 export const number=(value:number,options?:Intl.NumberFormatOptions)=>new Intl.NumberFormat(locale(),options).format(value);
-export function dateTime(value:string) { const date=new Date(value); return Number.isNaN(date.getTime()) ? '—' : new Intl.DateTimeFormat(locale(),{dateStyle:'medium',timeStyle:'medium',hour12:false}).format(date); }
+export function dateTime(value:string) { const date=new Date(value); return Number.isNaN(date.getTime()) ? '—' : new Intl.DateTimeFormat(locale(),{dateStyle:compactDates?'short':'medium',timeStyle:compactDates?'short':'medium',timeZone:displayZone,hour12:false}).format(date); }
 /**
  * A strict-schema rejection arrives as `422 · <JSON array of {loc,msg,type}>`.
  * Flattening that to one generic sentence hid *which* field failed and implied

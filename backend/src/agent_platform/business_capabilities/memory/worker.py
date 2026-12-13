@@ -36,6 +36,10 @@ from agent_platform.core_platform.platform_services.persistence.store import (
     many,
     one,
 )
+from agent_platform.core_platform.platform_services.platform_settings.managed import (
+    scoped,
+    tenant_overrides,
+)
 from agent_platform.core_platform.platform_services.tenant_isolation.context import (
     bind_scope,
     reset_scope,
@@ -165,7 +169,9 @@ class MemoryWorker:
         )
         heartbeat = asyncio.create_task(self._heartbeat(task))
         try:
-            return await self.service.execute(task)
+            return await scoped(
+                self.engine, self.settings, ("memory",), lambda: self.service.execute(task)
+            )
         finally:
             heartbeat.cancel()
             await asyncio.gather(heartbeat, return_exceptions=True)
@@ -241,9 +247,7 @@ class MemoryWorker:
                     duration_ms=duration_ms,
                 )
             else:
-                logger.warning(
-                    "Memory task %s failed permanently: %s", task["id"], exc.code
-                )
+                logger.warning("Memory task %s failed permanently: %s", task["id"], exc.code)
                 await self._finish(task, "failed", error=exc.code, duration_ms=duration_ms)
         except Exception:  # isolate failures at the worker boundary
             duration_ms = int((time.monotonic() - started) * 1000)
@@ -389,7 +393,10 @@ class MemoryWorker:
                 # Phase 6 (D3): expired injection detail rows ride the same daily
                 # pass, single DELETE in the same transaction.
                 job = "injection_log_purge"
-                retention = getattr(self.settings, "memory_injection_log_retention_days", 90)
+                retention = (await tenant_overrides(c, tenant, "retention")).get(
+                    "memory_injection_log_retention_days",
+                    getattr(self.settings, "memory_injection_log_retention_days", 90),
+                )
                 purged = await many(
                     c,
                     """DELETE FROM memory_injection_log

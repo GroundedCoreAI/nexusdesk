@@ -51,13 +51,18 @@ class SkillTestExecutor:
         payload: dict[str, Any],
         scenario: str,
         simulate_ticket_lookup: bool = False,
+        limits: dict[str, int] | None = None,
     ) -> TestOutcome:
         started = time.monotonic()
         execution_kind: ExecutionKind = (
             "contract" if simulate_ticket_lookup else self._execution_kind(definition)
         )
         try:
-            async with asyncio.timeout(self.settings.skill_test_timeout_seconds):
+            async with asyncio.timeout(
+                (limits or {}).get(
+                    "skill_test_timeout_seconds", self.settings.skill_test_timeout_seconds
+                )
+            ):
                 outcome = await self._execute(
                     tenant=tenant,
                     actor=actor,
@@ -91,7 +96,9 @@ class SkillTestExecutor:
         outcome.diagnostics = _bounded_diagnostics(outcome.diagnostics)
         if outcome.output is not None:
             encoded = _json_size(outcome.output)
-            if encoded > self.settings.skill_test_max_output_chars:
+            if encoded > (limits or {}).get(
+                "skill_test_max_output_chars", self.settings.skill_test_max_output_chars
+            ):
                 outcome.status = "failed"
                 outcome.output = None
                 outcome.reason_code = "skill_test_output_too_large"

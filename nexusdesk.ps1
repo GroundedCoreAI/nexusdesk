@@ -41,23 +41,18 @@ if ($Mode -eq 'init') {
     }
     $password = New-Secret
     $contents = @(
-        '# To use an external database, set NEXUSDESK_DATABASE_MODE=external and update AGENT_DATABASE_URL.'
         'NEXUSDESK_DATABASE_MODE=bundled'
-        'NEXUSDESK_BIND=127.0.0.1'
         'NEXUSDESK_PORT=8081'
         "POSTGRES_PASSWORD=$password"
         "AGENT_DATABASE_URL=postgresql+asyncpg://nexusdesk:${password}@postgres:5432/nexusdesk"
         "AGENT_INITIAL_ADMIN_PASSWORD=$(New-Secret)"
         "AGENT_API_TOKEN=$(New-Secret)"
-        "AGENT_OPERATOR_API_TOKEN=$(New-Secret)"
-        "AGENT_VIEWER_API_TOKEN=$(New-Secret)"
-        'AGENT_REQUIRE_PASSWORD_CHANGE=true'
-        'AGENT_MODEL_BACKEND=unconfigured'
-        'AGENT_SERVICE_APP_EXAMPLES_ENABLED=true'
-        'AGENT_SEED_INDUSTRIES=true'
-        'AGENT_SEED_SAMPLE_SKILLS=true'
-        'AGENT_SEED_MEMORY_DEMO=false'
     )
+    $contents += Get-Content -LiteralPath "$environmentFile.example" | Where-Object {
+        $_ -match '^(#|$|[A-Z][A-Z0-9_]*=)' -and
+        $_ -notmatch '^# (NEXUSDESK_DATABASE_MODE|NEXUSDESK_PORT|POSTGRES_PASSWORD)=' -and
+        $_ -notmatch '^AGENT_(DATABASE_URL|INITIAL_ADMIN_PASSWORD|API_TOKEN)='
+    }
     $temporaryFile = Join-Path (Split-Path $environmentFile) ([IO.Path]::GetRandomFileName())
     try {
         New-Item -ItemType File -Path $temporaryFile | Out-Null

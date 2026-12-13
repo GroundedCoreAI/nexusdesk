@@ -18,6 +18,11 @@ from agent_platform.core_platform.agent_runtime.schemas import (
 )
 from agent_platform.core_platform.authorization.bindings import RunBinding, restore_binding
 from agent_platform.core_platform.platform_services.persistence.store import DomainError
+from agent_platform.core_platform.platform_services.platform_settings.managed import (
+    bind_snapshot,
+    effective,
+    reset_snapshot,
+)
 from agent_platform.core_platform.platform_services.tenant_isolation.context import (
     bind_scope,
     reset_scope,
@@ -189,7 +194,11 @@ class RuntimeWorker:
         # local instead of hitting an unbound name (R-50).
         protected = False
         orchestrated = self.orchestrator is not None
+        settings_token = None
         try:
+            settings_token = await bind_snapshot(
+                getattr(self.repository, "engine", None), self.settings, ("conversation", "memory")
+            )
             try:
                 binding = None
                 if any(
@@ -275,7 +284,7 @@ class RuntimeWorker:
                     summary_message=self._summary_message(row),
                     customer_memory=await self._customer_memory(row),
                     trace_id=row.get("trace_id"),
-                    timeout_seconds=self.settings.run_timeout_seconds,
+                    timeout_seconds=effective(self.settings).run_timeout_seconds,
                     owner=self.owner,
                     lease_epoch=lease_epoch,
                     scope=scope,
@@ -424,12 +433,14 @@ class RuntimeWorker:
                 await asyncio.gather(watcher, return_exceptions=True)
             if execution:
                 await asyncio.gather(execution, return_exceptions=True)
+            if settings_token is not None:
+                reset_snapshot(settings_token)
             reset_scope(scope_token)
 
     async def _customer_memory(self, row):
         if self.memory is None or row.get("_skip_memory"):
             return None
-        return await self.memory.customer_memory(row, self.settings)
+        return await self.memory.customer_memory(row, effective(self.settings))
 
     def _summary_message(self, row):
         if self.memory is None or row.get("_skip_memory"):
@@ -439,7 +450,7 @@ class RuntimeWorker:
     def _memory_context(self, row, dropped):
         if self.memory is None or row.get("_skip_memory"):
             return None
-        return self.memory.memory_context(row, dropped, self.settings)
+        return self.memory.memory_context(row, dropped, effective(self.settings))
 
     def _done(self, task):
         self.tasks.discard(task)

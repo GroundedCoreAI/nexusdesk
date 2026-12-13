@@ -25,6 +25,9 @@ from agent_platform.applications.platform_runtime.api.execution_credentials impo
 )
 from agent_platform.applications.platform_runtime.api.routes import ingress as platform_ingress
 from agent_platform.applications.platform_runtime.api.routes import router as platform_router
+from agent_platform.applications.platform_runtime.api.system_settings import (
+    router as settings_router,
+)
 from agent_platform.applications.platform_runtime.runtime_composition import runtime_services
 from agent_platform.applications.platform_runtime.worker_heartbeat import serve_heartbeats
 from agent_platform.applications.platform_runtime.worker_probe import (
@@ -320,6 +323,7 @@ def create_app(
         # Only expose requests after the complete startup sequence succeeds.
         app.state.database_unavailable = True
         async with AsyncExitStack() as stack:
+
             async def start() -> bool:
                 try:
                     await stack.enter_async_context(running_services(app))
@@ -414,6 +418,7 @@ def create_app(
     app.include_router(authorization_console_router, prefix="/api/v1")
     app.include_router(gateway_management_router, prefix="/api/v1")
     app.include_router(model_router, prefix="/api/v1")
+    app.include_router(settings_router, prefix="/api/v1")
     app.include_router(platform_router, prefix="/api/v1")
     app.include_router(platform_ingress, prefix="/api/v1")
     app.include_router(notifications_router, prefix="/api/v1")

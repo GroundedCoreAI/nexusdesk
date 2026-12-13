@@ -38,6 +38,7 @@ import httpx
 from sqlalchemy import text
 
 from agent_platform.core_platform.platform_services.persistence.store import audit, one
+from agent_platform.core_platform.platform_services.platform_settings.managed import load
 
 logger = logging.getLogger(__name__)
 
@@ -422,7 +423,7 @@ class AlertScanner:
         and any delivery failure only logs.
         """
         self.last_scan = time.monotonic()
-        settings = self.settings
+        settings = await load(self.engine, self.settings, ("memory",))
         tenant = settings.tenant_id
         ctx = await collect(self.engine, settings, embedded=self.embedded)
         alerts = evaluate(ctx, settings, self.backlog_samples)
