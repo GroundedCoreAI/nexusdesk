@@ -177,7 +177,7 @@ export interface RunKnowledgeRetrieval {
  * seq cursor; token deltas arrive live and are transient, so they are accumulated
  * per round and never advance the cursor.
  */
-export function useRunStream(runId: string | null) {
+export function useRunStream(runId: string | null, workspace?: string) {
     const [events, setEvents] = useState<StreamEvent[]>([]);
     const [rounds, setRounds] = useState<RunRound[]>([]);
     const [tools, setTools] = useState<RunTool[]>([]);
@@ -234,7 +234,10 @@ export function useRunStream(runId: string | null) {
         async function connect() {
             try {
                 const response = await fetch(`/api/v1/runs/${runId}/events?after=${cursor}`, { signal: controller.signal,
-                    headers: token() ? { Authorization: `Bearer ${token()}` } : {} });
+                    headers: {
+                        ...(token() ? { Authorization: `Bearer ${token()}` } : {}),
+                        ...(workspace ? { 'X-Workspace-ID': workspace } : {}),
+                    } });
                 if (!response.ok || !response.body)
                     throw new Error(t("事件流连接失败：{{v0}}", { v0: response.status }));
                 setError('');
@@ -312,7 +315,7 @@ export function useRunStream(runId: string | null) {
         }
         void connect();
         return () => { controller.abort(); clearTimeout(timer); };
-    }, [runId]);
+    }, [runId, workspace]);
     return { events, rounds, tools, error, finished };
 }
 /**

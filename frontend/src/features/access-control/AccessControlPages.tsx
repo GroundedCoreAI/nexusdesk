@@ -1,5 +1,7 @@
+import { refreshMenuAccess } from '../../app/menuAccess';
+import { BusinessRoleManagement } from '../authorization-governance/WorkspaceAuthorization';
 import { SearchField } from '../../shared/components/SearchField';
-import { useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   Alert,
   App,
@@ -8,11 +10,13 @@ import {
   Form,
   Input,
   Modal,
+  Popconfirm,
   Select,
   Space,
   Switch,
   Table,
   Tag,
+  Tabs,
   Typography,
 } from 'antd';
 import type { TableColumnsType } from 'antd';
@@ -26,6 +30,7 @@ import {
 } from '@ant-design/icons';
 import { t } from '../../i18n';
 import { patch, post } from '../../shared/api/client';
+import { workspaceAuthorization, type BusinessRole, type MemberBusinessRole } from '../../shared/api/workspaceAuthorization';
 import { Alert as InlineAlert, time, useAccess, useResource } from '../../shared/components/ui';
 import './access-control.css';
 
@@ -171,7 +176,15 @@ function SessionTable({
   );
 }
 
-export function MembersPage() {
+export interface MembersPageProps {
+  workspace: string;
+  memberId?: string;
+  onMemberChange: (id?: string) => void;
+  onRoleOpen: (id: string) => void;
+  onResourceOpen: (id: string) => void;
+}
+
+export function MembersPage({ workspace, memberId, onMemberChange, onRoleOpen, onResourceOpen }: MembersPageProps) {
   const { admin } = useAccess();
   const { message, modal } = App.useApp();
   const [query, setQuery] = useState('');
@@ -201,9 +214,58 @@ export function MembersPage() {
     admin && selected ? `/members/${selected.id}/sessions` : null,
   );
 
+  const client = useMemo(() => workspaceAuthorization(workspace), [workspace]);
+  const memberDetails = useResource<Member>(admin && memberId ? '/members/' + encodeURIComponent(memberId) : null);
+  const managedMember = memberDetails.data?.id === memberId ? memberDetails.data : null;
+  const [membership, setMembership] = useState<MemberBusinessRole[]>([]);
+  const [workspaceRoles, setWorkspaceRoles] = useState<BusinessRole[]>([]);
+  const [roleChoice, setRoleChoice] = useState<string>();
+  const [membershipError, setMembershipError] = useState('');
+  const [membershipBusy, setMembershipBusy] = useState(false);
+  const [membershipRevision, setMembershipRevision] = useState(0);
+  const visibleIds = [...new Set([...(members.data?.items ?? []).map(item => item.id), ...(memberId ? [memberId] : [])])].join(',');
+  const managedRoles = membership.filter(item => item.member_id === memberId);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    setMembership([]);
+    setMembershipError('');
+    if (admin && visibleIds) {
+      void client.memberRoles(visibleIds.split(','), controller.signal)
+        .then(result => { if (!controller.signal.aborted) setMembership(result.items); })
+        .catch(error => { if (!controller.signal.aborted) setMembershipError(errorOf(error)); });
+    }
+    return () => controller.abort();
+  }, [admin, client, membershipRevision, visibleIds]);
+
+  useEffect(() => {
+    if (!admin || !memberId) return;
+    let active = true;
+    setRoleChoice(undefined);
+    void client.roles().then(result => { if (active) setWorkspaceRoles(result.items); })
+      .catch(error => { if (active) setMembershipError(errorOf(error)); });
+    return () => { active = false; };
+  }, [admin, client, memberId]);
+
+  async function setBusinessRole(roleId: string, assigned: boolean) {
+    if (!managedMember) return;
+    setMembershipBusy(true);
+    setMembershipError('');
+    try {
+      await client.setMember(roleId, managedMember.id, assigned);
+      refreshMenuAccess();
+      setRoleChoice(undefined);
+      setMembershipRevision(revision => revision + 1);
+    } catch (error) {
+      setMembershipError(errorOf(error));
+    } finally {
+      setMembershipBusy(false);
+    }
+  }
+
   if (!admin) return <Alert type="warning" showIcon title={t('仅管理员可管理成员')} />;
 
-  const refresh = () => members.refresh();
+  const refresh = () => { members.refresh(); if (memberId) memberDetails.refresh(); };
   const toggle = async (member: Member) => {
     setError('');
     try {
@@ -260,9 +322,17 @@ export function MembersPage() {
       ),
     },
     {
-      title: t('角色'),
+      title: t('workspaceAuthorization.platformRole'),
       dataIndex: 'role',
       render: value => <Tag color={roleColor(value)}>{roleLabel(value)}</Tag>,
+    },
+    {
+      title: t('workspaceAuthorization.workspaceBusinessRoles'),
+      render: (_, member) => {
+        const roles = membership.filter(item => item.member_id === member.id);
+        return roles.length ? <Space size={4} wrap>{roles.map(item =>
+          <Button type="link" size="small" key={item.id} onClick={() => onRoleOpen(item.id)}>{item.name}</Button>)}</Space> : '—';
+      },
     },
     {
       title: t('认证来源'),
@@ -287,45 +357,19 @@ export function MembersPage() {
     },
     {
       title: t('操作'),
-      width: 270,
-      render: (_, member) => (
-        <Space size={0} wrap>
-          <Button
-            type="link"
-            onClick={() => {
-              setEditing(member);
-              editForm.setFieldsValue({
-                name: member.name,
-                role: member.role,
-                enabled: member.enabled,
-              });
-              setEditOpen(true);
-            }}
-          >
-            {t('编辑')}
-          </Button>
-          <Button type="link" onClick={() => setSelected(member)}>
-            {t('会话')}
-          </Button>
-          <Button type="link" onClick={() => resetPassword(member)}>
-            {t('重置密码')}
-          </Button>
-          <Button
-            type="link"
-            danger={member.enabled}
-            disabled={member.is_emergency && member.enabled}
-            onClick={() => void toggle(member)}
-          >
-            {member.enabled ? t('停用') : t('启用')}
-          </Button>
-        </Space>
-      ),
+      render: (_, member) => <Space size={2} wrap><Button type="link" size="small" onClick={() => onMemberChange(member.id)}>
+        {t('workspaceAuthorization.manageMember')}
+      </Button>
+      {member.enabled && member.role && <Button type="link" size="small" onClick={() => onResourceOpen(member.id)}>
+        {t('workspaceAuthorization.configureRolePermissions')}
+      </Button>}</Space>,
     },
   ];
 
   return (
     <div className="access-control-page">
       <InlineAlert error={error || members.error} />
+      {!memberId && <InlineAlert error={membershipError} />}
       {credential && (
         <Alert
           className="access-credential"
@@ -410,6 +454,54 @@ export function MembersPage() {
           },
         }}
       />
+
+      <Drawer title={managedMember?.name ?? t('workspaceAuthorization.manageMember')}
+        open={!!memberId} onClose={() => onMemberChange()} destroyOnHidden size="large">
+        <InlineAlert error={memberDetails.error || membershipError || error} />
+        {managedMember && <Space orientation="vertical" size="large" style={{ width: '100%' }}>
+          <Space wrap>
+            <Tag color={roleColor(managedMember.role)}>{roleLabel(managedMember.role)}</Tag>
+            <AuthSourceTags member={managedMember} />
+            <Tag color={managedMember.enabled ? 'success' : 'default'}>
+              {t(managedMember.enabled ? '已启用' : '已停用')}
+            </Tag>
+          </Space>
+          <Space wrap>
+            <Button onClick={() => {
+              setEditing(managedMember);
+              editForm.setFieldsValue({ name: managedMember.name, role: managedMember.role, enabled: managedMember.enabled });
+              setEditOpen(true);
+            }}>{t('编辑')}</Button>
+            <Button onClick={() => setSelected(managedMember)}>{t('会话')}</Button>
+            <Button onClick={() => resetPassword(managedMember)}>{t('重置密码')}</Button>
+            <Button danger={managedMember.enabled} disabled={managedMember.is_emergency && managedMember.enabled}
+              onClick={() => void toggle(managedMember)}>
+              {t(managedMember.enabled ? '停用' : '启用')}
+            </Button>
+          </Space>
+          <Typography.Title level={5}>{t('workspaceAuthorization.workspaceBusinessRoles')}</Typography.Title>
+          <Typography.Text type="secondary">{t('workspaceAuthorization.workspaceName')} {workspace}</Typography.Text>
+          <Table size="small" pagination={false} rowKey="id" dataSource={managedRoles} columns={[
+            { title: t('workspaceAuthorization.businessRole'), render: (_, item) =>
+              <Button type="link" onClick={() => onRoleOpen(item.id)}>{item.name}</Button> },
+            { title: t('操作'), render: (_, item) =>
+              <Popconfirm title={t('workspaceAuthorization.removeConfirm')} onConfirm={() => setBusinessRole(item.id, false)}>
+                <Button type="link" danger loading={membershipBusy}>{t('workspaceAuthorization.remove')}</Button>
+              </Popconfirm> },
+          ]} />
+          <Space wrap>
+            <Select aria-label={t('workspaceAuthorization.businessRole')} placeholder={t('workspaceAuthorization.roleFilter')}
+              style={{ minWidth: 210 }} showSearch optionFilterProp="label" value={roleChoice} onChange={setRoleChoice}
+              disabled={!managedMember.enabled || !managedMember.role}
+              options={workspaceRoles.filter(item => !item.retired_at && !managedRoles.some(role => role.id === item.id))
+                .map(item => ({ value: item.id, label: item.name }))} />
+            <Button type="primary" disabled={!roleChoice || !managedMember.enabled || !managedMember.role}
+              loading={membershipBusy} onClick={() => { if (roleChoice) void setBusinessRole(roleChoice, true); }}>
+              {t('workspaceAuthorization.assignBusinessRole')}
+            </Button>
+          </Space>
+        </Space>}
+      </Drawer>
 
       <Modal
         open={inviteOpen}
@@ -550,11 +642,30 @@ export function MembersPage() {
   );
 }
 
-export function RolesPage() {
+export interface RolesPageProps {
+  onPlatformOpen: (id: string) => void;
+  initialTab?: string;
+  workspace: string;
+  roleId?: string;
+  onRoleChange: (id?: string) => void;
+  onMemberOpen: (id: string) => void;
+  onResourceOpen: (id: string) => void;
+}
+
+export function RolesPage({ initialTab, onPlatformOpen, ...props }: RolesPageProps) {
   const { admin } = useAccess();
-  const roles = useResource<{ items: Role[] }>(admin ? '/roles' : null);
-  const permissions = useResource<{ items: Permission[] }>(admin ? '/permissions' : null);
   if (!admin) return <Alert type="warning" showIcon title={t('仅管理员可查看角色与权限')} />;
+  return <div className="access-control-page">
+    <Tabs defaultActiveKey={initialTab === 'platform' ? 'platform' : 'business'} items={[
+      { key: 'business', label: t('workspaceAuthorization.roles'), children: <BusinessRoleManagement {...props} /> },
+      { key: 'platform', label: t('workspaceAuthorization.platformRole'), children: <PlatformRoles onOpen={onPlatformOpen} /> },
+    ]} />
+  </div>;
+}
+
+function PlatformRoles({ onOpen }: { onOpen: (id: string) => void }) {
+  const roles = useResource<{ items: Role[] }>('/roles');
+  const permissions = useResource<{ items: Permission[] }>('/permissions');
 
   const byRole = (name: string) => roles.data?.items.find(item => item.name === name);
   const columns: TableColumnsType<Permission> = [
@@ -583,10 +694,16 @@ export function RolesPage() {
       <Alert
         type="info"
         showIcon
-        title={t('P0 固定角色权限矩阵')}
-        description={t('当前阶段提供固定三角色。资源级授权、自定义角色和团队范围将在后续阶段开放。')}
+        title={t('workspaceAuthorization.platformMatrix')}
+        description={t('workspaceAuthorization.platformReadOnly')}
         style={{ marginBottom: 20 }}
       />
+      <Space wrap style={{ marginBottom: 16 }}>
+        {t('workspaceAuthorization.menu')}
+        {['admin','operator','viewer'].map(id => <Button key={id} onClick={() => onOpen(id)}>
+          {t('workspaceAuthorization.' + id)}
+        </Button>)}
+      </Space>
       <Table<Permission>
         rowKey="code"
         loading={roles.loading || permissions.loading}

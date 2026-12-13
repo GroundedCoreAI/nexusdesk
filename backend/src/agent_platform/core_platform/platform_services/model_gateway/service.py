@@ -45,6 +45,22 @@ class DemoModel:
                         }
                     ],
                 )
+        ticket_lookup = re.search(
+            r"(?:查[询詢]工[单單]|lookup ticket)\s+([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})",
+            text,
+            re.IGNORECASE,
+        )
+        if ticket_lookup and "ticket_lookup" in self.available:
+            return AIMessage(
+                content="",
+                tool_calls=[
+                    {
+                        "id": "demo_ticket_lookup",
+                        "name": "ticket_lookup",
+                        "args": {"ticket_id": ticket_lookup.group(1)},
+                    }
+                ],
+            )
         if "工单" in text and "propose_ticket" in self.available:
             return AIMessage(
                 content="",

@@ -19,6 +19,7 @@ from .models import (
     SkillRollbackRequest,
     SkillTestRequest,
 )
+from .query_authorization import SkillQueryAuthorization
 
 router = APIRouter(prefix="/skills", tags=["skills"])
 templates_router = APIRouter(prefix="/skill-templates", tags=["skills"])
@@ -114,6 +115,21 @@ async def import_skill(
         bytes(content),
         scope=request.state.business_scope,
     )
+
+
+@router.get("/authorization-check")
+async def authorization_check_choices(request: Request, user: SkillRead) -> dict:
+    runtime = request.app.state.runtime
+    engine = runtime.repository.engine
+    authorization = SkillQueryAuthorization(engine, request.app.state.settings)
+    async with engine.begin() as conn:
+        try:
+            choice = await authorization.current_choice(conn, request.state.business_scope)
+        except DomainError as error:
+            if error.code != "SKILL_NOT_READY":
+                raise
+            return {"items": []}
+    return {"items": [choice]}
 
 
 @router.get("/{skill_key}")

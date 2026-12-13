@@ -11,6 +11,7 @@ from agent_platform.core_platform.authorization.bindings import RunBinding, rest
 from agent_platform.core_platform.authorization.ledger import DecisionLedger
 from agent_platform.core_platform.authorization.repository import GrantRepository
 from agent_platform.core_platform.authorization.resources import (
+    CONNECTOR_VERSION,
     QUERY_RESOURCES,
     resolve_query_resource,
 )
@@ -277,6 +278,8 @@ class PlatformTools:
                     grant_reason = "RESOURCE_UNAVAILABLE"
                 elif not grant.allowed:
                     grant_reason = "GRANT_DENY"
+                elif grant.connector is not None and not grant.connector.allowed:
+                    grant_reason = "CONNECTOR_GRANT_DENY"
                 elif name not in self.allowed:
                     grant_reason = "PROFILE_DENY"
                 else:
@@ -300,6 +303,15 @@ class PlatformTools:
                     "authorization_revision": grant.revision,
                     "baseline_authorization_revision": binding.authorization_revision,
                 }
+                if grant.connector is not None:
+                    comparison["connector_grant"] = {
+                        "resource_id": grant.connector.resource_id,
+                        "resource_version": CONNECTOR_VERSION,
+                        "allowed": grant.connector.allowed,
+                        "matched_grant_ids": [
+                            str(value) for value in grant.connector.matched_grant_ids
+                        ],
+                    }
             if mode == "enforce" and baseline_allowed and not candidate_allowed:
                 reason = grant_reason
         try:

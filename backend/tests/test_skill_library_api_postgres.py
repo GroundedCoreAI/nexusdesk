@@ -417,8 +417,25 @@ async def test_test_idempotency_and_release_rollback_chain(skill_platform):
         json={"revision": 1, "bump": "minor", "release_notes": "Duplicate"},
     )
     assert repeat.status_code == 409
+    assert repeat.json()["detail"] == "skill_draft_already_published"
+    readiness = (await client.get(f"/api/v1/skills/{skill['key']}/readiness")).json()
+    assert readiness["ready"] is False
+    assert any(check["code"] == "draft_already_published" for check in readiness["checks"])
 
     updated = await save_handoff_draft(client, skill, "Escalate with a short reason.")
+    root = f"/api/v1/skills/{skill['key']}"
+    stale = await client.post(
+        root + "/publish",
+        json={"revision": 1, "bump": "patch", "release_notes": "Stale window"},
+    )
+    assert stale.status_code == 409 and "skill_revision_conflict" in stale.text
+    premature = await client.post(
+        root + "/rollback",
+        json={"revision": 2, "target_version": 1, "release_notes": "No earlier version"},
+    )
+    assert premature.status_code == 404 and "skill_version_not_found" in premature.text
+    updated = (await client.get(root)).json()
+    assert updated["draft_revision"] == 2 and updated["published_version"] == 1
     run_two = await run_handoff_test(client, updated, str(uuid4()))
     assert run_two["draft_revision"] == 2
     second = await client.post(
@@ -986,7 +1003,11 @@ async def test_p2_it_18_concurrent_publish_creates_single_version(skill_platform
     assert sorted(response.status_code for response in responses) == [200, 409]
     success = next(response for response in responses if response.status_code == 200)
     conflict = next(response for response in responses if response.status_code == 409)
-    assert conflict.json()["detail"] == "skill_publish_in_progress"
+    # The second request can arrive during the lock or just after the commit.
+    assert conflict.json()["detail"] in {
+        "skill_publish_in_progress",
+        "skill_draft_already_published",
+    }
     assert success.json()["version"] == 1
     assert success.json()["semver"] == "1.0.0"
 
@@ -1942,7 +1963,10 @@ async def test_reviewed_ticket_query_contract_is_offline_and_publishable(
         capture.assert_not_awaited()
 
 
-async def test_reviewed_skill_worker_requires_both_live_grants(skill_platform, monkeypatch):
+@pytest.mark.parametrize("business_role", [False, True], ids=["platform-role", "business-role"])
+async def test_reviewed_skill_worker_requires_both_live_grants(
+    skill_platform, monkeypatch, business_role
+):
     from unittest.mock import AsyncMock
 
     import httpx
@@ -2044,9 +2068,18 @@ async def test_reviewed_skill_worker_requires_both_live_grants(skill_platform, m
         model.assert_not_awaited()
         handler.assert_not_awaited()
 
+        subject = {"subject_type": "ROLE", "subject_id": "operator"}
+        resource_roles = "/api/v1/authorization/workspace/roles"
+        if business_role:
+            response = await client.post(resource_roles, headers=admin, json={"name": "Ticket QA"})
+            assert response.status_code == 201, response.text
+            role_id = response.json()["id"]
+            member = await client.get("/api/v1/me", headers=operator)
+            assignment = f"{resource_roles}/{role_id}/members/{member.json()['user_id']}"
+            assert (await client.put(assignment, headers=admin)).status_code == 204
+            subject = {"subject_type": "BUSINESS_ROLE", "subject_id": role_id}
         grant = {
-            "subject_type": "ROLE",
-            "subject_id": "operator",
+            **subject,
             "resource_type": "SKILL",
             "action": "USE",
             "resource_id": "skill:customer.ticket-lookup-query",
@@ -2105,6 +2138,32 @@ async def test_reviewed_skill_worker_requires_both_live_grants(skill_platform, m
         assert len(revocations) == 1
         assert (await client.delete(f"{GRANTS}/{revocations[0]}", headers=admin)).status_code == 204
 
+        if business_role:
+            all_rules = await client.get("/api/v1/authorization/workspace/grants", headers=admin)
+            existing = next(
+                row["id"]
+                for row in all_rules.json()["items"]
+                if row["resource_id"] == "tool:customer.ticket.lookup"
+                and row["subject_type"] == "ROLE"
+                and row["subject_id"] == "operator"
+                and row["status"] == "ACTIVE"
+            )
+            assert (await client.delete(f"{GRANTS}/{existing}", headers=admin)).status_code == 204
+            await execute_run()
+            handler.assert_not_awaited()
+            resource_grant = await client.post(
+                GRANTS,
+                headers=admin,
+                json=grant
+                | {
+                    "resource_type": "TOOL",
+                    "action": "INVOKE",
+                    "resource_id": "tool:customer.ticket.lookup",
+                    "resource_version": "v1",
+                },
+            )
+            assert resource_grant.status_code == 201, resource_grant.text
+
         allowed = await execute_run()
         assert allowed["status"] == "completed" and allowed["output"] == "Synthetic ticket output"
         handler.assert_awaited_once()
@@ -2142,6 +2201,186 @@ async def test_reviewed_skill_worker_requires_both_live_grants(skill_platform, m
         )
         assert ticket_id not in repr(decisions)
 
+        workspace_root = "/api/v1/authorization/workspace"
+        other_workspace = admin | {"X-Workspace-ID": "connector-test"}
+        async with runtime.repository.engine.begin() as connection:
+            await connection.execute(
+                text("""INSERT INTO tenant_workspaces(tenant_id,business_id,workspace_id,name)
+                        VALUES (:tenant,'customer-service','connector-test','Connector QA')"""),
+                {"tenant": settings.tenant_id},
+            )
+        workspaces = await client.get(f"{workspace_root}/workspaces", headers=admin)
+        assert workspaces.status_code == 200, workspaces.text
+        assert {row["workspace_id"] for row in workspaces.json()["items"]} == {
+            "default",
+            "connector-test",
+        }
+        assert (
+            await client.get(f"{workspace_root}/workspaces", headers=operator)
+        ).status_code == 403
+        if business_role:
+            membership_url = f"{workspace_root}/member-roles"
+            member_params = {"member_id": member.json()["user_id"]}
+            membership = await client.get(membership_url, params=member_params, headers=admin)
+            assert membership.status_code == 200, membership.text
+            assert membership.json()["items"] == [
+                {"member_id": member_params["member_id"], "id": role_id, "name": "Ticket QA"}
+            ]
+            foreign_membership = await client.get(
+                membership_url, params=member_params, headers=other_workspace
+            )
+            assert foreign_membership.status_code == 200
+            assert foreign_membership.json()["items"] == []
+            assert (
+                await client.get(membership_url, params=member_params, headers=operator)
+            ).status_code == 403
+            for filter_role, expected in [
+                (role_id, [skill_grant.json()["id"]]),
+                (str(uuid4()), []),
+            ]:
+                filtered = await client.get(
+                    f"{workspace_root}/grants",
+                    headers=admin,
+                    params={"resource_type": "SKILL", "role_id": filter_role},
+                )
+                assert filtered.status_code == 200, filtered.text
+                assert [row["id"] for row in filtered.json()["items"]] == expected
+        knowledge_rules = await client.get(f"{workspace_root}/knowledge-rules", headers=admin)
+        assert knowledge_rules.status_code == 200, knowledge_rules.text
+        connector_grant = grant | {
+            "resource_type": "CONNECTOR",
+            "action": "INVOKE",
+            "resource_id": "connector:platform-builtin",
+            "resource_version": "v1",
+        }
+
+        async def create_connector(**changes):
+            response = await client.post(GRANTS, headers=admin, json=connector_grant | changes)
+            assert response.status_code == 201, response.text
+            return response.json()["id"]
+
+        rejected = await client.post(
+            GRANTS, headers=admin, json=connector_grant | {"resource_id": "connector:server-config"}
+        )
+        assert rejected.status_code == 404
+        foreign_deny = await client.post(
+            GRANTS,
+            headers=other_workspace,
+            json=connector_grant
+            | {"subject_type": "ROLE", "subject_id": "operator", "effect": "DENY"},
+        )
+        assert foreign_deny.status_code == 201, foreign_deny.text
+        await execute_run()
+        assert handler.await_count == 2
+
+        connector_allow_id = await create_connector()
+        await execute_run()
+        assert handler.await_count == 3
+
+        connector_deny_id = await create_connector(effect="DENY")
+        blocked_connector = await execute_run()
+        assert handler.await_count == 3
+        async with runtime.repository.engine.connect() as connection:
+            blocked_decision = await connection.scalar(
+                text("""SELECT decision FROM authorization_decision_records
+                        WHERE tenant_id=:tenant AND decision->>'reason_code'='CONNECTOR_GRANT_DENY'
+                          AND decision->'connector_grant'->'matched_grant_ids' ? :grant_id"""),
+                {"tenant": settings.tenant_id, "grant_id": connector_deny_id},
+            )
+        assert blocked_connector["status"] == "completed"
+        assert blocked_decision["connector_grant"]["matched_grant_ids"]
+        assert not blocked_decision["connector_grant"]["allowed"]
+
+        rules = await client.get(
+            f"{workspace_root}/grants", headers=admin, params={"resource_type": "CONNECTOR"}
+        )
+        assert rules.status_code == 200, rules.text
+        assert {row["id"] for row in rules.json()["items"]} == {
+            connector_allow_id,
+            connector_deny_id,
+        }
+        combined = await client.get(
+            f"{workspace_root}/grants",
+            headers=admin,
+            params={
+                "resource_type": "CONNECTOR",
+                "include_tools": True,
+                "resource_id": connector_grant["resource_id"],
+            },
+        )
+        assert combined.status_code == 200, combined.text
+        related = combined.json()["items"]
+        assert combined.json()["total"] == len(related)
+        assert {item["resource_type"] for item in related} == {"CONNECTOR", "TOOL"}
+        assert {item["resource_id"] for item in related} == {
+            "connector:platform-builtin",
+            "tool:customer.ticket.lookup",
+        }
+        assert all(item["id"] != foreign_deny.json()["id"] for item in related)
+        # Exercise a page boundary with equal creation times, without changing
+        # the worker's effective permissions.
+        async with runtime.repository.engine.begin() as conn:
+            await conn.execute(
+                text("""INSERT INTO resource_grants (
+                    id,tenant_id,business_id,workspace_id,subject_type,subject_id,
+                    resource_type,resource_id,resource_version,action,effect,status,
+                    policy_version,reason,created_by,updated_by)
+                SELECT gen_random_uuid(),tenant_id,business_id,workspace_id,subject_type,subject_id,
+                    resource_type,resource_id,resource_version,action,effect,'REVOKED',
+                    policy_version,reason,created_by,updated_by
+                FROM resource_grants CROSS JOIN generate_series(1,51)
+                WHERE id=CAST(:grant_id AS uuid)"""),
+                {"grant_id": connector_allow_id},
+            )
+        page_ids = []
+        for offset in (0, 50):
+            page = await client.get(
+                f"{workspace_root}/grants",
+                headers=admin,
+                params={
+                    "resource_type": "CONNECTOR",
+                    "include_tools": True,
+                    "resource_id": connector_grant["resource_id"],
+                    "offset": offset,
+                },
+            )
+            assert page.status_code == 200, page.text
+            assert page.json()["total"] == 51 + len(related)
+            assert page.json()["has_more"] == (offset == 0)
+            page_ids.extend(item["id"] for item in page.json()["items"])
+        assert len(set(page_ids)) == len(page_ids) == 51 + len(related)
+        for grant_id in (connector_deny_id, connector_allow_id):
+            assert (await client.delete(f"{GRANTS}/{grant_id}", headers=admin)).status_code == 204
+        await execute_run()
+        assert handler.await_count == 3
+
+        await create_connector()
+        connector_tool_deny = await client.post(
+            GRANTS,
+            headers=admin,
+            json=connector_grant
+            | {
+                "resource_type": "TOOL",
+                "resource_id": "tool:customer.ticket.lookup",
+                "effect": "DENY",
+            },
+        )
+        assert connector_tool_deny.status_code == 201, connector_tool_deny.text
+        await execute_run()
+        assert handler.await_count == 3
+        assert (
+            await client.delete(f"{GRANTS}/{connector_tool_deny.json()['id']}", headers=admin)
+        ).status_code == 204
+
+        assert (await execute_run())["status"] == "completed"
+        assert handler.await_count == 4
+
+        if business_role:
+            assert (await client.delete(assignment, headers=admin)).status_code == 204
+            assert (await execute_run())["error_code"] == "SKILL_GRANT_DENY"
+            assert handler.await_count == 4
+            assert (await client.put(assignment, headers=admin)).status_code == 204
+
         pending = await submit()
         assert pending.status_code == 202
         changed = await save_definition(
@@ -2149,18 +2388,41 @@ async def test_reviewed_skill_worker_requires_both_live_grants(skill_platform, m
         )
         second = await publish(changed["draft_revision"])
         assert second["version"] == 2
+        history = await client.get(
+            f"{workspace_root}/grants",
+            headers=admin,
+            params={"resource_type": "SKILL", "resource_version": first["id"]},
+        )
+        assert history.status_code == 200, history.text
+        [historical] = history.json()["items"]
+        assert historical["resource_version"] == first["id"]
+        assert historical["version_label"] == first["semver"]
+        assert historical["resource_name"]
+        assert historical["is_current_version"] is False
         stale = await submit()
         assert stale.status_code == 409 and stale.json()["detail"] == "RESOURCE_VERSION_MISMATCH"
         row = await runtime.repository.claim(worker.owner, 30, settings.tenant_id)
         await worker._execute(row)
         stored = await runtime.repository.get(row["id"], settings.tenant_id)
         assert stored["error_code"] == "RESOURCE_VERSION_MISMATCH"
-        handler.assert_awaited_once()
+        assert handler.await_count == 4
 
+        assert (await execute_run(2))["error_code"] == "SKILL_GRANT_DENY"
+        assert handler.await_count == 4
         granted_second = await client.post(
             GRANTS, headers=admin, json={**grant, "resource_version": second["id"]}
         )
         assert granted_second.status_code == 201, granted_second.text
+        assert (await execute_run(2))["status"] == "completed"
+        assert handler.await_count == 5
+        current_rule = f"{GRANTS}/{granted_second.json()['id']}"
+        assert (await client.delete(current_rule, headers=admin)).status_code == 204
+        assert (await execute_run(2))["error_code"] == "SKILL_GRANT_DENY"
+        assert handler.await_count == 5
+        restored = await client.post(
+            GRANTS, headers=admin, json={**grant, "resource_version": second["id"]}
+        )
+        assert restored.status_code == 201, restored.text
         queued_original = await submit(2)
         assert queued_original.status_code == 202, queued_original.text
         assert (await base.delete(root)).status_code == 204
@@ -2179,4 +2441,45 @@ async def test_reviewed_skill_worker_requires_both_live_grants(skill_platform, m
         refused = await runtime.repository.get(row["id"], settings.tenant_id)
         assert refused["error_code"] == "RESOURCE_VERSION_MISMATCH"
         assert (await execute_run(2))["error_code"] == "SKILL_GRANT_DENY"
-        handler.assert_awaited_once()
+        assert handler.await_count == 5
+
+        if business_role:
+            now = datetime.now(UTC)
+            timed = {
+                "resource_type": "TOOL",
+                "resource_id": "tool:customer.ticket.lookup",
+                "resource_version": "v1",
+                "action": "INVOKE",
+                "effect": "DENY",
+                "subject_type": "USER",
+                "subject_id": member.json()["user_id"],
+            }
+            for expected_state, effective, expires in [
+                ("EXPIRED", now - timedelta(hours=2), now - timedelta(hours=1)),
+                ("SCHEDULED", now + timedelta(hours=1), None),
+            ]:
+                timed_rule = await client.post(
+                    GRANTS,
+                    headers=admin,
+                    json=grant
+                    | timed
+                    | {
+                        "effective_at": effective.isoformat(),
+                        "expires_at": expires.isoformat() if expires else None,
+                    },
+                )
+                assert timed_rule.status_code == 201, timed_rule.text
+                filtered = await client.get(
+                    f"{workspace_root}/grants",
+                    headers=admin,
+                    params={
+                        "resource_type": "TOOL",
+                        "subject_type": "USER",
+                        "subject_id": timed["subject_id"],
+                        "rule_state": expected_state,
+                    },
+                )
+                assert filtered.status_code == 200, filtered.text
+                [returned] = filtered.json()["items"]
+                assert returned["id"] == timed_rule.json()["id"]
+                assert returned["rule_state"] == expected_state

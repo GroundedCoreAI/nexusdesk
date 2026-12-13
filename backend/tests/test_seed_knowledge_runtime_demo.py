@@ -47,6 +47,7 @@ async def test_quickstart_knowledge_runtime_seed_preserves_revoke(platform, monk
     assert "AGENT_KNOWLEDGE_RUNTIME_ENABLED" not in first
     assert "AGENT_AUTHORIZATION_READINESS_ID" not in first
     assert json.loads(first["AGENT_KNOWLEDGE_DIRECTORY_SCOPE"])["tenant"] == settings.tenant_id
+    assert first["AGENT_SKILL_QUERY_CONTRACT_SCOPE"] == first["AGENT_ASSISTANT_PROFILE_SCOPE"]
     async with engine.connect() as conn:
         kb = await conn.scalar(
             text("""SELECT e.kb_id FROM knowledge_acl_enrollments e

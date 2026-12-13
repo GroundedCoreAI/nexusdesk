@@ -1,6 +1,7 @@
 import asyncio
 import importlib
 import json
+from datetime import UTC, datetime
 from types import SimpleNamespace
 from uuid import UUID
 
@@ -124,6 +125,24 @@ async def test_model_tool_observe_reply_and_history():
         "model.started",
         "model.completed",
     ]
+
+
+async def test_model_observes_builtin_tool_uuid_and_timestamp():
+    ticket_id = UUID("80000000-0000-4000-8000-000000000008")
+    updated_at = datetime(2026, 12, 12, 5, 0, tzinfo=UTC)
+    model = SequenceModel(call(), AIMessage(content="工单已打开"))
+
+    async def lookup(name, args):
+        return {"ok": True, "data": {"id": ticket_id, "updated_at": updated_at, "status": "open"}}
+
+    engine = RuntimeEngine(model, SimpleNamespace(execute=lookup), Settings())
+    answer, _, _ = await engine.run("查工单", [], ignore_event)
+
+    assert answer == "工单已打开"
+    data = json.loads(model.seen[1][-1].content)["data"]
+    assert UUID(data["id"]) == ticket_id
+    assert datetime.fromisoformat(data["updated_at"]) == updated_at
+    assert data["status"] == "open"
 
 
 async def test_independent_tools_are_parallel_with_bounded_gateway():

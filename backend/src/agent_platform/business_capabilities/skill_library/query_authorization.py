@@ -28,15 +28,30 @@ class SkillQueryAuthorization:
         self.engine = engine
         self.settings = settings
 
+    async def current_choice(
+        self, connection: AsyncConnection, scope: BusinessScope
+    ) -> dict[str, Any]:
+        row = await self._resolve_release(connection, scope, None)
+        return {
+            "key": _KEY,
+            "name": row["skill_name"],
+            "versions": [{"version": row["version"], "semver": row["semver"]}],
+        }
+
     async def resolve_version(
         self, connection: AsyncConnection, scope: BusinessScope, version: int | None
     ) -> tuple[str, UUID]:
+        row = await self._resolve_release(connection, scope, version)
+        return _TOOL, row["id"]
+
+    async def _resolve_release(
+        self, connection: AsyncConnection, scope: BusinessScope, version: int | None
+    ) -> dict[str, Any]:
         if version is not None and (type(version) is not int or version < 1):
             raise DomainError("SKILL_NOT_READY", 404)
-        row = await resolve_ticket_query_version(
+        return await resolve_ticket_query_version(
             connection, scope, self.settings.skill_query_contract_scope, _KEY, version
         )
-        return _TOOL, row["id"]
 
     async def resolve_grant(
         self, connection: AsyncConnection, scope: BusinessScope, resource: str, version: str

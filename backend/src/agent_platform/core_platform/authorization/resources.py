@@ -8,6 +8,10 @@ from agent_platform.core_platform.platform_services.persistence.store import Dom
 
 RESOURCE_KEY = re.compile(r"tool:[a-z0-9_-]+(?:\.[a-z0-9_-]+)+")
 KNOWLEDGE_QUERY_RESOURCE = "tool:knowledge.search"
+BUILTIN_CONNECTOR_ID = "platform-builtin"
+BUILTIN_CONNECTOR_RESOURCE = f"connector:{BUILTIN_CONNECTOR_ID}"
+CONNECTOR_VERSION = "v1"
+MENU_VERSION = "v1"
 
 
 @dataclass(frozen=True, slots=True)
@@ -17,15 +21,21 @@ class QueryResource:
     version: str = "v1"
     enabled: bool = True
     enforce_only: bool = False
+    connector_resource: str | None = None
 
 
 QUERY_RESOURCES = MappingProxyType(
     {
         ("customer-service", "ticket_lookup"): QueryResource(
-            "tool:customer.ticket.lookup", "ticket.read"
+            "tool:customer.ticket.lookup",
+            "ticket.read",
+            connector_resource=BUILTIN_CONNECTOR_RESOURCE,
         ),
         ("knowledge", "knowledge_search"): QueryResource(
-            KNOWLEDGE_QUERY_RESOURCE, "knowledge.read", enforce_only=True
+            KNOWLEDGE_QUERY_RESOURCE,
+            "knowledge.read",
+            enforce_only=True,
+            connector_resource=BUILTIN_CONNECTOR_RESOURCE,
         ),
     }
 )
@@ -44,3 +54,11 @@ def resolve_query_resource(key: str, version: str) -> QueryResource:
     if matches[0].version != version:
         raise DomainError("RESOURCE_VERSION_MISMATCH", 403)
     return matches[0]
+
+
+def reviewed_connectors() -> set[str]:
+    return {
+        tool.connector_resource
+        for tool in QUERY_RESOURCES.values()
+        if tool.enabled and tool.connector_resource is not None
+    }

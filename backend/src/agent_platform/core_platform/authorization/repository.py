@@ -11,7 +11,13 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from agent_platform.core_platform.authorization.bindings import RunBinding, RunIdentity
-from agent_platform.core_platform.authorization.resources import resolve_query_resource
+from agent_platform.core_platform.authorization.business_roles import active_role
+from agent_platform.core_platform.authorization.resources import (
+    CONNECTOR_VERSION,
+    MENU_VERSION,
+    resolve_query_resource,
+    reviewed_connectors,
+)
 from agent_platform.core_platform.platform_services.identity.access import Principal
 from agent_platform.core_platform.platform_services.identity.permissions import ROLE_NAMES
 from agent_platform.core_platform.platform_services.persistence.store import (
@@ -37,9 +43,11 @@ REVIEWED_BASELINE_ACTOR = "system:reviewed-baseline"
 class GrantInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    subject_type: Literal["ROLE", "USER"]
+    subject_type: Literal["ROLE", "USER", "BUSINESS_ROLE"]
     subject_id: str = Field(min_length=1, max_length=128)
-    resource_type: Literal["TOOL", "SKILL", "METRIC", "APPLICATION", "TAB"] = "TOOL"
+    resource_type: Literal["TOOL", "SKILL", "METRIC", "APPLICATION", "TAB", "CONNECTOR", "MENU"] = (
+        "TOOL"
+    )
     action: Literal["INVOKE", "USE", "QUERY", "ACCESS"] = "INVOKE"
     resource_id: str = Field(min_length=1, max_length=255)
     resource_version: str = Field(min_length=1, max_length=64)
@@ -52,12 +60,18 @@ class GrantInput(BaseModel):
     def validate_times(self) -> "GrantInput":
         if (self.resource_type, self.action) not in {
             ("TOOL", "INVOKE"),
+            ("CONNECTOR", "INVOKE"),
             ("SKILL", "USE"),
             ("METRIC", "QUERY"),
             ("APPLICATION", "ACCESS"),
             ("TAB", "ACCESS"),
+            ("MENU", "ACCESS"),
         }:
             raise ValueError("INVALID_RESOURCE_ACTION")
+        if self.subject_type == "BUSINESS_ROLE" or (
+            self.subject_type == "USER" and self.resource_type == "MENU"
+        ):
+            self.subject_id = str(UUID(self.subject_id))
         if self.effective_at.utcoffset() is None or (
             self.expires_at is not None
             and (self.expires_at.utcoffset() is None or self.expires_at <= self.effective_at)
@@ -72,6 +86,13 @@ def grant_effects_allow(effects: Collection[str]) -> bool:
 
 
 @dataclass(frozen=True, slots=True)
+class ConnectorGrantDecision:
+    resource_id: str
+    matched_grant_ids: tuple[UUID, ...]
+    allowed: bool
+
+
+@dataclass(frozen=True, slots=True)
 class GrantDecision:
     role: str | None
     revision: int
@@ -80,6 +101,7 @@ class GrantDecision:
     scope: tuple[str, str, str, str] | None = None
     resource_enabled: bool = True
     effects: tuple[str, ...] = ()
+    connector: ConnectorGrantDecision | None = None
 
 
 class GrantRepository:
@@ -93,12 +115,14 @@ class GrantRepository:
         | None = None,
         resolve_access: Callable[[AsyncConnection, BusinessScope, str, str, str], Awaitable[None]]
         | None = None,
+        resolve_menu: Callable[[str], bool] | None = None,
         tool_pilot_scope: BusinessScope | None = None,
     ) -> None:
         self.engine = engine
         self.resolve_skill = resolve_skill
         self.resolve_metric = resolve_metric
         self.resolve_access = resolve_access
+        self.resolve_menu = resolve_menu
         self.tool_pilot_scope = tool_pilot_scope
 
     @staticmethod
@@ -217,6 +241,19 @@ class GrantRepository:
             resource = resolve_query_resource(grant.resource_id, grant.resource_version)
             if resource.enforce_only and scope != self.tool_pilot_scope:
                 raise DomainError("RESOURCE_UNAVAILABLE", 404)
+        elif grant.resource_type == "CONNECTOR":
+            if (
+                grant.resource_id not in reviewed_connectors()
+                or grant.resource_version != CONNECTOR_VERSION
+            ):
+                raise DomainError("RESOURCE_UNAVAILABLE", 404)
+        elif grant.resource_type == "MENU":
+            if (
+                grant.resource_version != MENU_VERSION
+                or not self.resolve_menu
+                or not self.resolve_menu(grant.resource_id)
+            ):
+                raise DomainError("RESOURCE_UNAVAILABLE", 404)
         elif grant.resource_type in {"APPLICATION", "TAB"}:
             if self.resolve_access is None:
                 raise DomainError("RESOURCE_UNAVAILABLE", 404)
@@ -234,6 +271,8 @@ class GrantRepository:
             await resolver(connection, scope, grant.resource_id, grant.resource_version)
         if grant.subject_type == "ROLE":
             valid = grant.subject_id in ROLE_NAMES
+        elif grant.subject_type == "BUSINESS_ROLE":
+            valid = await active_role(connection, scope, grant.subject_id)
         else:
             valid = bool(await self._role(connection, scope.tenant_id, grant.subject_id))
         if not valid:
@@ -347,9 +386,19 @@ class GrantRepository:
             await GrantRepository.advance_revision(connection, scope)
         return inserted, True
 
-    async def evaluate(self, binding: RunBinding, key: str, version: str) -> GrantDecision:
-        resolve_query_resource(key, version)
-        return await self.evaluate_exact(binding, key, version, "TOOL", "INVOKE")
+    async def evaluate(
+        self, binding: RunBinding, key: str, version: str, connection: AsyncConnection | None = None
+    ) -> GrantDecision:
+        resource = resolve_query_resource(key, version)
+        return await self.evaluate_exact(
+            binding,
+            key,
+            version,
+            "TOOL",
+            "INVOKE",
+            connection,
+            connector=resource.connector_resource,
+        )
 
     async def evaluate_skill(
         self, binding: RunBinding, key: str, version: str, connection: AsyncConnection
@@ -379,6 +428,8 @@ class GrantRepository:
         resource_type: str,
         action: str,
         connection: AsyncConnection | None = None,
+        *,
+        connector: str | None = None,
     ) -> GrantDecision:
         try:
             principal = UUID(binding.principal_id)
@@ -390,16 +441,31 @@ class GrantRepository:
                     await conn.execute(
                         text("""SELECT u.id AS principal, u.tenant_id, u.role, coalesce(r.revision,0) AS revision,
                       (:key <> 'tool:customer.ticket.lookup' OR coalesce(r.ticket_lookup_enabled,true)) AS resource_enabled,
-                      g.id, g.effect, g.business_id, g.workspace_id
+                      EXISTS (
+                          SELECT 1 FROM resource_grants policy
+                          WHERE policy.tenant_id=u.tenant_id AND policy.business_id=:business
+                            AND policy.workspace_id=:workspace AND policy.resource_type='CONNECTOR'
+                            AND policy.resource_id=:connector AND policy.resource_version=:connector_version
+                      ) AS connector_configured,
+                      g.id, g.effect, g.business_id, g.workspace_id, g.resource_type
                     FROM enterprise_users u
                     LEFT JOIN tenant_authorization_revisions r ON r.tenant_id=u.tenant_id
                     LEFT JOIN resource_grants g ON g.tenant_id=u.tenant_id
                       AND g.business_id=:business AND g.workspace_id=:workspace
-                      AND g.resource_type=:resource_type AND g.resource_id=:key AND g.resource_version=:version
-                      AND g.action=:action AND g.status='ACTIVE' AND g.effective_at<=now()
+                      AND ((g.resource_type=:resource_type AND g.resource_id=:key
+                              AND g.resource_version=:version AND g.action=:action)
+                        OR (g.resource_type='CONNECTOR' AND g.resource_id=:connector
+                              AND g.resource_version=:connector_version AND g.action='INVOKE'))
+                      AND g.status='ACTIVE' AND g.effective_at<=now()
                       AND (g.expires_at IS NULL OR g.expires_at>now())
                       AND ((g.subject_type='USER' AND g.subject_id=CAST(u.id AS text))
-                        OR (g.subject_type='ROLE' AND g.subject_id=u.role))
+                        OR (g.subject_type='ROLE' AND g.subject_id=u.role)
+                        OR (g.subject_type='BUSINESS_ROLE' AND EXISTS (
+                            SELECT 1 FROM business_roles b JOIN business_role_members m ON m.role_id=b.id
+                            WHERE b.tenant_id=g.tenant_id AND b.business_id=g.business_id
+                              AND b.workspace_id=g.workspace_id AND b.retired_at IS NULL
+                              AND CAST(b.id AS text)=g.subject_id AND m.user_id=u.id
+                        )))
                     WHERE u.id=:principal AND u.tenant_id=:tenant AND u.enabled
                     ORDER BY g.id"""),
                         {
@@ -411,6 +477,8 @@ class GrantRepository:
                             "version": version,
                             "resource_type": resource_type,
                             "action": action,
+                            "connector": connector,
+                            "connector_version": CONNECTOR_VERSION,
                         },
                     )
                 )
@@ -419,11 +487,20 @@ class GrantRepository:
             )
         if not rows:
             return GrantDecision(None, 0, (), False)
-        effects = {row["effect"] for row in rows}
+        connector_decision = None
+        if connector is not None and rows[0]["connector_configured"]:
+            matched = [row for row in rows if row["resource_type"] == "CONNECTOR"]
+            connector_decision = ConnectorGrantDecision(
+                connector,
+                tuple(row["id"] for row in matched),
+                grant_effects_allow({row["effect"] for row in matched}),
+            )
+        matched = [row for row in rows if row["resource_type"] == resource_type]
+        effects = {row["effect"] for row in matched}
         return GrantDecision(
             rows[0]["role"],
             rows[0]["revision"],
-            tuple(row["id"] for row in rows if row["id"] is not None),
+            tuple(row["id"] for row in matched),
             grant_effects_allow(effects),
             (
                 str(rows[0]["principal"]),
@@ -432,7 +509,8 @@ class GrantRepository:
                 rows[0]["workspace_id"] or binding.workspace_id,
             ),
             rows[0]["resource_enabled"],
-            tuple(sorted(effect for effect in effects if effect is not None)),
+            tuple(sorted(effects)),
+            connector_decision,
         )
 
     async def revoke(self, scope: BusinessScope, actor: Principal | None, grant_id: UUID) -> None:
