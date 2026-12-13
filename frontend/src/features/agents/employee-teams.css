@@ -41,3 +41,33 @@
 @media(max-width:1400px){.et-team-top{gap:8px}.et-team .et-icon{width:44px;height:44px;font-size:23px}.et-team{padding:13px}}
 @media(max-width:1160px){.et-grid,.et-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.et-toolbar .ant-input-affix-wrapper{margin-inline-start:0}.et-hero p{max-width:74%}}
 @media(max-width:740px){.et-hero{padding:18px}.et-hero h1{font-size:var(--nexus-page)}.et-art{opacity:.55}.et-grid,.et-metrics{grid-template-columns:1fr}.et-list .et-team{display:flex;align-items:stretch}.et-hero p{max-width:100%}}
+
+.employee-teams:not(.etd) .et-hero{min-height:112px;padding:16px 28px}
+.employee-teams:not(.etd) .et-art img{width:136px;bottom:-28px}
+.et-counts{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+.et-counts>*{display:flex;align-items:center;justify-content:space-between;padding:14px 18px;gap:6px;border:1px solid var(--et-line);border-radius:12px;background:white;color:#425374;font:inherit;flex-wrap:wrap}
+.et-counts button{cursor:pointer}
+.et-counts button:is(:hover,[aria-pressed=true]){border-color:#669ffa;background:#eff6ff;color:#065cd7}
+.et-counts strong{font-size:22px;font-variant-numeric:tabular-nums}
+.et-team-bottom{gap:8px;overflow-wrap:anywhere}
+.et-team-bottom small{display:block;color:#97550a;margin-top:4px}
+.et-team-bottom small[data-ready=true]{color:#087856}
+.et-review,.et-step{display:grid;gap:6px;padding:14px;background:#f4f8ff;border-radius:10px;margin-block:10px;overflow-wrap:anywhere}
+.et-step p{white-space:pre-wrap;margin:0}
+.et-assign{display:grid;gap:12px;margin-bottom:16px}
+.et-assign label{display:grid;gap:6px}
+@media(min-width:741px){.et-list .et-team{grid-template-columns:1fr 1fr 1fr minmax(210px,1fr)}}
+@media(max-width:900px){.et-counts{grid-template-columns:repeat(2,minmax(0,1fr))}.et-list .et-team{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:740px){.employee-teams:not(.etd) .et-art{display:none}}
+
+.employee-teams{grid-template-columns:minmax(0,1fr);min-width:0}
+.employee-teams .etd-tabs,.employee-teams .etd-panel,.employee-teams .et-assign{min-width:0;max-width:100%}
+.et-assign{grid-template-columns:minmax(0,1fr)}
+@media(max-width:740px){
+  .employee-teams .etd-hero{align-items:stretch;flex-direction:column;gap:14px;padding:16px}
+  .employee-teams .etd-identity{gap:12px;overflow-wrap:anywhere}
+  .employee-teams .etd-meta{margin:0;grid-template-columns:auto minmax(0,1fr)}
+  .employee-teams .etd-tabs .ant-tabs-nav-list{max-width:100%;flex-wrap:wrap;gap:6px}
+  .employee-teams .etd-tabs .ant-tabs-tab{margin:0;padding:8px 10px}
+  .employee-teams .etd-panel .ant-table-wrapper{overflow-x:auto}
+}

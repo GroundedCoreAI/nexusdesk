@@ -13,7 +13,7 @@ from collections.abc import Awaitable, Callable
 from datetime import UTC, date, datetime, time, timedelta, timezone
 from typing import Annotated, Literal, get_args, get_origin
 from urllib.parse import quote
-from uuid import UUID, uuid4
+from uuid import UUID
 
 import annotated_types
 from fastapi import APIRouter, Header, HTTPException, Query, Request
@@ -23,6 +23,7 @@ from pydantic import BaseModel, ValidationError
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 
+from agent_platform.applications.platform_runtime import team_dispatch
 from agent_platform.applications.platform_runtime.api.authorization import (
     runtime_identity,
     verify_runtime_owner,
@@ -107,7 +108,6 @@ from agent_platform.core_platform.platform_services.persistence.store import (
     execute,
     many,
     one,
-    required,
 )
 from agent_platform.core_platform.platform_services.persistence.store import audit as audit_record
 from agent_platform.core_platform.platform_services.platform_settings.settings import Settings
@@ -1026,60 +1026,8 @@ async def submit_ai_team_task(
         # Match the existing admission lock order before resolving the default member.
         await execute(connection, "SELECT pg_advisory_xact_lock(71432019)")
         team = await teams.get_team(connection, scope, team_id, lock=True)
-        existing = await teams.get_task(connection, team_id, body.id, user.actor)
-        if existing:
-            if existing["content"] != body.content:
-                raise DomainError("ai_team_task_conflict", 409)
-            return existing
-        member = required(
-            await one(
-                connection,
-                """SELECT name, published_version, archived, work_enabled FROM agents
-                   WHERE tenant_id=:tenant AND business_id=:business AND workspace_id=:workspace
-                     AND id=:id FOR SHARE""",
-                id=team["default_agent_id"],
-                **teams.scope_params(scope),
-            ),
-            "agent_not_found",
-        )
-        if member["archived"] or not member["work_enabled"] or not member["published_version"]:
-            raise DomainError("ai_team_executor_unavailable", 409)
-        conversation = await services.conversations.create(
-            user.tenant,
-            user.actor,
-            f"ai-team-{uuid4()}",
-            team["default_agent_id"],
-            connection=connection,
-            scope=scope,
-            authorization_owner_id=identity.principal_id if identity else None,
-        )
-        result = await services.customer.send(
-            user.tenant,
-            user.actor,
-            conversation["id"],
-            body.content,
-            connection=connection,
-            scope=scope,
-            run_identity=identity,
-        )
-        if result.get("rejected"):
-            raise DomainError(str(result["rejected"]), 409)
-        if not result.get("run"):
-            raise DomainError("ai_team_task_not_queued", 409)
-        await execute(
-            connection,
-            """INSERT INTO ai_team_tasks (team_id,id,created_by,content,agent_name,run_id)
-               VALUES (:team,:id,:actor,:content,:agent,:run)""",
-            team=team_id,
-            id=body.id,
-            actor=user.actor,
-            content=body.content,
-            agent=member["name"],
-            run=result["run"]["id"],
-        )
-        return required(
-            await teams.get_task(connection, team_id, body.id, user.actor),
-            "ai_team_task_not_found",
+        return await team_dispatch.submit(
+            services, connection, scope, user.actor, identity, team, body
         )
 
 

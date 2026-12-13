@@ -1,9 +1,9 @@
 """Team membership and default employee dispatch metadata."""
 
-from typing import Annotated
+from typing import Annotated, Literal
 from uuid import UUID, uuid4
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncConnection
 
@@ -17,6 +17,8 @@ from agent_platform.core_platform.platform_services.persistence.store import (
 )
 from agent_platform.core_platform.platform_services.tenant_isolation.service import persisted_scope
 from agent_platform.extension_contracts import BusinessScope
+
+from .config_models import AgentConfig
 
 ShortText = Annotated[str, Field(max_length=128)]
 
@@ -71,13 +73,28 @@ class TeamUpdate(TeamDraft):
     revision: int = Field(ge=1)
 
 
+class Assignment(TeamInput):
+    agent_id: UUID
+    instruction: str = Field(min_length=1, max_length=1000)
+
+
 class TeamTaskInput(TeamInput):
     id: UUID
     content: str = Field(min_length=1, max_length=8000)
+    team_revision: int | None = Field(default=None, ge=1)
+    mode: Literal["single", "serial", "parallel"] = "single"
+    assignments: list[Assignment] = Field(default_factory=list, max_length=10)
+
+    @model_validator(mode="after")
+    def validate_plan(self) -> "TeamTaskInput":
+        ids = {item.agent_id for item in self.assignments}
+        if (self.mode == "single") != (not ids) or len(ids) != len(self.assignments):
+            raise ValueError("Choose distinct employees for collaboration only")
+        return self
 
 
 _SCOPE = "tenant_id=:tenant AND business_id=:business AND workspace_id=:workspace"
-_TASK_FIELDS = "t.id,t.content,t.agent_name,t.run_id,t.created_at,r.status,r.output"
+_TASK_FIELDS = "t.id,t.content,t.agent_name,t.run_id,t.created_at,r.status,r.output,r.conversation_id,t.plan,t.pending"
 
 
 def scope_params(scope: BusinessScope) -> dict[str, str]:
@@ -89,8 +106,65 @@ def scope_params(scope: BusinessScope) -> dict[str, str]:
     }
 
 
+def execution_protocol(value: object) -> str | None:
+    try:
+        config = AgentConfig.model_validate(value)
+    except ValidationError:
+        return None
+    if config.engine.engine_id == "react":
+        return "react"
+    if (
+        config.engine.engine_id == "codex"
+        and config.codex
+        and config.engine.protocol_id == config.codex.protocol.value
+    ):
+        return config.engine.protocol_id
+    return None
+
+
+async def executors(
+    c: AsyncConnection, scope: BusinessScope, ids: list[UUID], *, lock: bool = False
+) -> dict[UUID, dict]:
+    if not ids:
+        return {}
+    rows = await many(
+        c,
+        """SELECT a.id,a.name,a.archived,a.work_enabled,a.published_version,v.config
+        FROM agents a LEFT JOIN agent_versions v ON v.agent_id=a.id AND v.version=a.published_version
+        WHERE a.tenant_id=:tenant AND a.business_id=:business AND a.workspace_id=:workspace
+        AND a.id=ANY(CAST(:ids AS uuid[])) ORDER BY a.id"""
+        + (" FOR SHARE OF a" if lock else ""),
+        ids=ids,
+        **scope_params(scope),
+    )
+    for row in rows:
+        protocol = execution_protocol(row.pop("config"))
+        label = {"cli_exec": "Codex CLI", "app_server": "Codex App Server", "react": "ReAct"}.get(
+            protocol
+        )
+        reason = None
+        if row["archived"] or not row["work_enabled"] or not row["published_version"]:
+            reason = "ai_team_executor_unavailable"
+        elif protocol != "cli_exec":
+            reason = "ai_team_codex_cli_required"
+        row.update(
+            engine_label=label, executor_eligible=reason is None, executor_block_reason=reason
+        )
+    return {row["id"]: row for row in rows}
+
+
+def summarize(team: dict, people: dict[UUID, dict]) -> None:
+    default = people.get(team["default_agent_id"], {})
+    team.update(
+        executor_name=default.get("name"),
+        engine_label=default.get("engine_label"),
+        executor_eligible=default.get("executor_eligible", False),
+        executor_block_reason=default.get("executor_block_reason", "ai_team_executor_unavailable"),
+    )
+
+
 async def list_teams(c: AsyncConnection, scope: BusinessScope) -> list[dict]:
-    return await many(
+    rows = await many(
         c,
         """SELECT t.*, (SELECT count(*) FROM ai_team_members m WHERE m.team_id=t.id) AS member_count,
            coalesce(a.name,u.name) AS owner_name
@@ -102,6 +176,11 @@ async def list_teams(c: AsyncConnection, scope: BusinessScope) -> list[dict]:
            ORDER BY t.created_at DESC,t.id""",
         **scope_params(scope),
     )
+
+    people = await executors(c, scope, [row["default_agent_id"] for row in rows])
+    for row in rows:
+        summarize(row, people)
+    return rows
 
 
 async def get_team(
@@ -128,6 +207,10 @@ async def team_detail(c: AsyncConnection, scope: BusinessScope, team_id: UUID) -
            WHERE m.team_id=:id ORDER BY m.position""",
         id=team_id,
     )
+    people = await executors(c, scope, [m["agent_id"] for m in team["members"]])
+    for member in team["members"]:
+        member.update(required(people.get(member["agent_id"]), "ai_team_member_unavailable"))
+    summarize(team, people)
     owner = (
         await one(
             c,
@@ -165,6 +248,9 @@ async def team_options(c: AsyncConnection, scope: BusinessScope) -> dict:
            WHERE NOT a.archived ORDER BY a.name,a.id""",
         **scope_params(scope),
     )
+    people = await executors(c, scope, [agent["id"] for agent in agents])
+    for agent in agents:
+        agent.update(required(people.get(agent["id"]), "ai_team_member_unavailable"))
     owners = await many(
         c,
         "SELECT id,name FROM enterprise_users WHERE tenant_id=:tenant AND enabled ORDER BY name,id",
@@ -181,24 +267,22 @@ async def save_team(
     team_id: UUID | None = None,
 ) -> dict:
     scope_data = scope_params(scope)
+    current = None
     if team_id is not None:
         current = await get_team(c, scope, team_id, lock=True)
         if not isinstance(body, TeamUpdate) or current["revision"] != body.revision:
             raise DomainError("ai_team_revision_conflict", 409)
     ids = [member.agent_id for member in body.members]
-    eligible = await many(
-        c,
-        "SELECT id,published_version,work_enabled FROM agents WHERE "
-        + _SCOPE
-        + " AND id=ANY(CAST(:ids AS uuid[])) AND NOT archived ORDER BY id FOR SHARE",
-        ids=ids,
-        **scope_data,
-    )
-    if len(eligible) != len(ids):
+    people = await executors(c, scope, ids, lock=True)
+    if len(people) != len(ids) or any(row["archived"] for row in people.values()):
         raise DomainError("ai_team_member_unavailable", 422)
-    default = next(agent for agent in eligible if agent["id"] == body.default_agent_id)
-    if not default["published_version"] or not default["work_enabled"]:
-        raise DomainError("ai_team_executor_unavailable", 409)
+    reason = people[body.default_agent_id]["executor_block_reason"]
+    if reason and (
+        reason != "ai_team_codex_cli_required"
+        or current is None
+        or current["default_agent_id"] != body.default_agent_id
+    ):
+        raise DomainError(reason, 409)
     if body.owner_user_id and not await one(
         c,
         "SELECT id FROM enterprise_users WHERE tenant_id=:tenant AND id=:id AND enabled FOR SHARE",
@@ -268,8 +352,50 @@ async def save_team(
     return await team_detail(c, scope, team_id)
 
 
+async def hydrate(c: AsyncConnection, rows: list[dict]) -> list[dict]:
+    ids = [
+        UUID(step["run_id"])
+        for row in rows
+        if row["plan"]
+        for step in row["plan"]["steps"]
+        if step.get("run_id")
+    ]
+    runs = (
+        {
+            str(run["id"]): run
+            for run in await many(
+                c,
+                "SELECT id,status,output,conversation_id FROM runtime_runs WHERE id=ANY(CAST(:ids AS uuid[]))",
+                ids=ids,
+            )
+        }
+        if ids
+        else {}
+    )
+    for row in rows:
+        plan = row.pop("plan")
+        pending = row.pop("pending")
+        if not plan:
+            row.update(mode="single", steps=[])
+            continue
+        steps = plan["steps"]
+        for step in steps:
+            run = runs.get(step.get("run_id"))
+            step["status"] = (
+                run["status"]
+                if run
+                else ("failed" if step.get("run_id") else "waiting" if pending else "skipped")
+            )
+            step["output"] = run["output"] if run else None
+            step["conversation_id"] = run["conversation_id"] if run else None
+        row.update(mode=plan["mode"], steps=steps, failure=plan.get("failure"))
+        if pending or plan.get("failure"):
+            row.update(status="running" if pending else "failed", output=None, conversation_id=None)
+    return rows
+
+
 async def team_tasks(c: AsyncConnection, team_id: UUID, actor: str) -> list[dict]:
-    return await many(
+    rows = await many(
         c,
         "SELECT " + _TASK_FIELDS + " FROM ai_team_tasks t LEFT JOIN runtime_runs r ON r.id=t.run_id"
         " WHERE t.team_id=:team AND t.created_by=:actor ORDER BY t.created_at DESC,t.id LIMIT 100",
@@ -277,9 +403,11 @@ async def team_tasks(c: AsyncConnection, team_id: UUID, actor: str) -> list[dict
         actor=actor,
     )
 
+    return await hydrate(c, rows)
+
 
 async def get_task(c: AsyncConnection, team_id: UUID, task_id: UUID, actor: str) -> dict | None:
-    return await one(
+    row = await one(
         c,
         "SELECT " + _TASK_FIELDS + " FROM ai_team_tasks t LEFT JOIN runtime_runs r ON r.id=t.run_id"
         " WHERE t.team_id=:team AND t.id=:id AND t.created_by=:actor",
@@ -287,3 +415,4 @@ async def get_task(c: AsyncConnection, team_id: UUID, task_id: UUID, actor: str)
         id=task_id,
         actor=actor,
     )
+    return (await hydrate(c, [row]))[0] if row else None

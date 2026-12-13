@@ -25,7 +25,7 @@ export function EmployeeTeamMembers({ value, onChange, candidates }: { value: Me
   function toggle(member: TeamCandidate, checked: boolean) {
     if (checked && members.length >= limit) return;
     const next = checked ? [...members, member] : members.filter(item => item.id !== member.id);
-    onChange({...value, members: next, executor: next.some(item => item.id === executor && item.available) ? executor : next.find(item => item.available)?.id ?? ''});
+    onChange({...value, members: next, executor: next.some(item => item.id === executor) ? executor : !executor && checked && member.available ? member.id : ''});
   }
 
   function update(member: TeamCandidate) {
@@ -64,7 +64,7 @@ export function EmployeeTeamMembers({ value, onChange, candidates }: { value: Me
         </section>
         <section className="etc-member-panel etc-member-config">
           <h3>团队配置</h3>
-          <div><strong>默认执行员工</strong><div><Select aria-label="默认执行员工" placeholder="选择默认执行员工" value={executor || undefined} disabled={!members.length} options={members.map(({id,name,available}) => ({label:name,value:id,disabled:!available}))} onChange={next => onChange({...value,executor:next})}/><small>{t('aiTeams.defaultHint')}</small></div></div>
+          <div><strong>默认执行员工</strong><div><Select aria-label="默认执行员工" placeholder="选择默认执行员工" value={executor || undefined} disabled={!members.length} options={members.map(({id,name,available,tag}) => ({label:name+' · '+tag,value:id,disabled:!available}))} onChange={next => onChange({...value,executor:next})}/><small>{t('aiTeams.cliHint')}</small></div></div>
         </section>
       </div>
     </div>

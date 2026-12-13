@@ -5,6 +5,7 @@ test('creates a team from the employee catalog and shows its dispatched task', a
   const teamId = '64226fa1-5d3f-4ab2-86e8-258d234f4f97';
   const agentId = 'edf87484-aafb-4a37-8d76-ed76a10da0a1';
   const name = '客服执行专员';
+  const eligibility = { executor_eligible: true, executor_block_reason: null, engine_label: 'Codex CLI' };
   let team: TeamDetail | undefined;
   const tasks: TeamTask[] = [];
   await page.route('**/api/v1/**', async route => {
@@ -14,14 +15,14 @@ test('creates a team from the employee catalog and shows its dispatched task', a
     if (path === '/ai-teams/options') return route.fulfill({ json: {
       owners: [],
       agents: [{ id: agentId, name, description: '客户咨询', job_title: '客服', job_description: null,
-        employee_no: 'EMP-01', published_version: 1, work_enabled: true }],
+        ...eligibility, employee_no: 'EMP-01', published_version: 1, work_enabled: true }],
     } });
     if (path === '/ai-teams' && request.method() === 'POST') {
       const draft = request.postDataJSON() as TeamDraft;
       expect(draft.default_agent_id).toBe(agentId);
       expect(draft.owner_agent_id).toBe(agentId);
-      team = { ...draft, id: teamId, revision: 1, owner_name: name, created_at: '2026-12-08T01:00:00Z',
-        members: draft.members.map(member => ({ ...member, name, archived: false, published_version: 1, work_enabled: true })),
+      team = { ...draft, ...eligibility, executor_name: name, id: teamId, revision: 1, owner_name: name, created_at: '2026-12-08T01:00:00Z',
+        members: draft.members.map(member => ({ ...member, ...eligibility, name, archived: false, published_version: 1, work_enabled: true })),
       };
       return route.fulfill({ status: 201, json: team });
     }
@@ -29,7 +30,7 @@ test('creates a team from the employee catalog and shows its dispatched task', a
     if (path === '/ai-teams/' + teamId) return route.fulfill({ json: team });
     if (path === '/ai-teams/' + teamId + '/tasks') {
       if (request.method() === 'POST') {
-        tasks.push({ ...request.postDataJSON(), agent_name: name, status: 'completed',
+        tasks.push({ ...request.postDataJSON(), steps: [], conversation_id: null, agent_name: name, status: 'completed',
           created_at: '2026-12-08T01:00:00Z', output: '处理成功' });
         return route.fulfill({ status: 202, json: tasks[0] });
       }
@@ -55,4 +56,91 @@ test('creates a team from the employee catalog and shows its dispatched task', a
   await page.getByLabel('任务内容').fill('处理一条客户咨询');
   await page.getByRole('button', { name: '派发任务' }).click();
   await expect(page.getByRole('row', { name: /处理一条客户咨询.*客服执行专员.*已完成/ })).toBeVisible();
+});
+
+test('keeps legacy teams readable and blocks non-CLI submission', async ({ page }) => {
+  const id = '64226fa1-5d3f-4ab2-86e8-258d234f4f97';
+  const employee = {
+    agent_id: 'edf87484-aafb-4a37-8d76-ed76a10da0a1', name: '旧客服',
+    engine_label: 'ReAct', executor_eligible: false, executor_block_reason: 'ai_team_codex_cli_required',
+    published_version: 1, work_enabled: true, archived: false,
+  };
+  const team = {
+    ...employee, id, name: '历史团队', member_count: 1, members: [employee], description: '客服',
+    created_at: '2026-12-08T01:00:00Z', settings: { app_ids: [], duties: [], channels: [] },
+    default_agent_id: employee.agent_id, executor_name: employee.name,
+  };
+  await page.route('**/api/v1/**', async route => {
+    const path = new URL(route.request().url()).pathname.replace('/api/v1', '');
+    if (path === '/me') return route.fulfill({ json: { role: 'operator', tenant: 'test' } });
+    if (path === '/ai-teams') return route.fulfill({ json: [team] });
+    if (path === '/ai-teams/' + id) return route.fulfill({ json: team });
+    if (path.endsWith('/tasks')) {
+      expect(route.request().method()).toBe('GET');
+      return route.fulfill({ json: [{ id: 'old', content: '历史咨询', mode: 'single',
+        status: 'completed', agent_name: employee.name, created_at: team.created_at, steps: [] }] });
+    }
+    return route.fulfill({ json: {} });
+  });
+  await page.goto('/#/employee-teams');
+  await page.getByRole('button', { name: /可运行/ }).click();
+  await page.getByRole('button', { name: '清空筛选' }).click();
+  await page.getByRole('button', { name: team.name }).click();
+  await page.getByRole('tab', { name: '执行任务' }).click();
+  await page.getByLabel('任务内容').fill('新请求');
+  await expect(page.getByRole('button', { name: '派发任务' })).toBeDisabled();
+  await expect(page.getByText('历史咨询')).toBeVisible();
+});
+
+test('retains assignments on a stale revision and displays ordered collaboration results', async ({ page }) => {
+  const id = '64226fa1-5d3f-4ab2-86e8-258d234f4f97';
+  const members = ['客服主管', '质检员'].map((name, i) => ({
+    agent_id: 'edf87484-aafb-4a37-8d76-ed76a10da0a' + i, name, role: name,
+    engine_label: 'Codex CLI', executor_eligible: true, published_version: 1, work_enabled: true,
+  }));
+  const team = { id, name: '协作团队', members, description: '处理反馈', revision: 1,
+    created_at: '2026-12-08T01:00:00Z', settings: { app_ids: [], duties: [], channels: [] },
+    default_agent_id: members[0].agent_id, executor_name: members[0].name,
+    engine_label: 'Codex CLI', executor_eligible: true };
+  const tasks: TeamTask[] = [];
+  await page.route('**/api/v1/**', async route => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname.replace('/api/v1', '');
+    if (path === '/me') return route.fulfill({ json: { role: 'operator', tenant: 'test' } });
+    if (path === '/ai-teams/' + id) return route.fulfill({ json: team });
+    if (path === '/ai-teams/' + id + '/tasks') {
+      if (request.method() === 'GET') return route.fulfill({ json: tasks });
+      const payload = request.postDataJSON();
+      expect(payload.team_revision).toBe(team.revision);
+      expect(payload.mode).toBe('serial');
+      expect(payload.assignments).toEqual(members.map((m, index) => ({agent_id: m.agent_id, instruction: '处理' + index})));
+      if (team.revision === 1) {
+        team.revision++;
+        return route.fulfill({ status: 409, json: { detail: 'ai_team_revision_conflict' } });
+      }
+      tasks.push({ ...payload, created_at: team.created_at, agent_name: members[0].name, status: 'completed',
+        steps: [...members, members[0]].map((m, i) => ({ ...m, agent_name: m.name, version: 1, status: 'completed',
+          instruction: payload.assignments[i]?.instruction || '', output: '结果' + i, conversation_id: m.agent_id })) });
+      return route.fulfill({ status: 202, json: tasks[0] });
+    }
+    return route.fulfill({ json: {} });
+  });
+  await page.goto('/#/employee-teams/' + id + '/tasks');
+  await page.getByText('串行协作', { exact: true }).click();
+  await page.locator('.et-assign .ant-select').click();
+  for (const m of members) await page.locator('.ant-select-item-option').filter({ hasText: m.name }).click();
+  await page.keyboard.press('Escape');
+  for (const i of [0, 1]) await page.locator('.et-assign textarea').nth(i).fill('处理' + i);
+  await page.getByLabel('任务内容').fill('检查回复');
+  const send = page.getByRole('button', { name: '派发任务' });
+  await send.click();
+  await expect(page.getByRole('tabpanel').getByText(/已刷新团队信息/)).toBeVisible();
+  await expect(page.getByLabel('任务内容')).toHaveValue('检查回复');
+  await send.click();
+  await page.locator('.ant-table-row-expand-icon').click();
+  await expect(page.getByText('结果2')).toBeVisible();
+  await expect(page.getByText('查看会话')).toHaveCount(3);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(page.getByText('汇总结果')).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
 });

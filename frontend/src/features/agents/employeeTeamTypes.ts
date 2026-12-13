@@ -1,3 +1,24 @@
+export interface TeamEligibility {
+  engine_label: string | null;
+  executor_eligible: boolean;
+  executor_block_reason: string | null;
+}
+
+export type DispatchMode = 'single' | 'serial' | 'parallel';
+export interface Assignment {
+  agent_id: string;
+  instruction: string;
+}
+
+export interface TeamStep extends Assignment {
+  agent_name: string;
+  status: string;
+  output: string | null;
+  conversation_id: string | null;
+  run_id?: string;
+  version: number;
+}
+
 export interface TeamMember {
   agent_id: string;
   role: string;
@@ -34,7 +55,8 @@ export interface TeamDraft {
   default_agent_id: string;
 }
 
-export interface TeamSummary extends Omit<TeamDraft, 'members'> {
+export interface TeamSummary extends Omit<TeamDraft, 'members'>, TeamEligibility {
+  executor_name: string | null;
   id: string;
   revision: number;
   created_at: string;
@@ -44,7 +66,7 @@ export interface TeamSummary extends Omit<TeamDraft, 'members'> {
 }
 
 export interface TeamDetail extends Omit<TeamSummary, 'member_count' | 'mine'> {
-  members: (TeamMember & {
+  members: (TeamMember & TeamEligibility & {
     name: string;
     published_version: number | null;
     archived: boolean;
@@ -53,13 +75,17 @@ export interface TeamDetail extends Omit<TeamSummary, 'member_count' | 'mine'> {
 }
 
 export interface TeamOptions {
-  agents: { id: string; name: string; description: string; job_title: string | null;
+  agents: (TeamEligibility & { id: string; name: string; description: string; job_title: string | null;
     job_description: string | null; employee_no: string | null;
-    published_version: number | null; work_enabled: boolean }[];
+    published_version: number | null; work_enabled: boolean })[];
   owners: { id: string; name: string }[];
 }
 
 export interface TeamTask {
+  mode: DispatchMode;
+  steps: TeamStep[];
+  conversation_id: string | null;
+  failure?: string;
   id: string;
   content: string;
   agent_name: string;
