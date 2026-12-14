@@ -5,18 +5,25 @@
  * origin in development, so every request goes through the Vite `/api` proxy and
  * carries the same trusted headers the console sends:
  *   - `Authorization: Bearer local_...` (local session, 1 hour, no refresh)
- *   - `X-Workspace-ID: default` (fixed for the first release)
+ *   - `X-Workspace-ID: configured scope`
  *
  * The workspace scope must be identical on every call: the backend compares the
  * caller's identity scope with the persisted row scope and answers 403
  * IDENTITY_MISMATCH when a single request forgets the header.
  */
 
-export const WORKSPACE_ID = 'default';
+const configuredScope = import.meta.env.VITE_WORKSPACE_ID?.trim() || 'default';
+let workspace = configuredScope;
+let conversationKey = '';
+
+export function bindProfile(profile: Me) {
+  workspace = profile.workspace_id || configuredScope;
+  conversationKey = JSON.stringify(['workspace-chat', profile.tenant, profile.business_id, workspace, profile.user_id || profile.actor]);
+}
 const API_BASE = '/api/v1';
 const TOKEN_KEY = 'nexusdesk-workspace-token';
 const USERNAME_KEY = 'nexusdesk-workspace-username';
-const CONVERSATION_KEY = 'nexusdesk-workspace-conversation';
+
 
 export class ApiError extends Error {
   readonly status: number;
@@ -37,7 +44,7 @@ export function token(): string {
 
 export function setToken(value: string): void {
   if (value) sessionStorage.setItem(TOKEN_KEY, value);
-  else sessionStorage.removeItem(TOKEN_KEY);
+  else { sessionStorage.removeItem(TOKEN_KEY); workspace = configuredScope; }
 }
 
 /** "Remember me" keeps the username only — never the credential. */
@@ -50,19 +57,15 @@ export function rememberUsername(value: string): void {
   else localStorage.removeItem(USERNAME_KEY);
 }
 
-/**
- * The active conversation survives a reload. The backend conversation list only
- * returns rows the caller owns, so the workspace cannot rediscover its own
- * session by listing — it has to remember the id and read its history back.
- */
+/** Keep one active thread per employee, scoped by the verified user and workspace. */
 export interface StoredConversation {
   id: string;
   agentId: string;
   agentName: string;
 }
 
-export function storedConversation(): StoredConversation | null {
-  const raw = localStorage.getItem(CONVERSATION_KEY);
+export function storedConversation(agentId: string): StoredConversation | null {
+  const raw = localStorage.getItem(conversationKey + agentId);
   if (!raw) return null;
   try {
     const parsed = JSON.parse(raw) as StoredConversation;
@@ -72,9 +75,15 @@ export function storedConversation(): StoredConversation | null {
   }
 }
 
-export function storeConversation(value: StoredConversation | null): void {
-  if (value) localStorage.setItem(CONVERSATION_KEY, JSON.stringify(value));
-  else localStorage.removeItem(CONVERSATION_KEY);
+export function storeConversation(value: StoredConversation | null, agentId?: string): void {
+  if (value) localStorage.setItem(conversationKey + value.agentId, JSON.stringify(value));
+  else if (agentId) localStorage.removeItem(conversationKey + agentId);
+  else {
+    for (let i=localStorage.length-1;i>=0;i--) {
+      const key=localStorage.key(i);
+      if (key?.startsWith(conversationKey) && conversationKey) localStorage.removeItem(key);
+    }
+  }
 }
 
 /** Any 401 means the local session is gone; there is no refresh token to retry with. */
@@ -83,15 +92,15 @@ function onUnauthorized(): void {
   window.dispatchEvent(new Event('nexusdesk:session-expired'));
 }
 
-async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+export async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   const headers = new Headers(init.headers);
-  headers.set('X-Workspace-ID', WORKSPACE_ID);
+  headers.set('X-Workspace-ID', workspace);
   const credential = token();
   if (credential) headers.set('Authorization', `Bearer ${credential}`);
   if (init.body && !headers.has('Content-Type')) headers.set('Content-Type', 'application/json');
 
   const response = await fetch(API_BASE + path, { ...init, headers });
-  if (response.status === 401) onUnauthorized();
+  if (response.status === 401 && credential && token() === credential) onUnauthorized();
   if (response.status === 204) return undefined as T;
 
   const text = await response.text();
@@ -225,8 +234,8 @@ export interface HistoryPage {
   has_more: boolean;
 }
 
-export function conversationHistory(conversationId: string, limit = 50): Promise<HistoryPage> {
-  return request<HistoryPage>(`/conversations/${conversationId}/history?limit=${limit}`);
+export function conversationHistory(conversationId: string, limit = 50, before?:number): Promise<HistoryPage> {
+  return request<HistoryPage>(`/conversations/${conversationId}/history?limit=${limit}` + (before ? "&before=" + before : ""));
 }
 
 export interface SendResult {
@@ -262,12 +271,12 @@ export async function streamRunEvents(
   signal: AbortSignal,
   onEvent: (event: RunEvent) => void,
 ): Promise<void> {
-  const headers = new Headers({ 'X-Workspace-ID': WORKSPACE_ID });
+  const headers = new Headers({ 'X-Workspace-ID': workspace });
   const credential = token();
   if (credential) headers.set('Authorization', `Bearer ${credential}`);
 
   const response = await fetch(`${API_BASE}/runs/${runId}/events?after=${after}`, { headers, signal });
-  if (response.status === 401) onUnauthorized();
+  if (response.status === 401 && credential && token() === credential) onUnauthorized();
   if (!response.ok || !response.body) {
     throw new ApiError(response.status, response.status === 409 ? 'event_replay_gap' : `http_${response.status}`);
   }

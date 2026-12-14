@@ -5,12 +5,14 @@ import { dateTime, t } from '../../i18n/index';
 import { api, post } from '../../shared/api/client';
 import { Alert, useAccess, useAction, useResource } from '../../shared/components/ui';
 import type { DispatchMode, TeamDetail, TeamTask } from './employeeTeamTypes';
+import { TeamTaskControls, readinessText } from './TeamTaskCenter';
 import './employee-team-detail.css';
 
 function TeamTasks({ team, refresh }: { team: TeamDetail; refresh: () => Promise<void> }) {
   const { operator } = useAccess();
   const action = useAction();
   const tasks = useResource<TeamTask[]>('/ai-teams/' + team.id + '/tasks', 3000);
+  const [timeout, setTimeoutMinutes] = useState(60);
   const [content, setContent] = useState('');
   const [mode, setMode] = useState<DispatchMode>('single');
   const [ids, setIds] = useState<string[]>([]);
@@ -27,7 +29,7 @@ function TeamTasks({ team, refresh }: { team: TeamDetail; refresh: () => Promise
   function submit() {
     const message = content.trim();
     if (!message || !available || !operator) return;
-    const body = { content: message, mode, assignments, team_revision: team.revision };
+    const body = { content: message, timeout_minutes: timeout, mode, assignments, team_revision: team.revision };
     const signature = JSON.stringify(body);
     if (request.current?.signature !== signature) {
       request.current = { id: crypto.randomUUID(), signature };
@@ -37,7 +39,7 @@ function TeamTasks({ team, refresh }: { team: TeamDetail; refresh: () => Promise
       try {
         await post<TeamTask>('/ai-teams/' + team.id + '/tasks', payload);
       } catch (error) {
-        if (error instanceof Error && /ai_team_(executor|codex|revision|member)/.test(error.message)) {
+        if (error instanceof Error && /ai_team_(executor|codex|revision|member)|no_verified_worker|tenant_not_allowed|codex_/.test(error.message)) {
           await refresh();
           throw new Error(t('aiTeams.recheck'));
         }
@@ -75,12 +77,19 @@ function TeamTasks({ team, refresh }: { team: TeamDetail; refresh: () => Promise
         <Input.TextArea id="team-task-content" value={content} rows={3} showCount maxLength={mode === 'single' ? 8000 : 5000}
           onChange={event => setContent(event.target.value)} disabled={action.busy}/>
       </Form.Item>
+      <Form.Item label={t('teamOps.timeout')}>
+        <Select value={timeout} onChange={setTimeoutMinutes} options={[5,15,30,60,120,240,720,1440].map(value => ({value,label:String(value)}))}/>
+      </Form.Item>
       <Button type="primary" htmlType="submit" loading={action.busy} disabled={!available || !content.trim()}>
         {t('aiTeams.dispatch')}
       </Button>
-      {!team.executor_eligible && <p role="status">{t(team.executor_block_reason === 'ai_team_codex_cli_required' ? 'aiTeams.cliHint' : 'aiTeams.unavailable')}</p>}
+      {!team.executor_eligible && <p role="status">{readinessText(team.executor_block_reason)}
+        <Button type="link" htmlType="button" onClick={() => void action.run(refresh, '')}>{t('teamOps.refresh')}</Button>
+      </p>}
     </Form>}
-    <h2>{t('aiTeams.myTasks')}</h2>
+    <div className="etd-heading"><h2>{t('aiTeams.myTasks')}</h2>
+      <a href={'#/team-tasks?team=' + team.id}>{t('teamOps.title')} →</a>
+    </div>
     <Table<TeamTask> rowKey="id" dataSource={tasks.data ?? []} loading={!tasks.data && tasks.loading}
       pagination={{ pageSize: 10 }} scroll={{ x: 620 }} columns={[
         { title: t('aiTeams.taskContent'), dataIndex: 'content', ellipsis: true },
@@ -92,6 +101,7 @@ function TeamTasks({ team, refresh }: { team: TeamDetail; refresh: () => Promise
         { title: t('创建时间'), dataIndex: 'created_at', render: (value: string) => dateTime(value) },
       ]} expandable={{
         expandedRowRender: row => <div>
+          <TeamTaskControls teamId={team.id} task={row} refresh={tasks.refresh}/>
           <div className="et-step"><p>{row.content}</p></div>
           {row.failure && <p role="alert">{t('aiTeams.stopped')} · {t('aiTeams.' + row.failure, { defaultValue: t('aiTeams.run.failed') })}</p>}
           {row.steps?.map((step, index) => <div key={index} className="et-step">
@@ -157,7 +167,7 @@ export function EmployeeTeamDetail({ team: initial, apps, onBack, onEdit, startT
       { key: 'overview', label: t('aiTeams.overview'), icon: <AppstoreOutlined/>, children:
         <article className="etd-panel"><Descriptions column={1} items={[
           { key: 'executor', label: t('aiTeams.executor'), children: executor?.name ?? '—' },
-          { key: 'engine', label: t('aiTeams.engine'), children: <>{team.engine_label || '—'} · {t(team.executor_eligible ? 'aiTeams.ready' : 'aiTeams.cliHint')}</> },
+          { key: 'engine', label: t('aiTeams.engine'), children: <>{team.engine_label || '—'} · {team.executor_eligible ? t('aiTeams.ready') : readinessText(team.executor_block_reason)}</> },
           { key: 'scope', label: t('aiTeams.scope'), children: team.settings.scope || '—' },
           { key: 'channels', label: t('aiTeams.channels'), children: team.settings.channels.join(' · ') || '—' },
           { key: 'sla', label: 'SLA', children: team.settings.sla || '—' },

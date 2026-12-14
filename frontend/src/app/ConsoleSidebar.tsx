@@ -233,13 +233,13 @@ export function getConsoleSections({ role, space, extensionGroups, labelFor, vis
           id: 'tasks',
           label: t('任务中心'),
           icon: <AuditOutlined />,
-          children: extensionIds.length
+          children: [leaf('team-tasks', <TeamOutlined/>, t('teamOps.title')), ...(extensionIds.length
             ? extensionIds.map(id => leaf(id, <AuditOutlined />))
             : [
               planned('task-list', <UnorderedListOutlined />, t('全部任务')),
               planned('task-runs', <HistoryOutlined />, t('执行记录')),
               planned('task-approvals', <CheckSquareOutlined />, t('审批与待办')),
-            ],
+            ])],
         },
         {
           id: 'resources',

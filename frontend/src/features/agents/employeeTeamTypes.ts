@@ -16,6 +16,8 @@ export interface TeamStep extends Assignment {
   output: string | null;
   conversation_id: string | null;
   run_id?: string;
+  error_code?: string;
+  reused?: boolean;
   version: number;
 }
 
@@ -82,6 +84,12 @@ export interface TeamOptions {
 }
 
 export interface TeamTask {
+  previous_id?: string;
+  operation?: string;
+  executor_id?: string | null;
+  deadline_at?: string;
+  timeout_minutes?: number;
+  events?: {run_id: string; type: string; seq: number; created_at: string}[];
   mode: DispatchMode;
   steps: TeamStep[];
   conversation_id: string | null;

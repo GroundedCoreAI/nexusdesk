@@ -8,6 +8,7 @@ import { Alert, useAccess, useAction, useResource } from '../../shared/component
 import { EmployeeTeamCreate } from './EmployeeTeamCreate';
 import { EmployeeTeamDetail } from './EmployeeTeamDetail';
 import type { TeamDetail, TeamDraft, TeamOptions, TeamSummary } from './employeeTeamTypes';
+import { readinessText } from './TeamTaskCenter';
 import './employee-teams.css';
 
 const robot = '/assets/skills/skill-guide-robot.png';
@@ -25,7 +26,7 @@ export function EmployeeTeamsPage({ route, onNavigate }: { route: string; onNavi
   const creating = route === employeeTeamCreatePath;
   const activeId = creating ? undefined : route.split('/')[2];
   const editing = admin && !!activeId && route.endsWith('/edit');
-  const list = useResource<TeamSummary[]>(!activeId && !creating ? '/ai-teams' : null);
+  const list = useResource<TeamSummary[]>(!activeId && !creating ? '/ai-teams' : null, 30000);
   const detail = useResource<TeamDetail>(activeId ? '/ai-teams/' + activeId : null);
   const options = useResource<TeamOptions>(admin && (creating || editing) ? '/ai-teams/options' : null);
   const openTeam = (id: string) => onNavigate('/employee-teams/' + id);
@@ -121,8 +122,7 @@ export function EmployeeTeamsPage({ route, onNavigate }: { route: string; onNavi
               </div>
               <div className="et-team-bottom">
                 <div><strong>{team.executor_name || '—'}</strong> · {team.engine_label || '—'}
-                  <small data-ready={team.executor_eligible}>{t(team.executor_eligible ? 'aiTeams.ready' :
-                    team.executor_block_reason === 'ai_team_codex_cli_required' ? 'aiTeams.cliOnly' : 'aiTeams.unavailable')}</small>
+                  <small data-ready={team.executor_eligible}>{team.executor_eligible ? t('aiTeams.ready') : readinessText(team.executor_block_reason)}</small>
                 </div>
                 {(team.executor_eligible ? operator : admin) && <Button size="small" type="link" onClick={event => {
                   event.stopPropagation();

@@ -17,6 +17,7 @@ BUILTINS = (
     MenuLeaf("service-apps", "service-policy", "服务应用"),
     MenuLeaf("handoff", "service-policy", "人工协同"),
     MenuLeaf("employees", "ai-employees", "员工管理"),
+    MenuLeaf("team-tasks", "tasks", "团队任务"),
     MenuLeaf("employee-teams", "ai-employees", "团队管理"),
     MenuLeaf("skills", "resources", "Skill 能力库"),
     MenuLeaf("knowledge", "resources", "知识库"),

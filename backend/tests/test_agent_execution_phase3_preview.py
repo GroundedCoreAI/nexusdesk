@@ -930,8 +930,21 @@ async def pg_app(request):
             "X-Workspace-ID": DEFAULT_WORKSPACE_ID,
         },
     )
+    # Each fixture has its own random tenant. Baseline it after startup so the
+    # workspace seed, its published versions, memberships and audit survive.
+    tables = ("runtime_runs", "runtime_conversations", "agents", "audit_records")
+
+    async def row_ids(conn, table):
+        result = await conn.scalars(
+            text(f"SELECT id FROM {table} WHERE tenant_id=:t"), {"t": settings.tenant_id}
+        )
+        return set(result)
+
+    baseline = {}
     try:
         async with app.router.lifespan_context(app):
+            async with client_engine.connect() as conn:
+                baseline = {table: await row_ids(conn, table) for table in tables}
             yield SimpleNamespace(
                 client=client,
                 services=app.state.runtime,
@@ -941,24 +954,22 @@ async def pg_app(request):
     finally:
         await client.aclose()
         async with client_engine.begin() as conn:
-            await conn.execute(
-                text(
-                    "DELETE FROM runtime_events WHERE run_id IN "
-                    "(SELECT id FROM runtime_runs WHERE tenant_id=:t)"
-                ),
-                {"t": settings.tenant_id},
-            )
-            await conn.execute(
-                text(
-                    "DELETE FROM agent_versions WHERE agent_id IN "
-                    "(SELECT id FROM agents WHERE tenant_id=:t)"
-                ),
-                {"t": settings.tenant_id},
-            )
-            for table in ("runtime_runs", "runtime_conversations", "agents", "audit_records"):
+            for table, original in baseline.items():
+                added = await row_ids(conn, table) - original
+                if not added:
+                    continue
+                ids = {"ids": list(added)}
+                if table == "runtime_runs":
+                    await conn.execute(
+                        text("DELETE FROM runtime_events WHERE run_id = ANY(:ids)"), ids
+                    )
+                elif table == "agents":
+                    await conn.execute(
+                        text("DELETE FROM agent_versions WHERE agent_id = ANY(:ids)"), ids
+                    )
                 await conn.execute(
-                    text(f"DELETE FROM {table} WHERE tenant_id=:t"),
-                    {"t": settings.tenant_id},
+                    text(f"DELETE FROM {table} WHERE tenant_id=:t AND id = ANY(:ids)"),
+                    {"t": settings.tenant_id, **ids},
                 )
         await client_engine.dispose()
 
@@ -1194,7 +1205,10 @@ async def test_pg_cross_tenant_agent_id_is_404_and_audits_no_foreign_data(pg_app
         assert foreign_rows == []
     finally:
         async with pg_app.engine.begin() as conn:
-            await conn.execute(text("DELETE FROM agents WHERE tenant_id=:t"), {"t": other_tenant})
+            await conn.execute(
+                text("DELETE FROM agents WHERE tenant_id=:t AND id=:id"),
+                {"t": other_tenant, "id": foreign_id},
+            )
 
 
 @pytest.mark.asyncio

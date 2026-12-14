@@ -63,7 +63,6 @@ def resolve_channel(channel, source, application_id, external_id="") -> str:
     return value
 
 
-
 async def add_message(c, cid, role, content, run_id=None):
     result = await execute(
         c,
@@ -152,6 +151,7 @@ class ConversationService:
         scope: BusinessScope | None = None,
         *,
         run_identity: RunIdentity | None = None,
+        workspace_actor: str | None = None,
     ):
         resolved = resolve_scope(tenant, scope)
         scope_sql, scope_params = scope_predicate(resolved)
@@ -166,6 +166,20 @@ class ConversationService:
             "lim": page_size,
             "off": (page - 1) * page_size,
         }
+        extra = ""
+        if workspace_actor is not None:
+            where += """ AND channel='workspace' AND agent_id IS NOT NULL AND EXISTS (
+                SELECT 1 FROM audit_records ar WHERE ar.tenant_id=runtime_conversations.tenant_id
+                AND ar.workspace_id=runtime_conversations.workspace_id
+                AND ar.business_id=runtime_conversations.business_id
+                AND ar.action='conversation.created' AND ar.actor=:actor
+                AND ar.resource=CAST(runtime_conversations.id AS text))"""
+            params["actor"] = workspace_actor
+            extra = """, (SELECT a.name FROM agents a WHERE a.id=runtime_conversations.agent_id
+                AND a.tenant_id=runtime_conversations.tenant_id) AS agent_name,
+                (SELECT left(m.content,100) FROM conversation_messages m
+                WHERE m.conversation_id=runtime_conversations.id
+                ORDER BY m.created_at DESC,m.id DESC LIMIT 1) AS preview"""
         if agent_id:
             where += " AND agent_id=:aid"
             params["aid"] = agent_id
@@ -189,8 +203,9 @@ class ConversationService:
             items = await many(
                 c,
                 """SELECT id,external_id,mode,agent_id,agent_version,application_id,
-                application_version,deleted_agent,assigned_to,created_at,updated_at
-                FROM runtime_conversations WHERE """
+                application_version,deleted_agent,assigned_to,created_at,updated_at"""
+                + extra
+                + " FROM runtime_conversations WHERE "
                 + where
                 + " ORDER BY updated_at DESC,id DESC LIMIT :lim OFFSET :off",
                 **params,
@@ -488,12 +503,14 @@ class ConversationService:
                                 raise DomainError("persistent_session_owner_required", 403)
                             agent_version = selected_version
                             session_mode = "persistent"
-                            session_execution_config = json.dumps({
-                                "agent_version": selected_version,
-                                "engine": engine,
-                                "model_profile_id": codex.get("model_profile_id"),
-                                "model_profile_version": codex.get("model_profile_version"),
-                            })
+                            session_execution_config = json.dumps(
+                                {
+                                    "agent_version": selected_version,
+                                    "engine": engine,
+                                    "model_profile_id": codex.get("model_profile_id"),
+                                    "model_profile_version": codex.get("model_profile_version"),
+                                }
+                            )
             # Customer identity resolution (Phase 2, FR-1). Conservative by
             # design: playground conversations and example agents never resolve;
             # any failure leaves customer_id NULL and never blocks creation.

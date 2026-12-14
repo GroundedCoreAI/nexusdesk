@@ -14,3 +14,6 @@ Review legacy edits, published version consistency and transactional rejection b
 
 ## Revision 2026-12-13 · P2 and P3
 Review migration and orchestration boundaries with core maintainers.
+
+## Phase 2 · Desktop operations
+See [P4 and P5](phase-2-operations/03-technical-design.md) for readiness, controls and team task history.
