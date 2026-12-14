@@ -2,7 +2,7 @@ import pytest
 from sqlalchemy import text
 from test_platform_postgres import platform as _platform_fixture
 
-from agent_platform.applications import seed, seed_service_apps
+from agent_platform.applications import seed, seed_service_apps, workspace_demo
 from agent_platform.business_capabilities.customer_service.service_apps.seed import (
     example_applications,
 )
@@ -16,6 +16,7 @@ async def test_seed_is_repeatable_and_installs_service_application_examples(
     platform, monkeypatch, production: bool
 ) -> None:
     client, services, settings = platform
+    settings = settings.model_copy(update={"seed_workspace_demo": True, "codex_credential_ref": None})
     if production:
         settings = settings.model_copy(
             update={
@@ -36,12 +37,19 @@ async def test_seed_is_repeatable_and_installs_service_application_examples(
     await seed_service_apps.main()
 
     async with services.groups.runtime.engine.connect() as connection:
-        for table in ("agents", "knowledge_bases", "gateway_profiles"):
+        employees, teams, _ = workspace_demo.load()
+        expected_counts = {
+            "agents": len(employees) + 1,  # Plus the published sample support agent.
+            "ai_teams": len(teams),
+            "knowledge_bases": 1,
+            "gateway_profiles": 1,
+        }
+        for table, expected in expected_counts.items():
             count = await connection.scalar(
                 text(f"SELECT count(*) FROM {table} WHERE tenant_id=:tenant"),
                 {"tenant": settings.tenant_id},
             )
-            assert count == 1, table
+            assert count == expected, table
 
     applications = (await client.get("/api/v1/service-apps")).json()
     expected_keys = {

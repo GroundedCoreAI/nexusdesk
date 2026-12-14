@@ -312,6 +312,7 @@ async def test_main_prints_only_low_sensitivity_counts_and_references(
     async def fake_runtime_services(_settings):
         yield runtime
 
+    settings = settings.model_copy(update={"seed_workspace_demo": True})
     monkeypatch.setattr(seed_module, "Settings", lambda: settings)
     monkeypatch.setattr(seed_module, "runtime_services", fake_runtime_services)
 
