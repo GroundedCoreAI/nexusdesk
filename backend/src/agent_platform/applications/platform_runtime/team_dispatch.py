@@ -9,6 +9,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from agent_platform.applications.platform_runtime.service_groups import BusinessCapabilityServices
+from agent_platform.applications.platform_runtime.team_health import diagnose
 from agent_platform.business_capabilities.agent_config import teams
 from agent_platform.core_platform.agent_runtime.schemas import BusyError, CapacityError
 from agent_platform.core_platform.authorization.bindings import RunIdentity
@@ -25,7 +26,11 @@ logger = logging.getLogger(__name__)
 
 
 async def participants(
-    c: AsyncConnection, scope: BusinessScope, team: dict, ids: set[UUID]
+    services: BusinessCapabilityServices,
+    c: AsyncConnection,
+    scope: BusinessScope,
+    team: dict,
+    ids: set[UUID],
 ) -> dict[UUID, dict]:
     members = await many(
         c, "SELECT agent_id FROM ai_team_members WHERE team_id=:team", team=team["id"]
@@ -33,6 +38,7 @@ async def participants(
     if not ids.issubset({m["agent_id"] for m in members}):
         raise DomainError("ai_team_member_unavailable", 409)
     people = await teams.executors(c, scope, list(ids), lock=True)
+    await diagnose(services, c, scope, people)
     for aid in ids:
         person = required(people.get(aid), "ai_team_member_unavailable")
         if person["executor_block_reason"]:
@@ -130,14 +136,25 @@ async def submit(
     identity: RunIdentity | None,
     team: dict,
     body: teams.TeamTaskInput,
+    *,
+    previous: dict | None = None,
+    operation: str = "submit",
 ) -> dict:
     key = {"team": team["id"], "actor": actor, "id": body.id}
     existing = await teams.get_task(c, team["id"], body.id, actor)
     assignments = body.model_dump(mode="json")["assignments"]
+    materials = body.model_dump(mode="json")["materials"]
+    message = teams.execution_text(body.content, materials)
+    if len(message) > (8000 if body.mode == "single" else 5000):
+        raise DomainError("ai_team_task_too_long", 422)
     if existing:
         old = [{k: s[k] for k in ("agent_id", "instruction")} for s in existing["steps"][:-1]]
         if (
-            existing["content"] != body.content
+            existing["operation"] != operation
+            or existing["previous_id"] != (previous["id"] if previous else None)
+            or existing["timeout_minutes"] != body.timeout_minutes
+            or existing["materials"] != materials
+            or existing["content"] != body.content
             or existing["mode"] != body.mode
             or old != assignments
         ):
@@ -147,15 +164,13 @@ async def submit(
         raise DomainError("ai_team_revision_conflict", 409)
     default = team["default_agent_id"]
     people = await participants(
-        c, scope, team, {default, *(item.agent_id for item in body.assignments)}
+        services, c, scope, team, {default, *(item.agent_id for item in body.assignments)}
     )
     plan = None
     rid = None
     if not assignments:
-        rid = await enqueue(services, c, scope, actor, identity, people[default], body.content)
+        rid = await enqueue(services, c, scope, actor, identity, people[default], message)
     else:
-        if len(body.content) > 5000:
-            raise DomainError("ai_team_task_too_long", 422)
         steps = assignments + [{"agent_id": str(default), "instruction": ""}]
         for step in steps:
             person = people[UUID(step["agent_id"])]
@@ -167,7 +182,18 @@ async def submit(
             "identity": identity.model_dump(mode="json") if identity else None,
             "authorization_revision": await authorization_revision(c, scope) if identity else None,
         }
+        if previous and operation == "retry":
+            if previous["plan_revision"] != team["revision"] or any(
+                old["version"] != new["version"] or old["agent_id"] != new["agent_id"]
+                for old, new in zip(previous["steps"], steps, strict=True)
+            ):
+                raise DomainError("ai_team_executor_changed", 409)
+            for old, new in zip(previous["steps"][:-1], assignments, strict=True):
+                if old["status"] == "completed":
+                    new.update(run_id=old["run_id"], reused=True)
         for step in assignments if body.mode == "parallel" else assignments[:1]:
+            if step.get("reused"):
+                continue
             step["run_id"] = str(
                 await enqueue(
                     services,
@@ -176,35 +202,103 @@ async def submit(
                     actor,
                     identity,
                     people[UUID(step["agent_id"])],
-                    prompt(body.content, step, []),
+                    prompt(message, step, []),
                 )
             )
     await execute(
         c,
-        """INSERT INTO ai_team_tasks(team_id,id,created_by,content,agent_name,run_id,plan,pending)
-        VALUES (:team,:id,:actor,:content,:agent,:run,CAST(:plan AS jsonb),:pending)""",
+        """INSERT INTO ai_team_tasks(team_id,id,created_by,content,agent_name,run_id,plan,pending,deadline_at,timeout_minutes,previous_id,operation,executor_id,materials)
+        VALUES (:team,:id,:actor,:content,:agent,:run,CAST(:plan AS jsonb),:pending,now()+make_interval(mins=>:minutes),:minutes,:previous,:operation,:executor,CAST(:materials AS jsonb))""",
         **key,
         content=body.content,
+        materials=json.dumps(materials),
         agent=people[default]["name"],
         run=rid,
         plan=json.dumps(plan) if plan else None,
         pending=bool(plan),
+        minutes=body.timeout_minutes,
+        previous=previous["id"] if previous else None,
+        operation=operation,
+        executor=default,
     )
     return required(await teams.get_task(c, team["id"], body.id, actor), "ai_team_task_not_found")
 
 
-_READY = """SELECT t.team_id,t.id,t.created_by FROM ai_team_tasks t WHERE t.pending
+_READY = """SELECT t.team_id,t.id,t.created_by FROM ai_team_tasks t WHERE
+    (t.deadline_at<=now() AND t.stop_reason IS NULL AND (t.pending OR EXISTS(
+        SELECT 1 FROM runtime_runs active WHERE active.id=t.run_id AND active.status IN ('queued','running'))))
+    OR (t.pending
     AND NOT EXISTS (SELECT 1 FROM jsonb_array_elements(t.plan->'steps') s
         JOIN runtime_runs r ON r.id=CAST(s->>'run_id' AS uuid)
-        WHERE r.status IN ('queued','running'))
+        WHERE r.status IN ('queued','running')))
     ORDER BY t.created_at LIMIT 16"""
+
+
+async def stop(
+    services: BusinessCapabilityServices,
+    c: AsyncConnection,
+    scope: BusinessScope,
+    key: dict,
+    reason: str,
+) -> None:
+    row = required(
+        await one(
+            c,
+            """SELECT run_id,plan,pending,stop_reason FROM ai_team_tasks
+        WHERE team_id=:team_id AND created_by=:created_by AND id=:id FOR UPDATE""",
+            **key,
+        ),
+        "ai_team_task_not_found",
+    )
+    if row["stop_reason"]:
+        return
+    ids = {
+        UUID(step["run_id"])
+        for step in (row["plan"] or {}).get("steps", [])
+        if step.get("run_id") and not step.get("reused")
+    }
+    if row["run_id"]:
+        ids.add(row["run_id"])
+    active = await many(
+        c,
+        """SELECT id FROM runtime_runs WHERE id=ANY(CAST(:ids AS uuid[]))
+        AND tenant_id=:tenant AND business_id=:business AND workspace_id=:workspace
+        AND status IN ('queued','running') ORDER BY id FOR UPDATE""",
+        ids=list(ids),
+        **teams.scope_params(scope),
+    )
+    if not active and not row["pending"]:
+        if reason == "timeout":
+            return
+        raise DomainError("ai_team_task_finished", 409)
+    for run in active:
+        await services.customer.repository.cancel(run["id"], scope.tenant_id, scope, connection=c)
+    await execute(
+        c,
+        """UPDATE ai_team_tasks SET pending=false,stop_reason=:reason
+        WHERE team_id=:team_id AND created_by=:created_by AND id=:id""",
+        reason=reason,
+        **key,
+    )
 
 
 async def advance(services: BusinessCapabilityServices, key: dict) -> None:
     async with services.agents.engine.begin() as c:
         await execute(c, "SELECT pg_advisory_xact_lock(71432019)")
+        expired = await one(
+            c,
+            """SELECT a.tenant_id,a.business_id,a.workspace_id FROM ai_team_tasks t
+            JOIN ai_teams a ON a.id=t.team_id WHERE t.team_id=:team_id AND t.id=:id AND t.created_by=:created_by
+            AND t.stop_reason IS NULL AND t.deadline_at<=now()""",
+            **key,
+        )
+        if expired:
+            await stop(services, c, BusinessScope(**expired), key, "timeout")
+            return
         where = " WHERE team_id=:team_id AND id=:id AND created_by=:created_by AND pending"
-        row = await one(c, "SELECT plan,content FROM ai_team_tasks" + where + " FOR UPDATE", **key)
+        row = await one(
+            c, "SELECT plan,content,materials FROM ai_team_tasks" + where + " FOR UPDATE", **key
+        )
         if not row:
             return
         plan = row["plan"]
@@ -230,7 +324,9 @@ async def advance(services: BusinessCapabilityServices, key: dict) -> None:
                     raise DomainError("ai_team_step_failed", 409)
                 if team["revision"] != plan["revision"]:
                     raise DomainError("ai_team_revision_conflict", 409)
-                people = await participants(c, scope, team, {UUID(s["agent_id"]) for s in steps})
+                people = await participants(
+                    services, c, scope, team, {UUID(s["agent_id"]) for s in steps}
+                )
                 if any(
                     people[UUID(s["agent_id"])]["published_version"] != s["version"] for s in steps
                 ):
@@ -250,7 +346,9 @@ async def advance(services: BusinessCapabilityServices, key: dict) -> None:
                 step = steps[len(started)]
                 previous = [by_id[s["run_id"]] for s in started]
                 message = prompt(
-                    row["content"], step, previous if step is steps[-1] else previous[-1:]
+                    teams.execution_text(row["content"], row["materials"]),
+                    step,
+                    previous if step is steps[-1] else previous[-1:],
                 )
                 run_id = await enqueue(
                     services,

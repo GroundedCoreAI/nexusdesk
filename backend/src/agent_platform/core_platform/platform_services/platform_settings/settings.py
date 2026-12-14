@@ -111,6 +111,13 @@ class Settings(BaseSettings):
     # a knowledge/agent showcase, not part of the service-application lifecycle.
     # Off by default so production stays clean; deploy/quickstart enables it.
     seed_industries: bool = False
+    seed_workspace_demo: bool | None = None
+
+    @property
+    def workspace_demo_enabled(self) -> bool:
+        if self.seed_workspace_demo is not None:
+            return self.seed_workspace_demo
+        return self.quickstart_mode or self.environment in {"development", "demo"}
     # Bootstrap loads the sample Skill corpus (eight everyday customer-service
     # Skills) so the capability library is not empty on a first login. On by
     # default so a fresh database is not empty; production templates pin it back

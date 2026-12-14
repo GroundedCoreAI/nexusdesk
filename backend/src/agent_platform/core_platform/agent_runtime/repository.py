@@ -1565,10 +1565,10 @@ class RunRepository:
             await self._event(conn, new_id, "run.queued", {})
             return dict(row)
 
-    async def cancel(self, run_id, tenant, scope: BusinessScope | None = None):
+    async def cancel(self, run_id, tenant, scope: BusinessScope | None = None, *, connection=None):
         resolved_scope = resolve_scope(tenant, scope)
         scope_sql, scope_params = scope_predicate(resolved_scope)
-        async with self.engine.begin() as conn:
+        async with transaction(self.engine, connection) as conn:
             row = (
                 (
                     await conn.execute(
@@ -1610,6 +1610,8 @@ class RunRepository:
                     await self._event(conn, run_id, "run.cancelled", {})
                 else:
                     await self._event(conn, run_id, "run.cancel_requested", {})
+        if connection is not None:
+            return await one(connection, "SELECT * FROM runtime_runs WHERE id=:id", id=run_id)
         return await self.get(run_id, tenant, resolved_scope)
 
     async def reap(self, tenant):

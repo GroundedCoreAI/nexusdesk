@@ -97,6 +97,7 @@ async def conversations(
     page_size: Annotated[int, Query(ge=1, le=100)] = 10,
     agent_id: UUID | None = None,
     status: Literal["all", "bot", "waiting", "human", "closed"] = "all",
+    workspace_history: bool = False,
 ):
     return await business(request).conversations.list_paginated(
         user.tenant,
@@ -104,6 +105,7 @@ async def conversations(
         page_size,
         agent_id=str(agent_id) if agent_id else None,
         status=status,
+        workspace_actor=user.actor if workspace_history else None,
         scope=request.state.business_scope,
         run_identity=runtime_identity(request, user),
     )

@@ -216,15 +216,19 @@ async def has_verified_runtime_worker(engine, tenant_id: str) -> bool:
     means "nothing is able to act right now".
     """
     async with engine.connect() as conn:
-        rows = await many(
-            conn,
-            """
+        return await verified_on_connection(conn, tenant_id)
+
+
+async def verified_on_connection(conn, tenant_id: str) -> bool:
+    rows = await many(
+        conn,
+        """
             SELECT 1 AS present FROM runtime_worker_probes
             WHERE tenant_id = :tenant_id AND status = :status
               AND beat_at > now() - interval '45 seconds'
             LIMIT 1
         """,
-            tenant_id=tenant_id,
-            status=VERIFIED_STATUS,
-        )
+        tenant_id=tenant_id,
+        status=VERIFIED_STATUS,
+    )
     return bool(rows)

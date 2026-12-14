@@ -1,0 +1,278 @@
+import { test, expect, type Page } from '@playwright/test';
+import { randomUUID } from 'node:crypto';
+
+const id = randomUUID();
+const a = randomUUID();
+const b = randomUUID();
+const allowed = {engine_label:'Codex CLI',executor_eligible:true};
+const blocked = {engine_label:'ReAct',executor_eligible:false,executor_block_reason:'ai_team_codex_cli_required'};
+const team = {id, name:'业务组',owner_name:'负责人甲',executor_name:'甲',default_agent_id:a,revision:5,
+  settings:{app_ids:[1],duties:['统计']},member_count:3,...allowed,
+  members:[{agent_id:a,name:'甲',...allowed},{agent_id:b,name:'乙',...allowed},{agent_id:randomUUID(),name:'丙',...blocked}]};
+const tid = randomUUID();
+
+async function setup(page: Page, role = 'operator', disabled = false) {
+  const calls: Record<string,unknown>[] = [];
+  const current = disabled ? {...team,...blocked} : team;
+  const state = {status:'running',fail:false,output:'',requests:0,mode:'single',delivery:'pending',
+    reviews:[] as Record<string,unknown>[],materials:[] as {name:string;text:string}[]};
+  await page.addInitScript(() => sessionStorage.setItem('nexusdesk-workspace-token','test-session'));
+  page.on('dialog', dialog => dialog.accept());
+  await page.route('**/api/v1/**', async route => {
+    const req = route.request();
+    const path = new URL(req.url()).pathname.slice('/api/v1'.length);
+    const send = (json: unknown) => route.fulfill({json});
+    if (path === '/me') return send({role,actor:'tester',workspace_id:'test-workspace',tenant:'demo'});
+    expect(req.headers()['x-workspace-id']).toBe('test-workspace');
+    if (path === '/ai-teams') return send([current]);
+    if (path === '/ai-teams/' + id) return send(current);
+    if (path === '/agents/catalog') return send({items:[{id:a,name:'甲'}],total:1,page_size:12});
+    if (path === '/conversations' && req.method()==='GET') return send({
+      items:[{id:tid,agent_id:a,agent_name:'甲',preview:'上次对话',updated_at:new Date().toISOString()}],total:1,
+    });
+    const task = {delivery:state.delivery,reviews:state.reviews,materials:state.materials,id:tid,team_id:id,team_name:team.name,agent_name:'甲',executor_id:a,mode:state.mode,mine:true,
+      status:state.status,steps:state.mode === 'single' ? [] : [
+        {agent_id:b,agent_name:'乙',instruction:'检查',status:'completed',output:'检查通过'},
+        {agent_id:a,agent_name:'甲',instruction:'分析',status:state.status},
+        {agent_id:a,agent_name:'甲',instruction:'',status:state.status},
+      ],content:'数据整理',output:state.output,created_at:new Date().toISOString()};
+    if (path === '/team-tasks') return send({total:1,items:[task]});
+    if (req.method() === 'POST') {
+      const body = req.postDataJSON();
+      calls.push(body);
+      if (path === '/conversations') return send({id:tid});
+      if (path.endsWith('/messages')) return send({});
+      expect(path).toBe('/ai-teams/' + id + '/tasks' + (body.action ? '/' + tid + '/control' : ''));
+      if (state.fail) return route.abort();
+      if (body.mode) state.mode = body.mode;
+      if (body.materials) state.materials = body.materials;
+      if (['approve','return','accept'].includes(body.action)) {
+        state.delivery=body.action==='approve'?'approved':body.action==='return'?'returned':'accepted';
+        state.reviews.push({...body,actor:'tester',at:new Date().toISOString()});
+        return send({...task,id:tid,delivery:state.delivery});
+      }
+      if (body.action === 'cancel') state.status = 'cancelled';
+      return send({...task,id:body.action === 'cancel' ? tid : body.id});
+    }
+    if (path.endsWith('/history')) return send({items:[{id:a,role:'assistant',content:'处理完毕'}]});
+    if (path.startsWith('/ai-teams/' + id + '/tasks/')) {
+      state.requests++;
+      return send({...task,id:path.split('/').pop()});
+    }
+    return route.abort();
+  });
+  return {calls,state};
+}
+
+test('home to individual employee chat', async ({page}) => {
+  const {calls} = await setup(page);
+  await page.goto('./');
+  await page.locator('textarea').fill('整理');
+  await page.getByText('选择执行者',{exact:false}).click();
+  await page.getByText('开始工作').click();
+  await expect(page.locator('textarea')).toHaveValue('整理');
+  await page.getByText('发送消息').click();
+  await expect(page.getByText('处理完毕')).toBeVisible();
+  expect(calls[0]).toMatchObject({agent_id:a,channel:'workspace',source:'business'});
+  expect(calls[1]).toEqual({content:'整理'});
+});
+
+for (const mode of ['single','serial','parallel']) test('dispatch ' + mode, async ({page}) => {
+  const {calls,state} = await setup(page);
+  await page.goto('./');
+  await page.locator('textarea').fill('数据整理');
+  await page.getByText('选择执行者',{exact:false}).click();
+  await page.getByRole('button',{name:'AI 团队',exact:true}).click();
+  await page.getByPlaceholder('搜索团队、负责人或职责').fill('统计');
+  await page.locator('select').selectOption('1');
+  await page.getByText('查看团队',{exact:false}).click();
+  await page.locator('select').selectOption(mode);
+  if (mode !== 'single') {
+    const boxes = page.getByRole('checkbox');
+    await expect(boxes.nth(2)).toBeDisabled();
+    await boxes.nth(1).check();
+    await boxes.first().check();
+    await page.getByPlaceholder('分工说明').first().fill('检查');
+    await page.getByPlaceholder('分工说明').last().fill('分析');
+  }
+  const submit = page.getByText('确认委派');
+  if (mode === 'serial') {
+    state.fail = true;
+    await submit.click();
+    await expect(page.getByRole('alert')).toBeVisible();
+    state.fail = false;
+  }
+  await submit.click();
+  await expect(page.getByRole('heading',{name:'任务详情'})).toBeVisible();
+  expect(calls[0]).toMatchObject({content:'数据整理',team_revision:5,mode,
+    assignments:mode === 'single' ? [] : [{agent_id:b,instruction:'检查'},{agent_id:a,instruction:'分析'}]});
+  expect(calls.at(-1)?.id).toBe(calls[0].id);
+  await page.reload();
+  await expect(page.getByText('取消任务')).toBeVisible();
+  if (mode !== 'single') {
+    await page.locator('summary').first().click();
+    await expect(page.getByText('检查通过')).toBeVisible();
+  }
+  state.status = 'completed';
+  state.output = '汇总完成';
+  await expect(page.getByText('汇总完成')).toBeVisible({timeout:8000});
+});
+
+for (const [role,disabled] of [['viewer',false],['operator',true]] as const)
+  test('block ' + role, async ({page}) => {
+    const {calls} = await setup(page,role,disabled);
+    await page.goto('./#/teams/' + id);
+    await expect(page.getByText('确认委派')).toBeDisabled();
+    if (disabled) await expect(page.getByText('参与员工必须使用 Codex CLI').first()).toBeVisible();
+    else await expect(page.locator('textarea')).toBeDisabled();
+    expect(calls).toHaveLength(0);
+  });
+
+for (const [status,label,action] of [['running','取消任务','cancel'],['failed','重试失败步骤','retry'],['completed','重新执行','rerun']])
+  test(action, async ({page}) => {
+    const {calls,state} = await setup(page);
+    state.status = status;
+    await page.goto('./#/work/' + id + '/' + tid);
+    await page.getByText(label).click();
+    await expect.poll(() => calls.length).toBe(1);
+    expect(calls[0].action).toBe(action);
+    if (action !== 'cancel') await expect(page).toHaveURL(new RegExp(String(calls[0].id) + '$'));
+    else await expect(page.locator('main').getByText('已取消')).toBeVisible();
+  });
+
+test('viewer cannot control a running task or bypass chat permissions', async ({page}) => {
+  const {calls} = await setup(page,'viewer');
+  await page.goto('./#/work/' + id + '/' + tid);
+  await expect(page.locator('main').getByText('执行中')).toBeVisible();
+  await expect(page.getByText('取消任务')).toHaveCount(0);
+  await page.goto('./#/employee-chat/' + a);
+  await expect(page.getByText('记录不存在或不可访问。')).toBeVisible();
+  expect(calls).toHaveLength(0);
+});
+
+test('directory retries a failed load and respects worker health', async ({page}) => {
+  const {calls} = await setup(page);
+  let offline = true;
+  await page.route('**/api/v1/ai-teams', route => offline
+    ? route.fulfill({status:503,json:{detail:'offline'}})
+    : route.fulfill({json:[team]}));
+  await page.route('**/api/v1/ai-teams/' + id, route => route.fulfill({
+    json:{...team,executor_eligible:false,executor_block_reason:'no_verified_worker'},
+  }));
+  await page.goto('./#/directory/teams');
+  await expect(page.getByRole('alert')).toBeVisible();
+  offline = false;
+  await page.getByText('重新加载').click();
+  await page.locator('select').selectOption('0');
+  await expect(page.getByText('没有符合条件的团队')).toBeVisible();
+  await page.locator('select').selectOption('1');
+  await page.getByText('查看团队',{exact:false}).click();
+  await page.locator('textarea').fill('数据整理');
+  await expect(page.getByText('没有已验证的在线 Codex Worker')).toBeVisible();
+  await expect(page.getByText('确认委派')).toBeDisabled();
+  expect(calls).toHaveLength(0);
+});
+
+test('completed task list links to downloadable server output', async ({page}) => {
+  const {state} = await setup(page);
+  state.output = '统计结果';
+  state.status = 'completed';
+  await page.goto('./#/results');
+  await page.locator('main a.ws-row').click();
+  await expect(page.getByText('统计结果')).toBeVisible();
+  const download = page.waitForEvent('download');
+  await page.getByText('下载文本').click();
+  expect((await download).suggestedFilename()).toBe(tid + '.txt');
+});
+
+test('demo case prefills draft and assignments without dispatching', async ({page}) => {
+  const {calls} = await setup(page);
+  await page.route('**/api/v1/ai-teams/' + id, route => route.fulfill({json:{
+    ...team, ...blocked, demo_cases:[{case_id:'C03',mode:'parallel',timeout_minutes:15,
+      content:'示例周报',assignments:[{agent_id:b,instruction:'复核数据'}]}],
+  }}));
+  await page.goto('./#/teams/' + id);
+  await page.getByText('C03 · 并行协作').click();
+  await expect(page.locator('textarea')).toHaveValue('示例周报');
+  await expect(page.getByPlaceholder('分工说明')).toHaveValue('复核数据');
+  await expect(page.getByText('确认委派')).toBeDisabled();
+  expect(calls).toHaveLength(0);
+});
+
+test('resume saved employee conversation without creating another', async ({page}) => {
+  const {calls}=await setup(page);
+  await page.goto('./#/history');
+  await expect(page.getByText('上次对话')).toBeVisible();
+  await page.getByText('继续对话').click();
+  await expect(page.getByText('处理完毕')).toBeVisible();
+  await page.reload();
+  await expect(page.getByText('处理完毕')).toBeVisible();
+  await page.locator('textarea').fill('继续');
+  await page.getByText('发送消息').click();
+  await expect.poll(()=>calls.length).toBe(1);
+  expect(calls[0]).toEqual({content:'继续'});
+});
+
+test('combine API filters and mark activity read', async ({page}) => {
+  await setup(page);
+  await page.goto('./#/inbox');
+  await page.getByRole('button',{name:'异常',exact:true}).click();
+  const request=page.waitForRequest(req=>{
+    const q=new URL(req.url()).searchParams;
+    return q.get('status')==='exception' && q.get('q')==='统计' && q.get('employee')==='乙';
+  });
+  await page.getByPlaceholder('搜索需求、团队、执行员工或附件名').fill('统计');
+  await page.getByPlaceholder('参与员工').fill('乙');
+  await request;
+  await page.getByText('工作动态',{exact:true}).click();
+  await page.getByText('全部标为已读').click();
+  await expect(page.locator('.ws-dot')).toHaveCount(0);
+});
+
+test('attach UTF-8 file, preview and download after refresh',async ({page})=>{
+  const {calls}=await setup(page);
+  await page.goto('./#/teams/'+id);
+  const file=page.locator('input[type=file]');
+  await file.setInputFiles({name:'bad.exe',mimeType:'text/plain',buffer:Buffer.from('sample')});
+  await expect(page.getByRole('alert')).toBeVisible();
+  await file.setInputFiles({name:'报告.md',mimeType:'text/markdown',buffer:Buffer.from('样例材料')});
+  await expect(page.locator('summary')).toHaveText('报告.md');
+  await page.locator('textarea').fill('总结');
+  await page.getByText('确认委派').click();
+  await expect(page.getByText('任务附件')).toBeVisible();
+  expect(calls[0].materials).toEqual([{name:'报告.md',text:'样例材料'}]);
+  await page.reload();
+  await page.locator('summary').click();
+  await expect(page.getByText('样例材料')).toBeVisible();
+  const download=page.waitForEvent('download');
+  await page.getByText('下载文本').click();
+  expect((await download).suggestedFilename()).toBe('报告.md');
+});
+
+test('approve then accept completed task and preserve decisions',async ({page})=>{
+  const {state,calls}=await setup(page);
+  state.status='completed';state.output='成果内容';
+  await page.goto('./#/work/'+id+'/'+tid);
+  await page.getByRole('button',{name:'审核通过'}).click();
+  await page.getByRole('button',{name:'确认验收'}).click();
+  await expect(page.locator('main').getByText('已验收')).toBeVisible();
+  await page.reload();
+  await expect(page.locator('main').getByText('已验收')).toBeVisible();
+  expect(calls.map(x=>x.action)).toEqual(['approve','accept']);
+  await expect(page.getByRole('button',{name:'退回修改'})).toHaveCount(0);
+});
+
+test('return requires a reason and resubmission is explicit',async ({page})=>{
+  const {state,calls}=await setup(page);
+  state.status='completed';state.output='成果内容';
+  await page.goto('./#/work/'+id+'/'+tid);
+  const back=page.getByRole('button',{name:'退回修改'});
+  await expect(back).toBeDisabled();
+  await page.locator('.ws-note').fill('补充依据');
+  await back.click();
+  await expect(page.locator('.ws-note')).toHaveValue(/补充依据/);
+  await page.getByText('按修改意见重新执行').click();
+  await expect.poll(()=>calls.length).toBe(2);
+  expect(calls[1].content).toContain('补充依据');
+  await expect(page).toHaveURL(new RegExp(String(calls[1].id)+'$'));
+});

@@ -19,7 +19,7 @@ import annotated_types
 from fastapi import APIRouter, Header, HTTPException, Query, Request
 from fastapi.responses import JSONResponse, PlainTextResponse, StreamingResponse
 from jsonschema import Draft202012Validator
-from pydantic import BaseModel, ValidationError
+from pydantic import BaseModel, Field, ValidationError
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 
@@ -56,6 +56,10 @@ from agent_platform.applications.platform_runtime.api.schemas import (
     ToolSimulation,
     VersionInput,
 )
+from agent_platform.applications.platform_runtime.team_health import (
+    _adapter_registered,
+    codex_unavailable_reason,
+)
 from agent_platform.applications.platform_runtime.worker_probe import (
     has_verified_runtime_worker,
     runtime_worker_probes,
@@ -88,7 +92,6 @@ from agent_platform.core_platform.agent_execution.contracts.errors import (
     ConfigurationError,
     ExecutionErrorCode,
 )
-from agent_platform.core_platform.agent_execution.registry import AdapterRegistry
 from agent_platform.core_platform.extension_platform import (
     CapabilityContributionError,
     ExtensionRegistryError,
@@ -610,51 +613,6 @@ async def execution_workers(request: Request, user: Admin):
     return await runtime_worker_probes(runtime(request).engine, user.tenant)
 
 
-def codex_unavailable_reason(
-    settings: Settings,
-    tenant: str,
-    *,
-    adapter_registered: bool,
-    worker_verified: bool,
-) -> str | None:
-    """Why the Codex CLI lane cannot be offered to ``tenant`` right now.
-
-    Four layers, most static and cheapest first, so each code the console shows
-    names a different operator action. The ordering is the contract, and it is
-    why this is a pure function: a heartbeat must never be able to make an
-    unregistered or untrusted deployment look available.
-
-    ``no_verified_worker`` is the layer that exists only because the console and
-    the publish path run in the API process, which owns no Runtime Host (08 R-7
-    / AC-12). It does not re-read the deploy switches; it asks the worker probe
-    rows, where a worker writes ``cli_verified`` only after running the CLI,
-    checking the exec surface and matching its own version allowlist.
-    """
-
-    if tenant not in settings.codex_trusted_tenants:
-        return "tenant_not_allowed"
-    if not adapter_registered:
-        return "codex_adapter_unavailable"
-    if not worker_verified:
-        return "no_verified_worker"
-    return None
-
-
-def _adapter_registered(
-    registry: AdapterRegistry,
-    engine_id: str,
-    protocol_id: str,
-    adapter_version: str,
-) -> bool:
-    """Whether the registry will answer for this exact triple right now."""
-
-    try:
-        registry.metadata(engine_id, protocol_id, adapter_version)
-    except ConfigurationError:
-        return False
-    return True
-
-
 async def _codex_worker_verified(
     request: Request,
     settings: Settings,
@@ -972,6 +930,10 @@ async def list_ai_teams(request: Request, user: Reader) -> list[dict]:
     scope = persisted_scope(user.tenant, request.state.business_scope)
     async with business(request).agents.engine.connect() as connection:
         rows = await teams.list_teams(connection, scope)
+        people = await teams.executors(connection, scope, [row["default_agent_id"] for row in rows])
+        await team_dispatch.diagnose(business(request), connection, scope, people)
+        for row in rows:
+            teams.summarize(row, people)
     for row in rows:
         row["mine"] = bool(user.user_id and str(row["owner_user_id"]) == user.user_id)
     return rows
@@ -995,7 +957,15 @@ async def create_ai_team(body: teams.TeamDraft, request: Request, user: Admin) -
 async def get_ai_team(team_id: UUID, request: Request, user: Reader) -> dict:
     scope = persisted_scope(user.tenant, request.state.business_scope)
     async with business(request).agents.engine.connect() as connection:
-        return await teams.team_detail(connection, scope, team_id)
+        detail = await teams.team_detail(connection, scope, team_id)
+        people = {member["agent_id"]: member for member in detail["members"]}
+        await team_dispatch.diagnose(business(request), connection, scope, people)
+        teams.summarize(detail, people)
+        from agent_platform.applications.workspace_demo import examples
+
+        if cases := examples(detail):
+            detail["demo_cases"] = cases
+        return detail
 
 
 @router.put("/ai-teams/{team_id}")
@@ -1029,6 +999,123 @@ async def submit_ai_team_task(
         return await team_dispatch.submit(
             services, connection, scope, user.actor, identity, team, body
         )
+
+
+@router.get("/team-tasks")
+async def team_task_page(
+    request: Request,
+    user: Reader,
+    team: UUID | None = None,
+    employee: str = Query("", max_length=128),
+    status: str = Query("", max_length=32),
+    start: datetime | None = None,
+    end: datetime | None = None,
+    page: int = Query(1, ge=1, le=1000000),
+    size: int = Query(20, ge=1, le=100),
+    managed: bool = False,
+    q: str = Query("", max_length=128),
+    delivery: str = Query("", max_length=32),
+) -> dict:
+    scope = persisted_scope(user.tenant, request.state.business_scope)
+    async with business(request).agents.engine.connect() as c:
+        return await teams.task_page(
+            c,
+            scope,
+            user.actor,
+            user.user_id,
+            team=team,
+            employee=employee.strip(),
+            status=status,
+            start=start,
+            end=end,
+            page=page,
+            size=size,
+            managed=managed,
+            q=q.strip(),
+            delivery=delivery,
+        )
+
+
+@router.get("/ai-teams/{team_id}/tasks/{task_id}")
+async def team_task_detail(team_id: UUID, task_id: UUID, request: Request, user: Reader) -> dict:
+    scope = persisted_scope(user.tenant, request.state.business_scope)
+    async with business(request).agents.engine.connect() as c:
+        return await teams.task_detail(c, scope, team_id, task_id, user.actor)
+
+
+class TeamControl(teams.TeamInput):
+    action: Literal["cancel", "retry", "rerun", "approve", "accept", "return", "revise"]
+    note: str = Field(default="", max_length=500)
+    content: str | None = Field(default=None, min_length=1, max_length=8000)
+    id: UUID
+
+
+@router.post("/ai-teams/{team_id}/tasks/{task_id}/control")
+async def control_team_task(
+    team_id: UUID, task_id: UUID, body: TeamControl, request: Request, user: Operator
+) -> dict:
+    scope = persisted_scope(user.tenant, request.state.business_scope)
+    services = business(request)
+    async with services.agents.engine.begin() as c:
+        await execute(c, "SELECT pg_advisory_xact_lock(71432019)")
+        team = await teams.get_team(c, scope, team_id, lock=True)
+        previous = await teams.get_task(c, team_id, task_id, user.actor)
+        if not previous:
+            raise DomainError("ai_team_task_not_found", 404)
+        if body.action in ("approve", "accept", "return"):
+            return await teams.record_decision(
+                c, team_id, user.actor, previous, body.action, body.id, body.note
+            )
+        if body.action == "revise":
+            if previous["delivery"] == "revised" and previous["revised_id"] == body.id:
+                saved = await teams.get_task(c, team_id, body.id, user.actor)
+                if saved and saved["content"] == body.content:
+                    return saved
+                raise DomainError("ai_team_task_conflict", 409)
+            if previous["delivery"] != "returned" or not body.content or body.id == task_id:
+                raise DomainError("workspace_review_conflict", 409)
+        if body.action == "cancel":
+            await team_dispatch.stop(
+                services,
+                c,
+                scope,
+                {"team_id": team_id, "id": task_id, "created_by": user.actor},
+                "cancelled",
+            )
+            return await teams.task_detail(c, scope, team_id, task_id, user.actor)
+        if previous.get("failure") == "cancellation_unconfirmed":
+            raise DomainError("cancellation_unconfirmed", 409)
+        if previous["status"] not in ("failed", "cancelled", "timed_out", "completed") or (
+            body.action == "retry" and previous["status"] == "completed"
+        ):
+            raise DomainError("ai_team_task_conflict", 409)
+        if body.action == "retry" and previous["executor_id"] != team["default_agent_id"]:
+            raise DomainError("ai_team_executor_changed", 409)
+        draft = teams.TeamTaskInput(
+            id=body.id,
+            content=body.content if body.action == "revise" else previous["content"],
+            materials=previous["materials"],
+            timeout_minutes=previous["timeout_minutes"],
+            mode=previous["mode"],
+            assignments=[
+                teams.Assignment(agent_id=item["agent_id"], instruction=item["instruction"])
+                for item in previous["steps"][:-1]
+            ],
+        )
+        saved = await team_dispatch.submit(
+            services,
+            c,
+            scope,
+            user.actor,
+            runtime_identity(request, user),
+            team,
+            draft,
+            previous=previous,
+            operation=body.action,
+        )
+        if body.action == "revise":
+            await teams.record_decision(c, team_id, user.actor, previous, body.action, body.id, "")
+        return saved
 
 
 @router.get("/agents/{aid}")

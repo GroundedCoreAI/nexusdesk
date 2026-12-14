@@ -7,7 +7,7 @@ import {
 import copy from './zh-CN.json';
 import './employee-directory.css';
 
-function EmployeeCard({ agent, onSelect }: { agent: Agent; onSelect: (agent: Agent) => void }) {
+function EmployeeCard({ agent, onSelect, readOnly }: { readOnly: boolean; agent: Agent; onSelect: (agent: Agent) => void }) {
   const disabled = agent.work_enabled === false;
   const status = disabled ? copy.disabled : agent.profile?.work_status === 'working' ? copy.working : copy.available;
   const description = agent.description || agent.profile?.job_description;
@@ -21,12 +21,12 @@ function EmployeeCard({ agent, onSelect }: { agent: Agent; onSelect: (agent: Age
     </div>
     <footer>
       <span className={disabled ? 'employee-card-status is-disabled' : 'employee-card-status'}>{status}</span>
-      <button className="primary" disabled={disabled} onClick={() => onSelect(agent)}>{copy.startWork}</button>
+      <button className="primary" disabled={disabled || readOnly} onClick={() => onSelect(agent)}>{copy.startWork}</button>
     </footer>
   </article>;
 }
 
-export function EmployeeDirectory({ onSelect }: { onSelect: (agent: Agent) => void }) {
+export function EmployeeDirectory({ onSelect, readOnly }: { readOnly: boolean; onSelect: (agent: Agent) => void }) {
   const [query, setQuery] = useState('');
   const [page, setPage] = useState(1);
   const [revision, setRevision] = useState(0);
@@ -58,7 +58,7 @@ export function EmployeeDirectory({ onSelect }: { onSelect: (agent: Agent) => vo
     {!result && !error && <p role="status">{copy.loading}</p>}
     {result?.items.length === 0 && <p>{copy.empty}</p>}
     <div className="cards">
-      {result?.items.map(agent => <EmployeeCard key={agent.id} agent={agent} onSelect={onSelect} />)}
+      {result?.items.map(agent => <EmployeeCard key={agent.id} agent={agent} onSelect={onSelect} readOnly={readOnly} />)}
     </div>
     {result && result.total > result.page_size && <div className="actions">
       <button disabled={page <= 1} onClick={() => setPage(value => value - 1)}>{copy.previous}</button>
@@ -68,14 +68,15 @@ export function EmployeeDirectory({ onSelect }: { onSelect: (agent: Agent) => vo
   </>;
 }
 
-export function EmployeeChat({ agentId, agentName, onBack }: { agentId: string; agentName?: string; onBack: () => void }) {
+export function EmployeeChat({ agentId, agentName, onBack, onConsumed, initialDraft = '' }: { onConsumed: () => void; initialDraft?: string; agentId: string; agentName?: string; onBack: () => void }) {
   const [conversation, setConversation] = useState(() => {
-    const previous = storedConversation();
+    const previous = storedConversation(agentId);
     return previous?.agentId === agentId ? previous : null;
   });
   const name = agentName || conversation?.agentName || copy.employee;
-  const [draft, setDraft] = useState('');
+  const [draft, setDraft] = useState(initialDraft);
   const [messages, setMessages] = useState<HistoryItem[]>([]);
+  const [hasMore,setHasMore] = useState(false);
   const [pending, setPending] = useState('');
   const [answer, setAnswer] = useState('');
   const [busy, setBusy] = useState(false);
@@ -84,11 +85,11 @@ export function EmployeeChat({ agentId, agentName, onBack }: { agentId: string; 
   const stream = useRef<AbortController | null>(null);
 
   useEffect(() => {
-    const previous = storedConversation();
+    const previous = storedConversation(agentId);
     if (previous?.agentId !== agentId) return;
     let active = true;
     void conversationHistory(previous.id).then(
-      history => { if (active) setMessages(history.items); },
+      history => { if (active) {setMessages(history.items);setHasMore(history.has_more);} },
       () => { if (active) setError(copy.historyError); },
     ).finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
@@ -105,14 +106,30 @@ export function EmployeeChat({ agentId, agentName, onBack }: { agentId: string; 
     if (busy) return;
     stream.current?.abort();
     stream.current = null;
-    storeConversation(null);
+    storeConversation(null, agentId);
     setConversation(null);
+    setHasMore(false);
     setMessages([]);
     setPending('');
     setAnswer('');
     setError('');
     setDraft('');
     setLoading(false);
+  }
+
+  async function earlier() {
+    if (!conversation || !messages.length || loading || busy) return;
+    setLoading(true);
+    setError('');
+    try {
+      const page = await conversationHistory(conversation.id,50,messages[0].seq);
+      setMessages(current => [...page.items,...current]);
+      setHasMore(page.has_more);
+    } catch {
+      setError(copy.historyError);
+    } finally {
+      setLoading(false);
+    }
   }
 
   async function submit() {
@@ -138,6 +155,7 @@ export function EmployeeChat({ agentId, agentName, onBack }: { agentId: string; 
       const result = await sendMessage(current.id, content);
       if (controller.signal.aborted) return;
       setDraft('');
+      onConsumed();
       if (result.run) {
         let completed = false;
         await streamRunEvents(result.run.id, 0, controller.signal, event => {
@@ -158,6 +176,7 @@ export function EmployeeChat({ agentId, agentName, onBack }: { agentId: string; 
             const history = await conversationHistory(current.id);
             if (controller.signal.aborted) return;
             setMessages(history.items);
+            setHasMore(history.has_more);
             setAnswer('');
             setPending('');
           } catch {
@@ -172,11 +191,12 @@ export function EmployeeChat({ agentId, agentName, onBack }: { agentId: string; 
 
   return <section className="conversation">
     <header><button type="button" onClick={onBack}>{copy.back}</button><h1>{name}</h1>
-      <button type="button" className="new-chat" onClick={startNew} disabled={busy || (!conversation && messages.length === 0)}>
+      <button type="button" className="new-chat" onClick={startNew} disabled={loading || busy || (!conversation && messages.length === 0)}>
         {copy.newChat}
       </button>
     </header>
     <div className="messages" aria-live="polite">
+      {hasMore && <button disabled={busy || loading} onClick={()=>void earlier()}>{copy.earlier}</button>}
       {loading && <p role="status">{copy.loading}</p>}
       {messages.map(message => <div className="message" key={message.id}>
         <span className="avatar"><UserOutlined /></span>

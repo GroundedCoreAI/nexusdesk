@@ -22,6 +22,7 @@ async def platform():
         pytest.skip("Requires a migrated PostgreSQL test database")
     settings = Settings(
         database_url=url,
+        seed_workspace_demo=False,
         tenant_id="test-" + str(uuid4()),
         embedded_worker=False,
         # The runtime worker is driven manually in tests, but the channel

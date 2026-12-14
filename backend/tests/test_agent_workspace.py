@@ -6,7 +6,7 @@ from sqlalchemy import text
 from test_platform_postgres import create_agent
 from test_platform_postgres import platform as _platform
 
-from agent_platform.applications.platform_runtime import team_dispatch
+from agent_platform.applications.platform_runtime import team_dispatch, team_health
 from agent_platform.business_capabilities.agent_config import teams
 from agent_platform.core_platform.platform_services.persistence.store import DomainError
 from agent_platform.extension_contracts import BusinessScope
@@ -135,11 +135,21 @@ async def test_ai_team_persists_members_and_dispatches_to_current_executor(platf
         assert config.engine.engine_id == "codex" and config.engine.protocol_id == "cli_exec"
 
     monkeypatch.setattr(runtime.groups.business.agents, "validate_execution", validate_cli)
+
+    async def healthy(*args):
+        return None
+
+    original_diagnose = team_dispatch.diagnose
+    monkeypatch.setattr(team_dispatch, "diagnose", healthy)
     response = await client.post(base, json=body)
     assert response.status_code == 201, response.text
     team = response.json()
     endpoint = f"{base}/{team['id']}"
-    task_input = {"id": str(uuid4()), "content": "Hello"}
+    task_input = {
+        "id": str(uuid4()),
+        "content": "Hello",
+        "materials": [{"name": "brief.md", "text": "  Evidence 42\n"}],
+    }
     try:
         async with runtime.repository.engine.connect() as c:
             for other in (
@@ -181,6 +191,41 @@ async def test_ai_team_persists_members_and_dispatches_to_current_executor(platf
                 )
 
         assert "credential_ref" not in saved.text and "system_prompt" not in saved.text
+        with monkeypatch.context() as patch:
+            patch.setattr(team_dispatch, "diagnose", original_diagnose)
+            unavailable = (await client.get(endpoint)).json()
+            assert unavailable["executor_block_reason"] == "tenant_not_allowed"
+            patch.setattr(
+                runtime.groups.business.customer.settings,
+                "codex_trusted_tenants",
+                (settings.tenant_id,),
+            )
+            patch.setattr(team_health, "_adapter_registered", lambda *args: False)
+            assert (await client.get(endpoint)).json()[
+                "executor_block_reason"
+            ] == "codex_adapter_unavailable"
+            patch.setattr(team_health, "_adapter_registered", lambda *args: True)
+            assert (await client.get(endpoint)).json()[
+                "executor_block_reason"
+            ] == "no_verified_worker"
+
+            async def verified(*args):
+                return True
+
+            patch.setattr(team_health, "verified_on_connection", verified)
+            patch.setattr(
+                runtime.groups.business.customer.settings, "codex_allowed_versions", ("0.1.0",)
+            )
+            assert (await client.get(endpoint)).json()[
+                "executor_block_reason"
+            ] == "codex_version_unavailable"
+            patch.setattr(
+                runtime.groups.business.customer.settings, "codex_allowed_versions", ("0.169.0",)
+            )
+            assert (await client.get(endpoint)).json()[
+                "executor_block_reason"
+            ] == "codex_credential_invalid"
+            assert (await client.post(endpoint + "/tasks", json=task_input)).status_code == 409
         before = await counts()
         stale = await client.post(endpoint + "/tasks", json={**task_input, "team_revision": 999})
         assert stale.status_code == 409
@@ -259,6 +304,45 @@ async def test_ai_team_persists_members_and_dispatches_to_current_executor(platf
         completed_task = next(row for row in records if row["id"] == task_input["id"])
         assert completed_task["status"] == "completed"
         assert completed_task["output"]
+        assert completed_task["materials"] == task_input["materials"]
+        history = await client.get(f"/api/v1/conversations/{task['conversation_id']}/history")
+        assert "Evidence 42" in history.json()["items"][0]["content"]
+        result_page = await client.get("/api/v1/team-tasks?status=completed&q=fixture")
+        assert result_page.json()["items"][0]["output_preview"] == "fixture answer"
+        detail = endpoint + "/tasks/" + task["id"]
+        assert (await client.get(detail, headers=viewer)).status_code == 404
+        assert (await client.get("/api/v1/team-tasks?q=brief.md&delivery=pending")).json()[
+            "total"
+        ] == 1
+        assert (await client.get("/api/v1/team-tasks?q=brief.md", headers=viewer)).json()[
+            "total"
+        ] == 0
+        decision = {"id": str(uuid4()), "action": "approve", "note": "checked"}
+        assert (
+            await client.post(detail + "/control", json=decision, headers=viewer)
+        ).status_code == 403
+        assert (
+            await client.post(detail + "/control", json={**decision, "action": "accept"})
+        ).status_code == 409
+        for _ in range(2):
+            response_review = await client.post(detail + "/control", json=decision)
+            assert response_review.status_code == 200, response_review.text
+            assert len(response_review.json()["reviews"]) == 1
+        accepted = await client.post(
+            detail + "/control", json={"id": str(uuid4()), "action": "accept"}
+        )
+        assert accepted.json()["delivery"] == "accepted"
+        assert (
+            await client.post(
+                detail + "/control", json={"id": str(uuid4()), "action": "return", "note": "late"}
+            )
+        ).status_code == 409
+        invalid = {
+            **task_input,
+            "id": str(uuid4()),
+            "materials": [{"name": "../bad.exe", "text": "bad"}],
+        }
+        assert (await client.post(endpoint + "/tasks", json=invalid)).status_code == 422
         activity = (await client.get(f"/api/v1/agents/{second['id']}/activity")).json()
         assert activity["summary"]["completed"] == 1
         assert activity["items"][0]["id"] == task["run_id"]
@@ -341,6 +425,151 @@ async def test_ai_team_persists_members_and_dispatches_to_current_executor(platf
         await team_dispatch.advance(runtime.groups.business, {**key, "id": UUID(payload["id"])})
         failure = (await client.post(endpoint + "/tasks", json=payload)).json()
         assert failure["failure"] == "ai_team_step_failed" and failure["run_id"] is None
+
+        # A retry is a linked attempt. Completed contributors must not run twice.
+        control = endpoint + "/tasks/" + payload["id"] + "/control"
+        command = {"action": "retry", "id": str(uuid4())}
+        retried = await client.post(control, json=command)
+        assert retried.status_code == 200, retried.text
+        retry = retried.json()
+        assert retry["previous_id"] == payload["id"]
+        assert retry["steps"][0]["run_id"] == failed_plan["steps"][0]["run_id"]
+        assert retry["steps"][0]["reused"]
+        assert retry["steps"][1]["run_id"] != failed_plan["steps"][1]["run_id"]
+        assert (await client.post(control, json=command)).json()["id"] == retry["id"]
+        detail_path = endpoint + "/tasks/" + retry["id"]
+        assert (await client.get(detail_path, headers=viewer)).status_code == 404
+        assert (
+            await client.post(detail_path + "/control", json=command, headers=viewer)
+        ).status_code == 403
+        cancel = {"id": str(uuid4()), "action": "cancel"}
+        cancelled = await client.post(detail_path + "/control", json=cancel)
+        assert cancelled.status_code == 200, cancelled.text
+        assert cancelled.json()["status"] == "cancelled" and not cancelled.json()["run_id"]
+        assert any(e["type"] == "run.cancelled" for e in cancelled.json()["events"])
+        assert (await client.post(detail_path + "/control", json=cancel)).json()[
+            "status"
+        ] == "cancelled"
+        page = await client.get(
+            "/api/v1/team-tasks",
+            params={
+                "size": 1,
+                "team": team["id"],
+                "status": "cancelled",
+                "employee": retry["agent_name"],
+                "start": "2020-01-01T00:00:00Z",
+            },
+        )
+        assert page.status_code == 200, page.text
+        assert page.json()["items"][0]["id"] == retry["id"]
+        assert (await client.get("/api/v1/team-tasks?managed=true", headers=viewer)).json()[
+            "total"
+        ] == 0
+        # Inspect manager summaries inside a rolled-back fixture transaction.
+        async with runtime.repository.engine.connect() as c:
+            owner = uuid4()
+            await c.execute(
+                text("""INSERT INTO enterprise_users(id,tenant_id,name,role)
+                VALUES (:owner,:tenant,'Team owner','operator')"""),
+                {"owner": owner, "tenant": settings.tenant_id},
+            )
+            await c.execute(
+                text(
+                    """UPDATE ai_teams SET owner_agent_id=NULL,owner_user_id=:owner WHERE id=:id"""
+                ),
+                {"owner": owner, "id": UUID(team["id"])},
+            )
+            scope = BusinessScope(tenant_id=settings.tenant_id)
+            filters = {
+                "team": UUID(team["id"]),
+                "employee": "",
+                "status": "",
+                "start": None,
+                "end": None,
+                "page": 1,
+                "size": 1,
+                "managed": True,
+            }
+            summary = await teams.task_page(c, scope, "different-actor", str(owner), **filters)
+            assert "preview" not in summary["items"][0]
+            assert summary["total"] > 1 and not summary["items"][0]["mine"]
+            assert not set(summary["items"][0]).intersection(
+                {"content", "output", "steps", "events", "created_by", "conversation_id"}
+            )
+            second_page = await teams.task_page(
+                c, scope, "different-actor", str(owner), **{**filters, "page": 2}
+            )
+            assert second_page["items"][0]["id"] != summary["items"][0]["id"]
+            with pytest.raises(DomainError, match="ai_team_task_not_found"):
+                await teams.task_detail(
+                    c, scope, UUID(team["id"]), UUID(retry["id"]), "different-actor"
+                )
+            await c.rollback()
+
+        rerun = await client.post(control, json={"action": "rerun", "id": str(uuid4())})
+        assert rerun.status_code == 200, rerun.text
+        attempt = rerun.json()
+        assert all(not item.get("reused") for item in attempt["steps"])
+        async with runtime.repository.engine.begin() as c:
+            await c.execute(
+                text("UPDATE ai_team_tasks SET deadline_at=now()-interval '1 minute' WHERE id=:id"),
+                {"id": UUID(attempt["id"])},
+            )
+        await team_dispatch.advance(runtime.groups.business, {**key, "id": UUID(attempt["id"])})
+        expired = (await client.get(endpoint + "/tasks/" + attempt["id"])).json()
+        assert expired["status"] == "timed_out" and expired["steps"][-1]["status"] == "skipped"
+        assert all(step["status"] == "cancelled" for step in expired["steps"][:-1])
+
+        await finish((await client.get(endpoint + "/tasks/" + next_task["id"])).json()["run_id"])
+        review_path = endpoint + "/tasks/" + next_task["id"] + "/control"
+        returned = await client.post(
+            review_path, json={"id": str(uuid4()), "action": "return", "note": "more detail"}
+        )
+        assert returned.status_code == 200, returned.text
+        revision = {"id": str(uuid4()), "action": "revise", "content": "Edited requirement"}
+        revised = await client.post(review_path, json=revision)
+        assert revised.status_code == 200, revised.text
+        assert revised.json()["previous_id"] == next_task["id"]
+        assert (await client.post(review_path, json=revision)).json()["id"] == revision["id"]
+        assert (
+            await client.post(review_path, json={**revision, "id": str(uuid4())})
+        ).status_code == 409
+        await finish(revised.json()["run_id"])
+        # Running processes stay cancelling until the runtime confirms termination.
+        live = (
+            await client.post(endpoint + "/tasks", json={"id": str(uuid4()), "content": "Running"})
+        ).json()
+        async with runtime.repository.engine.begin() as c:
+            await c.execute(
+                text("UPDATE runtime_runs SET status='running' WHERE id=:id"),
+                {"id": UUID(live["run_id"])},
+            )
+        path = endpoint + "/tasks/" + live["id"]
+        stop = await client.post(path + "/control", json=cancel)
+        assert stop.json()["status"] == "cancelling" and stop.json()["cancel_requested"]
+        async with runtime.repository.engine.begin() as c:
+            await c.execute(
+                text("UPDATE runtime_runs SET status='cancelled',finished_at=now() WHERE id=:id"),
+                {"id": UUID(live["run_id"])},
+            )
+        assert (await client.get(path)).json()["status"] == "cancelled"
+
+        async with runtime.repository.engine.begin() as c:
+            await c.execute(
+                text("""UPDATE runtime_runs SET status='failed',error_code='cancellation_unconfirmed'
+                WHERE id=:id"""),
+                {"id": UUID(live["run_id"])},
+            )
+        unconfirmed = (await client.get(path)).json()
+        assert (
+            unconfirmed["status"] == "failed"
+            and unconfirmed["failure"] == "cancellation_unconfirmed"
+        )
+        for operation in ("retry", "rerun"):
+            blocked = await client.post(
+                path + "/control", json={"action": operation, "id": str(uuid4())}
+            )
+            assert blocked.status_code == 409 and "cancellation_unconfirmed" in blocked.text
 
         # A later employee change must stop the chain before the next run.
         payload.update(id=str(uuid4()), mode="serial")
@@ -544,3 +773,17 @@ async def test_playground_requires_available_published_agent(platform):
             json={**body, "external_id": str(uuid4())},
         )
     ).status_code == 409
+
+
+async def test_workspace_history_scoped_to_creator(platform):
+    client, _, _ = platform
+    agent, _ = await create_agent(client)
+    headers = {"X-Workspace-ID": "default"}
+    body = {"external_id": str(uuid4()), "agent_id": agent["id"], "channel": "workspace"}
+    created = await client.post("/api/v1/conversations", json=body, headers=headers)
+    assert created.status_code == 201, created.text
+    path = "/api/v1/conversations?workspace_history=true"
+    history = (await client.get(path, headers=headers)).json()
+    assert history["total"] == 1 and history["items"][0]["id"] == created.json()["id"]
+    other = await client.get(path, headers={**headers, "Authorization": "Bearer platform-viewer"})
+    assert other.json()["total"] == 0

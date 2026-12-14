@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
-import { ApiError, logout, me, setToken, storeConversation, token, type Me } from '../../shared/api/client';
+import { ApiError, bindProfile, logout, me, setToken, storeConversation, token, type Me } from '../../shared/api/client';
 import { LoginPage } from '../login/LoginPage';
 
 type State = 'checking' | 'login' | 'ready' | 'error';
@@ -29,6 +29,7 @@ export function AuthGate({ children }: { children: (current: Me, signOut: () => 
     try {
       const profile = await me();
       if (signal.aborted) return;
+      bindProfile(profile);
       setCurrent(profile);
       setBlocked('');
       setExpired(false);

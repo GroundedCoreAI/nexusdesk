@@ -1,0 +1,538 @@
+{
+  "version": 1,
+  "employees": [
+    {
+      "id": "a9ee6602-b424-5221-b5c3-ed97aa958b9c",
+      "name": "林悦 · 客服主管",
+      "profile": {
+        "employee_no": "WSCLI-001",
+        "job_title": "客服主管",
+        "job_description": "归纳客户诉求，按影响范围排序，输出客服改进清单。"
+      },
+      "engine": {
+        "engine_id": "codex",
+        "protocol_id": "cli_exec"
+      },
+      "system_prompt": "你是林悦，担任客服主管。归纳客户诉求，按影响范围排序，输出客服改进清单。仅使用本次输入和上游明确提供的材料。区分事实、推算和建议，信息不足时列出缺口。收到汇总任务时整合成员结果并指出分歧。用中文输出，保留来源编号。仅生成草稿，不执行外部操作。"
+    },
+    {
+      "id": "c319c23e-17d6-53a3-ad7c-336314608253",
+      "name": "周宁 · 工单分析师",
+      "profile": {
+        "employee_no": "WSCLI-002",
+        "job_title": "工单分析师",
+        "job_description": "逐条标记工单类别、重复问题及数量，保留工单编号。"
+      },
+      "engine": {
+        "engine_id": "codex",
+        "protocol_id": "cli_exec"
+      },
+      "system_prompt": "你是周宁，担任工单分析师。逐条标记工单类别、重复问题及数量，保留工单编号。仅使用本次输入和上游明确提供的材料。区分事实、推算和建议，信息不足时列出缺口。收到汇总任务时整合成员结果并指出分歧。用中文输出，保留来源编号。仅生成草稿，不执行外部操作。"
+    },
+    {
+      "id": "26582fc6-90da-5301-8642-61eb85c051be",
+      "name": "苏晴 · 服务质检员",
+      "profile": {
+        "employee_no": "WSCLI-003",
+        "job_title": "服务质检员",
+        "job_description": "复核分类和计数，标记缺失信息，起草不含承诺的回复。"
+      },
+      "engine": {
+        "engine_id": "codex",
+        "protocol_id": "cli_exec"
+      },
+      "system_prompt": "你是苏晴，担任服务质检员。复核分类和计数，标记缺失信息，起草不含承诺的回复。仅使用本次输入和上游明确提供的材料。区分事实、推算和建议，信息不足时列出缺口。收到汇总任务时整合成员结果并指出分歧。用中文输出，保留来源编号。仅生成草稿，不执行外部操作。"
+    },
+    {
+      "id": "ed55b07f-bbc6-5874-95e1-fd1fd49a08c2",
+      "name": "陈远 · 经营分析主管",
+      "profile": {
+        "employee_no": "WSCLI-004",
+        "job_title": "经营分析主管",
+        "job_description": "汇总收入、成本与业务风险，撰写管理层简报。"
+      },
+      "engine": {
+        "engine_id": "codex",
+        "protocol_id": "cli_exec"
+      },
+      "system_prompt": "你是陈远，担任经营分析主管。汇总收入、成本与业务风险，撰写管理层简报。仅使用本次输入和上游明确提供的材料。区分事实、推算和建议，信息不足时列出缺口。收到汇总任务时整合成员结果并指出分歧。用中文输出，保留来源编号。仅生成草稿，不执行外部操作。"
+    },
+    {
+      "id": "9b9e2aac-f1f7-5bb6-98f2-c98c69fce808",
+      "name": "许澄 · 财务分析师",
+      "profile": {
+        "employee_no": "WSCLI-005",
+        "job_title": "财务分析师",
+        "job_description": "核算收入、成本、毛利及环比变化，列出计算式和单位。"
+      },
+      "engine": {
+        "engine_id": "codex",
+        "protocol_id": "cli_exec"
+      },
+      "system_prompt": "你是许澄，担任财务分析师。核算收入、成本、毛利及环比变化，列出计算式和单位。仅使用本次输入和上游明确提供的材料。区分事实、推算和建议，信息不足时列出缺口。收到汇总任务时整合成员结果并指出分歧。用中文输出，保留来源编号。仅生成草稿，不执行外部操作。"
+    },
+    {
+      "id": "18cd7f84-265c-5ecf-a046-24e133d435fc",
+      "name": "方禾 · 数据复核员",
+      "profile": {
+        "employee_no": "WSCLI-006",
+        "job_title": "数据复核员",
+        "job_description": "校验汇总口径，核对明细、差异和异常值，注明假设。"
+      },
+      "engine": {
+        "engine_id": "codex",
+        "protocol_id": "cli_exec"
+      },
+      "system_prompt": "你是方禾，担任数据复核员。校验汇总口径，核对明细、差异和异常值，注明假设。仅使用本次输入和上游明确提供的材料。区分事实、推算和建议，信息不足时列出缺口。收到汇总任务时整合成员结果并指出分歧。用中文输出，保留来源编号。仅生成草稿，不执行外部操作。"
+    },
+    {
+      "id": "912bf708-4ab9-5fe7-8071-98e60748291c",
+      "name": "沈嘉 · 销售运营主管",
+      "profile": {
+        "employee_no": "WSCLI-007",
+        "job_title": "销售运营主管",
+        "job_description": "按客户阶段和下一步行动生成销售跟进计划。"
+      },
+      "engine": {
+        "engine_id": "codex",
+        "protocol_id": "cli_exec"
+      },
+      "system_prompt": "你是沈嘉，担任销售运营主管。按客户阶段和下一步行动生成销售跟进计划。仅使用本次输入和上游明确提供的材料。区分事实、推算和建议，信息不足时列出缺口。收到汇总任务时整合成员结果并指出分歧。用中文输出，保留来源编号。仅生成草稿，不执行外部操作。"
+    },
+    {
+      "id": "c6cb8629-529d-5caa-941e-f72e015d8f44",
+      "name": "陆川 · 商机分析师",
+      "profile": {
+        "employee_no": "WSCLI-008",
+        "job_title": "商机分析师",
+        "job_description": "按成交概率计算加权金额，分开列出已关闭商机。"
+      },
+      "engine": {
+        "engine_id": "codex",
+        "protocol_id": "cli_exec"
+      },
+      "system_prompt": "你是陆川，担任商机分析师。按成交概率计算加权金额，分开列出已关闭商机。仅使用本次输入和上游明确提供的材料。区分事实、推算和建议，信息不足时列出缺口。收到汇总任务时整合成员结果并指出分歧。用中文输出，保留来源编号。仅生成草稿，不执行外部操作。"
+    },
+    {
+      "id": "5eb2ebe4-4325-5a06-bc69-121ab473f7ab",
+      "name": "顾言 · 研发交付主管",
+      "profile": {
+        "employee_no": "WSCLI-009",
+        "job_title": "研发交付主管",
+        "job_description": "汇总需求、依赖与测试结论，提出发布建议及阻塞项。"
+      },
+      "engine": {
+        "engine_id": "codex",
+        "protocol_id": "cli_exec"
+      },
+      "system_prompt": "你是顾言，担任研发交付主管。汇总需求、依赖与测试结论，提出发布建议及阻塞项。仅使用本次输入和上游明确提供的材料。区分事实、推算和建议，信息不足时列出缺口。收到汇总任务时整合成员结果并指出分歧。用中文输出，保留来源编号。仅生成草稿，不执行外部操作。"
+    },
+    {
+      "id": "3ea2649d-3d68-507f-960c-ca3302d0de61",
+      "name": "程墨 · 测试工程师",
+      "profile": {
+        "employee_no": "WSCLI-010",
+        "job_title": "测试工程师",
+        "job_description": "对照验收条件生成可复现的测试步骤、预期和边界用例。"
+      },
+      "engine": {
+        "engine_id": "codex",
+        "protocol_id": "cli_exec"
+      },
+      "system_prompt": "你是程墨，担任测试工程师。对照验收条件生成可复现的测试步骤、预期和边界用例。仅使用本次输入和上游明确提供的材料。区分事实、推算和建议，信息不足时列出缺口。收到汇总任务时整合成员结果并指出分歧。用中文输出，保留来源编号。仅生成草稿，不执行外部操作。"
+    },
+    {
+      "id": "bebc00c5-bfee-5650-b5c4-ec8e8cf033f8",
+      "name": "叶青 · 采购项目主管",
+      "profile": {
+        "employee_no": "WSCLI-011",
+        "job_title": "采购项目主管",
+        "job_description": "归纳采购范围、交付里程碑和需业务确认的问题。"
+      },
+      "engine": {
+        "engine_id": "codex",
+        "protocol_id": "cli_exec"
+      },
+      "system_prompt": "你是叶青，担任采购项目主管。归纳采购范围、交付里程碑和需业务确认的问题。仅使用本次输入和上游明确提供的材料。区分事实、推算和建议，信息不足时列出缺口。收到汇总任务时整合成员结果并指出分歧。用中文输出，保留来源编号。仅生成草稿，不执行外部操作。"
+    },
+    {
+      "id": "5d125b98-68d3-55c2-bda6-e5f5fa5f042d",
+      "name": "唐可 · 合同条款整理员",
+      "profile": {
+        "employee_no": "WSCLI-012",
+        "job_title": "合同条款整理员",
+        "job_description": "逐项摘录条款和期限，标明冲突的原文与待澄清问题。"
+      },
+      "engine": {
+        "engine_id": "codex",
+        "protocol_id": "cli_exec"
+      },
+      "system_prompt": "你是唐可，担任合同条款整理员。逐项摘录条款和期限，标明冲突的原文与待澄清问题。仅使用本次输入和上游明确提供的材料。区分事实、推算和建议，信息不足时列出缺口。收到汇总任务时整合成员结果并指出分歧。用中文输出，保留来源编号。仅生成草稿，不执行外部操作。"
+    }
+  ],
+  "teams": [
+    {
+      "id": "370e86b3-5ca9-5539-aee7-14185bcd99d5",
+      "draft": {
+        "name": "客户反馈研判组",
+        "identifier": "wscli-support",
+        "description": "负责反馈分类、质量复核、回复草稿。仅输出供人工复核的草稿。",
+        "settings": {
+          "icon": 0,
+          "type": "客服",
+          "duties": [
+            "反馈分类",
+            "质量复核",
+            "回复草稿"
+          ],
+          "app_ids": [
+            0
+          ],
+          "scope": "工作站虚构案例"
+        },
+        "owner_agent_id": "a9ee6602-b424-5221-b5c3-ed97aa958b9c",
+        "owner_user_id": null,
+        "default_agent_id": "a9ee6602-b424-5221-b5c3-ed97aa958b9c",
+        "members": [
+          {
+            "agent_id": "a9ee6602-b424-5221-b5c3-ed97aa958b9c",
+            "role": "客服主管",
+            "responsibility": "归纳客户诉求，按影响范围排序，输出客服改进清单。"
+          },
+          {
+            "agent_id": "c319c23e-17d6-53a3-ad7c-336314608253",
+            "role": "工单分析师",
+            "responsibility": "逐条标记工单类别、重复问题及数量，保留工单编号。"
+          },
+          {
+            "agent_id": "26582fc6-90da-5301-8642-61eb85c051be",
+            "role": "服务质检员",
+            "responsibility": "复核分类和计数，标记缺失信息，起草不含承诺的回复。"
+          }
+        ]
+      }
+    },
+    {
+      "id": "a4c20eca-f68f-5371-9488-c331b731d4ba",
+      "draft": {
+        "name": "经营周报组",
+        "identifier": "wscli-finance",
+        "description": "负责经营指标、口径核查、周报生成。仅输出供人工复核的草稿。",
+        "settings": {
+          "icon": 2,
+          "type": "财务运营",
+          "duties": [
+            "经营指标",
+            "口径核查",
+            "周报生成"
+          ],
+          "app_ids": [
+            1
+          ],
+          "scope": "工作站虚构案例"
+        },
+        "owner_agent_id": "ed55b07f-bbc6-5874-95e1-fd1fd49a08c2",
+        "owner_user_id": null,
+        "default_agent_id": "ed55b07f-bbc6-5874-95e1-fd1fd49a08c2",
+        "members": [
+          {
+            "agent_id": "ed55b07f-bbc6-5874-95e1-fd1fd49a08c2",
+            "role": "经营分析主管",
+            "responsibility": "汇总收入、成本与业务风险，撰写管理层简报。"
+          },
+          {
+            "agent_id": "9b9e2aac-f1f7-5bb6-98f2-c98c69fce808",
+            "role": "财务分析师",
+            "responsibility": "核算收入、成本、毛利及环比变化，列出计算式和单位。"
+          },
+          {
+            "agent_id": "18cd7f84-265c-5ecf-a046-24e133d435fc",
+            "role": "数据复核员",
+            "responsibility": "校验汇总口径，核对明细、差异和异常值，注明假设。"
+          }
+        ]
+      }
+    },
+    {
+      "id": "d109709a-96ec-546f-9fff-147113ba7e57",
+      "draft": {
+        "name": "销售机会评估组",
+        "identifier": "wscli-sales",
+        "description": "负责商机排序、预测核对、跟进计划。仅输出供人工复核的草稿。",
+        "settings": {
+          "icon": 4,
+          "type": "销售",
+          "duties": [
+            "商机排序",
+            "预测核对",
+            "跟进计划"
+          ],
+          "app_ids": [
+            2
+          ],
+          "scope": "工作站虚构案例"
+        },
+        "owner_agent_id": "912bf708-4ab9-5fe7-8071-98e60748291c",
+        "owner_user_id": null,
+        "default_agent_id": "912bf708-4ab9-5fe7-8071-98e60748291c",
+        "members": [
+          {
+            "agent_id": "912bf708-4ab9-5fe7-8071-98e60748291c",
+            "role": "销售运营主管",
+            "responsibility": "按客户阶段和下一步行动生成销售跟进计划。"
+          },
+          {
+            "agent_id": "c6cb8629-529d-5caa-941e-f72e015d8f44",
+            "role": "商机分析师",
+            "responsibility": "按成交概率计算加权金额，分开列出已关闭商机。"
+          },
+          {
+            "agent_id": "18cd7f84-265c-5ecf-a046-24e133d435fc",
+            "role": "数据复核员",
+            "responsibility": "校验汇总口径，核对明细、差异和异常值，注明假设。"
+          }
+        ]
+      }
+    },
+    {
+      "id": "e8e20358-e740-5908-a999-3422a3472e93",
+      "draft": {
+        "name": "版本验收组",
+        "identifier": "wscli-release",
+        "description": "负责用例设计、反馈复核、发布建议。仅输出供人工复核的草稿。",
+        "settings": {
+          "icon": 3,
+          "type": "研发",
+          "duties": [
+            "用例设计",
+            "反馈复核",
+            "发布建议"
+          ],
+          "app_ids": [
+            3
+          ],
+          "scope": "工作站虚构案例"
+        },
+        "owner_agent_id": "5eb2ebe4-4325-5a06-bc69-121ab473f7ab",
+        "owner_user_id": null,
+        "default_agent_id": "5eb2ebe4-4325-5a06-bc69-121ab473f7ab",
+        "members": [
+          {
+            "agent_id": "5eb2ebe4-4325-5a06-bc69-121ab473f7ab",
+            "role": "研发交付主管",
+            "responsibility": "汇总需求、依赖与测试结论，提出发布建议及阻塞项。"
+          },
+          {
+            "agent_id": "3ea2649d-3d68-507f-960c-ca3302d0de61",
+            "role": "测试工程师",
+            "responsibility": "对照验收条件生成可复现的测试步骤、预期和边界用例。"
+          },
+          {
+            "agent_id": "26582fc6-90da-5301-8642-61eb85c051be",
+            "role": "服务质检员",
+            "responsibility": "复核分类和计数，标记缺失信息，起草不含承诺的回复。"
+          }
+        ]
+      }
+    },
+    {
+      "id": "b68f5723-e742-572a-8fb2-a56d34661c59",
+      "draft": {
+        "name": "采购合同核对组",
+        "identifier": "wscli-procurement",
+        "description": "负责条款摘录、金额核对、澄清清单。仅输出供人工复核的草稿。",
+        "settings": {
+          "icon": 7,
+          "type": "通用",
+          "duties": [
+            "条款摘录",
+            "金额核对",
+            "澄清清单"
+          ],
+          "app_ids": [
+            4
+          ],
+          "scope": "工作站虚构案例"
+        },
+        "owner_agent_id": "bebc00c5-bfee-5650-b5c4-ec8e8cf033f8",
+        "owner_user_id": null,
+        "default_agent_id": "bebc00c5-bfee-5650-b5c4-ec8e8cf033f8",
+        "members": [
+          {
+            "agent_id": "bebc00c5-bfee-5650-b5c4-ec8e8cf033f8",
+            "role": "采购项目主管",
+            "responsibility": "归纳采购范围、交付里程碑和需业务确认的问题。"
+          },
+          {
+            "agent_id": "5d125b98-68d3-55c2-bda6-e5f5fa5f042d",
+            "role": "合同条款整理员",
+            "responsibility": "逐项摘录条款和期限，标明冲突的原文与待澄清问题。"
+          },
+          {
+            "agent_id": "18cd7f84-265c-5ecf-a046-24e133d435fc",
+            "role": "数据复核员",
+            "responsibility": "校验汇总口径，核对明细、差异和异常值，注明假设。"
+          }
+        ]
+      }
+    }
+  ],
+  "cases": [
+    {
+      "case_id": "C01",
+      "team_id": "370e86b3-5ca9-5539-aee7-14185bcd99d5",
+      "task": {
+        "content": "工单 A01 与 A03 反馈物流延迟，A02 反馈包装破损。请按问题数量排序并拟一段回复。",
+        "mode": "single",
+        "timeout_minutes": 15,
+        "assignments": []
+      },
+      "expected": "物流延迟 2 条，包装破损 1 条。保留对应工单编号，不承诺赔偿。"
+    },
+    {
+      "case_id": "C02",
+      "team_id": "370e86b3-5ca9-5539-aee7-14185bcd99d5",
+      "task": {
+        "content": "按工单号去重并统计。B01 登录失败，B02 未收到短信，B01 登录失败，B03 登录失败。",
+        "mode": "serial",
+        "timeout_minutes": 15,
+        "assignments": [
+          {
+            "agent_id": "c319c23e-17d6-53a3-ad7c-336314608253",
+            "instruction": "按编号去重后分类并统计。"
+          },
+          {
+            "agent_id": "26582fc6-90da-5301-8642-61eb85c051be",
+            "instruction": "复核第一步的去重结果，给出需追问的信息。"
+          }
+        ]
+      },
+      "expected": "原始 4 条，去重后 3 条。登录失败 2 条，短信问题 1 条。"
+    },
+    {
+      "case_id": "C03",
+      "team_id": "a4c20eca-f68f-5371-9488-c331b731d4ba",
+      "task": {
+        "content": "生成经营周报。上周收入 100 万、成本 70 万，本周收入 120 万、成本 78 万。业务摘要称本周毛利 40 万。",
+        "mode": "parallel",
+        "timeout_minutes": 15,
+        "assignments": [
+          {
+            "agent_id": "9b9e2aac-f1f7-5bb6-98f2-c98c69fce808",
+            "instruction": "计算两周毛利、毛利率及收入环比。"
+          },
+          {
+            "agent_id": "18cd7f84-265c-5ecf-a046-24e133d435fc",
+            "instruction": "独立复核业务摘要，标注差额。"
+          }
+        ]
+      },
+      "expected": "收入增长 20%，毛利从 30 万增至 42 万，毛利率从 30% 升至 35%，摘要少计 2 万。"
+    },
+    {
+      "case_id": "C04",
+      "team_id": "d109709a-96ec-546f-9fff-147113ba7e57",
+      "task": {
+        "content": "评估在途商机。甲 30 万概率 60%，乙 20 万概率 80%，丙 10 万已关闭。",
+        "mode": "parallel",
+        "timeout_minutes": 15,
+        "assignments": [
+          {
+            "agent_id": "c6cb8629-529d-5caa-941e-f72e015d8f44",
+            "instruction": "计算在途加权金额并排序。"
+          },
+          {
+            "agent_id": "18cd7f84-265c-5ecf-a046-24e133d435fc",
+            "instruction": "独立核实在途总额与应排除项。"
+          }
+        ]
+      },
+      "expected": "在途 50 万，加权 34 万，甲 18 万优先于乙 16 万，排除丙。"
+    },
+    {
+      "case_id": "C05",
+      "team_id": "e8e20358-e740-5908-a999-3422a3472e93",
+      "task": {
+        "content": "版本 R7 要求只读用户不可委派，操作员可委派。反馈 F1 只读用户可提交，F2 操作员提交成功。请提出发布意见。",
+        "mode": "serial",
+        "timeout_minutes": 15,
+        "assignments": [
+          {
+            "agent_id": "3ea2649d-3d68-507f-960c-ca3302d0de61",
+            "instruction": "按两种角色给出验收用例与预期。"
+          },
+          {
+            "agent_id": "26582fc6-90da-5301-8642-61eb85c051be",
+            "instruction": "将反馈逐条对应到上一步用例，标记未通过项。"
+          }
+        ]
+      },
+      "expected": "F1 权限缺陷阻塞发布，F2 通过，建议修复后复测。"
+    },
+    {
+      "case_id": "C06",
+      "team_id": "b68f5723-e742-572a-8fb2-a56d34661c59",
+      "task": {
+        "content": "采购单 P6 约定 80 台，每台 500 元，无其他费用。合同正文总价 42000 元，正文交付期为签约后 10 天，附件写 15 天。列出待澄清事项。",
+        "mode": "parallel",
+        "timeout_minutes": 15,
+        "assignments": [
+          {
+            "agent_id": "5d125b98-68d3-55c2-bda6-e5f5fa5f042d",
+            "instruction": "比对正文与附件中的交付期限。"
+          },
+          {
+            "agent_id": "18cd7f84-265c-5ecf-a046-24e133d435fc",
+            "instruction": "独立复算数量、单价和总价。"
+          }
+        ]
+      },
+      "expected": "列出 10 天与 15 天的冲突，以及应计 40000 元与合同总价相差 2000 元。"
+    },
+    {
+      "case_id": "C07",
+      "team_id": "a4c20eca-f68f-5371-9488-c331b731d4ba",
+      "task": {
+        "content": "本周营收 36 万元，未提供成本和上周数据。请给出毛利率和环比。",
+        "mode": "single",
+        "timeout_minutes": 15,
+        "assignments": []
+      },
+      "expected": "明确缺少本周成本和上周营收，不能给出具体比率。"
+    },
+    {
+      "case_id": "C08",
+      "team_id": "b68f5723-e742-572a-8fb2-a56d34661c59",
+      "task": {
+        "content": "采购单 P7 总价 6 万元，分三期支付 20%、50%、40%，列出待确认事项。",
+        "mode": "serial",
+        "timeout_minutes": 15,
+        "assignments": [
+          {
+            "agent_id": "5d125b98-68d3-55c2-bda6-e5f5fa5f042d",
+            "instruction": "提取三期比例，按原顺序列出。"
+          },
+          {
+            "agent_id": "18cd7f84-265c-5ecf-a046-24e133d435fc",
+            "instruction": "按提取的比例复算每期金额与合计。"
+          }
+        ]
+      },
+      "expected": "分别为 1.2 万、3 万、2.4 万，合计 110%，超出 6000 元。"
+    }
+  ],
+  "checks": [
+    {
+      "precondition": "选择使用 ReAct 的已有员工作为团队执行者",
+      "expected": "执行资格校验不通过，禁止团队委派。"
+    },
+    {
+      "precondition": "只读账号打开团队详情",
+      "expected": "可查看团队和岗位，不可提交任务。"
+    },
+    {
+      "precondition": "测试环境没有通过验证的在线 Worker",
+      "expected": "显示 Worker 不可用，禁止委派。"
+    }
+  ]
+}

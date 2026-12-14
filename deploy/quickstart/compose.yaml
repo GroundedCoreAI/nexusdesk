@@ -40,6 +40,7 @@ services:
       AGENT_DATABASE_URL: postgresql+asyncpg://nexusdesk:nexusdesk_local_only@postgres:5432/nexusdesk
       AGENT_ENVIRONMENT: production
       AGENT_QUICKSTART_MODE: "true"
+      AGENT_SEED_WORKSPACE_DEMO: ${AGENT_SEED_WORKSPACE_DEMO:-true}
       AGENT_SEED_INDUSTRIES: "true"
       # Eight sample Skills for the capability library, so it is not empty on a
       # first login. Idempotent; a sample without its dependency stays a draft.

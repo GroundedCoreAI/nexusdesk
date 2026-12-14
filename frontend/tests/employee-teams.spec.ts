@@ -11,6 +11,9 @@ test('creates a team from the employee catalog and shows its dispatched task', a
   await page.route('**/api/v1/**', async route => {
     const request = route.request();
     const path = new URL(request.url()).pathname.replace('/api/v1', '');
+    if (path === '/system/settings/preferences') return route.fulfill({ json: {
+      version: 1, values: { name: 'NexusDesk', language: 'zh-CN', timezone: 'Asia/Shanghai', compactDates: false },
+    } });
     if (path === '/me') return route.fulfill({ json: { role: 'admin', tenant: 'test' } });
     if (path === '/ai-teams/options') return route.fulfill({ json: {
       owners: [],
@@ -72,6 +75,9 @@ test('keeps legacy teams readable and blocks non-CLI submission', async ({ page 
   };
   await page.route('**/api/v1/**', async route => {
     const path = new URL(route.request().url()).pathname.replace('/api/v1', '');
+    if (path === '/system/settings/preferences') return route.fulfill({ json: {
+      version: 1, values: { name: 'NexusDesk', language: 'zh-CN', timezone: 'Asia/Shanghai', compactDates: false },
+    } });
     if (path === '/me') return route.fulfill({ json: { role: 'operator', tenant: 'test' } });
     if (path === '/ai-teams') return route.fulfill({ json: [team] });
     if (path === '/ai-teams/' + id) return route.fulfill({ json: team });
@@ -106,6 +112,9 @@ test('retains assignments on a stale revision and displays ordered collaboration
   await page.route('**/api/v1/**', async route => {
     const request = route.request();
     const path = new URL(request.url()).pathname.replace('/api/v1', '');
+    if (path === '/system/settings/preferences') return route.fulfill({ json: {
+      version: 1, values: { name: 'NexusDesk', language: 'zh-CN', timezone: 'Asia/Shanghai', compactDates: false },
+    } });
     if (path === '/me') return route.fulfill({ json: { role: 'operator', tenant: 'test' } });
     if (path === '/ai-teams/' + id) return route.fulfill({ json: team });
     if (path === '/ai-teams/' + id + '/tasks') {
@@ -143,4 +152,52 @@ test('retains assignments on a stale revision and displays ordered collaboration
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(page.getByText('汇总结果')).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+});
+
+test('task center filters, opens execution evidence and cancels an active task', async ({ page }) => {
+  const team = '64226fa1-5d3f-4ab2-86e8-258d234f4f97';
+  const id = 'edf87484-aafb-4a37-8d76-ed76a10da0a1';
+  const task = { id, team_id: team, team_name: '协作团队', mine: true, operation: 'submit',
+    mode: 'single', agent_name: '质检员', created_at: '2026-12-08T01:00:00Z', status: 'running',
+    content: '核对订单', events: [{ type: 'run.started', created_at: '2026-12-08T01:01:00Z', seq: 1 }], steps: [] };
+  await page.route('**/api/v1/**', async route => {
+    const req = route.request();
+    const url = new URL(req.url());
+    const path = url.pathname.replace('/api/v1', '');
+    if (path === '/system/settings/preferences') return route.fulfill({ json: {
+      version: 1, values: { name: 'NexusDesk', language: 'zh-CN', timezone: 'Asia/Shanghai', compactDates: false },
+    } });
+    if (path === '/me') return route.fulfill({ json: { role: 'operator', tenant: 'test' } });
+    if (path === '/ai-teams') return route.fulfill({ json: [{ id: team, name: task.team_name }] });
+    if (path === '/team-tasks') {
+      expect(url.searchParams.get('team')).toBe(team);
+      return route.fulfill({ json: { total: 1, items: [task] } });
+    }
+    if (path.endsWith('/control')) {
+      expect(req.postDataJSON().action).toBe('cancel');
+      task.status = 'cancelled';
+      return route.fulfill({ json: task });
+    }
+    if (path.endsWith('/tasks/' + id)) return route.fulfill({ json: task });
+    return route.fulfill({ json: {} });
+  });
+  await page.goto('/#/team-tasks?team=' + team);
+  await expect(page.getByRole('heading', { name: /团队任务/ })).toBeVisible();
+  const search = page.getByPlaceholder('搜索执行员工');
+  await search.fill(task.agent_name);
+  const filtered = page.waitForRequest(req => new URL(req.url()).searchParams.get('employee') === task.agent_name);
+  await search.press('Enter');
+  await filtered;
+  await page.getByRole('button', { name: '任务详情' }).click();
+  await expect(page.getByText(/run.started/)).toBeVisible();
+  await page.getByRole('button', { name: '取消任务' }).click();
+  await page.locator('.ant-popconfirm .ant-btn-primary').click();
+  await expect(page.getByRole('button', { name: '重新执行' })).toBeVisible();
+  Object.assign(task, {status:'completed', output:'可下载的交付结果'});
+  await page.reload();
+  await page.getByRole('button', { name: '任务详情' }).click();
+  await expect(page.getByText('可下载的交付结果')).toBeVisible();
+  const downloading = page.waitForEvent('download');
+  await page.getByRole('button', { name: '下载结果' }).click();
+  expect((await downloading).suggestedFilename()).toBe('team-' + id + '.txt');
 });
