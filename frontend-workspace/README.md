@@ -12,7 +12,7 @@ npm ci
 npm run dev
 ```
 
-Open <http://127.0.0.1:5174/workspace/>. Port 5174 must be free. To change the development proxy for `/api/`, set `VITE_API_TARGET` to the API origin in your shell before starting Vite. Keep the Vite base at `/workspace/`.
+Open <http://127.0.0.1:5174/workspace/>. Port 5174 must be free. To change the development proxy for `/api/`, copy `.env.example` to `.env.development` and set `VITE_API_TARGET` to the API origin before starting Vite. Shell values take precedence. Keep the Vite base at `/workspace/`.
 
 Run `npm run build` here to typecheck and build into `dist/`. For browser tests, run `npx playwright install chromium` followed by `npm test`. Playwright starts a separate server on port 15185.
 

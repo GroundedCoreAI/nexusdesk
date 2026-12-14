@@ -2,6 +2,19 @@
 
 需要 Docker（Linux 容器）。部署包和源码方式还需要 `docker compose`。
 
+## 选择环境变量模板
+
+按启动方式选用同目录的 `.env.example`。保留已有 `.env`，只补需要的配置。注释行是可选示例，取消注释前先核对值。
+
+| 模板目录 | 适用范围 |
+|---|---|
+| 仓库根目录、`backend/` | 本地 Compose 依赖与本地 API 分别配置。更改数据库密码时同步更新 API 连接串。 |
+| `frontend/`、`frontend-workspace/` | 在对应目录复制为 `.env.development`，修改后重启 Vite。`VITE_` 变量对浏览器可见，请勿填入密钥。 |
+| `deploy/quickstart/` | Compose 的 `app` 服务内置工作台，沿用 `NEXUSDESK_PORT`。 |
+| `deploy/demo/` | 直接运行独立 Demo Compose 时使用。部署包优先使用随包提供的 `release.env`。 |
+| `deploy/production/` | 生产镜像、运行参数和可选配套服务。部署脚本的 `NEXUSDESK_ENV_FILE` 在启动脚本前通过 shell 设置。 |
+| `deploy/knowledge/` | 单独启动知识库依赖前填写 PostgreSQL 和 MinIO 凭据。 |
+
 ## 选择部署方式
 
 | 模式 | 管理控制台 `/` 和工作台 `/workspace/` | API 和 Worker | HTTPS |
