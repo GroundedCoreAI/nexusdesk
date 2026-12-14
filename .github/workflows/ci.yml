@@ -32,7 +32,7 @@ permissions:
   # Read-only access to list a pull request's changed files for job gating.
   pull-requests: read
 
-# NOTE: the backend is split into parallel jobs (lint / unit / postgres×2
+# NOTE: the backend is split into parallel jobs (lint / unit / postgres×4
 # shards) so wall-clock time is the slowest single job instead of the serial
 # sum. Branch protection required status checks must reference these names:
 #   Backend lint (ruff + architecture)
@@ -229,7 +229,7 @@ jobs:
         run: uv run pytest -q -m "not postgres"
 
   backend-test-postgres:
-    # Two parallel shards (pytest-split, count-based). Each shard job gets its
+    # Four parallel shards (pytest-split, count-based). Each shard job gets its
     # own Postgres service, so no cross-shard DB interference; migration tests
     # use randomly named disposable databases and are shard-safe as well.
     name: Backend tests (postgres ${{ matrix.group }}/${{ strategy.job-total }})
@@ -238,7 +238,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        group: [1, 2]
+        group: [1, 2, 3, 4]
 
     services:
       postgres:
@@ -292,7 +292,24 @@ jobs:
       - name: Test
         if: needs.changes.outputs.backend == 'true' || github.event_name != 'pull_request'
         working-directory: backend
-        run: uv run pytest -q -m postgres --splits 2 --group ${{ matrix.group }}
+        run: uv run pytest -q -m postgres --splits ${{ strategy.job-total }} --group ${{ matrix.group }}
+
+  # Keep both required status names until the integration ruleset is updated.
+  # The matrix result includes every shard, including failures and cancellations.
+  postgres-required:
+    name: Backend tests (postgres ${{ matrix.check }}/2)
+    needs: backend-test-postgres
+    if: always()
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        check: [1, 2]
+    steps:
+      - name: Require all four PostgreSQL shards
+        env:
+          RESULT: ${{ needs.backend-test-postgres.result }}
+        run: test "$RESULT" = success
 
   frontend:
     name: Frontend (i18n + typecheck + build)
