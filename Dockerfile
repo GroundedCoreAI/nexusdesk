@@ -24,6 +24,27 @@ RUN npm ci
 COPY frontend/ ./
 RUN npm run build
 
+# Workspace is built as its own image so production can run it in a separate
+# container and expose it only through the web tier's /workspace/ location.
+FROM ${NODE_IMAGE} AS workspace-build
+WORKDIR /build
+COPY frontend-workspace/package.json frontend-workspace/package-lock.json ./
+RUN npm ci
+COPY frontend-workspace/index.html frontend-workspace/vite.config.ts frontend-workspace/tsconfig.json ./
+COPY frontend-workspace/src ./src
+# The workspace intentionally reuses a few console-owned styles, assets and
+# types. Copy only those files: the build must not depend on the whole console
+# tree being present in the context.
+COPY frontend/src/styles/typography-tokens.css /frontend/src/styles/typography-tokens.css
+COPY frontend/public/images/nexusdesk-mark.png /frontend/public/images/nexusdesk-mark.png
+COPY frontend/src/features/agents/employeeTeamTypes.ts /frontend/src/features/agents/employeeTeamTypes.ts
+RUN npm run build
+
+FROM ${NGINX_IMAGE} AS workspace
+COPY --from=workspace-build /build/dist /usr/share/nginx/html
+COPY deploy/production/workspace.nginx.conf /etc/nginx/conf.d/default.conf
+EXPOSE 8080
+
 # Stage A Codex CLI, installed from the official npm distribution.
 #
 # Only the platform vendor tree is copied into the app image: `bin/codex` is a
@@ -90,6 +111,7 @@ FROM backend AS quickstart
 USER root
 RUN apt-get update && apt-get install -y --no-install-recommends nginx supervisor tini && rm -rf /var/lib/apt/lists/*
 COPY --from=frontend-build /build/dist /app/web
+COPY --from=workspace-build /build/dist /app/web/workspace
 COPY deploy/quickstart/supervisord.conf /app/deploy/supervisord.conf
 COPY deploy/quickstart/uvicorn-logging.yaml /app/deploy/uvicorn-logging.yaml
 COPY deploy/quickstart/nginx.conf.template /app/deploy/nginx.conf.template

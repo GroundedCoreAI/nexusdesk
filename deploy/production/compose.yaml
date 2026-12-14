@@ -216,7 +216,7 @@ services:
     image: ${NEXUSDESK_WORKSPACE_IMAGE:-${NEXUSDESK_IMAGE_REGISTRY:-}nexusdesk-workspace:${NEXUSDESK_VERSION:-local}}
     build:
       context: ../..
-      dockerfile: frontend-workspace/Dockerfile
+      target: workspace
       network: ${NEXUSDESK_BUILD_NETWORK:-default}
       args:
         NODE_IMAGE: ${NODE_IMAGE:-node:22-alpine}

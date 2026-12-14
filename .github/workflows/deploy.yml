@@ -268,7 +268,7 @@ jobs:
         uses: docker/build-push-action@v6
         with:
           context: .
-          file: frontend-workspace/Dockerfile
+          target: workspace
           push: true
           tags: |
             ghcr.io/${{ steps.ghcr.outputs.ghcr_namespace }}/nexusdesk-workspace:${{ env.IMAGE_TAG }}

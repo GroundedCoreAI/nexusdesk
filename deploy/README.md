@@ -256,6 +256,8 @@ sh nexusdesk quickstart
 
 打开 <https://localhost:8080>，用 `admin / nexusdesk` 登录。
 
+Quickstart 和独立 Demo 镜像都内置了 Workspace。默认访问 <https://localhost:8080/workspace/>，由同一个 nginx 提供静态文件，无需启动额外容器或开放新端口。
+
 ### Codex CLI：镜像内置，默认可用
 
 `quickstart` / `demo` 镜像自带固定版本的 Codex CLI
