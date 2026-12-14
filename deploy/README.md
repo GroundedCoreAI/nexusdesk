@@ -2,6 +2,39 @@
 
 需要 Docker（Linux 容器）。部署包和源码方式还需要 `docker compose`。
 
+## 选择部署方式
+
+| 模式 | 管理控制台 `/` 和工作台 `/workspace/` | API 和 Worker | HTTPS |
+|---|---|---|---|
+| 独立 Demo | 同一容器，内置 PostgreSQL | 同一容器 | 自签证书 |
+| Quickstart Compose | `app` 容器，PostgreSQL 单独运行 | `app` 容器 | 自签证书 |
+| 生产 | `web` 提供控制台并转发到 `workspace` | `api` 和各 Worker 分开运行 | 边缘代理 |
+
+体验环境默认工作台入口为 <https://localhost:8080/workspace/>。改用其他端口时，控制台和工作台一起切换。
+
+### 生产请求路径
+
+```mermaid
+flowchart LR
+    Browser[浏览器] -->|HTTPS| Edge[边缘代理]
+    Edge -->|HTTP| Web[web:8080]
+    Web -->|/| Console[管理控制台静态文件]
+    Web -->|/workspace/| Workspace[workspace:8080]
+    Web -->|/api/| API[api:8000]
+```
+
+### 镜像与构建目标
+
+从源码构建时，在仓库根目录使用 `docker build --target <目标> .`。下表中的标签对应 CD 发布流程。
+
+| 镜像 | 根 Dockerfile 目标 | 用途 |
+|---|---|---|
+| `nexusdesk-quickstart:latest` 或 `nexusdesk-quickstart:<SHA>-standalone` | `demo-standalone` | 独立 Demo |
+| `nexusdesk-quickstart:<SHA>` | `quickstart` | Compose 的 `app` 服务 |
+| `nexusdesk-web` | `web` | 生产控制台及请求转发 |
+| `nexusdesk-workspace` | `workspace` | 生产工作台静态文件 |
+| `nexusdesk-backend` | `backend` | 生产 API、迁移和 Worker |
+
 ## 体验 · 单镜像
 
 在有 Docker 的机器上直接执行：
@@ -102,8 +135,10 @@ AGENT_KNOWLEDGE_S3_SECRET_KEY=REPLACE_ME
 
 ```sh
 docker ps -a --filter "label=com.docker.compose.project=nexusdesk-production"
-docker compose --env-file deploy/release.env --env-file deploy/production/.env -f deploy/production/compose.yaml logs --tail 100 migrate api web
+docker compose --env-file deploy/release.env --env-file deploy/production/.env -f deploy/production/compose.yaml logs --tail 100 migrate api web workspace
 ```
+
+首次升级到含工作台的版本时，请同步更新 Compose 文件和部署脚本。使用 `--pull` 时，先确认镜像仓库中 `nexusdesk-web`、`nexusdesk-workspace` 和 `nexusdesk-backend` 都有目标版本。若设置了 `NEXUSDESK_WORKSPACE_IMAGE`，完整镜像名会覆盖默认仓库和版本，升级与回滚时都要检查该值。资源限制可通过 `NEXUSDESK_WORKSPACE_MEM_LIMIT`（默认 `128m`）和 `NEXUSDESK_WORKSPACE_PIDS_LIMIT`（默认 `64`）调整。
 
 升级前备份 PostgreSQL 和凭据卷，保留原配置与主密钥。数据库迁移失败时，恢复需使用升级前备份。
 
@@ -235,6 +270,24 @@ curl -sI https://nexusdesk.example.com/ | head -3                    # 期望 20
 echo | openssl s_client -connect nexusdesk.example.com:443 2>/dev/null \
   | grep -E 'Protocol|Cipher'                                        # 期望 TLSv1.2 或 TLSv1.3
 ```
+
+单独验证工作台。根路径的 `/healthz` 只检查 `web`，无法确认工作台是否可用。
+
+```sh
+curl -sSI https://nexusdesk.example.com/workspace          # 301，Location 为 /workspace/ 或同源 HTTPS 地址
+curl -fsSI https://nexusdesk.example.com/workspace/        # 200
+curl -fsS https://nexusdesk.example.com/workspace/healthz  # 生产环境返回 ok
+```
+
+在浏览器确认工作台界面已加载，刷新工作台子页面后应仍显示工作台。Quickstart 和 Demo 没有独立的工作台健康检查，请直接验证页面和静态资源。
+
+| 现象 | 排查步骤 |
+|---|---|
+| 工作台返回 502 | 检查 `workspace` 容器健康状态、`web` 日志及容器内 `workspace:8080` 的连通性。 |
+| 页面空白或显示控制台 | 在浏览器网络面板检查 `/workspace/assets/` 下的 JS 和 CSS 是否返回正确内容。确认镜像包含工作台。 |
+| 刷新子页面返回 404 | 检查生产 `workspace.nginx.conf` 的 `/index.html` 回退或 Quickstart 模板的 `/workspace/index.html` 回退。 |
+| 跳转到内部端口 | 检查 `/workspace` 返回的 `Location`、边缘代理的重定向规则和 `web` 的 `absolute_redirect off`。 |
+| 拉取镜像失败 | 检查仓库登录状态、版本标签和 `NEXUSDESK_WORKSPACE_IMAGE` 覆盖值。 |
 
 反向代理与应用日志不应记录 `Authorization`、token 响应或 OAuth 回调查询参数。
 

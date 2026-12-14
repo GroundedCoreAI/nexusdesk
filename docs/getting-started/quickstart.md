@@ -28,11 +28,10 @@ sh nexusdesk quickstart
 ## 方式二：使用已发布镜像
 
 ```bash
-NEXUSDESK_IMAGE_REGISTRY=docker.io/groundedcore/ NEXUSDESK_VERSION=latest \
-  docker compose -f deploy/quickstart/compose.yaml up -d
+docker run -d --name nexusdesk-demo --stop-timeout 75 -p 127.0.0.1:8080:8080 -v nexusdesk-demo-data:/data docker.io/groundedcore/nexusdesk-quickstart:latest
 ```
 
-这一方式跳过本地构建，适合只想快速看效果的情况。
+`latest` 是内置 PostgreSQL 的独立 Demo。使用 Quickstart Compose 时请选择对应版本的提交 SHA 标签。
 
 ## 验证启动结果
 
@@ -41,6 +40,8 @@ NEXUSDESK_IMAGE_REGISTRY=docker.io/groundedcore/ NEXUSDESK_VERSION=latest \
 体验模式使用自签证书，浏览器会提示证书不受信任，继续访问即可。证书配置与局域网访问见[部署手册](https://github.com/GroundedCoreAI/nexusdesk/blob/integration/deploy/README.md)。
 
 登录账号 `admin` / `nexusdesk`（仅用于本地体验）。
+
+登录后，在同一浏览器打开 [Workspace 工作台](https://localhost:8080/workspace/)。如果修改过端口，请在控制台地址后追加 `/workspace/`。
 
 ## 跑通第一个会话
 
@@ -67,7 +68,7 @@ Quickstart 还会在每次启动时自动生成一套覆盖执行平台阶段 0�
 
 **镜像拉取失败**：检查 `NEXUSDESK_IMAGE_REGISTRY` 是否带结尾斜杠，以及网络是否可访问镜像仓库。
 
-**页面一直转圈**：容器里前端还在编译，用 `docker compose -f deploy/quickstart/compose.yaml logs -f web` 观察进度。
+**页面一直转圈**：Quickstart 使用 `docker compose -f deploy/quickstart/compose.yaml logs -f app` 查看日志。独立 Demo 使用 `docker logs -f nexusdesk-demo`。
 
 ## 安全提醒
 

@@ -36,6 +36,13 @@ docker run -d --name nexusdesk-demo --stop-timeout 75 -p 127.0.0.1:8080:8080 -v 
 容器健康后打开 **https://localhost:8080**，用 `admin / nexusdesk` 登录。
 镜像内置 PostgreSQL、模拟模型和官方示例。访问使用自签名证书，请保留本机回环地址绑定。
 
+| 应用 | 默认地址 |
+|---|---|
+| 管理控制台 | <https://localhost:8080/> |
+| Workspace 工作台 | <https://localhost:8080/workspace/> |
+
+两个应用共用同一个端口和后端。开发工作台请参阅 [Workspace 开发指南](frontend-workspace/README.md)。
+
 其他方式请参阅独立部署文档中的[部署包体验](deploy/README.md#demo-from-the-deployment-archive)、
 [生产部署](deploy/README.md#production-from-the-deployment-archive)和
 [源码构建](deploy/README.md#快速体验无需模型密钥)。
