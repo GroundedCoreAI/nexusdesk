@@ -37,8 +37,10 @@ permissions:
 # sum. Branch protection required status checks must reference these names:
 #   Backend lint (ruff + architecture)
 #   Backend tests (unit)
-#   Backend tests (postgres 1/2)
-#   Backend tests (postgres 2/2)
+#   Backend tests (postgres 1/4)
+#   Backend tests (postgres 2/4)
+#   Backend tests (postgres 3/4)
+#   Backend tests (postgres 4/4)
 #   Frontend (i18n + typecheck + build)
 #
 # Pull requests only exercise the suites whose inputs changed. Every job below
@@ -293,23 +295,6 @@ jobs:
         if: needs.changes.outputs.backend == 'true' || github.event_name != 'pull_request'
         working-directory: backend
         run: uv run pytest -q -m postgres --splits ${{ strategy.job-total }} --group ${{ matrix.group }}
-
-  # Keep both required status names until the integration ruleset is updated.
-  # The matrix result includes every shard, including failures and cancellations.
-  postgres-required:
-    name: Backend tests (postgres ${{ matrix.check }}/2)
-    needs: backend-test-postgres
-    if: always()
-    runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        check: [1, 2]
-    steps:
-      - name: Require all four PostgreSQL shards
-        env:
-          RESULT: ${{ needs.backend-test-postgres.result }}
-        run: test "$RESULT" = success
 
   frontend:
     name: Frontend (i18n + typecheck + build)
