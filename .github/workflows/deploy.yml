@@ -29,6 +29,7 @@ name: CD (test deploy)
 #   - nexusdesk-quickstart  the single-container test-server topology
 #   - nexusdesk-backend     deploy/production/compose.yaml backend target
 #   - nexusdesk-web         deploy/production/compose.yaml web target
+#   - nexusdesk-workspace   deploy/production/compose.yaml workspace image
 # The production images are never deployed by this workflow (production
 # deployment stays manual), but publishing them lets a production host pull
 # immutable images and roll back by tag instead of building from source.
@@ -263,6 +264,17 @@ jobs:
           cache-from: type=gha,scope=quickstart
           cache-to: type=gha,mode=max,scope=web
 
+      - name: Build and push workspace image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          target: workspace
+          push: true
+          tags: |
+            ghcr.io/${{ steps.ghcr.outputs.ghcr_namespace }}/nexusdesk-workspace:${{ env.IMAGE_TAG }}
+          cache-from: type=gha,scope=workspace
+          cache-to: type=gha,mode=max,scope=workspace
+
       - name: Login to Docker Hub
         id: dockerhub
         if: ${{ vars.DOCKERHUB_USERNAME != '' }}
@@ -280,7 +292,7 @@ jobs:
         # Mirror the standalone Demo alongside the existing deployment images.
         run: |
           set -euo pipefail
-          for image in nexusdesk-quickstart nexusdesk-backend nexusdesk-web; do
+          for image in nexusdesk-quickstart nexusdesk-backend nexusdesk-web nexusdesk-workspace; do
             docker buildx imagetools create \
               -t "${DOCKERHUB_NAMESPACE}/${image}:${IMAGE_TAG}" \
               "ghcr.io/${{ steps.ghcr.outputs.ghcr_namespace }}/${image}:${IMAGE_TAG}"

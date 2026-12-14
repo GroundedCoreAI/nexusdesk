@@ -354,6 +354,21 @@ def test_quickstart_uvicorn_log_config_is_packaged_and_wired():
     )
 
 
+def test_quickstart_serves_workspace_from_the_app_image() -> None:
+    dockerfile = (ROOT / "Dockerfile").read_text(encoding="utf-8")
+    stage = dockerfile.split("FROM backend AS quickstart", 1)[1].split("\nFROM ", 1)[0]
+    assert "COPY --from=workspace-build /build/dist /app/web/workspace" in stage
+    nginx = (ROOT / "deploy/quickstart/nginx.conf.template").read_text(encoding="utf-8")
+    assert "root /app/web;" in nginx
+    redirect = nginx.split("location = /workspace {", 1)[1].split("}", 1)[0]
+    assert "absolute_redirect off;" in redirect
+    assert "return 301 /workspace/$is_args$args;" in redirect
+    assets = nginx.split("location ^~ /workspace/assets/ {", 1)[1].split("}", 1)[0]
+    assert "try_files $uri =404;" in assets
+    spa = nginx.split("location ^~ /workspace/ {", 1)[1].split("}", 1)[0]
+    assert "try_files $uri $uri/ /workspace/index.html;" in spa
+
+
 def test_deployment_topologies_and_no_secret_copy():
     import yaml
 
@@ -370,6 +385,7 @@ def test_deployment_topologies_and_no_secret_copy():
         "migrate",
         "api",
         "web",
+        "workspace",
         "runtime-worker",
         "channel-worker",
         "knowledge-worker",
@@ -382,6 +398,18 @@ def test_deployment_topologies_and_no_secret_copy():
     # Production keeps the demo upstream on the internal network only; it must
     # never publish a host port, and real deployments remove it before go-live.
     assert "ports" not in prod["services"]["mock-business"]
+    # Workspace is a distinct static container behind the web tier. It must
+    # never publish its own host port or the /workspace/ path can bypass TLS.
+    assert "ports" not in prod["services"]["workspace"]
+    workspace_build = prod["services"]["workspace"]["build"]
+    assert workspace_build["target"] == "workspace"
+    assert "dockerfile" not in workspace_build
+    dockerfile = (ROOT / "Dockerfile").read_text(encoding="utf-8")
+    assert "FROM ${NGINX_IMAGE} AS workspace\n" in dockerfile
+    assert "COPY --from=workspace-build /build/dist /usr/share/nginx/html" in dockerfile
+    workspace_conf = "deploy/production/workspace.nginx.conf"
+    assert (ROOT / workspace_conf).is_file()
+    assert f"COPY {workspace_conf} /etc/nginx/conf.d/default.conf" in dockerfile
     for name in ("api", "runtime-worker", "channel-worker", "knowledge-worker", "memory-worker"):
         assert prod["services"][name]["environment"]["AGENT_EMBEDDED_WORKER"] == "false"
         assert (
@@ -399,9 +427,15 @@ def test_deployment_topologies_and_no_secret_copy():
         "-m",
         "agent_platform.applications.worker.memory",
     ]
-    assert "__LOCAL_TOKEN__" not in (ROOT / "deploy/production/nginx.conf").read_text(
-        encoding="utf-8"
-    )
+    production_nginx = (ROOT / "deploy/production/nginx.conf").read_text(encoding="utf-8")
+    assert "__LOCAL_TOKEN__" not in production_nginx
+    assert "location = /workspace {\n    absolute_redirect off;" in production_nginx
+    assert "location ^~ /workspace/" in production_nginx
+    assert "rewrite ^/workspace/(.*)$ /$1 break;" in production_nginx
+    assert "proxy_pass http://$nexusdesk_workspace;" in production_nginx
+    deploy_script = (ROOT / "scripts/deploy-production.sh").read_text(encoding="utf-8")
+    app_services = next(line for line in deploy_script.splitlines() if line.startswith("APP_SERVICES="))
+    assert "workspace" in app_services
     # Quickstart loads the industry case set; production stays clean unless opted in.
     assert quick["services"]["app"]["environment"]["AGENT_SEED_INDUSTRIES"] == "true"
     for name in ("api", "runtime-worker", "channel-worker", "knowledge-worker", "memory-worker"):
