@@ -28,9 +28,10 @@ The first run compiles the frontend and builds images, so it takes a while; late
 ## Option 2 — use the published image
 
 ```bash
-NEXUSDESK_IMAGE_REGISTRY=docker.io/groundedcore/ NEXUSDESK_VERSION=latest \
-  docker compose -f deploy/quickstart/compose.yaml up -d
+docker run -d --name nexusdesk-demo --stop-timeout 75 -p 127.0.0.1:8080:8080 -v nexusdesk-demo-data:/data docker.io/groundedcore/nexusdesk-quickstart:latest
 ```
+
+The `latest` tag runs the standalone Demo with bundled PostgreSQL. For Quickstart Compose, use a commit SHA tag for the matching version.
 
 ## Verify the stack is up
 
@@ -39,6 +40,8 @@ Open `https://localhost:8080`.
 The demo uses a self-signed certificate, so the browser warns you — continue anyway. Certificate setup and LAN access are covered in the [deployment guide](https://github.com/GroundedCoreAI/nexusdesk/blob/integration/deploy/README.md).
 
 Sign in with `admin` / `nexusdesk` (local demo only).
+
+After signing in, open [Workspace](https://localhost:8080/workspace/) in the same browser. If you changed the port, use the console origin with the path `/workspace/`.
 
 ## Run your first conversation
 
@@ -65,7 +68,7 @@ Quickstart also generates a synthetic execution platform demo dataset on every s
 
 **Image pull fails** — make sure `NEXUSDESK_IMAGE_REGISTRY` ends with a slash and the registry is reachable.
 
-**The page keeps loading** — the frontend may still be compiling; watch `docker compose -f deploy/quickstart/compose.yaml logs -f web`.
+**The page keeps loading** — run `docker compose -f deploy/quickstart/compose.yaml logs -f app` for Quickstart or `docker logs -f nexusdesk-demo` for the standalone Demo.
 
 ## Security note
 

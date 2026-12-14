@@ -1,4 +1,5 @@
 import importlib.util
+import re
 import subprocess
 import sys
 from contextlib import asynccontextmanager
@@ -354,6 +355,34 @@ def test_quickstart_uvicorn_log_config_is_packaged_and_wired():
     )
 
 
+@pytest.mark.parametrize(
+    "directory",
+    [".", "deploy/demo", "deploy/knowledge", "deploy/production", "deploy/quickstart"],
+)
+def test_compose_inputs_have_env_examples(directory: str) -> None:
+    from agent_platform.core_platform.platform_services.platform_settings.managed import FIELDS
+
+    managed = {f"AGENT_{key.upper()}" for group in FIELDS.values() for key in group}
+    folder = ROOT / directory
+    template = (folder / ".env.example").read_text(encoding="utf-8")
+    names = re.findall(r"^(?:# )?([A-Z][A-Z0-9_]*)=", template, re.MULTILINE)
+    assert len(names) == len(set(names))
+    for path in folder.glob("compose*.yaml"):
+        inputs = set(re.findall(r"(?<!\$)\$\{([A-Z][A-Z0-9_]*)", path.read_text(encoding="utf-8")))
+        missing = inputs.difference(names, managed)
+        assert not missing, (path, missing)
+
+
+@pytest.mark.parametrize("directory", ["frontend", "frontend-workspace"])
+def test_vite_inputs_have_env_examples(directory: str) -> None:
+    folder = ROOT / directory
+    template = (folder / ".env.example").read_text(encoding="utf-8")
+    names = set(re.findall(r"^(?:# )?(VITE_[A-Z0-9_]+)=", template, re.MULTILINE))
+    for path in [folder / "vite.config.ts", *(folder / "src").rglob("*.ts*")]:
+        inputs = set(re.findall(r"\.(VITE_[A-Z0-9_]+)\b", path.read_text(encoding="utf-8")))
+        assert not inputs.difference(names), (path, inputs.difference(names))
+
+
 def test_quickstart_serves_workspace_from_the_app_image() -> None:
     dockerfile = (ROOT / "Dockerfile").read_text(encoding="utf-8")
     stage = dockerfile.split("FROM backend AS quickstart", 1)[1].split("\nFROM ", 1)[0]
@@ -434,7 +463,9 @@ def test_deployment_topologies_and_no_secret_copy():
     assert "rewrite ^/workspace/(.*)$ /$1 break;" in production_nginx
     assert "proxy_pass http://$nexusdesk_workspace;" in production_nginx
     deploy_script = (ROOT / "scripts/deploy-production.sh").read_text(encoding="utf-8")
-    app_services = next(line for line in deploy_script.splitlines() if line.startswith("APP_SERVICES="))
+    app_services = next(
+        line for line in deploy_script.splitlines() if line.startswith("APP_SERVICES=")
+    )
     assert "workspace" in app_services
     # Quickstart loads the industry case set; production stays clean unless opted in.
     assert quick["services"]["app"]["environment"]["AGENT_SEED_INDUSTRIES"] == "true"
@@ -610,9 +641,7 @@ def test_deploy_workflow_persists_the_verified_image_tag_in_env():
 
     workflow = yaml.safe_load((ROOT / ".github/workflows/deploy.yml").read_text(encoding="utf-8"))
     deploy_step = next(
-        s
-        for s in workflow["jobs"]["deploy"]["steps"]
-        if s.get("name") == "Deploy to test server"
+        s for s in workflow["jobs"]["deploy"]["steps"] if s.get("name") == "Deploy to test server"
     )
     script = deploy_step["with"]["script"]
 
@@ -624,7 +653,9 @@ def test_deploy_workflow_persists_the_verified_image_tag_in_env():
     assert "NEXUSDESK_VERSION=${IMAGE_TAG}" in script
 
     # Only a deploy that passed --wait and the healthcheck may pin the tag.
-    assert script.index("healthcheck.py quickstart") < script.index("NEXUSDESK_VERSION=${IMAGE_TAG}")
+    assert script.index("healthcheck.py quickstart") < script.index(
+        "NEXUSDESK_VERSION=${IMAGE_TAG}"
+    )
 
 
 def test_deploy_workflow_only_deploys_ci_verified_integration_commits():

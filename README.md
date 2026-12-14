@@ -51,6 +51,13 @@ Once the container is healthy, open **https://localhost:8080** and sign in with
 `admin / nexusdesk`. The image includes PostgreSQL, a simulated model, and official examples.
 The local endpoint uses a self-signed certificate. Keep the demo bound to loopback.
 
+| Application | Default URL |
+|---|---|
+| Admin console | <https://localhost:8080/> |
+| Workspace | <https://localhost:8080/workspace/> |
+
+Both apps share the same port and API. See the [Workspace development guide](frontend-workspace/README.md) for local setup.
+
 For [Demo with the deployment package](deploy/README.md#demo-from-the-deployment-archive),
 [production deployment](deploy/README.md#production-from-the-deployment-archive), and
 [source builds](deploy/README.md#快速体验无需模型密钥), see the deployment guide.
