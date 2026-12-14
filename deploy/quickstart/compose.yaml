@@ -41,20 +41,10 @@ services:
       AGENT_ENVIRONMENT: production
       AGENT_QUICKSTART_MODE: "true"
       AGENT_SEED_WORKSPACE_DEMO: ${AGENT_SEED_WORKSPACE_DEMO:-true}
-      AGENT_SEED_INDUSTRIES: "true"
-      # Eight sample Skills for the capability library, so it is not empty on a
-      # first login. Idempotent; a sample without its dependency stays a draft.
-      AGENT_SEED_SAMPLE_SKILLS: ${NEXUSDESK_SEED_SAMPLE_SKILLS:-true}
-      AGENT_SERVICE_APP_EXAMPLES_ENABLED: ${NEXUSDESK_SERVICE_APP_EXAMPLES_ENABLED:-true}
       # Language of the seeded memory demo datasets, matching the console i18n
       # bundles: zh-CN (default), zh-TW, en, hi. First-boot only:
       # NEXUSDESK_SEED_LOCALE=en docker compose ... up on a fresh volume.
       AGENT_SEED_LOCALE: ${NEXUSDESK_SEED_LOCALE:-zh-CN}
-      # Synthetic execution-governance demo rows for the 执行治理 panel. Seeded
-      # on every quickstart startup (idempotent, preserves operator edits); set
-      # NEXUSDESK_SEED_EXECUTION_GOVERNANCE_DEMO=false for a clean panel.
-      # Synthetic demo data only, never acceptance evidence.
-      AGENT_SEED_EXECUTION_GOVERNANCE_DEMO: ${NEXUSDESK_SEED_EXECUTION_GOVERNANCE_DEMO:-true}
       # Opt in only on an isolated demo. This pilot uses the direct ReAct worker.
       AGENT_SEED_KNOWLEDGE_RUNTIME_DEMO: ${NEXUSDESK_SEED_KNOWLEDGE_RUNTIME_DEMO:-false}
       AGENT_MODEL_BACKEND: demo

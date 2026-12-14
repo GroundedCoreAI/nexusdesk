@@ -63,31 +63,41 @@ def test_production_rejects_demo_and_placeholder_credentials():
         configuration(quickstart_mode=True)
 
 
-def test_seed_industries_defaults_off_and_is_env_overridable(monkeypatch):
-    # Production must stay clean unless the operator opts in explicitly.
-    assert configuration().seed_industries is False
-    monkeypatch.setenv("AGENT_SEED_INDUSTRIES", "true")
-    assert (
-        Settings(
-            _env_file=None,
-            database_url="postgresql+asyncpg://test:test@localhost/test",
-        ).seed_industries
-        is True
-    )
+def test_workspace_demo_defaults_on_and_respects_explicit_false(monkeypatch):
+    monkeypatch.delenv("AGENT_SEED_WORKSPACE_DEMO", raising=False)
+    assert configuration().workspace_demo_enabled
+    monkeypatch.setenv("AGENT_SEED_WORKSPACE_DEMO", "false")
+    assert not configuration().workspace_demo_enabled
 
 
-def test_seed_sample_skills_defaults_on_and_is_env_overridable(monkeypatch):
-    # Demo content ships by default so a fresh database is not empty; production
-    # templates pin AGENT_SEED_SAMPLE_SKILLS=false explicitly.
-    assert configuration().seed_sample_skills is True
-    monkeypatch.setenv("AGENT_SEED_SAMPLE_SKILLS", "false")
-    assert (
-        Settings(
-            _env_file=None,
-            database_url="postgresql+asyncpg://test:test@localhost/test",
-        ).seed_sample_skills
-        is False
+@pytest.mark.parametrize("mode", ["migrate", "quickstart"])
+@pytest.mark.parametrize("enabled", [True, False])
+def test_one_switch_controls_example_commands(monkeypatch, mode, enabled):
+    calls = []
+    monkeypatch.setattr(
+        bootstrap,
+        "subprocess",
+        SimpleNamespace(run=lambda command, check: calls.append(command[2].split(".")[-1])),
     )
+    monkeypatch.setenv("AGENT_SEED_KNOWLEDGE_RUNTIME_DEMO", "false" if enabled else "true")
+    bootstrap.seed_examples(configuration(seed_workspace_demo=enabled), mode)
+    if not enabled:
+        assert calls == []
+        return
+    expected = [
+        "seed",
+        "seed_service_apps",
+        "seed_industries",
+        "seed_knowledge_center",
+        "seed_memory_demo",
+        "seed_memory_acceptance",
+    ]
+    if mode == "quickstart":
+        expected.append("seed_execution_platform")
+    expected.append("seed_sample_skills")
+    if mode == "quickstart":
+        expected.append("seed_execution_governance")
+    assert calls == expected
 
 
 def test_quickstart_bootstrap_installs_execution_demo(monkeypatch):
@@ -108,20 +118,6 @@ def test_quickstart_bootstrap_installs_execution_demo(monkeypatch):
     ]
 
 
-def test_execution_governance_demo_flag_defaults_off_and_is_env_overridable(monkeypatch):
-    """Synthetic governance rows are opt-in; production stays clean by default."""
-
-    assert configuration().seed_execution_governance_demo is False
-    monkeypatch.setenv("AGENT_SEED_EXECUTION_GOVERNANCE_DEMO", "true")
-    assert (
-        Settings(
-            _env_file=None,
-            database_url="postgresql+asyncpg://test:test@localhost/test",
-        ).seed_execution_governance_demo
-        is True
-    )
-
-
 def test_seed_execution_governance_emits_the_expected_subprocess_command(monkeypatch):
     calls = []
     monkeypatch.setattr(
@@ -140,23 +136,6 @@ def test_seed_execution_governance_emits_the_expected_subprocess_command(monkeyp
             True,
         )
     ]
-
-
-def test_service_application_examples_default_on_and_are_env_overridable(monkeypatch):
-    """The v2 example catalog is independent from the optional industry cases."""
-
-    assert configuration().service_app_examples_enabled is True
-    monkeypatch.setenv("AGENT_SERVICE_APP_EXAMPLES_ENABLED", "false")
-    assert (
-        Settings(
-            _env_file=None,
-            database_url="postgresql+asyncpg://test:test@localhost/test",
-        ).service_app_examples_enabled
-        is False
-    )
-    template = (ROOT / "deploy/production/.env.example").read_text(encoding="utf-8")
-    assert "AGENT_SERVICE_APP_EXAMPLES_ENABLED" not in template
-    assert Settings.model_fields["service_app_examples_enabled"].default is True
 
 
 def test_migrate_installs_service_application_examples_only_when_enabled(monkeypatch):
@@ -185,7 +164,7 @@ def test_migrate_installs_service_application_examples_only_when_enabled(monkeyp
     monkeypatch.setattr(
         bootstrap,
         "Settings",
-        lambda: configuration(service_app_examples_enabled=False),
+        lambda: configuration(seed_workspace_demo=False),
     )
     bootstrap.main("migrate")
     assert seeds == []
@@ -467,14 +446,12 @@ def test_deployment_topologies_and_no_secret_copy():
         line for line in deploy_script.splitlines() if line.startswith("APP_SERVICES=")
     )
     assert "workspace" in app_services
-    # Quickstart loads the industry case set; production stays clean unless opted in.
-    assert quick["services"]["app"]["environment"]["AGENT_SEED_INDUSTRIES"] == "true"
-    for name in ("api", "runtime-worker", "channel-worker", "knowledge-worker", "memory-worker"):
-        assert "AGENT_SEED_INDUSTRIES" not in prod["services"][name]["environment"]
-    assert Settings.model_fields["seed_industries"].default is False
-    assert "AGENT_SEED_INDUSTRIES" not in (ROOT / "deploy/production/.env.example").read_text(
-        encoding="utf-8"
-    )
+    switch = "AGENT_SEED_WORKSPACE_DEMO"
+    for directory in ("quickstart", "demo"):
+        config = yaml.safe_load((ROOT / "deploy" / directory / "compose.yaml").read_text("utf-8"))
+        assert config["services"]["app"]["environment"][switch] == "${AGENT_SEED_WORKSPACE_DEMO:-true}"
+    template = (ROOT / "deploy/production/.env.example").read_text(encoding="utf-8")
+    assert f"{switch}=true" in template.splitlines()
     quick_nginx = (ROOT / "deploy/quickstart/nginx.conf.template").read_text(encoding="utf-8")
     assert "proxy_set_header Authorization $http_authorization;" in quick_nginx
     assert quick_nginx.count("proxy_set_header X-Real-IP $remote_addr;") == 2

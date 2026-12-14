@@ -25,6 +25,8 @@ from agent_platform.core_platform.platform_services.platform_settings.settings i
 
 async def seed(dry_run: bool) -> dict:
     settings = Settings()
+    if not settings.workspace_demo_enabled:
+        return {"skipped": True, "failed": []}
     async with runtime_services(settings) as services:
         service = services.groups.business.skill_library
         return await seed_sample_skills(

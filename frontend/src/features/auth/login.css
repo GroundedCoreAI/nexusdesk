@@ -14,6 +14,21 @@
   --nexus-muted:#71809C;
   --nexus-border:#DCE5F5;
 }
+.initial-password-page{
+  display:flex;
+  flex-direction:column;
+  align-items:center;
+  justify-content:center;
+  min-height:100vh;
+  min-height:100dvh;
+  padding:24px 16px;
+  gap:24px;
+  --brand-ink:var(--nexus-ink);
+}
+.initial-password-page .ant-card-head-title{
+  text-align:center;
+  white-space:normal;
+}
 .login-page{
   position:relative;
   isolation:isolate;

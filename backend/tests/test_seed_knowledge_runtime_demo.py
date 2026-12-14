@@ -28,6 +28,7 @@ async def test_quickstart_knowledge_runtime_seed_preserves_revoke(platform, monk
     base, runtime, settings = platform
     engine = runtime.repository.engine
     settings.quickstart_mode = True
+    settings.seed_workspace_demo = True
     await seed_default_admin(engine, settings.tenant_id)
     await seed_sample_workspace(settings)
     admin = await _member(base, "runtime-demo-admin", "admin")

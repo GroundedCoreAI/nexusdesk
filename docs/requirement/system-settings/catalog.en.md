@@ -1,6 +1,6 @@
 # Settings catalog
 
-All 210 Settings fields. Paths are relative to backend/src/agent_platform and show the first static reference. Check dynamic reads separately. Defaults come from code. Secrets and long values are omitted. Existing deployment overrides remain supported.
+All 207 Settings fields. Paths are relative to backend/src/agent_platform and show the first static reference. Check dynamic reads separately. Defaults come from code. Secrets and long values are omitted. Existing deployment overrides remain supported.
 
 |Variable|Purpose|Default|Management|Activation|Example reference|
 |---|---|---|---|---|---|
@@ -21,10 +21,7 @@ All 210 Settings fields. Paths are relative to backend/src/agent_platform and sh
 |AGENT_EMBEDDED_WORKER|Embedded worker|True|Deployment|Restart|applications/application_factory.py:243|
 |AGENT_EMBEDDED_CHANNEL_WORKER|Embedded channel worker|None|Deployment|Restart|Review required|
 |AGENT_REQUIRE_PASSWORD_CHANGE|Require password change|True|Deployment|Restart|core_platform/platform_services/identity/access.py:94|
-|AGENT_SEED_INDUSTRIES|Seed industries|False|Seeding|Initialization|Review required|
-|AGENT_SEED_SAMPLE_SKILLS|Seed sample skills|True|Seeding|Initialization|applications/seed_sample_skills.py:5|
-|AGENT_SEED_EXECUTION_GOVERNANCE_DEMO|Seed execution governance demo|False|Seeding|Initialization|Review required|
-|AGENT_SERVICE_APP_EXAMPLES_ENABLED|Service app examples enabled|True|Deployment|Restart|applications/seed_service_apps.py:20|
+|AGENT_SEED_WORKSPACE_DEMO|Seed workspace examples|True|Seeding|Initialization|applications/workspace_bootstrap.py:58|
 |AGENT_SERVICE_APP_CONNECTION_TIMEOUT_SECONDS|Service app connection timeout seconds|10|Deployment|Restart|Review required|
 |AGENT_SERVICE_APP_CONNECTION_TIMEOUT_MAX|Service app connection timeout max|60|Deployment|Restart|business_capabilities/customer_service/service_apps/connections.py:254|
 |AGENT_SERVICE_APP_DEFAULT_PAGE_SIZE|Service app default page size|10|Deployment|Restart|Review required|

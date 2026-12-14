@@ -400,6 +400,8 @@ async def seed_customer(c, engine, model_backend, tenant, agent, audit_actor):
 
 async def main():
     settings = Settings()
+    if not settings.workspace_demo_enabled:
+        return
     tenant, actor = settings.tenant_id, "seed"
     locale = set_locale(settings)
     async with runtime_services(settings) as runtime:

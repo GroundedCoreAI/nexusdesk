@@ -19,18 +19,19 @@ from agent_platform.core_platform.platform_services.platform_settings.settings i
 
 
 async def seed_sample_workspace(settings: Settings) -> None:
+    if not settings.workspace_demo_enabled:
+        return
     tenant, actor = settings.tenant_id, "seed"
     async with runtime_services(settings) as runtime:
         p = runtime.groups
-        if settings.workspace_demo_enabled:
-            from agent_platform.applications.workspace_bootstrap import bootstrap
+        from agent_platform.applications.workspace_bootstrap import bootstrap
 
-            # Quickstart installs its historical sample agent before the API starts.
-            await runtime.scope.ensure_registered(
-                tenant,
-                [{"id": "customer-service", "name": "Customer Service", "route_prefix": "/"}],
-            )
-            await bootstrap(p.runtime.engine, settings)
+        # Install teams before the sample agent triggers the nonempty workspace guard.
+        await runtime.scope.ensure_registered(
+            tenant,
+            [{"id": "customer-service", "name": "Customer Service", "route_prefix": "/"}],
+        )
+        await bootstrap(p.runtime.engine, settings)
         # A separate session lock serializes repeated seed commands, including their commits.
         async with p.runtime.engine.connect() as lock:
             from sqlalchemy import text

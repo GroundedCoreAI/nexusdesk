@@ -188,6 +188,9 @@ async def platform():
                         {"t": settings.tenant_id},
                     )
                     for table in [
+                        # Removing teams cascades to memberships that reference agents.
+                        "ai_teams",
+                        "workspace_demo_installations",
                         "agents",
                         "registered_tools",
                         "tool_collections",

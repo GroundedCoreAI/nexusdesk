@@ -249,7 +249,7 @@ def seed_sample_skills():
 def seed_execution_platform():
     """Load the formal execution platform demo dataset (phases 0-6).
 
-    Quickstart only: production migrate never injects customer-facing examples.
+    The execution platform dataset is specific to Quickstart.
     The module is idempotent and preserves operator edits.
     """
     subprocess.run(
@@ -258,12 +258,7 @@ def seed_execution_platform():
 
 
 def seed_execution_governance():
-    """Load the opt-in synthetic governance demo dataset.
-
-    Explicit operator choice only (``AGENT_SEED_EXECUTION_GOVERNANCE_DEMO``).
-    The module is idempotent, preserves operator edits, and never emits a
-    real secret or an acceptance claim.
-    """
+    """Load synthetic execution governance examples in Quickstart only."""
     subprocess.run(
         [sys.executable, "-m", "agent_platform.applications.seed_execution_governance"],
         check=True,
@@ -273,9 +268,7 @@ def seed_execution_governance():
 def seed_service_applications() -> bool:
     """Install immutable service application examples. Idempotent.
 
-    Quickstart defaults this on, while production opts in with
-    AGENT_SERVICE_APP_EXAMPLES_ENABLED. A failure only costs the examples, so the
-    caller keeps going and the operator gets an explicit retry command.
+    On failure, keep starting the application and print the retry command.
     """
     try:
         subprocess.run(
@@ -365,6 +358,28 @@ async def configure_knowledge_runtime_demo(settings: Settings) -> dict[str, str]
         return await seed_knowledge_runtime_demo(runtime, settings)
 
 
+def seed_examples(settings: Settings, mode: str) -> None:
+    """Seed optional examples after migrations, administrator and key initialization."""
+    if not settings.workspace_demo_enabled:
+        return
+    # Register workspace employees and teams before any other agent is created.
+    subprocess.run([sys.executable, "-m", "agent_platform.applications.seed"], check=True)
+    seed_service_applications()
+    seed_industry_cases(settings)
+    subprocess.run(
+        [sys.executable, "-m", "agent_platform.applications.seed_knowledge_center"], check=True
+    )
+    seed_memory_demo()
+    if mode == "quickstart":
+        seed_execution_platform()
+    seed_sample_skills()
+    if mode == "quickstart":
+        seed_execution_governance()
+        # This isolated pilot changes authorization scopes, not just sample content.
+        if os.environ.get("AGENT_SEED_KNOWLEDGE_RUNTIME_DEMO", "false").lower() == "true":
+            os.environ.update(asyncio.run(configure_knowledge_runtime_demo(settings)))
+
+
 def main(mode):
     if mode == "quickstart":
         # Still generated even though nothing injects it any more: a configured
@@ -388,37 +403,10 @@ def main(mode):
     asyncio.run(initialize_key(settings))
     if mode == "migrate":
         asyncio.run(check_storage(settings))
-        if settings.service_app_examples_enabled:
-            # Production opts in explicitly. The seed only installs missing
-            # immutable examples and never overwrites user applications.
-            seed_service_applications()
-        if settings.seed_industries:
-            seed_industry_cases(settings)
-            if os.environ.get("AGENT_SEED_MEMORY_DEMO", "true").lower() == "true":
-                seed_memory_demo()
-        if settings.seed_sample_skills:
-            seed_sample_skills()
-        if settings.seed_execution_governance_demo:
-            # Migrate plus this flag is an explicit operator opt-in to synthetic
-            # governance demo rows; the default stays clean.
-            seed_execution_governance()
+    seed_examples(settings, mode)
+    if mode == "migrate":
         print("Migrations and configured storage checks completed.", flush=True)
         return
-    subprocess.run([sys.executable, "-m", "agent_platform.applications.seed"], check=True)
-    if settings.service_app_examples_enabled:
-        seed_service_applications()
-    if settings.seed_industries:
-        seed_industry_cases(settings)
-    seed_memory_demo()
-    seed_execution_platform()
-    if settings.seed_sample_skills:
-        # After the execution dataset so any model profile it creates already
-        # exists and the samples can be published rather than left as drafts.
-        seed_sample_skills()
-    if settings.seed_execution_governance_demo:
-        seed_execution_governance()
-    if os.environ.get("AGENT_SEED_KNOWLEDGE_RUNTIME_DEMO", "false").lower() == "true":
-        os.environ.update(asyncio.run(configure_knowledge_runtime_demo(settings)))
     authority = render_nginx_config(settings)
     print(
         "NexusDesk quickstart: https://localhost:8080 — local demonstration only\n"

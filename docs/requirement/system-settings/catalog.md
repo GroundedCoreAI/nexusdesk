@@ -1,6 +1,6 @@
 # 系统参数清单
 
-统计范围为 Settings 的 210 个字段。引用位置相对 backend/src/agent_platform，列出首个静态匹配，动态读取需单独核对。默认值来自代码，密钥和长文本不展示。未开放项保留兼容配置。
+统计范围为 Settings 的 207 个字段。引用位置相对 backend/src/agent_platform，列出首个静态匹配，动态读取需单独核对。默认值来自代码，密钥和长文本不展示。未开放项保留兼容配置。
 
 |环境变量|含义|默认值|管理入口|生效|引用示例|
 |---|---|---|---|---|---|
@@ -21,10 +21,7 @@
 |AGENT_EMBEDDED_WORKER|内嵌运行进程|True|部署|重启加载|applications/application_factory.py:243|
 |AGENT_EMBEDDED_CHANNEL_WORKER|内嵌渠道进程|None|部署|重启加载|需核对|
 |AGENT_REQUIRE_PASSWORD_CHANGE|强制修改密码|True|部署|重启加载|core_platform/platform_services/identity/access.py:94|
-|AGENT_SEED_INDUSTRIES|初始化行业数据|False|初始化|初始化时|需核对|
-|AGENT_SEED_SAMPLE_SKILLS|初始化示例技能|True|初始化|初始化时|applications/seed_sample_skills.py:5|
-|AGENT_SEED_EXECUTION_GOVERNANCE_DEMO|初始化执行治理演示|False|初始化|初始化时|需核对|
-|AGENT_SERVICE_APP_EXAMPLES_ENABLED|业务应用示例|True|部署|重启加载|applications/seed_service_apps.py:20|
+|AGENT_SEED_WORKSPACE_DEMO|初始化工作台及业务案例|True|初始化|初始化时|applications/workspace_bootstrap.py:58|
 |AGENT_SERVICE_APP_CONNECTION_TIMEOUT_SECONDS|应用连接超时|10|部署|重启加载|需核对|
 |AGENT_SERVICE_APP_CONNECTION_TIMEOUT_MAX|应用连接超时上限|60|部署|重启加载|business_capabilities/customer_service/service_apps/connections.py:254|
 |AGENT_SERVICE_APP_DEFAULT_PAGE_SIZE|应用默认分页大小|10|部署|重启加载|需核对|
