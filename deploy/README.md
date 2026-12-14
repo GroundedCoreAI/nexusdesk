@@ -113,6 +113,8 @@ docker compose --env-file deploy/release.env --env-file deploy/production/.env -
 
 生产镜像中的 `web` 容器只监听 `8080` 明文，**自身不含任何 TLS 配置**，这是有意设计：证书、HSTS 与安全响应头都由宿主机上的边缘代理负责（见 `deploy/production/nginx.conf` 注释）。容器依赖 `X-Forwarded-Proto` 判断真实协议，边缘代理必须显式传入 `https`，否则后端生成的跳转链接与 OAuth 回调地址会回落到 `http`。
 
+Workspace 是独立的 `workspace` 容器，但它**不映射宿主机端口**。`web` 容器中的 nginx 负责把同一域名下的 `/workspace/` 反向代理到这个容器，因此访问地址是 `https://<域名>/workspace/`，不需要独立端口或第二套证书。
+
 ### 保持容器只监听回环
 
 `.env` 默认 `NEXUSDESK_BIND=127.0.0.1`，`web` 只映射到 `127.0.0.1:${NEXUSDESK_PORT}`。**不要为对外访问把它改成 `0.0.0.0`**：那会让管理后台以明文直接暴露公网，并绕过边缘代理的 TLS 与安全响应头。

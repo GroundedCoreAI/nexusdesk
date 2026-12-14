@@ -210,6 +210,30 @@ services:
       api:
         condition: service_healthy
 
+  # Standalone workspace frontend. The web nginx serves it at /workspace/; no
+  # host port is published, so it cannot bypass the TLS-terminating edge proxy.
+  workspace:
+    image: ${NEXUSDESK_WORKSPACE_IMAGE:-${NEXUSDESK_IMAGE_REGISTRY:-}nexusdesk-workspace:${NEXUSDESK_VERSION:-local}}
+    build:
+      context: ../..
+      dockerfile: frontend-workspace/Dockerfile
+      network: ${NEXUSDESK_BUILD_NETWORK:-default}
+      args:
+        NODE_IMAGE: ${NODE_IMAGE:-node:22-alpine}
+        NGINX_IMAGE: ${NGINX_IMAGE:-nginx:1.28-alpine}
+    restart: unless-stopped
+    logging: *default-logging
+    mem_limit: ${NEXUSDESK_WORKSPACE_MEM_LIMIT:-128m}
+    pids_limit: ${NEXUSDESK_WORKSPACE_PIDS_LIMIT:-64}
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test: [CMD-SHELL, "busybox wget -q -O /dev/null http://127.0.0.1:8080/healthz || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+
   # Demo upstream for service-application connections (25 endpoints). Opt-in:
   # it only starts when the `demo` profile is requested, because a production
   # deployment must not run an upstream that authenticates nobody and can be
