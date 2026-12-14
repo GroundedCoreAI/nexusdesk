@@ -15,6 +15,8 @@ from agent_platform.core_platform.platform_services.platform_settings.settings i
 
 async def main():
     settings = Settings()
+    if not settings.workspace_demo_enabled:
+        return
     async with runtime_services(settings) as services:
         platform = services.groups
         catalog = platform.runtime.gateway.catalog

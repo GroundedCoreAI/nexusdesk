@@ -287,6 +287,8 @@ def run_standalone(seed_fn: Callable[..., Awaitable[bool]], label: str | Callabl
 
     async def main():
         settings = Settings()
+        if not settings.workspace_demo_enabled:
+            return
         tenant = settings.tenant_id
         set_locale(settings)
         async with runtime_services(settings) as runtime, runtime.groups.runtime.engine.connect() as lock:

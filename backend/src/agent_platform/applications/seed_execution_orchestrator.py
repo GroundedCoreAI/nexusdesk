@@ -317,6 +317,8 @@ async def main() -> None:
     """Run the seed with the standard application settings."""
 
     settings = Settings()
+    if not settings.workspace_demo_enabled:
+        return
     async with runtime_services(settings) as runtime:
         report = await seed(runtime.groups, settings.tenant_id)
     print(json.dumps(report, ensure_ascii=False, sort_keys=True), flush=True)

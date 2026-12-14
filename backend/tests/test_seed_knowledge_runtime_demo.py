@@ -28,6 +28,7 @@ async def test_quickstart_knowledge_runtime_seed_preserves_revoke(platform, monk
     base, runtime, settings = platform
     engine = runtime.repository.engine
     settings.quickstart_mode = True
+    settings.seed_workspace_demo = True
     await seed_default_admin(engine, settings.tenant_id)
     await seed_sample_workspace(settings)
     admin = await _member(base, "runtime-demo-admin", "admin")
@@ -176,6 +177,11 @@ async def test_quickstart_knowledge_runtime_seed_preserves_revoke(platform, monk
             )
     finally:
         async with engine.begin() as conn:
+            # Workspace teams reference agents removed by the shared platform fixture.
+            await conn.execute(text("DELETE FROM ai_teams WHERE tenant_id=:tenant"), scope)
+            await conn.execute(
+                text("DELETE FROM workspace_demo_installations WHERE tenant_id=:tenant"), scope
+            )
             await conn.execute(
                 text("DELETE FROM knowledge_vector_indexes WHERE tenant_id=:tenant"), scope
             )

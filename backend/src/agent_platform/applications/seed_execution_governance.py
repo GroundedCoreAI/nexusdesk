@@ -1,4 +1,4 @@
-"""Opt-in synthetic governance demo dataset for the execution platform.
+"""Quickstart synthetic governance demo dataset for the execution platform.
 
 This seeder is deliberately separate from ``seed_execution_platform``. The
 formal platform demo dataset seeds *no* fencing/usage/grant rows (its test
@@ -12,9 +12,8 @@ see representative data in the 执行治理 panel:
 
 Everything here is synthetic demonstration data, **not acceptance evidence**.
 No real key, secret, live process or credential grant is ever created. The
-module is opt-in (``AGENT_SEED_EXECUTION_GOVERNANCE_DEMO``), idempotent on
-re-run, and preserves rows an operator has edited. It is never called by
-bootstrap unless that flag is explicitly enabled.
+module runs with the Quickstart examples when AGENT_SEED_WORKSPACE_DEMO is enabled.
+Re-running preserves rows an operator has edited.
 
 Standalone verification is available with::
 
@@ -581,6 +580,8 @@ async def main() -> None:
     """Run the seed with the standard application settings."""
 
     settings = Settings()
+    if not settings.workspace_demo_enabled:
+        return
     set_locale(settings)
     async with runtime_services(settings) as services:
         report = await seed(

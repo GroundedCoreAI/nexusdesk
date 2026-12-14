@@ -333,6 +333,8 @@ async def seed(platform, tenant, profile_id=None, profile_version=None):
 
 async def main(args):
     settings = Settings()
+    if not settings.workspace_demo_enabled:
+        return
     async with runtime_services(settings) as runtime:
         profile_id, profile_version = args.profile_id, args.profile_version
         if profile_id is None and args.bind_published_chat:

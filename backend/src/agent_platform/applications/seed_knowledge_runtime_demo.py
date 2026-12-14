@@ -329,6 +329,8 @@ async def _seed_vector_demo(
 async def seed_knowledge_runtime_demo(
     runtime: RuntimeServices, settings: Settings
 ) -> dict[str, str]:
+    if not settings.workspace_demo_enabled:
+        return {}
     if not settings.quickstart_mode or settings.model_backend != "demo":
         raise RuntimeError("Protected Knowledge sample data requires quickstart demo mode")
     if settings.knowledge_directory_scope is not None:

@@ -175,7 +175,7 @@ def test_startup_policy(monkeypatch):
     defaults = Settings(_env_file=None, environment="development", quickstart_mode=False)
     assert defaults.workspace_demo_enabled
     production = defaults.model_copy(update={"environment": "production"})
-    assert not production.workspace_demo_enabled
+    assert production.workspace_demo_enabled
     assert production.model_copy(update={"quickstart_mode": True}).workspace_demo_enabled
     assert production.model_copy(update={"environment": "demo"}).workspace_demo_enabled
     monkeypatch.setenv("AGENT_SEED_WORKSPACE_DEMO", "false")

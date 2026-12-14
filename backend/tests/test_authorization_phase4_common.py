@@ -47,8 +47,7 @@ async def test_p4_http_session_delegation_export_shadow_and_off(migration_databa
         model_backend="demo",
         embedded_worker=False,
         embedded_channel_worker=False,
-        seed_sample_skills=False,
-        service_app_examples_enabled=False,
+        seed_workspace_demo=False,
         require_password_change=False,
         authorization_governance_scope=SCOPE,
     )

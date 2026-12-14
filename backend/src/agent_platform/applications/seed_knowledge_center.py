@@ -139,6 +139,8 @@ LIBRARY_CASES = (
 
 async def main() -> None:
     settings = Settings()
+    if not settings.workspace_demo_enabled:
+        return
     tenant, actor = settings.tenant_id, "knowledge-center-seed"
     async with runtime_services(settings) as runtime:
         groups = runtime.groups

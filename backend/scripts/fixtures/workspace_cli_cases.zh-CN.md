@@ -4,7 +4,7 @@
 
 ## 首次启动
 
-先将数据库迁移到 0106_workspace_demo 或更高版本。开发环境、demo 环境和 Quickstart 默认启用，生产环境默认关闭。可在后端环境变量中显式设置 AGENT_SEED_WORKSPACE_DEMO=true 或 false。关闭开关不会删除现有数据。
+先将数据库迁移到 0106_workspace_demo 或更高版本。开发环境、Demo、Quickstart 和生产环境均默认启用。可在后端环境变量中显式设置 AGENT_SEED_WORKSPACE_DEMO=true 或 false。关闭开关不会删除现有数据。
 
 初始化目标为当前租户的 customer-service/default。租户内已有任意员工或团队时记录跳过。初始化决定保存在 workspace_demo_installations 表中，重启不会恢复已删除的样例。Quickstart 会先检查此条件，再安装原有的示例客服。
 

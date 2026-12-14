@@ -1,6 +1,6 @@
 """Install or refresh the immutable skill-centric service application examples.
 
-The seed is idempotent and honors ``AGENT_SERVICE_APP_EXAMPLES_ENABLED``. It
+The seed is idempotent and honors ``AGENT_SEED_WORKSPACE_DEMO``. It
 uses the first published Agent in the configured scope, refreshes outdated
 code-owned examples by template version, and never updates a user's copied
 application.
@@ -17,7 +17,7 @@ from agent_platform.core_platform.platform_services.platform_settings.settings i
 
 async def main() -> None:
     settings = Settings()
-    if not settings.service_app_examples_enabled:
+    if not settings.workspace_demo_enabled:
         print("Service application examples are disabled; nothing to seed.")
         return
     async with runtime_services(settings) as runtime:

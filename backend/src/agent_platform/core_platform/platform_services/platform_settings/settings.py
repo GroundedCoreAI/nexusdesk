@@ -107,31 +107,13 @@ class Settings(BaseSettings):
     # first login. Development can set AGENT_REQUIRE_PASSWORD_CHANGE=false to skip
     # that gate; leave it enabled for any shared or production deployment.
     require_password_change: bool = True
-    # Bootstrap loads the independent industry demo case set when enabled. This is
-    # a knowledge/agent showcase, not part of the service-application lifecycle.
-    # Off by default so production stays clean; deploy/quickstart enables it.
-    seed_industries: bool = False
-    seed_workspace_demo: bool | None = None
+    # One switch for automatic examples in every deployment, including production.
+    seed_workspace_demo: bool = True
 
     @property
     def workspace_demo_enabled(self) -> bool:
-        if self.seed_workspace_demo is not None:
-            return self.seed_workspace_demo
-        return self.quickstart_mode or self.environment in {"development", "demo"}
-    # Bootstrap loads the sample Skill corpus (eight everyday customer-service
-    # Skills) so the capability library is not empty on a first login. On by
-    # default so a fresh database is not empty; production templates pin it back
-    # to false with AGENT_SEED_SAMPLE_SKILLS=false. Samples are published only
-    # when the target has the dependency they declare.
-    seed_sample_skills: bool = True
-    # Opt-in synthetic governance demo dataset for the execution platform. It
-    # seeds fencing/usage/replay/parser/credential-audit rows so the 执行治理
-    # panel has representative data. Default off: quickstart/production stay
-    # clean unless an operator explicitly enables it. Never acceptance evidence.
-    seed_execution_governance_demo: bool = False
-    # Bootstrap installs code-owned immutable service application examples when
-    # enabled. Seeds never update an existing example or a copied user application.
-    service_app_examples_enabled: bool = True
+        return self.seed_workspace_demo
+
     service_app_connection_timeout_seconds: int = Field(default=10, ge=1, le=60)
     service_app_connection_timeout_max: int = Field(default=60, ge=1, le=60)
     service_app_default_page_size: int = Field(default=10, ge=1, le=100)

@@ -855,6 +855,8 @@ async def main() -> None:
     """Run the seed with the standard application settings."""
 
     settings = Settings()
+    if not settings.workspace_demo_enabled:
+        return
     set_locale(settings)
     async with runtime_services(settings) as services:
         report = await seed(
