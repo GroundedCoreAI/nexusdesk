@@ -2483,3 +2483,43 @@ async def test_reviewed_skill_worker_requires_both_live_grants(
                 [returned] = filtered.json()["items"]
                 assert returned["id"] == timed_rule.json()["id"]
                 assert returned["rule_state"] == expected_state
+
+
+async def test_employee_binds_published_instruction_and_keeps_original_release(skill_platform):
+    from test_agent_config_execution_compat import _snapshot, _update_and_publish
+    from test_platform_postgres import create_agent
+
+    client, services, settings = skill_platform
+    agent, body = await create_agent(client, publish=False)
+    config = body["config"]
+    definition = make_definition(
+        instructions="Preserve source numbers.",
+        dependencies={"model_profile_id": config["model_profile_id"], "model_profile_version": 1},
+    )
+    skill = await create_with_definition(client, definition)
+    options = "/api/v1/skills/options/agent-bindings"
+    assert all(item["id"] != skill["id"] for item in (await client.get(options)).json())
+    root = f"/api/v1/skills/{skill['key']}"
+    for revision in (1, 2):
+        if revision == 2:
+            skill = await save_definition(
+                client, skill, {**definition, "instructions": "Use bullets."}
+            )
+        assert (await run_skill_test(client, skill, {}))["status"] == "passed"
+        result = await client.post(
+            root + "/publish",
+            json={"revision": revision, "bump": "minor", "release_notes": "Review instructions"},
+        )
+        assert result.status_code == 200, result.text
+        rows = (await client.get(options)).json()
+        assert any(item["id"] == skill["id"] and item["version"] == revision for item in rows)
+        if revision == 1:
+            config["skill_refs"] = [{"id": skill["id"], "version": 1}]
+            await _update_and_publish(client, agent, config, 1)
+    snapshot = await _snapshot(services, settings.tenant_id, agent["id"])
+    assert snapshot["config"]["system_prompt"].endswith("Preserve source numbers.")
+    assert (await client.delete(root)).status_code == 409
+    config["skill_refs"] = [{"id": str(uuid4()), "version": 1}]
+    invalid = await client.put(f"/api/v1/agents/{agent['id']}", json={**body, "revision": 2})
+    assert invalid.status_code == 409
+    assert invalid.json()["detail"] == "agent_skill_unavailable"

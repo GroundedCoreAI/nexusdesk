@@ -479,7 +479,7 @@
 .agent-editor-workspace .is-capability-grid fieldset {
   display: contents;
 }
-.agent-editor-workspace .is-capability-grid :is(.agent-execution-card, #agent-tools, #agent-knowledge, #agent-prompt, #agent-memory, #agent-runtime) {
+.agent-editor-workspace .is-capability-grid :is(.agent-execution-card, #agent-tools, #agent-skills, #agent-knowledge, #agent-prompt, #agent-memory, #agent-runtime) {
   min-width: 0;
   margin: 0;
   padding: 16px;
