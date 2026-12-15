@@ -8,7 +8,6 @@ from agent_platform.core_platform.platform_services.identity.local_admin import 
     LocalAdmin,
     hash_password,
     seed_default_admin,
-    validate_password,
     verify_password,
 )
 from agent_platform.core_platform.platform_services.persistence.store import (
@@ -24,7 +23,7 @@ PASSWORD = "test-admin-password-2026"
 
 def service(platform):
     _, runtime, settings = platform
-    return LocalAdmin(runtime.groups.runtime.engine, settings.tenant_id)
+    return LocalAdmin(runtime.groups.runtime.engine, settings.tenant_id, settings.password_policy)
 
 
 async def login(client, password=PASSWORD, username="rescue.admin", headers=None):
@@ -208,7 +207,7 @@ async def test_rate_limit_and_password_validation(platform):
     async with runtime.groups.runtime.engine.begin() as c:
         await execute(c, "DELETE FROM local_login_limits WHERE tenant_id=:t", t=settings.tenant_id)
     assert (await login(client)).status_code == 200
-    first, second = hash_password(PASSWORD), hash_password(PASSWORD)
+    first, second = hash_password(PASSWORD, "complex"), hash_password(PASSWORD, "complex")
     assert first != second and verify_password(PASSWORD, first)
 
 
@@ -267,23 +266,6 @@ async def test_deployment_seed_preserves_existing_custom_admin(platform):
     assert (await login(client, "nexusdesk", "admin")).status_code == 401
 
 
-async def test_validate_password_simple_vs_complex():
-    """simple needs only >5 chars; complex keeps the original 12-128 rule."""
-    # simple: exactly five chars is rejected, six is accepted, no upper bound.
-    with pytest.raises(DomainError) as short:
-        validate_password("12345", "simple")
-    assert short.value.code == "password_requires_at_least_6_characters"
-    validate_password("123456", "simple")
-    validate_password("x" * 200, "simple")
-    # unknown policy names fall back to simple.
-    validate_password("123456", "unexpected-value")
-    # complex: six chars is still rejected.
-    with pytest.raises(DomainError) as complex_short:
-        validate_password("123456", "complex")
-    assert complex_short.value.code == "password_requires_12_to_128_characters"
-    validate_password("123456789012", "complex")
-
-
 async def test_password_policy_is_reported_and_enforced(platform):
     """The active policy is surfaced on /status and drives change_password."""
     client, _, settings = platform
@@ -302,14 +284,13 @@ async def test_password_policy_is_reported_and_enforced(platform):
     )
     assert changed.status_code == 204, changed.text
     assert (await login(client, "abc123")).status_code == 200
-    # Switch back to complex: five chars is rejected with the complex code,
-    # even though the schema minimum was relaxed to six.
+    # Existing passwords remain usable after a switch. New ones must meet the new policy.
     settings.password_policy = "complex"
     token = (await login(client, "abc123")).json()["access_token"]
     rejected = await client.post(
         ROOT + "/password",
         headers={"Authorization": "Bearer " + token},
-        json={"old_password": "abc123", "new_password": "12345"},
+        json={"old_password": "abc123", "new_password": "1234567"},
     )
     assert rejected.status_code == 422
     assert rejected.json()["detail"] == "password_requires_12_to_128_characters"

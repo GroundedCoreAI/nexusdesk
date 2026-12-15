@@ -107,11 +107,10 @@ class Settings(BaseSettings):
     # first login. Development can set AGENT_REQUIRE_PASSWORD_CHANGE=false to skip
     # that gate; leave it enabled for any shared or production deployment.
     require_password_change: bool = True
-    # Local-admin password strength policy. "simple" only requires more than five
-    # characters; "complex" keeps the legacy 12-128 character rule. The active
-    # value is exposed through /auth/local/status so the console can show the
-    # matching validation hint before submitting.
-    password_policy: Literal["simple", "complex"] = "simple"
+    # environment is validated before this field. Explicit policy overrides win.
+    password_policy: Literal["simple", "complex"] = Field(
+        default_factory=lambda data: "simple" if data["environment"] == "development" else "complex"
+    )
     # One switch for automatic examples in every deployment, including production.
     seed_workspace_demo: bool = True
 

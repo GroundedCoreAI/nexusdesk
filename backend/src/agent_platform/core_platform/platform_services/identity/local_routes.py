@@ -3,7 +3,10 @@ from typing import Annotated
 from fastapi import APIRouter, Header, Request, Response
 from pydantic import BaseModel, Field, SecretStr
 
-from agent_platform.core_platform.platform_services.identity.local_admin import LocalAdmin
+from agent_platform.core_platform.platform_services.identity.local_admin import (
+    LocalAdmin,
+    password_min_length,
+)
 from agent_platform.core_platform.platform_services.persistence.audit_context import client_ip
 from agent_platform.core_platform.platform_services.persistence.store import DomainError, one
 
@@ -31,9 +34,7 @@ class LoginInput(BaseModel):
 
 class PasswordInput(BaseModel):
     old_password: SecretStr = Field(min_length=1, max_length=128)
-    # The minimum is enforced by ``validate_password`` under the active policy
-    # (6 for simple, 12 for complex). Keep the schema bound at 6 so the policy
-    # error codes reach the client instead of a generic schema error.
+    # The service enforces the higher minimum for complex policies.
     new_password: SecretStr = Field(min_length=6, max_length=128)
 
 
@@ -53,7 +54,7 @@ async def status(request: Request):
         and not settings.api_token
         and settings.environment == "development",
         "password_policy": settings.password_policy,
-        "password_min_length": 6 if settings.password_policy == "simple" else 12,
+        "password_min_length": password_min_length(settings.password_policy),
     }
 
 

@@ -25,22 +25,24 @@ def username(value):
     return value
 
 
-def validate_password(value, policy="simple"):
-    """Validate a local-admin password under the configured policy.
-
-    ``simple`` requires only more than five characters; ``complex`` keeps the
-    original 12-128 character rule (plus the byte and whitespace guards).
-    Unknown policy names fall back to ``simple`` so a typo cannot lock out
-    every deployment.
-    """
-    if policy == "complex":
-        if not 12 <= len(value) <= 128 or len(value.encode()) > 512 or value.isspace():
-            raise DomainError("password_requires_12_to_128_characters", 422)
-    elif len(value) <= 5:
-        raise DomainError("password_requires_at_least_6_characters", 422)
+def password_min_length(policy: str) -> int:
+    return {"simple": 6, "complex": 12}[policy]
 
 
-def hash_password(value, policy="simple"):
+def validate_password(value: str, policy: str) -> None:
+    minimum = password_min_length(policy)
+    if not minimum <= len(value) <= 128 or len(value.encode()) > 512:
+        code = (
+            "password_requires_at_least_6_characters"
+            if policy == "simple"
+            else "password_requires_12_to_128_characters"
+        )
+        raise DomainError(code, 422)
+    if value.isspace():
+        raise DomainError("password_cannot_be_blank", 422)
+
+
+def hash_password(value: str, policy: str):
     validate_password(value, policy)
     salt = secrets.token_bytes(16)
     derived = hashlib.pbkdf2_hmac("sha256", value.encode(), salt, ITERATIONS)
@@ -87,7 +89,7 @@ async def protect_local_admin(c, tenant, *ids):
 
 
 class LocalAdmin:
-    def __init__(self, engine, tenant, password_policy="simple"):
+    def __init__(self, engine, tenant, password_policy):
         self.engine, self.tenant = engine, tenant
         self.password_policy = password_policy
 
@@ -265,7 +267,7 @@ class LocalAdmin:
             raise DomainError("invalid_local_credentials", 401)
         if hmac.compare_digest(old.encode(), new.encode()):
             raise DomainError("new_password_must_differ", 422)
-        encoded = await asyncio.to_thread(hash_password, new)
+        encoded = await asyncio.to_thread(hash_password, new, self.password_policy)
         async with self.engine.begin() as c:
             await execute(
                 c,

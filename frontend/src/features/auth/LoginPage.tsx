@@ -24,7 +24,7 @@ import {t} from '../../i18n';
 import {LanguageSelector} from '../../i18n/LanguageSelector';
 import {setToken} from '../../shared/api/client';
 import {BrandMark} from '../../shared/components/BrandMark';
-import {readPasswordPolicy, type PasswordPolicyInfo} from './passwordPolicy';
+import {PASSWORD_INPUT_LIMIT, readPasswordPolicy, type PasswordPolicyInfo} from './passwordPolicy';
 import {ssoLogin, type LoginProvider} from '../open-platform/SsoLogin';
 import './login.css';
 
@@ -35,7 +35,8 @@ export function loginError(code:string) {
   if(code==='local_login_rate_limited') return t('尝试次数过多，请在 15 分钟后重试');
   if(code==='new_password_must_differ') return t('新密码不能与原密码相同');
   if(code==='password_requires_12_to_128_characters') return t('密码需要 12–128 个字符');
-  if(code==='password_requires_at_least_6_characters') return t('密码至少需要 6 个字符');
+  if(code==='password_requires_at_least_6_characters') return t('密码需要 6–128 个字符');
+  if(code==='password_cannot_be_blank') return t('密码不能全为空白字符');
   if(code==='workbench_access_pending') return t('身份已登记，请联系管理员分配工作台角色');
   return t('登录服务暂不可用，请稍后重试');
 }
@@ -76,7 +77,7 @@ export function LoginPage({complete, expired=false}:{complete:()=>void;expired?:
     setError('');
     Promise.all([
       fetch('/api/v1/sso/providers',{signal:controller.signal}),
-      readPasswordPolicy(),
+      readPasswordPolicy(controller.signal),
     ])
       .then(async ([p,st])=>{
         if(!p.ok) throw Error();
@@ -252,6 +253,7 @@ export function LoginPage({complete, expired=false}:{complete:()=>void;expired?:
                     <Input
                       size="large"
                       prefix={<UserOutlined/>}
+                      aria-label={t('账号')}
                       autoComplete="username"
                       maxLength={64}
                       placeholder={t('请输入用户名或邮箱')}
@@ -261,8 +263,9 @@ export function LoginPage({complete, expired=false}:{complete:()=>void;expired?:
                     <Input.Password
                       size="large"
                       prefix={<LockOutlined/>}
+                      aria-label={t('密码')}
                       autoComplete="current-password"
-                      maxLength={128}
+                      maxLength={PASSWORD_INPUT_LIMIT}
                       placeholder={t('请输入密码')}
                     />
                   </Form.Item>

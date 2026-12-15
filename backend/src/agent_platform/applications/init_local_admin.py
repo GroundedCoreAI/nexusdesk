@@ -25,8 +25,8 @@ def main():
     print("Create independent administrator. This disables anonymous development access.")
     login = input("Username (3-64 ASCII letters/digits/_.-): ").strip()
     policy = Settings().password_policy
-    hint = "more than 5 characters" if policy == "simple" else "12-128 characters"
-    password = getpass(f"Password ({hint}): ")
+    hint = "6-128 characters" if policy == "simple" else "12-128 characters"
+    password = getpass(f"Password ({hint}, not all whitespace): ")
     if password != getpass("Confirm password: "):
         raise SystemExit("Passwords do not match; no changes made.")
     try:
