@@ -61,6 +61,11 @@ async def list_skills(
     )
 
 
+@router.get("/options/agent-bindings")
+async def employee_skill_options(request: Request, user: SkillRead):
+    return await _service(request).employee_options(user.tenant, scope=request.state.business_scope)
+
+
 @router.get("/overview")
 async def skill_overview(
     request: Request,

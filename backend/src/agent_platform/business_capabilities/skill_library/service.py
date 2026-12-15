@@ -229,6 +229,24 @@ class SkillLibraryService:
             "weight_facets": weight_rows,
         }
 
+    async def employee_options(self, tenant: str, *, scope: BusinessScope | None) -> list[dict]:
+        from .agent_bindings import ELIGIBLE, VERSION_JOIN
+
+        base, params = _scope_sql(persisted_scope(tenant, scope), "s")
+        async with self.engine.connect() as connection:
+            return await many(
+                connection,
+                "SELECT s.id,s.name,s.skill_key AS key,s.published_version AS version FROM skills s "
+                + VERSION_JOIN
+                + " WHERE "
+                + base
+                + " AND v.version=s.published_version AND "
+                + ELIGIBLE
+                + " ORDER BY s.name,s.id",
+                tenant=tenant,
+                **params,
+            )
+
     async def overview(
         self,
         tenant: str,
@@ -1264,7 +1282,18 @@ class SkillLibraryService:
                 **params,
                 skill_key=skill_key,
             )
-            if bound:
+            if bound or await one(
+                connection,
+                """SELECT 1 FROM agents a LEFT JOIN agent_versions v
+                   ON v.agent_id=a.id AND v.version=a.published_version
+                   WHERE a.tenant_id=:tenant AND a.business_id=:business AND a.workspace_id=:workspace
+                     AND (a.draft->'skill_refs' @> CAST(:ref AS jsonb)
+                          OR v.config->'skill_refs' @> CAST(:ref AS jsonb)) LIMIT 1""",
+                tenant=tenant,
+                business=resolved.business_id,
+                workspace=resolved.workspace_id,
+                ref=json.dumps([{"id": str(row["id"])}]),
+            ):
                 raise DomainError("skill_in_use", 409)
             package_keys = [
                 item["s3_key"]

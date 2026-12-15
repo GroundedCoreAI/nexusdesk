@@ -75,7 +75,9 @@ export interface ExecutionPreview {
   };
   capabilities: EffectiveCapabilityView[];
 }
+export interface SkillRef { id: string; version: number }
 export interface AgentConfig {
+  skill_refs?: SkillRef[];
   reply_language?: "auto" | "zh-CN" | "zh-TW" | "en" | "hi";
   system_prompt: string;
   tool_names: string[];

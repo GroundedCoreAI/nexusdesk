@@ -1,3 +1,4 @@
+import { EmployeeSkills } from './EmployeeSkills';
 import { SearchField } from '../../shared/components/SearchField';
 import { StatusLabel } from '../../shared/components/StatusLabel';
 import {consoleTheme} from '../../styles/theme';
@@ -546,7 +547,7 @@ export function AgentsPage({ onWorkspaceChange, onGuardChange, onConfigureModels
     }
     function showValue(field: string, value: unknown) { if (value == null)
         return t("未设置"); if (Array.isArray(value))
-        return value.map(id => field === 'knowledge_base_ids' ? bases.data?.find(b => b.id === id)?.name || id : id).join('、') || t("无"); if (field === 'model_profile_id')
+        return value.map(id => field === 'skill_refs' ? id.id + ' v' + id.version : field === 'knowledge_base_ids' ? bases.data?.find(b => b.id === id)?.name || id : id).join('、') || t("无"); if (field === 'model_profile_id')
         return models.data?.find(m => m.id === value)?.name || String(value); return String(value); }
     if (editor && targetId !== 'new' && selected?.id !== targetId)
         return <div className="agent-workspace"><Button onClick={back}>{t("返回列表")}</Button>{routeError ? <><Alert error={t("无法打开 Agent：{{v0}}", { v0: errorText(routeError) })}/><Button onClick={() => setLoadRevision(v => v + 1)}>{t("重试加载")}</Button></> : <Spin tip={t("正在加载 Agent")}><div style={{ minHeight: 160 }}/></Spin>}</div>;
@@ -690,6 +691,7 @@ export function AgentsPage({ onWorkspaceChange, onGuardChange, onConfigureModels
         <Card title={t('employeeDetail.summary')} extra={<Button type="link" onClick={() => setView('config')}>{t("查看配置")}</Button>}>
           <Descriptions column={1} size="small" items={[
             { key: 'tools', label: t("能力与工具"), children: selected.draft.tool_names?.length ?? 0 },
+            { key: 'skills', label: t('employeeDetail.skills'), children: selected.draft.skill_refs?.length ?? 0 },
             { key: 'bases', label: t("知识库"), children: selected.draft.knowledge_base_ids?.length ?? 0 },
           ]} />
         </Card>
@@ -746,6 +748,9 @@ export function AgentsPage({ onWorkspaceChange, onGuardChange, onConfigureModels
         modelPicker={engineUsesPlatformModel(config) ? <AgentModelPicker key={selected?.id || 'new'} config={config} onChange={setConfig} profiles={models.data} refresh={models.refresh} onConfigure={onConfigureModels} disabled={!admin || action.busy || !!selected?.archived}/> : null}/>
     </section>}
     {!wizard && promptSection}
+    {!wizard && <EmployeeSkills key={selected?.id} value={config.skill_refs ?? []}
+      disabled={!admin || action.busy || !!selected?.archived}
+      onChange={skill_refs => setConfig(current => ({ ...current, skill_refs }))}/>}
     {!wizard && <section id="agent-tools"><div className="agent-section-heading"><h2>{t('employeeDetail.connectors')}</h2><Button type="text" icon={<PlusOutlined aria-hidden/>} disabled={!admin || action.busy || selected?.archived} onClick={() => setPicker('tools')}>{t("添加")}</Button></div><div className="agent-setting-card"><ConnectorBindings catalog={catalog.data} selected={config.tool_names} disabled={!admin || action.busy || selected?.archived} onRemove={name => toggle('tool_names', name)}/></div></section>}
     {!wizard && <section id="agent-knowledge"><div className="agent-section-heading"><h2>{t("知识库")}</h2><Button type="text" icon={<PlusOutlined aria-hidden/>} disabled={!admin || action.busy || selected?.archived} onClick={() => { setPickQuery(''); setPicker('knowledge'); }}>{t("添加")}</Button></div><div className="agent-setting-card">{config.knowledge_base_ids.length ? config.knowledge_base_ids.map(id => <div className="agent-binding" key={id}><span>{bases.data?.find(b => b.id === id)?.name || id}</span><Button type="text" disabled={!admin || action.busy || selected?.archived} onClick={() => toggle('knowledge_base_ids', id)}>{t("移除")}</Button></div>) : <div className="agent-binding-empty">{t("点击「添加」选择")}{t("可访问的知识库")}</div>}</div></section>}
     </fieldset>
@@ -845,6 +850,6 @@ export function AgentsPage({ onWorkspaceChange, onGuardChange, onConfigureModels
         </label>)}
       </Spin></div>
     </Modal>
-    <Drawer title={t("版本历史与差异")} open={history} onClose={() => setHistory(false)} size={640}><Alert error={versions.error || differences.error || action.error}/><Spin spinning={versions.loading}><h3>{t("发布历史")}</h3>{!versions.data?.length && <Empty description={t("尚无发布版本")}/>}{versions.data?.map(v => <div className="agent-version" key={v.version}><div><strong>{t("版本 ")}{v.version}</strong>{v.version === selected?.published_version && <Tag color="green">{t("当前发布")}</Tag>}<p className="agent-muted">{time(v.created_at)}</p></div><Button disabled={!admin || action.busy || selected?.archived || v.version === selected?.published_version} onClick={() => void action.run(async () => { await post(`/agents/${selected!.id}/rollback`, { version: v.version }); setSelected(previous => previous ? { ...previous, published_version: v.version } : previous); versions.refresh(); differences.refresh(); rows.refresh(); }, t("已切换发布版本，草稿保持不变"))}>{t("切换到此版本")}</Button></div>)}</Spin>{selected?.published_version && <><h3>{t("已保存草稿与当前发布版本")}</h3>{dirty && <p className="agent-muted">{t("下方比较不包含尚未保存的修改。")}</p>}{differences.data?.changes.length === 0 && <Empty description={t("配置一致")}/>}{differences.data?.changes.map(c => <div className="agent-diff" key={c.field}><strong>{fieldLabels(configSchema.data)[c.field] || c.field}</strong><div><span>{t("发布版本")}</span><p>{showValue(c.field, c.published)}</p></div><div><span>{t("已保存草稿")}</span><p>{showValue(c.field, c.draft)}</p></div></div>)}</>}</Drawer>
+    <Drawer title={t("版本历史与差异")} open={history} onClose={() => setHistory(false)} size={640}><Alert error={versions.error || differences.error || action.error}/><Spin spinning={versions.loading}><h3>{t("发布历史")}</h3>{!versions.data?.length && <Empty description={t("尚无发布版本")}/>}{versions.data?.map(v => <div className="agent-version" key={v.version}><div><strong>{t("版本 ")}{v.version}</strong>{v.version === selected?.published_version && <Tag color="green">{t("当前发布")}</Tag>}<p className="agent-muted">{time(v.created_at)}</p></div><Button disabled={!admin || action.busy || selected?.archived || v.version === selected?.published_version} onClick={() => void action.run(async () => { await post(`/agents/${selected!.id}/rollback`, { version: v.version }); setSelected(previous => previous ? { ...previous, published_version: v.version } : previous); versions.refresh(); differences.refresh(); rows.refresh(); }, t("已切换发布版本，草稿保持不变"))}>{t("切换到此版本")}</Button></div>)}</Spin>{selected?.published_version && <><h3>{t("已保存草稿与当前发布版本")}</h3>{dirty && <p className="agent-muted">{t("下方比较不包含尚未保存的修改。")}</p>}{differences.data?.changes.length === 0 && <Empty description={t("配置一致")}/>}{differences.data?.changes.map(c => <div className="agent-diff" key={c.field}><strong>{c.field === 'skill_refs' ? t('employeeDetail.skills') : fieldLabels(configSchema.data)[c.field] || c.field}</strong><div><span>{t("发布版本")}</span><p>{showValue(c.field, c.published)}</p></div><div><span>{t("已保存草稿")}</span><p>{showValue(c.field, c.draft)}</p></div></div>)}</>}</Drawer>
   </div></ConfigProvider>;
 }

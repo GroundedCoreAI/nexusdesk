@@ -150,6 +150,8 @@ export function errorText(message:string) {
     agent_profile_department_invalid:'employeeProfile.invalidDepartment',
     agent_profile_owner_invalid:'employeeProfile.invalidOwner',
     agent_archived:'此 Agent 已归档，请返回列表恢复后编辑。',
+    agent_skill_unavailable:'employeeDetail.skillUnavailable',
+    agent_skill_prompt_too_long:'employeeDetail.skillLength',
     agent_not_published:'请先保存并发布 Agent',
     database_unavailable:'无法连接后端或读取权限：',
     agent_missing_or_revision_conflict:'智能体已被修改或恢复，请关闭弹窗并刷新列表后重新操作。',

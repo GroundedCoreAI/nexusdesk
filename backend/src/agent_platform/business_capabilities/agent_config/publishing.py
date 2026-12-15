@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 
+from agent_platform.business_capabilities.skill_library.agent_bindings import employee_prompt
 from agent_platform.core_platform.platform_services.persistence.store import (
     DomainError,
     audit,
@@ -68,6 +69,7 @@ class PublishingMixin:
             if agent["draft_revision"] != revision:
                 raise DomainError("draft_revision_conflict", 409)
             config = self.parse_config(agent["draft"])
+            await employee_prompt(c, tenant, aid, config)
             if config.codex and config.codex.session_mode == "persistent":
                 if config.codex.protocol.value != "cli_exec":
                     raise DomainError("persistent_session_protocol_unsupported", 409)
@@ -142,6 +144,7 @@ class PublishingMixin:
                 )
             )
             config = self.parse_config(target["config"])
+            await employee_prompt(c, tenant, aid, config)
             self.validate_execution(config)
             await self.validate_model(tenant, config, c)
             await execute(
@@ -181,7 +184,10 @@ class PublishingMixin:
         return {
             "id": str(aid),
             "version": row["published_version"],
-            "config": config.model_dump(mode="json"),
+            "config": {
+                **config.model_dump(mode="json"),
+                "system_prompt": await employee_prompt(c, tenant, aid, config),
+            },
             "tools": specs,
             # Rides along with the run config so the runtime can keep example
             # agents out of the memory extraction pipeline without a re-query.

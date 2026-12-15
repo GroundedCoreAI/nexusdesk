@@ -34,7 +34,22 @@ from .classification import INDUSTRIES, TAGS
 MODEL_PROFILE_ENGINES: frozenset[str] = frozenset({"react"})
 
 
+class SkillRef(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    id: UUID
+    version: int = Field(ge=1, le=2147483647)
+
+
 class AgentConfig(BaseModel):
+    skill_refs: list[SkillRef] = Field(default_factory=list, max_length=10)
+
+    @field_validator("skill_refs")
+    @classmethod
+    def unique_skills(cls, refs: list[SkillRef]) -> list[SkillRef]:
+        if len({ref.id for ref in refs}) != len(refs):
+            raise ValueError("duplicate_skill")
+        return refs
+
     model_config = ConfigDict(extra="forbid")
     system_prompt: str = Field(min_length=1, max_length=16000)
     tool_names: list[str] = Field(default_factory=list, max_length=30)
