@@ -85,5 +85,7 @@ def test_initialization_runs_for_every_deployment_mode():
     source = inspect.getsource(bootstrap.initialize_key)
     assert "SELECT count(*) FROM execution_credentials" in source
     assert "ensure_execution_credential_key(" in source
+    base_source = inspect.getsource(bootstrap.initialize_base)
+    assert "await initialize_key(settings)" in base_source
     main_source = inspect.getsource(bootstrap.main)
-    assert "initialize_key(settings)" in main_source
+    assert "asyncio.run(initialize_base(settings, mode))" in main_source
