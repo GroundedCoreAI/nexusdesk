@@ -440,7 +440,6 @@ def _runtime_fingerprint_exclude_fields() -> set[str]:
     hashing and turn a rollout flip into ``configuration_changed``.
     """
     return {
-        "seed_workspace_demo",
         "knowledge_s3_access_key",
         "knowledge_s3_secret_key",
         "milvus_token",

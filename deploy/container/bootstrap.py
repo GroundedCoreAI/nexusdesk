@@ -224,71 +224,6 @@ async def initialize_administrator(settings):
         await engine.dispose()
 
 
-def seed_industry_cases(settings):
-    """Load the full industry demo case set. Idempotent; preserves manual edits."""
-    command = [sys.executable, "-m", "agent_platform.applications.seed_industries"]
-    if settings.quickstart_mode:
-        command.append("--bind-published-chat")
-    subprocess.run(command, check=True)
-
-
-def seed_memory_demo():
-    """Load the memory demo datasets (phase 6 visualization + phases 1-5 and 7
-    acceptance showcases). Both idempotent."""
-    subprocess.run([sys.executable, "-m", "agent_platform.applications.seed_memory_demo"], check=True)
-    subprocess.run([sys.executable, "-m", "agent_platform.applications.seed_memory_acceptance"], check=True)
-
-
-def seed_sample_skills():
-    """Load the sample Skill corpus. Idempotent; samples needing a dependency this
-    deployment lacks stay drafts instead of faking a published row."""
-    subprocess.run(
-        [sys.executable, "-m", "agent_platform.applications.seed_sample_skills"],
-        check=True,
-    )
-
-
-def seed_execution_platform():
-    """Load the formal execution platform demo dataset (phases 0-6).
-
-    The execution platform dataset is specific to Quickstart.
-    The module is idempotent and preserves operator edits.
-    """
-    subprocess.run(
-        [sys.executable, "-m", "agent_platform.applications.seed_execution_platform"], check=True
-    )
-
-
-def seed_execution_governance():
-    """Load synthetic execution governance examples in Quickstart only."""
-    subprocess.run(
-        [sys.executable, "-m", "agent_platform.applications.seed_execution_governance"],
-        check=True,
-    )
-
-
-def seed_service_applications() -> bool:
-    """Install immutable service application examples. Idempotent.
-
-    On failure, keep starting the application and print the retry command.
-    """
-    try:
-        subprocess.run(
-            [sys.executable, "-m", "agent_platform.applications.seed_service_apps"],
-            check=True,
-        )
-    except subprocess.CalledProcessError:
-        print(
-            "WARNING: service application examples were not installed; the "
-            "console starts without them. Retry with: python -m "
-            "agent_platform.applications.seed_service_apps",
-            file=sys.stderr,
-            flush=True,
-        )
-        return False
-    return True
-
-
 async def check_storage(settings):
     if settings.milvus_url:
         import httpx
@@ -352,34 +287,22 @@ def render_nginx_config(settings):
     return authority
 
 
-async def configure_knowledge_runtime_demo(settings: Settings) -> dict[str, str]:
-    from agent_platform.applications.platform_runtime.runtime_composition import runtime_services
-    from agent_platform.applications.seed_knowledge_runtime_demo import seed_knowledge_runtime_demo
+async def initialize_base(settings: Settings, mode: str) -> None:
+    """Run the mandatory initialization required by every deployment.
 
-    async with runtime_services(settings) as runtime:
-        return await seed_knowledge_runtime_demo(runtime, settings)
-
-
-def seed_examples(settings: Settings, mode: str) -> None:
-    """Seed optional examples after migrations, administrator and key initialization."""
-    if not settings.workspace_demo_enabled:
-        return
-    # Register workspace employees and teams before any other agent is created.
-    subprocess.run([sys.executable, "-m", "agent_platform.applications.seed"], check=True)
-    seed_service_applications()
-    seed_industry_cases(settings)
-    subprocess.run(
-        [sys.executable, "-m", "agent_platform.applications.seed_knowledge_center"], check=True
+    This prepares only the database schema, the default administrator, the
+    credential keys and, for ``migrate``, checks the configured storage.
+    Demo datasets are never written here, and the legacy demo seeding
+    commands have been removed.
+    """
+    await wait_database(settings)
+    await asyncio.to_thread(
+        subprocess.run, [sys.executable, "-m", "alembic", "upgrade", "head"], check=True
     )
-    seed_memory_demo()
-    if mode == "quickstart":
-        seed_execution_platform()
-    seed_sample_skills()
-    if mode == "quickstart":
-        seed_execution_governance()
-        # This isolated pilot changes authorization scopes, not just sample content.
-        if os.environ.get("AGENT_SEED_KNOWLEDGE_RUNTIME_DEMO", "false").lower() == "true":
-            os.environ.update(asyncio.run(configure_knowledge_runtime_demo(settings)))
+    await initialize_administrator(settings)
+    await initialize_key(settings)
+    if mode == "migrate":
+        await check_storage(settings)
 
 
 def main(mode):
@@ -399,13 +322,7 @@ def main(mode):
         validate_production(settings)
     else:
         raise RuntimeError("Unknown deployment mode")
-    asyncio.run(wait_database(settings))
-    subprocess.run([sys.executable, "-m", "alembic", "upgrade", "head"], check=True)
-    asyncio.run(initialize_administrator(settings))
-    asyncio.run(initialize_key(settings))
-    if mode == "migrate":
-        asyncio.run(check_storage(settings))
-    seed_examples(settings, mode)
+    asyncio.run(initialize_base(settings, mode))
     if mode == "migrate":
         print("Migrations and configured storage checks completed.", flush=True)
         return

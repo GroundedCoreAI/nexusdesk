@@ -65,8 +65,7 @@ class Settings(BaseSettings):
       without a word.
 
     What belongs here is deployment shape and tuning: endpoints, credentials,
-    scopes, limits, timeouts, retention windows, provider selection, and the
-    seed/demo switches that separate business data from demonstration data.
+    scopes, limits, timeouts, retention windows, and provider selection.
     Those decide how a capability is wired and how much it may use; they never
     decide whether a baseline capability exists.
 
@@ -111,13 +110,6 @@ class Settings(BaseSettings):
     password_policy: Literal["simple", "complex"] = Field(
         default_factory=lambda data: "simple" if data["environment"] == "development" else "complex"
     )
-    # One switch for automatic examples in every deployment, including production.
-    seed_workspace_demo: bool = True
-
-    @property
-    def workspace_demo_enabled(self) -> bool:
-        return self.seed_workspace_demo
-
     service_app_connection_timeout_seconds: int = Field(default=10, ge=1, le=60)
     service_app_connection_timeout_max: int = Field(default=60, ge=1, le=60)
     service_app_default_page_size: int = Field(default=10, ge=1, le=100)

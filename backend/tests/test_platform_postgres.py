@@ -22,7 +22,6 @@ async def platform():
         pytest.skip("Requires a migrated PostgreSQL test database")
     settings = Settings(
         database_url=url,
-        seed_workspace_demo=False,
         tenant_id="test-" + str(uuid4()),
         embedded_worker=False,
         # The runtime worker is driven manually in tests, but the channel
@@ -193,7 +192,6 @@ async def platform():
                     for table in [
                         # Removing teams cascades to memberships that reference agents.
                         "ai_teams",
-                        "workspace_demo_installations",
                         "agents",
                         "registered_tools",
                         "tool_collections",

@@ -236,7 +236,6 @@ async def test_p4_factory_registered_emergency_http_lifecycle(migration_database
         embedded_worker=False,
         embedded_channel_worker=False,
         require_password_change=False,
-        seed_workspace_demo=False,
         authorization_governance_scope=SCOPE,
     )
     app = create_app(settings, emergency_adapters=EmergencyAdapters(verify, boundary))
