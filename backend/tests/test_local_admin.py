@@ -8,6 +8,7 @@ from agent_platform.core_platform.platform_services.identity.local_admin import 
     LocalAdmin,
     hash_password,
     seed_default_admin,
+    validate_password,
     verify_password,
 )
 from agent_platform.core_platform.platform_services.persistence.store import (
@@ -112,7 +113,12 @@ async def test_initialize_is_atomic_and_blocks_anonymous_development(platform):
     settings.api_token = None
     client.headers.pop("authorization")
     status = await client.get(ROOT + "/status")
-    assert status.json() == {"initialized": False, "development_access": True}
+    assert status.json() == {
+        "initialized": False,
+        "development_access": True,
+        "password_policy": "complex",
+        "password_min_length": 12,
+    }
     assert status.headers["cache-control"] == "no-store"
     assert (await client.get("/api/v1/me")).status_code == 200
     outcomes = await asyncio.gather(
@@ -131,6 +137,8 @@ async def test_initialize_is_atomic_and_blocks_anonymous_development(platform):
     assert (await client.get(ROOT + "/status")).json() == {
         "initialized": True,
         "development_access": False,
+        "password_policy": "complex",
+        "password_min_length": 12,
     }
     token = (await login(client)).json()["access_token"]
     assert (
@@ -257,3 +265,51 @@ async def test_deployment_seed_preserves_existing_custom_admin(platform):
     response = await login(client)
     assert response.status_code == 200 and not response.json()["must_change_password"]
     assert (await login(client, "nexusdesk", "admin")).status_code == 401
+
+
+async def test_validate_password_simple_vs_complex():
+    """simple needs only >5 chars; complex keeps the original 12-128 rule."""
+    # simple: exactly five chars is rejected, six is accepted, no upper bound.
+    with pytest.raises(DomainError) as short:
+        validate_password("12345", "simple")
+    assert short.value.code == "password_requires_at_least_6_characters"
+    validate_password("123456", "simple")
+    validate_password("x" * 200, "simple")
+    # unknown policy names fall back to simple.
+    validate_password("123456", "unexpected-value")
+    # complex: six chars is still rejected.
+    with pytest.raises(DomainError) as complex_short:
+        validate_password("123456", "complex")
+    assert complex_short.value.code == "password_requires_12_to_128_characters"
+    validate_password("123456789012", "complex")
+
+
+async def test_password_policy_is_reported_and_enforced(platform):
+    """The active policy is surfaced on /status and drives change_password."""
+    client, _, settings = platform
+    await service(platform).initialize("rescue.admin", PASSWORD)
+    headers = {"Authorization": "Bearer " + (await login(client)).json()["access_token"]}
+    # Switch the shared settings object; the app reads it per request.
+    settings.password_policy = "simple"
+    status = (await client.get(ROOT + "/status")).json()
+    assert status["password_policy"] == "simple"
+    assert status["password_min_length"] == 6
+    # A six-character password is accepted under simple.
+    changed = await client.post(
+        ROOT + "/password",
+        headers=headers,
+        json={"old_password": PASSWORD, "new_password": "abc123"},
+    )
+    assert changed.status_code == 204, changed.text
+    assert (await login(client, "abc123")).status_code == 200
+    # Switch back to complex: five chars is rejected with the complex code,
+    # even though the schema minimum was relaxed to six.
+    settings.password_policy = "complex"
+    token = (await login(client, "abc123")).json()["access_token"]
+    rejected = await client.post(
+        ROOT + "/password",
+        headers={"Authorization": "Bearer " + token},
+        json={"old_password": "abc123", "new_password": "12345"},
+    )
+    assert rejected.status_code == 422
+    assert rejected.json()["detail"] == "password_requires_12_to_128_characters"

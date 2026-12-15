@@ -25,13 +25,23 @@ def username(value):
     return value
 
 
-def validate_password(value):
-    if not 12 <= len(value) <= 128 or len(value.encode()) > 512 or value.isspace():
-        raise DomainError("password_requires_12_to_128_characters", 422)
+def validate_password(value, policy="simple"):
+    """Validate a local-admin password under the configured policy.
+
+    ``simple`` requires only more than five characters; ``complex`` keeps the
+    original 12-128 character rule (plus the byte and whitespace guards).
+    Unknown policy names fall back to ``simple`` so a typo cannot lock out
+    every deployment.
+    """
+    if policy == "complex":
+        if not 12 <= len(value) <= 128 or len(value.encode()) > 512 or value.isspace():
+            raise DomainError("password_requires_12_to_128_characters", 422)
+    elif len(value) <= 5:
+        raise DomainError("password_requires_at_least_6_characters", 422)
 
 
-def hash_password(value):
-    validate_password(value)
+def hash_password(value, policy="simple"):
+    validate_password(value, policy)
     salt = secrets.token_bytes(16)
     derived = hashlib.pbkdf2_hmac("sha256", value.encode(), salt, ITERATIONS)
     return f"pbkdf2_sha256${ITERATIONS}${salt.hex()}${derived.hex()}"
@@ -77,12 +87,13 @@ async def protect_local_admin(c, tenant, *ids):
 
 
 class LocalAdmin:
-    def __init__(self, engine, tenant):
+    def __init__(self, engine, tenant, password_policy="simple"):
         self.engine, self.tenant = engine, tenant
+        self.password_policy = password_policy
 
     async def initialize(self, login, password, name="本地应急管理员"):
         login = username(login)
-        password_hash = await asyncio.to_thread(hash_password, password)
+        password_hash = await asyncio.to_thread(hash_password, password, self.password_policy)
         async with self.engine.begin() as c:
             await execute(
                 c,
@@ -243,7 +254,7 @@ class LocalAdmin:
                 )
 
     async def change_password(self, token, old, new):
-        validate_password(new)
+        validate_password(new, self.password_policy)
         async with self.engine.connect() as c:
             session = await self.session(c, token)
             row = await one(

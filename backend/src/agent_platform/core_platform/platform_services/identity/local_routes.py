@@ -14,7 +14,8 @@ router = APIRouter(prefix="/auth/local", tags=["local-admin"])
 
 def service(request):
     bindings = identity_bindings(request)
-    return LocalAdmin(bindings.engine, request.app.state.settings.tenant_id)
+    settings = request.app.state.settings
+    return LocalAdmin(bindings.engine, settings.tenant_id, settings.password_policy)
 
 
 def bearer(value):
@@ -30,7 +31,10 @@ class LoginInput(BaseModel):
 
 class PasswordInput(BaseModel):
     old_password: SecretStr = Field(min_length=1, max_length=128)
-    new_password: SecretStr = Field(min_length=12, max_length=128)
+    # The minimum is enforced by ``validate_password`` under the active policy
+    # (6 for simple, 12 for complex). Keep the schema bound at 6 so the policy
+    # error codes reach the client instead of a generic schema error.
+    new_password: SecretStr = Field(min_length=6, max_length=128)
 
 
 @router.get("/status")
@@ -48,6 +52,8 @@ async def status(request: Request):
         "development_access": not initialized
         and not settings.api_token
         and settings.environment == "development",
+        "password_policy": settings.password_policy,
+        "password_min_length": 6 if settings.password_policy == "simple" else 12,
     }
 
 

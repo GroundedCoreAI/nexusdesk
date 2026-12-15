@@ -24,6 +24,7 @@ import {t} from '../../i18n';
 import {LanguageSelector} from '../../i18n/LanguageSelector';
 import {setToken} from '../../shared/api/client';
 import {BrandMark} from '../../shared/components/BrandMark';
+import {readPasswordPolicy, type PasswordPolicyInfo} from './passwordPolicy';
 import {ssoLogin, type LoginProvider} from '../open-platform/SsoLogin';
 import './login.css';
 
@@ -34,6 +35,7 @@ export function loginError(code:string) {
   if(code==='local_login_rate_limited') return t('尝试次数过多，请在 15 分钟后重试');
   if(code==='new_password_must_differ') return t('新密码不能与原密码相同');
   if(code==='password_requires_12_to_128_characters') return t('密码需要 12–128 个字符');
+  if(code==='password_requires_at_least_6_characters') return t('密码至少需要 6 个字符');
   if(code==='workbench_access_pending') return t('身份已登记，请联系管理员分配工作台角色');
   return t('登录服务暂不可用，请稍后重试');
 }
@@ -63,7 +65,7 @@ export function LoginPage({complete, expired=false}:{complete:()=>void;expired?:
   const [providers,setProviders]=useState<LoginProvider[]>([]);
   const [loading,setLoading]=useState(true);
   const [retry,setRetry]=useState(0);
-  const [status,setStatus]=useState<{initialized:boolean;development_access:boolean}|null>(null);
+  const [status,setStatus]=useState<PasswordPolicyInfo|null>(null);
   const [serviceToken,setServiceToken]=useState('');
   const [remember,setRemember]=useState(false);
   const [form]=Form.useForm();
@@ -74,11 +76,11 @@ export function LoginPage({complete, expired=false}:{complete:()=>void;expired?:
     setError('');
     Promise.all([
       fetch('/api/v1/sso/providers',{signal:controller.signal}),
-      fetch('/api/v1/auth/local/status',{signal:controller.signal}),
+      readPasswordPolicy(),
     ])
-      .then(async ([p,s])=>{
-        if(!p.ok||!s.ok) throw Error();
-        const [ps,st]=await Promise.all([p.json(),s.json()]);
+      .then(async ([p,st])=>{
+        if(!p.ok) throw Error();
+        const ps=await p.json();
         if(!controller.signal.aborted){
           setProviders(ps);
           setStatus(st);
