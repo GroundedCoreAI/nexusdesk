@@ -743,7 +743,10 @@ def _codex_adapters(
             persistent_session=persistent_session,
             prior_session=prior_session,
             initial_instructions=(
-                context.row["config"]["agent"]["config"].get("system_prompt")
+                context.row.get("config", {})
+                .get("agent", {})
+                .get("config", {})
+                .get("system_prompt")
                 if prior_session is None
                 else None
             ),
