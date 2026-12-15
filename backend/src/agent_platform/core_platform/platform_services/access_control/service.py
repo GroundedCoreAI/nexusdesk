@@ -133,7 +133,7 @@ class MemberDirectory:
     async def create_local(self, tenant, actor, name, login, role):
         login = normalize_username(login)
         temporary_password = secrets.token_urlsafe(18)
-        password_hash = await asyncio.to_thread(hash_password, temporary_password)
+        password_hash = await asyncio.to_thread(hash_password, temporary_password, "complex")
         member_id = uuid4()
         async with self.engine.begin() as c:
             await execute(
@@ -325,7 +325,7 @@ class MemberDirectory:
                 )
                 raise DomainError("local_credential_not_configured", 409)
             temporary_password = secrets.token_urlsafe(18)
-            password_hash = await asyncio.to_thread(hash_password, temporary_password)
+            password_hash = await asyncio.to_thread(hash_password, temporary_password, "complex")
             await execute(
                 c,
                 """UPDATE local_admin_credentials SET

@@ -3,7 +3,10 @@ from typing import Annotated
 from fastapi import APIRouter, Header, Request, Response
 from pydantic import BaseModel, Field, SecretStr
 
-from agent_platform.core_platform.platform_services.identity.local_admin import LocalAdmin
+from agent_platform.core_platform.platform_services.identity.local_admin import (
+    LocalAdmin,
+    password_min_length,
+)
 from agent_platform.core_platform.platform_services.persistence.audit_context import client_ip
 from agent_platform.core_platform.platform_services.persistence.store import DomainError, one
 
@@ -14,7 +17,8 @@ router = APIRouter(prefix="/auth/local", tags=["local-admin"])
 
 def service(request):
     bindings = identity_bindings(request)
-    return LocalAdmin(bindings.engine, request.app.state.settings.tenant_id)
+    settings = request.app.state.settings
+    return LocalAdmin(bindings.engine, settings.tenant_id, settings.password_policy)
 
 
 def bearer(value):
@@ -30,7 +34,8 @@ class LoginInput(BaseModel):
 
 class PasswordInput(BaseModel):
     old_password: SecretStr = Field(min_length=1, max_length=128)
-    new_password: SecretStr = Field(min_length=12, max_length=128)
+    # The service enforces the higher minimum for complex policies.
+    new_password: SecretStr = Field(min_length=6, max_length=128)
 
 
 @router.get("/status")
@@ -48,6 +53,8 @@ async def status(request: Request):
         "development_access": not initialized
         and not settings.api_token
         and settings.environment == "development",
+        "password_policy": settings.password_policy,
+        "password_min_length": password_min_length(settings.password_policy),
     }
 
 

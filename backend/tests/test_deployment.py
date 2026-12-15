@@ -5,10 +5,12 @@ import sys
 from contextlib import asynccontextmanager
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 from pydantic import ValidationError
 
+from agent_platform.core_platform.platform_services.persistence.store import DomainError
 from agent_platform.core_platform.platform_services.platform_settings.settings import Settings
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -691,3 +693,24 @@ def test_deploy_workflow_only_deploys_ci_verified_integration_commits():
         job_dump = yaml.dump(workflow["jobs"][job_name])
         assert "DEPLOY_SSH_KEY" not in job_dump
         assert "DEPLOY_HOST" not in job_dump
+
+
+@pytest.mark.asyncio
+async def test_container_password_policy_only_applies_to_initial_setup(monkeypatch):
+    engine = MagicMock()
+    engine.dispose = AsyncMock()
+    connection = engine.begin.return_value.__aenter__.return_value
+    result = MagicMock()
+    result.scalar_one_or_none.return_value = bootstrap.hash_password("nexusdesk", "simple")
+    connection.execute = AsyncMock(return_value=result)
+    monkeypatch.setattr(bootstrap, "create_engine", lambda settings: engine)
+    monkeypatch.setattr(bootstrap, "seed_default_admin", AsyncMock())
+    monkeypatch.setenv("AGENT_INITIAL_ADMIN_PASSWORD", "abc123")
+    with pytest.raises(DomainError, match="password_requires_12_to_128_characters"):
+        await bootstrap.initialize_administrator(configuration(password_policy="complex"))
+    assert connection.execute.await_count == 1
+    await bootstrap.initialize_administrator(configuration(password_policy="simple"))
+    assert connection.execute.await_count == 3
+    result.scalar_one_or_none.return_value = None
+    await bootstrap.initialize_administrator(configuration(password_policy="complex"))
+    assert connection.execute.await_count == 4

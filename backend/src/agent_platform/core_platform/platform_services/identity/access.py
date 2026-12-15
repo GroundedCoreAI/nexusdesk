@@ -77,7 +77,9 @@ async def principal(request: Request, authorization: Annotated[str | None, Heade
         engine = identity_bindings(request).engine
         try:
             async with engine.begin() as c:
-                session = await LocalAdmin(engine, settings.tenant_id).session(c, authorization[7:])
+                session = await LocalAdmin(
+                    engine, settings.tenant_id, settings.password_policy
+                ).session(c, authorization[7:])
                 await execute(
                     c,
                     """UPDATE local_admin_sessions SET last_seen_at=now()

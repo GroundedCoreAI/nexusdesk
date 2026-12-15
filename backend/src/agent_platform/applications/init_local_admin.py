@@ -14,7 +14,9 @@ async def initialize(login, password):
     settings = Settings()
     engine = create_async_engine(settings.database_url.get_secret_value())
     try:
-        return await LocalAdmin(engine, settings.tenant_id).initialize(login, password)
+        return await LocalAdmin(engine, settings.tenant_id, settings.password_policy).initialize(
+            login, password
+        )
     finally:
         await engine.dispose()
 
@@ -22,7 +24,9 @@ async def initialize(login, password):
 def main():
     print("Create independent administrator. This disables anonymous development access.")
     login = input("Username (3-64 ASCII letters/digits/_.-): ").strip()
-    password = getpass("Password (12-128 characters): ")
+    policy = Settings().password_policy
+    hint = "6-128 characters" if policy == "simple" else "12-128 characters"
+    password = getpass(f"Password ({hint}, not all whitespace): ")
     if password != getpass("Confirm password: "):
         raise SystemExit("Passwords do not match; no changes made.")
     try:

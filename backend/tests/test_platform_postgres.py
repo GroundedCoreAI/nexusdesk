@@ -31,6 +31,9 @@ async def platform():
         model_backend="demo",
         tools_file=None,
         require_password_change=True,
+        # Existing tests were written against the original 12-128 rule; pin the
+        # shared fixture to complex and cover the simple policy in dedicated tests.
+        password_policy="complex",
         api_token=SecretStr("platform-admin"),
         operator_api_token=SecretStr("platform-operator"),
         viewer_api_token=SecretStr("platform-viewer"),

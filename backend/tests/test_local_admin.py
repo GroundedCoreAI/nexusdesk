@@ -23,7 +23,7 @@ PASSWORD = "test-admin-password-2026"
 
 def service(platform):
     _, runtime, settings = platform
-    return LocalAdmin(runtime.groups.runtime.engine, settings.tenant_id)
+    return LocalAdmin(runtime.groups.runtime.engine, settings.tenant_id, settings.password_policy)
 
 
 async def login(client, password=PASSWORD, username="rescue.admin", headers=None):
@@ -112,7 +112,12 @@ async def test_initialize_is_atomic_and_blocks_anonymous_development(platform):
     settings.api_token = None
     client.headers.pop("authorization")
     status = await client.get(ROOT + "/status")
-    assert status.json() == {"initialized": False, "development_access": True}
+    assert status.json() == {
+        "initialized": False,
+        "development_access": True,
+        "password_policy": "complex",
+        "password_min_length": 12,
+    }
     assert status.headers["cache-control"] == "no-store"
     assert (await client.get("/api/v1/me")).status_code == 200
     outcomes = await asyncio.gather(
@@ -131,6 +136,8 @@ async def test_initialize_is_atomic_and_blocks_anonymous_development(platform):
     assert (await client.get(ROOT + "/status")).json() == {
         "initialized": True,
         "development_access": False,
+        "password_policy": "complex",
+        "password_min_length": 12,
     }
     token = (await login(client)).json()["access_token"]
     assert (
@@ -200,7 +207,7 @@ async def test_rate_limit_and_password_validation(platform):
     async with runtime.groups.runtime.engine.begin() as c:
         await execute(c, "DELETE FROM local_login_limits WHERE tenant_id=:t", t=settings.tenant_id)
     assert (await login(client)).status_code == 200
-    first, second = hash_password(PASSWORD), hash_password(PASSWORD)
+    first, second = hash_password(PASSWORD, "complex"), hash_password(PASSWORD, "complex")
     assert first != second and verify_password(PASSWORD, first)
 
 
@@ -257,3 +264,33 @@ async def test_deployment_seed_preserves_existing_custom_admin(platform):
     response = await login(client)
     assert response.status_code == 200 and not response.json()["must_change_password"]
     assert (await login(client, "nexusdesk", "admin")).status_code == 401
+
+
+async def test_password_policy_is_reported_and_enforced(platform):
+    """The active policy is surfaced on /status and drives change_password."""
+    client, _, settings = platform
+    await service(platform).initialize("rescue.admin", PASSWORD)
+    headers = {"Authorization": "Bearer " + (await login(client)).json()["access_token"]}
+    # Switch the shared settings object; the app reads it per request.
+    settings.password_policy = "simple"
+    status = (await client.get(ROOT + "/status")).json()
+    assert status["password_policy"] == "simple"
+    assert status["password_min_length"] == 6
+    # A six-character password is accepted under simple.
+    changed = await client.post(
+        ROOT + "/password",
+        headers=headers,
+        json={"old_password": PASSWORD, "new_password": "abc123"},
+    )
+    assert changed.status_code == 204, changed.text
+    assert (await login(client, "abc123")).status_code == 200
+    # Existing passwords remain usable after a switch. New ones must meet the new policy.
+    settings.password_policy = "complex"
+    token = (await login(client, "abc123")).json()["access_token"]
+    rejected = await client.post(
+        ROOT + "/password",
+        headers={"Authorization": "Bearer " + token},
+        json={"old_password": "abc123", "new_password": "1234567"},
+    )
+    assert rejected.status_code == 422
+    assert rejected.json()["detail"] == "password_requires_12_to_128_characters"

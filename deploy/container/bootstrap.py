@@ -195,7 +195,6 @@ async def initialize_administrator(settings):
         await seed_default_admin(engine, settings.tenant_id)
         initial_password = os.environ.get("AGENT_INITIAL_ADMIN_PASSWORD")
         if initial_password and not settings.quickstart_mode:
-            password_hash = hash_password(initial_password)
             async with engine.begin() as connection:
                 parameters = {"tenant": settings.tenant_id}
                 result = await connection.execute(
@@ -211,6 +210,9 @@ async def initialize_administrator(settings):
                 # Alembic can already have seeded the historical default.
                 # Preserve an administrator's changed or generated password.
                 if current_hash and verify_password("nexusdesk", current_hash):
+                    password_hash = await asyncio.to_thread(
+                        hash_password, initial_password, settings.password_policy
+                    )
                     await connection.execute(
                         text("""
                             UPDATE local_admin_credentials SET password_hash = :password_hash
