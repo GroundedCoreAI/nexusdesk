@@ -1,0 +1,112 @@
+import { test, expect, type Page } from '@playwright/test';
+import { randomUUID } from 'node:crypto';
+
+async function setup(page:Page) {
+  const employee = {id:randomUUID(),name:'苏晴',description:'复核分类和计数',published_version:1};
+  const id=randomUUID();
+  const run=randomUUID();
+  const posts:string[]=[];
+  const actions=[{id:randomUUID(),kind:'create_ticket',status:'pending',
+    expires_at:new Date(Date.now()+900000).toISOString(),payload:{title:'测试工单',description:'待处理'}}];
+  await page.addInitScript(()=>sessionStorage.setItem('nexusdesk-workspace-token','test-session'));
+  await page.route('**/api/v1/**',route=>{
+    const req=route.request();
+    const path=new URL(req.url()).pathname.slice(7);
+    const send=(json:unknown)=>route.fulfill({json});
+    if(req.method()==='POST') posts.push(req.postData() || path);
+    if(path==='/me') return send({role:'operator',actor:'tester',tenant:'demo',workspace_id:'demo'});
+    if(path==='/team-tasks') return send({items:[]});
+    if(path==='/ai-teams') return send([]);
+    if(path==='/agents/catalog') return send({items:[{...employee,id:randomUUID(),name:'禁用',work_enabled:false},employee],total:2,page_size:50});
+    if(path==='/conversations') return send({id});
+    if(path.endsWith('/messages')) return send({run:{id:run}});
+    if(path.endsWith('/events')) return route.fulfill({contentType:'text/event-stream',
+      body:'event: model.delta\ndata: {"text":"检查"}\n\nid: 2\nevent: run.completed\ndata: {}\n\n'});
+    if(path.endsWith('/history')) return send({items:[{id,role:'assistant',run_id:run,content:'检查完成\n\n|分类|数量|\n|---|---|\n|服务|2|'}]});
+    if(path.endsWith('/decision')) { actions.length=0; return send({}); }
+    if(path==='/conversations/'+id) return send({actions});
+    return route.abort();
+  });
+  await page.goto('./');
+  return posts;
+}
+
+test('mobile recommendation, evidence, delivery and explicit ticket creation', async ({page})=>{
+  await page.setViewportSize({width:375,height:812});
+  const posts=await setup(page);
+  await page.locator('textarea').fill('复核分类和计数');
+  await page.locator('input[type=file]').setInputFiles({name:'记录.txt',mimeType:'text/plain',buffer:Buffer.from('来源001')});
+  await page.getByText('自动匹配',{exact:true}).click();
+  await expect(page.locator('.recommend')).toContainText('苏晴');
+  await page.getByText('确认人选，查看需求').click();
+  await expect(page.locator('.welcome-agent')).toContainText('复核分类');
+  expect(posts).toHaveLength(0);
+  await page.getByText('发送消息').click();
+  await expect(page.locator('.rich table')).toContainText('服务');
+  expect(posts[1]).toContain('来源001');
+  expect(posts).toHaveLength(2);
+  await expect(page.getByText('确认创建工单',{exact:true})).toBeVisible();
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(375);
+  page.once('dialog',d=>d.accept());
+  await page.getByText('确认创建工单',{exact:true}).click();
+  await expect(page.locator('.review-ticket')).toHaveCount(0);
+  expect(JSON.parse(posts[2])).toEqual({approve:true});
+  await page.getByText('导出成果').click();
+  for(const format of ['DOCX','XLSX']) {
+    const download=page.waitForEvent('download');
+    await page.getByRole('button',{name:format,exact:true}).click();
+    const file=await download;
+    const path=await file.path();
+    await page.locator('input[type=file]').setInputFiles({name:file.suggestedFilename(),mimeType:'application/octet-stream',
+      buffer:await (await import('node:fs/promises')).readFile(path)});
+    await expect(page.locator('.ws-files .ws-text').last()).toContainText('服务');
+  }
+});
+
+test('local PDF and image extraction',async ({page})=>{
+  test.setTimeout(90000);
+  await setup(page);
+  const sample=await page.context().newPage();
+  await sample.setContent('<h1 style="font:60px sans-serif">HELLO 123</h1>');
+  const pdf=await sample.pdf();
+  const image=await sample.locator('h1').screenshot();
+  for(const [name,buffer] of [['report.pdf',pdf],['scan.png',image]] as const) {
+    await page.locator('input[type=file]').setInputFiles({name,mimeType:name.endsWith('pdf')?'application/pdf':'image/png',buffer});
+    await expect(page.locator('.ws-files .ws-text').nth(name==='report.pdf'?0:1)).toContainText('HELLO',{timeout:30000});
+  }
+});
+
+test('mobile navigation and manual override preserve the draft',async ({page})=>{
+  await page.setViewportSize({width:375,height:812});
+  const posts=await setup(page);
+  await page.getByRole('button',{name:'工作站导航'}).click();
+  await expect(page.getByText('历史会话')).toBeVisible();
+  await page.locator('.drawer-shade').click({position:{x:350,y:400}});
+  await page.locator('textarea').fill('复核分类 @');
+  await page.getByRole('article').filter({hasText:'苏晴'}).getByRole('button',{name:'岗位介绍'}).click();
+  await expect(page.getByRole('dialog')).toContainText('复核分类');
+  await page.getByRole('dialog').getByText('开始对话').click();
+  await expect(page.locator('textarea')).toHaveValue('复核分类 ');
+  expect(posts).toHaveLength(0);
+});
+
+test('stop requests cancellation of the active run',async ({page})=>{
+  await setup(page);
+  let release!:()=>void;
+  const cancelled=new Promise<void>(resolve=>{release=resolve;});
+  await page.route('**/runs/*/events?after=0',async route=>{
+    await cancelled;
+    await route.fulfill({contentType:'text/event-stream',body:'id: 2\nevent: run.cancelled\ndata: {}\n\n'});
+  });
+  await page.route('**/runs/*/cancel',route=>{
+    expect(route.request().method()).toBe('POST');
+    release();
+    return route.fulfill({json:{status:'cancelled'}});
+  });
+  await page.locator('textarea').fill('复核分类');
+  await page.getByText('自动匹配',{exact:true}).click();
+  await page.getByText('确认人选，查看需求').click();
+  await page.getByText('发送消息').click();
+  await page.getByText('停止生成').click();
+  await expect(page.getByText('本次生成已停止')).toBeVisible();
+});

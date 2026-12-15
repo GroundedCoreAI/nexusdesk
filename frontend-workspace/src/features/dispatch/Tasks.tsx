@@ -1,3 +1,4 @@
+import { Export } from './Export';
 import { Materials, Review, saveText, type WorkTask, type Delivery } from './Delivery';
 import { useEffect, useState } from 'react';
 import { FileTextOutlined } from '@ant-design/icons';
@@ -153,12 +154,14 @@ export function Task({team, id, operator, changed}: {team: string; id: string; o
       <div className="ws-box ws-text">{task.content}</div>
       {task.output && <div className="ws-box">
         <div className="actions"><h2>{c.output}</h2><button onClick={() => saveText(task.id+'.txt',task.output || '')}>{c.download}</button></div>
+        <Export text={task.output}/>
         <div className="ws-text">{task.output}</div>
       </div>}
       <Materials files={task.materials || []}/>
       {task.failure && <p role="alert">{reason(task.failure)}</p>}
       {!!task.steps.length && <div className="ws-box">
         <h2>{c.progress} · {task.steps.filter(s => s.status === 'completed').length} / {task.steps.length}</h2>
+        <progress value={task.steps.filter(s=>s.status==='completed').length} max={task.steps.length} aria-label={c.progress}/>
         {task.steps.map((s,i) => <details key={i}>
           <summary>{i+1}. {s.agent_name} · {s.instruction || c.summary} <State value={s.status}/> {s.reused && c.reused}</summary>
           <div className="ws-text">{s.error_code ? reason(s.error_code) : s.output}</div>

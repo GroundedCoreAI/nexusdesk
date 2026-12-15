@@ -46,6 +46,7 @@ interface Example {
 }
 
 interface DispatchProps {
+  initialFiles: Material[];
   id: string;
   operator: boolean;
   draft: string;
@@ -53,11 +54,11 @@ interface DispatchProps {
   onCreated: () => void;
 }
 
-export function Dispatch({id, operator, draft, changeDraft, onCreated}: DispatchProps) {
+export function Dispatch({initialFiles, id, operator, draft, changeDraft, onCreated}: DispatchProps) {
   const {data: team, notice, refresh} = useResource<TeamDetail & {demo_cases?: Example[]}>('/ai-teams/' + id);
   const [mode, setMode] = useState<DispatchMode>('single');
   const [minutes, setMinutes] = useState('60');
-  const [files,setFiles] = useState<Material[]>([]);
+  const [files,setFiles] = useState<Material[]>(initialFiles);
   const [reading,setReading] = useState(false);
   const [plan, setPlan] = useState<Assignment[]>([]);
   const {busy, submit, error} = useMutation(id, onCreated);

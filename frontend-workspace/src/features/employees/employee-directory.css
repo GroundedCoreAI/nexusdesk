@@ -58,3 +58,59 @@
   padding: 4px 11px;
   border-radius: 10px;
 }
+
+.conversation {
+  height:calc(100dvh - 68px);
+  min-height:0;
+  width:min(100%, 1080px);
+  margin:auto;
+}
+.conversation .messages {
+  flex:1;
+  min-height:0;
+  overflow:auto;
+  overscroll-behavior:contain;
+  display:flex;
+  flex-direction:column;
+  padding:4px 10px 10px 0;
+}
+.messages > * {flex-shrink:0}
+.messages .message {width:100%}
+.messages .message > div {min-width:0}
+.messages time {font-size:12px;color:var(--muted);margin-left:10px}
+.messages .actions button,.retry-answer,.exports summary {font-size:13px;cursor:pointer}
+.retry-answer {align-self:flex-start;margin-left:52px}
+.rich {overflow:auto;overflow-wrap:anywhere;line-height:1.7}
+.rich pre {overflow:auto;padding:12px;background:#f5f7fa;border-radius:8px}
+.rich table {border-collapse:collapse;width:auto}
+.rich th,.rich td {border:1px solid var(--line);padding:6px 12px}
+.pending,.typing {white-space:pre-wrap;overflow-wrap:anywhere}
+.pending {background:#eef5ff;padding:12px 16px;align-self:flex-end;border-radius:14px}
+.typing:after {content:'';display:inline-block;width:2px;height:1em;background:#2864de;vertical-align:middle}
+.welcome-agent,.recommend {background:linear-gradient(115deg,#f3f7ff,white);border:1px solid #d9e6fc;padding:22px;border-radius:16px;line-height:1.7}
+.welcome-agent {margin:auto 0;align-self:center;width:min(100%,660px)}
+.welcome-agent h2,.recommend h2 {margin:8px 0;font-size:20px}
+.welcome-agent .actions,.recommend .actions {margin-top:14px}
+.recommend {margin-top:15px}
+.review-ticket {background:#fffaf0;border-color:#efd6a9}
+.composer .ws-files {border:none;background:transparent;box-shadow:none;padding:0;margin:4px 0}
+.composer .ws-files small {font-size:12px;color:var(--muted)}
+.conversation .composer {max-height:44dvh;overflow:auto}
+.conversation .composer textarea {min-height:50px;max-height:18dvh}
+.ws-box progress {width:100%;accent-color:#2563eb}
+@media(max-width:720px) {
+  .conversation {height:calc(100dvh - 58px);gap:8px}
+  .conversation header {gap:6px;padding-bottom:8px}
+  .conversation header button {font-size:12px;padding:4px 7px;white-space:nowrap}
+  .conversation header h1 {font-size:16px;overflow-wrap:anywhere}
+  .conversation .composer {padding:8px}
+  .conversation .message {gap:7px}
+  .conversation .avatar {width:29px;height:29px;font-size:17px}
+  .conversation .messages {padding-right:2px}
+  .welcome-agent,.recommend {padding:14px}
+  .conversation .message p {font-size:15px}
+  .composer textarea {font-size:16px}
+}
+
+.employee-card footer {flex-wrap:wrap;gap:6px}
+.employee-card dialog p {margin:10px 0;line-height:1.7}

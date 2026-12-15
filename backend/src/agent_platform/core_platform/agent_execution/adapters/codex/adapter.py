@@ -602,7 +602,7 @@ class CodexCliAdapter:
         """
         try:
             prompt = request.input
-            if self._persistent_session and self._prior_session is None and self._initial_instructions:
+            if self._prior_session is None and self._initial_instructions:
                 prompt = f"{self._initial_instructions}\n\n{prompt}"
             payload = prompt.encode("utf-8")
         except UnicodeEncodeError:
