@@ -243,12 +243,6 @@ def create_app(
             for registered in business_registry.all():
                 if registered.provision_baseline is not None:
                     await registered.provision_baseline(services.repository.engine, settings)
-            if settings.workspace_demo_enabled and any(
-                item.business_id == "customer-service" for item in business_registry.all()
-            ):
-                from agent_platform.applications.workspace_bootstrap import bootstrap
-
-                await bootstrap(services.repository.engine, settings)
             application = services.groups.application
             business = services.groups.business
             task = (

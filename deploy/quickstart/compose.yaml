@@ -40,13 +40,6 @@ services:
       AGENT_DATABASE_URL: postgresql+asyncpg://nexusdesk:nexusdesk_local_only@postgres:5432/nexusdesk
       AGENT_ENVIRONMENT: production
       AGENT_QUICKSTART_MODE: "true"
-      AGENT_SEED_WORKSPACE_DEMO: ${AGENT_SEED_WORKSPACE_DEMO:-true}
-      # Language of the seeded memory demo datasets, matching the console i18n
-      # bundles: zh-CN (default), zh-TW, en, hi. First-boot only:
-      # NEXUSDESK_SEED_LOCALE=en docker compose ... up on a fresh volume.
-      AGENT_SEED_LOCALE: ${NEXUSDESK_SEED_LOCALE:-zh-CN}
-      # Opt in only on an isolated demo. This pilot uses the direct ReAct worker.
-      AGENT_SEED_KNOWLEDGE_RUNTIME_DEMO: ${NEXUSDESK_SEED_KNOWLEDGE_RUNTIME_DEMO:-false}
       AGENT_MODEL_BACKEND: demo
       # Model-gateway egress allowlist (JSON array), APPEND-ONLY: whatever is set
       # here is merged on top of the built-in list of bundled-channel hosts, so

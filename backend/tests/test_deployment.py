@@ -22,17 +22,17 @@ spec.loader.exec_module(bootstrap)
 
 
 def configuration(**kwargs):
-    return Settings(
-        _env_file=None,
-        database_url="postgresql+asyncpg://test:test@localhost/test",
-        environment="production",
-        api_token="a-valid-deployment-token",
-        embedded_worker=False,
-        model_backend="openai",
-        model_name="test-model",
-        model_api_key="test-key",
-        **kwargs,
-    )
+    values = {
+        "database_url": "postgresql+asyncpg://test:test@localhost/test",
+        "environment": "production",
+        "api_token": "a-valid-deployment-token",
+        "embedded_worker": False,
+        "model_backend": "openai",
+        "model_name": "test-model",
+        "model_api_key": "test-key",
+    }
+    values.update(kwargs)
+    return Settings(_env_file=None, **values)
 
 
 def test_local_token_is_persistent_and_never_blank(tmp_path):
@@ -65,189 +65,72 @@ def test_production_rejects_demo_and_placeholder_credentials():
         configuration(quickstart_mode=True)
 
 
-def test_workspace_demo_defaults_on_and_respects_explicit_false(monkeypatch):
-    monkeypatch.delenv("AGENT_SEED_WORKSPACE_DEMO", raising=False)
-    assert configuration().workspace_demo_enabled
-    monkeypatch.setenv("AGENT_SEED_WORKSPACE_DEMO", "false")
-    assert not configuration().workspace_demo_enabled
+def test_demo_seed_switch_is_retired():
+    assert "seed_workspace_demo" not in Settings.model_fields
+    assert "workspace_demo_enabled" not in dir(Settings)
+    assert not hasattr(configuration(), "workspace_demo_enabled")
 
 
-@pytest.mark.parametrize("mode", ["migrate", "quickstart"])
-@pytest.mark.parametrize("enabled", [True, False])
-def test_one_switch_controls_example_commands(monkeypatch, mode, enabled):
-    calls = []
-    monkeypatch.setattr(
-        bootstrap,
-        "subprocess",
-        SimpleNamespace(run=lambda command, check: calls.append(command[2].split(".")[-1])),
-    )
-    monkeypatch.setenv("AGENT_SEED_KNOWLEDGE_RUNTIME_DEMO", "false" if enabled else "true")
-    bootstrap.seed_examples(configuration(seed_workspace_demo=enabled), mode)
-    if not enabled:
-        assert calls == []
-        return
-    expected = [
+def test_legacy_demo_seeding_is_removed():
+    """Base initialization is the only startup write path; legacy demo seeds are gone."""
+
+    for name in (
+        "seed_examples",
+        "seed_industry_cases",
+        "seed_memory_demo",
+        "seed_sample_skills",
+        "seed_execution_platform",
+        "seed_execution_governance",
+        "seed_service_applications",
+        "configure_knowledge_runtime_demo",
+    ):
+        assert not hasattr(bootstrap, name), name
+    legacy_modules = (
         "seed",
-        "seed_service_apps",
+        "seed_demo",
         "seed_industries",
         "seed_knowledge_center",
-        "seed_memory_demo",
+        "seed_knowledge_runtime_demo",
         "seed_memory_acceptance",
-    ]
-    if mode == "quickstart":
-        expected.append("seed_execution_platform")
-    expected.append("seed_sample_skills")
-    if mode == "quickstart":
-        expected.append("seed_execution_governance")
-    assert calls == expected
-
-
-def test_quickstart_bootstrap_installs_execution_demo(monkeypatch):
-    """The phases 0-6 demo dataset is wired into quickstart, not production migrate."""
-
-    calls = []
-    monkeypatch.setattr(
-        bootstrap,
-        "subprocess",
-        SimpleNamespace(run=lambda command, check: calls.append((command, check))),
+        "seed_memory_common",
+        "seed_memory_demo",
+        "seed_memory_i18n",
+        "seed_models",
+        "seed_sample_skills",
+        "seed_service_apps",
+        "seed_execution_platform",
+        "seed_execution_governance",
+        "seed_execution_orchestrator",
+        "workspace_bootstrap",
+        "workspace_demo",
     )
-    bootstrap.seed_execution_platform()
-    assert calls == [
-        (
-            [sys.executable, "-m", "agent_platform.applications.seed_execution_platform"],
-            True,
-        )
-    ]
+    for name in legacy_modules:
+        assert importlib.util.find_spec(f"agent_platform.applications.{name}") is None, name
 
 
-def test_seed_execution_governance_emits_the_expected_subprocess_command(monkeypatch):
-    calls = []
-    monkeypatch.setattr(
-        bootstrap,
-        "subprocess",
-        SimpleNamespace(run=lambda command, check: calls.append((command, check))),
-    )
-    bootstrap.seed_execution_governance()
-    assert calls == [
-        (
-            [
-                sys.executable,
-                "-m",
-                "agent_platform.applications.seed_execution_governance",
-            ],
-            True,
-        )
-    ]
-
-
-def test_migrate_installs_service_application_examples_only_when_enabled(monkeypatch):
-    """The production migrate step installs v2 examples, never removed packs."""
+def test_migrate_runs_only_base_initialization(monkeypatch):
+    """Migrate records only the base initialization, ignoring legacy seed env vars."""
 
     import types
 
-    seeds = []
+    steps = []
 
     class FakeAsyncio:
         @staticmethod
         def run(coroutine):
-            # Startup helpers only need to be *known*; the smoke DB proves they work.
+            steps.append(coroutine.cr_code.co_name)
             coroutine.close()
 
     monkeypatch.setattr(bootstrap, "asyncio", FakeAsyncio)
     monkeypatch.setattr(
         bootstrap, "subprocess", types.SimpleNamespace(run=lambda *args, **kwargs: None)
     )
-    monkeypatch.setattr(
-        bootstrap,
-        "seed_service_applications",
-        lambda: seeds.append("service-apps") or True,
-    )
-
-    monkeypatch.setattr(
-        bootstrap,
-        "Settings",
-        lambda: configuration(seed_workspace_demo=False),
-    )
-    bootstrap.main("migrate")
-    assert seeds == []
-
     monkeypatch.setattr(bootstrap, "Settings", lambda: configuration())
-    bootstrap.main("migrate")
-    assert seeds == ["service-apps"]
-
-
-def test_service_application_seed_never_blocks_startup(monkeypatch, capsys):
-    """Example data may fail; the console still has to come up."""
-
-    import subprocess as subprocess_module
-
-    class FakeSubprocess:
-        CalledProcessError = subprocess_module.CalledProcessError
-
-        def __init__(self, error=None):
-            self.error = error
-            self.calls = []
-
-        def run(self, command, check=False):
-            self.calls.append(command)
-            if self.error is not None:
-                raise self.error
-            return subprocess_module.CompletedProcess(command, 0)
-
-    failing = FakeSubprocess(error=subprocess_module.CalledProcessError(1, "seed"))
-    monkeypatch.setattr(bootstrap, "subprocess", failing)
-    assert bootstrap.seed_service_applications() is False
-    assert "seed_service_apps" in capsys.readouterr().err
-    assert failing.calls[0][-1] == "agent_platform.applications.seed_service_apps"
-
-    succeeding = FakeSubprocess()
-    monkeypatch.setattr(bootstrap, "subprocess", succeeding)
-    assert bootstrap.seed_service_applications() is True
-    assert capsys.readouterr().err == ""
-
-
-@pytest.mark.asyncio
-async def test_resolve_published_chat_selection_rules():
-    from agent_platform.applications.seed_industries import resolve_published_chat
-
-    class Catalog:
-        def __init__(self, rows):
-            self.rows = rows
-
-        async def list(self, tenant, kind):
-            assert kind == "profiles"
-            return self.rows
-
-    def platform(rows):
-        return SimpleNamespace(gateway=SimpleNamespace(catalog=Catalog(rows)))
-
-    def row(identifier, name, operation, version, enabled=True):
-        return {
-            "id": identifier,
-            "name": name,
-            "spec": {"operation": operation},
-            "published_version": version,
-            "enabled": enabled,
-        }
-
-    assert await resolve_published_chat(platform([]), "t") == (None, None)
-    # Draft, non-chat, and disabled profiles are all skipped.
-    noise = [
-        row("draft", "草稿方案", "chat", None),
-        row("embed", "嵌入方案", "embedding", 3),
-        row("disabled", "停用方案", "chat", 1, enabled=False),
-    ]
-    assert await resolve_published_chat(platform(noise), "t") == (None, None)
-    # The demo profile seed.py publishes wins over newer published Chat profiles.
-    rows = [row("newer", "生产方案", "chat", 9), row("demo", "示例客服模型方案", "chat", 1)]
-    assert await resolve_published_chat(platform(rows), "t") == ("demo", 1)
-    # With no demo profile named, the newest published Chat profile is used.
-    assert await resolve_published_chat(
-        platform([row("only", "某个 Chat 方案", "chat", 4)]), "t"
-    ) == (
-        "only",
-        4,
-    )
+    for env in ("true", "false"):
+        monkeypatch.setenv("AGENT_SEED_WORKSPACE_DEMO", env)
+        steps.clear()
+        bootstrap.main("migrate")
+        assert steps == ["initialize_base"]
 
 
 @pytest.mark.asyncio
@@ -448,12 +331,16 @@ def test_deployment_topologies_and_no_secret_copy():
         line for line in deploy_script.splitlines() if line.startswith("APP_SERVICES=")
     )
     assert "workspace" in app_services
-    switch = "AGENT_SEED_WORKSPACE_DEMO"
-    for directory in ("quickstart", "demo"):
+    for directory, service in (("quickstart", "app"), ("demo", "app")):
         config = yaml.safe_load((ROOT / "deploy" / directory / "compose.yaml").read_text("utf-8"))
-        assert config["services"]["app"]["environment"][switch] == "${AGENT_SEED_WORKSPACE_DEMO:-true}"
+        environment = config["services"][service].get("environment", {})
+        assert "AGENT_SEED_WORKSPACE_DEMO" not in environment
+        assert "AGENT_SEED_KNOWLEDGE_RUNTIME_DEMO" not in environment
+        assert "AGENT_SEED_LOCALE" not in environment
     template = (ROOT / "deploy/production/.env.example").read_text(encoding="utf-8")
-    assert f"{switch}=true" in template.splitlines()
+    assert "AGENT_SEED_WORKSPACE_DEMO" not in template
+    dockerfile = (ROOT / "Dockerfile").read_text(encoding="utf-8")
+    assert "AGENT_SEED_WORKSPACE_DEMO" not in dockerfile
     quick_nginx = (ROOT / "deploy/quickstart/nginx.conf.template").read_text(encoding="utf-8")
     assert "proxy_set_header Authorization $http_authorization;" in quick_nginx
     assert quick_nginx.count("proxy_set_header X-Real-IP $remote_addr;") == 2

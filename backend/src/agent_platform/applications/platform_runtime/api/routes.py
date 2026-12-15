@@ -961,10 +961,6 @@ async def get_ai_team(team_id: UUID, request: Request, user: Reader) -> dict:
         people = {member["agent_id"]: member for member in detail["members"]}
         await team_dispatch.diagnose(business(request), connection, scope, people)
         teams.summarize(detail, people)
-        from agent_platform.applications.workspace_demo import examples
-
-        if cases := examples(detail):
-            detail["demo_cases"] = cases
         return detail
 
 
