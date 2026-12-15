@@ -254,7 +254,7 @@ export function sendMessage(conversationId: string, content: string): Promise<Se
 }
 
 export interface RunEvent {
-  id: number;
+  id?: number;
   type: string;
   data: Record<string, unknown>;
 }
@@ -287,16 +287,17 @@ export async function streamRunEvents(
   for (;;) {
     const { done, value } = await reader.read();
     if (done) break;
-    buffer += decoder.decode(value, { stream: true });
+    buffer = (buffer + decoder.decode(value, { stream: true })).replaceAll('\r\n', '\n');
     let boundary = buffer.indexOf('\n\n');
     while (boundary >= 0) {
       const block = buffer.slice(0, boundary);
       buffer = buffer.slice(boundary + 2);
       const lines = block.split('\n');
-      const id = Number(lines.find(line => line.startsWith('id: '))?.slice(4));
+      const cursor = lines.find(line => line.startsWith('id: '));
+      const id = cursor ? Number(cursor.slice(4)) : undefined;
       const type = lines.find(line => line.startsWith('event: '))?.slice(7);
       const raw = lines.find(line => line.startsWith('data: '))?.slice(6);
-      if (type && raw && Number.isFinite(id)) {
+      if (type && raw && (Number.isFinite(id) || (type === 'model.delta' && !cursor))) {
         try {
           onEvent({ id, type, data: JSON.parse(raw) as Record<string, unknown> });
         } catch {

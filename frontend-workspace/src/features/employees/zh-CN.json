@@ -21,5 +21,48 @@
   "waiting": "等待员工回复…",
   "message": "输入消息",
   "send": "发送消息",
-  "earlier": "加载更早消息"
+  "earlier": "加载更早消息",
+  "skills": "擅长工作",
+  "info": "岗位介绍",
+  "materials": "请提供任务目标、参考资料和希望的交付格式。",
+  "prompts": [
+    "请根据以下资料完成工作，并标注信息缺口：",
+    "请帮我复核以下内容，列出问题和修改建议："
+  ],
+  "labels": [
+    "处理资料",
+    "复核内容"
+  ],
+  "copy": "复制",
+  "copied": "已复制",
+  "retryAnswer": "重新生成",
+  "retryConfirm": "重新发送上一次需求？这将再次调用员工，可能重复已有操作。",
+  "stop": "停止生成",
+  "stopError": "未能确认停止，请查看任务状态。",
+  "stage": {
+    "run.queued": "已排队",
+    "run.started": "正在执行",
+    "model.started": "正在分析",
+    "tool.started": "正在调用工具",
+    "tool.completed": "工具执行完毕",
+    "run.cancel_requested": "正在停止",
+    "run.cancelled": "已停止",
+    "run.completed": "执行完成"
+  },
+  "ticket": "待确认创建工单",
+  "approve": "确认创建工单",
+  "reject": "拒绝",
+  "expires": "有效期至",
+  "decisionError": "处理未确认，请刷新后检查工单状态。",
+  "reviewError": "未能读取审核状态",
+  "reviewConfirm": "确认本次选择？批准后将创建工单。",
+  "declined": "已拒绝",
+  "approved": "已提交创建请求",
+  "copyError": "复制失败，请手动选择文字。",
+  "overflow": "需求与附件合计超过 8,000 字。",
+  "cancelled": "本次生成已停止",
+  "retryFailed": "重新发送",
+  "failedSend": "消息未被接收，请检查会话状态。",
+  "close": "关闭",
+  "startChat": "开始对话"
 }

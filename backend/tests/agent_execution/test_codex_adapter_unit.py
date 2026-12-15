@@ -724,3 +724,16 @@ def test_path_env_rejects_relative_entries_and_parent_segments() -> None:
     for value in ("node/bin:/usr/bin", "/usr/bin::/bin", "/usr/bin:..:/bin", "usr/bin"):
         with pytest.raises(ValidationError):
             CodexConfig(version="0.169.0", path_env=value)
+
+
+def test_ephemeral_prompt_includes_employee_instructions() -> None:
+    adapter = CodexCliAdapter(
+        None,
+        config=CodexConfig(version="0.169.0"),
+        gate=_ENABLED_GATE,
+        workdir_root=Path("/tmp"),
+        resource_policy=_POLICY,
+        initial_instructions="你是苏晴，担任服务质检员。",
+    )
+    payload = adapter._stdin_payload(_request(input="你可以做什么"))
+    assert payload.decode() == "你是苏晴，担任服务质检员。\n\n你可以做什么"

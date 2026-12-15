@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { TeamOutlined, CheckSquareOutlined, FolderOpenOutlined, SettingOutlined, UserOutlined, PlusOutlined, BellOutlined } from '@ant-design/icons';
+import { MenuOutlined, TeamOutlined, CheckSquareOutlined, FolderOpenOutlined, SettingOutlined, UserOutlined, PlusOutlined, BellOutlined } from '@ant-design/icons';
 import { createRoot } from 'react-dom/client';
 import brandGlyph from '../../frontend/public/images/nexusdesk-mark.png';
 import '../../frontend/src/styles/typography-tokens.css';
@@ -10,6 +10,8 @@ import { History } from './features/employees/History';
 import { CommentOutlined, LogoutOutlined } from '@ant-design/icons';
 import { EmployeeChat, EmployeeDirectory } from './features/employees/EmployeeDirectory';
 import type { Agent, Me } from './shared/api/client';
+import { Match } from './features/dispatch/Match';
+import { Materials, lengthWithFiles, type Material } from './features/dispatch/Delivery';
 import { Dispatch, Teams } from './features/dispatch/Teams';
 import { Recent, Task, Inbox } from './features/dispatch/Tasks';
 import c from './features/dispatch/zh-CN.json';
@@ -37,17 +39,23 @@ function App({user, signOut}: {user: Me; signOut: () => Promise<void>}) {
   const [chatAgent, setChatAgent] = useState<Agent>();
   const [path,setPath] = useState(window.location.hash);
   const [draft,setDraft] = useState('');
+  const [files,setFiles] = useState<Material[]>([]);
+  const [reading,setReading] = useState(false);
+  const resetDraft = () => { setDraft(''); setFiles([]); setReading(false); };
   const [revision,setRevision] = useState(0);
   const activityKey = JSON.stringify(['workspace-activity',user.tenant,user.business_id,user.workspace_id,user.user_id || user.actor]);
   const [latest,setLatest] = useState('');
   const [seen,setSeen] = useState(() => localStorage.getItem(activityKey) || '');
   const unread = !!latest && seen !== latest;
+  const [menu,setMenu] = useState(false);
   const [activity,setActivity] = useState(false);
   const changed = () => setRevision(n => n + 1);
   useEffect(() => {
     function navigate() {
       setPath(window.location.hash);
+      setReading(false);
       setActivity(false);
+      setMenu(false);
       window.scrollTo(0,0);
     }
     window.addEventListener('hashchange',navigate);
@@ -62,15 +70,22 @@ function App({user, signOut}: {user: Me; signOut: () => Promise<void>}) {
   const validId = (value: string) => /^[a-f0-9-]{36}$/i.test(value);
 
   function page() {
+    const used = lengthWithFiles(draft, files);
     if (!route || route === 'login') return <section className="start">
       <div className="hero-mark"><Mark/></div><h1>{c.home}</h1><p>{c.subtitle}</p>
       <form className="composer" onSubmit={e => {e.preventDefault(); open('directory');}}>
         <textarea aria-label={c.prompt} placeholder={c.prompt} maxLength={8000} disabled={!operator}
-          value={draft} onChange={e => setDraft(e.target.value)}/>
-        <div className="composer-tools">
-          <span>{draft.length} / 8000</span>
-          <button className="primary send">{c.choose} →</button>
-        </div>
+          value={draft} onChange={e => {
+            const value=e.target.value;
+            if (!reading && /(^|\s)@$/.test(value)) {
+              setDraft(value.slice(0,-1));
+              open('directory');
+            } else setDraft(value);
+          }}/>
+        {operator && <Materials files={files} change={setFiles} reading={reading} setReading={setReading}/>}
+        <small>{used} / 8000</small>
+        {used > 8000 && <p role="alert">{c.tooLong}</p>}
+        <Match key={draft} draft={draft} chat={chat} open={open} disabled={!operator || reading || used > 8000}/>
       </form>
       {operator && <div className="suggestions">{c.quick.map(([name,prompt]) =>
         <button key={name} onClick={() => setDraft(prompt)}>{name}</button>)}</div>}
@@ -85,10 +100,10 @@ function App({user, signOut}: {user: Me; signOut: () => Promise<void>}) {
       {id === 'teams' ? <Teams/> : <EmployeeDirectory onSelect={chat} readOnly={!operator}/>}
     </section>;
     if (route === 'employee-chat' && validId(id) && operator) return <EmployeeChat key={id} agentId={id}
-      agentName={chatAgent?.id === id ? chatAgent.name : undefined} initialDraft={chatAgent?.id === id ? draft : ''}
-      onConsumed={() => setDraft('')} onBack={() => open('directory')}/>;
+      agent={chatAgent?.id === id ? chatAgent : undefined} initialFiles={chatAgent?.id === id ? files : []} initialDraft={chatAgent?.id === id ? draft : ''}
+      onConsumed={resetDraft} onBack={() => open('directory')}/>;
     if (route === 'teams' && validId(id)) return <Dispatch key={id} id={id} operator={operator}
-      draft={draft} changeDraft={setDraft} onCreated={() => {setDraft(''); changed();}}/>;
+      initialFiles={files} draft={draft} changeDraft={setDraft} onCreated={() => {resetDraft(); changed();}}/>;
     if (route === 'work' && validId(id) && validId(task)) return <Task key={path} team={id} id={task} operator={operator} changed={changed}/>;
     if (route === 'history') return <History operator={operator}/>;
     if (route === 'inbox' || route === 'results') return <Inbox key={route} results={route === 'results'}/>;
@@ -96,9 +111,12 @@ function App({user, signOut}: {user: Me; signOut: () => Promise<void>}) {
   }
 
   return <div className="workspace">
-    <aside className="sidebar">
+    {menu && <button className="drawer-shade" aria-label={c.close} onClick={()=>setMenu(false)}/>}
+    <aside className={menu?'sidebar opened':'sidebar'} onClick={event=>{
+      if ((event.target as Element).closest('button,a')) setMenu(false);
+    }}>
       <div className="brand"><Mark/><div><strong>NexusDesk</strong><span>Workspace</span></div></div>
-      <button className="primary new" onClick={() => {setDraft(''); open('');}}><PlusOutlined aria-hidden="true"/> {c.newWork}</button>
+      <button className="primary new" onClick={() => {resetDraft(); open('');}}><PlusOutlined aria-hidden="true"/> {c.newWork}</button>
       <nav aria-label={c.nav}>
         <button className={['directory','teams','employee-chat'].includes(route) ? 'selected' : ''} onClick={() => open('directory')}><TeamOutlined aria-hidden="true"/> {c.directory}</button>
         <button className={route==='history'?'selected':''} onClick={()=>{setChatAgent(undefined);open('history');}}><CommentOutlined aria-hidden="true"/> {c.history}</button>
@@ -118,7 +136,9 @@ function App({user, signOut}: {user: Me; signOut: () => Promise<void>}) {
       </div>
     </aside>
     <main className={route ? 'main' : 'main home'}>
-      <div className="utility"><button onClick={() => setActivity(!activity)} aria-expanded={activity}><BellOutlined aria-hidden="true"/> {c.activity}{unread && <span className="ws-dot" aria-label={c.newActivity} role="status"/>}</button></div>
+      <div className="utility">
+        <button className="mobile-menu" aria-expanded={menu} aria-label={c.nav} onClick={()=>setMenu(!menu)}><MenuOutlined/></button>
+        <button onClick={() => setActivity(!activity)} aria-expanded={activity}><BellOutlined aria-hidden="true"/> {c.activity}{unread && <span className="ws-dot" aria-label={c.newActivity} role="status"/>}</button></div>
       {!operator && <p className="ws-readonly">{c.readonly}</p>}
       {page()}
     </main>
