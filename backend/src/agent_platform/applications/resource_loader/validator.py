@@ -11,9 +11,9 @@ import re
 from .catalog import ROOT, load, read
 from .knowledge_loader import BEHAVIORS, inventory
 
-_FRONTMATTER = re.compile(r"^---\r?\n(.*?)\r?\n---\r?\n", re.S)
-_NAME = re.compile(r"^name:\s*['\"]?([^'\"\r\n]+?)['\"]?\s*$", re.M)
-_DESCRIPTION = re.compile(r"^description:\s*\S", re.M)
+_FRONTMATTER = re.compile(r"^---\r?\n(.*?)\r?\n---\r?\n", re.DOTALL)
+_NAME = re.compile(r"^name:\s*['\"]?([^'\"\r\n]+?)['\"]?\s*$", re.MULTILINE)
+_DESCRIPTION = re.compile(r"^description:\s*\S", re.MULTILINE)
 NESTED_ARCHIVE = {".zip", ".tar", ".gz", ".tgz", ".bz2", ".xz", ".7z", ".rar", ".whl"}
 
 

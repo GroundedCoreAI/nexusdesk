@@ -8,14 +8,14 @@ import re
 
 from .catalog import ROOT, load, read
 
-_FRONTMATTER = re.compile(r"^---\r?\n(.*?)\r?\n---\r?\n", re.S)
+_FRONTMATTER = re.compile(r"^---\r?\n(.*?)\r?\n---\r?\n", re.DOTALL)
 NESTED_ARCHIVE = {".zip", ".tar", ".gz", ".tgz", ".bz2", ".xz", ".7z", ".rar", ".whl"}
 SCRIPT_SUFFIXES = {".py", ".sh", ".bash", ".zsh", ".js", ".mjs", ".cjs", ".ts", ".rb", ".pl", ".lua"}
 LICENSE_SUFFIXES = {".txt", ".md", ""}
 
 
 def audit(root=ROOT):
-    people, teams = load(root)
+    people, _ = load(root)
     official = root / "official"
     skills_dir = official / "skills"
     catalog = read(skills_dir / "catalog.json")
@@ -29,7 +29,7 @@ def audit(root=ROOT):
             warnings.append(f"skill {entry['key']}: license not recorded as Apache-2.0")
         doc = (skill_dir / entry["content_file"]).read_text(encoding="utf-8")
         match = _FRONTMATTER.match(doc)
-        if match and not re.search(r"^license:\s*\S", match.group(1), re.M):
+        if match and not re.search(r"^license:\s*\S", match.group(1), re.MULTILINE):
             warnings.append(f"skill {entry['key']}: SKILL.md frontmatter has no license field")
         for path in skill_dir.rglob("*"):
             if not path.is_file():

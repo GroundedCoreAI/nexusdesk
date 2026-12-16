@@ -41,10 +41,19 @@ def _service(connection, settings):
 
 async def install(c, settings, scope, template, employees_only=False):
     from agent_platform.business_capabilities.agent_config import teams
-    from agent_platform.business_capabilities.agent_config.service import AgentDraft, AgentProfilePatch, AgentConfig
+    from agent_platform.business_capabilities.agent_config.service import (
+        AgentConfig,
+        AgentDraft,
+        AgentProfilePatch,
+    )
     from agent_platform.core_platform.platform_services.persistence.store import execute, many, one
-    from agent_platform.core_platform.platform_services.tenant_isolation.context import bind_scope, reset_scope
-    from agent_platform.core_platform.platform_services.tenant_isolation.service import TenantScopeService
+    from agent_platform.core_platform.platform_services.tenant_isolation.context import (
+        bind_scope,
+        reset_scope,
+    )
+    from agent_platform.core_platform.platform_services.tenant_isolation.service import (
+        TenantScopeService,
+    )
     people, groups = load()
     if scope.tenant_id != settings.tenant_id:
         raise ValueError('Tenant must match configured tenant')

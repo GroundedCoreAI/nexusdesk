@@ -3,14 +3,16 @@ import asyncio
 import json
 from uuid import UUID
 
-from .validator import validate
 from .resolver import plan
+from .validator import validate
 
 
 async def run(a):
     from sqlalchemy.ext.asyncio import create_async_engine
+
     from agent_platform.core_platform.platform_services.platform_settings.settings import Settings
     from agent_platform.extension_contracts import BusinessScope
+
     from .installer import install
 
     settings = Settings()
@@ -33,6 +35,7 @@ async def run_import(a):
     """Full official resource pack import through the business services."""
     from agent_platform.core_platform.platform_services.platform_settings.settings import Settings
     from agent_platform.extension_contracts import BusinessScope
+
     from .importer import import_all
 
     settings = Settings()
