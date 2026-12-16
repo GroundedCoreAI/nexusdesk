@@ -1,0 +1,272 @@
+{
+  "resource_key": "official.knowledge.engineering_operations",
+  "name": "软件研发与 IT 运维知识库（B 路线 · 官方文档摘编）",
+  "source": "official",
+  "source_type": "官方标准 / 上游项目官方文档",
+  "version": "sample-1.0",
+  "verified_at": "2026-12-15",
+  "applicable_version": "RFC/ISO/官方项目文档 2026-12 核对版",
+  "review_policy": "本文库为公开权威资料（官方标准/公开法规）的中文摘编与通用操作参考，须由业务与合规负责人核对现行有效版本、填写生效日期后方可作为正式知识发布。",
+  "documents": [
+    {
+      "path": "documents/engineering-01.md",
+      "title": "软件架构参考指南",
+      "format": "md",
+      "sha256": "305f674c7588372afc2da5c06b9bf507987c3aa486f49bdb76d292eecaf14a7b",
+      "category": "architecture",
+      "tags": [
+        "架构决策",
+        "ADR",
+        "质量属性",
+        "C4"
+      ],
+      "source_documents": [
+        "ISO/IEC/IEEE 42010:2022 Systems and software engineering — Architecture description（架构视图与视点、关注点）",
+        "AWS Well-Architected Framework（可靠性、安全性、性能效率、成本优化、卓越运营、可持续性六大支柱）https://docs.aws.amazon.com/wellarchitected/",
+        "C4 model（Context/Container/Component/Code 四层视图）https://c4model.com/",
+        "Michael Nygard, Documenting Architecture Decisions（ADR 结构：上下文/决策/后果）"
+      ],
+      "verified_at": "2026-12-15",
+      "owner": "待指定（业务/合规负责人）",
+      "version": "sample-1.0",
+      "effective_from": null,
+      "review_status": "draft_needs_owner_review",
+      "characters": 1375,
+      "source_type": "官方标准 / 上游项目官方文档"
+    },
+    {
+      "path": "documents/engineering-02.md",
+      "title": "REST API 参考指南",
+      "format": "md",
+      "sha256": "74f525e49d20ca94dd48d2152503959a7c71a177549d2642e5216e9e26cb0492",
+      "category": "api-design",
+      "tags": [
+        "HTTP",
+        "RFC 9110",
+        "幂等",
+        "OpenAPI"
+      ],
+      "source_documents": [
+        "RFC 9110: HTTP Semantics（GET/POST/PUT/DELETE 语义；安全与幂等定义，第 9 节）https://www.rfc-editor.org/rfc/rfc9110",
+        "IANA HTTP Method Registry（各方法 Safe/Idempotent 标记）https://www.iana.org/assignments/http-methods",
+        "RFC 9457: Problem Details for HTTP APIs（错误响应结构）https://www.rfc-editor.org/rfc/rfc9457",
+        "OpenAPI Specification 3.1（接口描述格式）https://spec.openapis.org/oas/latest.html"
+      ],
+      "verified_at": "2026-12-15",
+      "owner": "待指定（业务/合规负责人）",
+      "version": "sample-1.0",
+      "effective_from": null,
+      "review_status": "draft_needs_owner_review",
+      "characters": 1580,
+      "source_type": "官方标准 / 上游项目官方文档"
+    },
+    {
+      "path": "documents/engineering-03.md",
+      "title": "数据库设计参考指南",
+      "format": "md",
+      "sha256": "f17bcb515f1fc5d1a7496ddf74f56ae3ca405962dd0dc7ce8882ba2bc12841d2",
+      "category": "data-model",
+      "tags": [
+        "范式",
+        "ACID",
+        "索引",
+        "迁移"
+      ],
+      "source_documents": [
+        "ISO/IEC 9075（SQL 标准，数据库语言 SQL）",
+        "PostgreSQL Documentation — Schema / Indexes / Transaction Isolation（模式、索引与事务隔离）https://www.postgresql.org/docs/current/",
+        "E. F. Codd, Normal Forms（关系模型规范化 1NF/2NF/3NF/BCNF）",
+        "The Twelve-Factor App — XII. Admin processes（迁移作为一次性管理进程）https://12factor.net/"
+      ],
+      "verified_at": "2026-12-15",
+      "owner": "待指定（业务/合规负责人）",
+      "version": "sample-1.0",
+      "effective_from": null,
+      "review_status": "draft_needs_owner_review",
+      "characters": 1212,
+      "source_type": "官方标准 / 上游项目官方文档"
+    },
+    {
+      "path": "documents/engineering-04.md",
+      "title": "代码规范参考指南",
+      "format": "md",
+      "sha256": "d329ee8629a98dfd29916b37addeb59d8ba27585e0f88c20c9ee50579c85ac5a",
+      "category": "code-quality",
+      "tags": [
+        "PEP 8",
+        "静态检查",
+        "安全编码",
+        "评审"
+      ],
+      "source_documents": [
+        "PEP 8 — Style Guide for Python Code https://peps.python.org/pep-0008/",
+        "Google Style Guides（Python/C++/Java 等语言风格与注释约定）https://google.github.io/styleguide/",
+        "OWASP ASVS（Application Security Verification Standard，安全编码验证项）https://owasp.org/www-project-application-security-verification-standard/",
+        "ISO/IEC 5055:2021（软件质量模型：可靠性、安全性、可维护性等度量）"
+      ],
+      "verified_at": "2026-12-15",
+      "owner": "待指定（业务/合规负责人）",
+      "version": "sample-1.0",
+      "effective_from": null,
+      "review_status": "draft_needs_owner_review",
+      "characters": 1306,
+      "source_type": "官方标准 / 上游项目官方文档"
+    },
+    {
+      "path": "documents/engineering-05.md",
+      "title": "Git 参考指南",
+      "format": "md",
+      "sha256": "aef733e1039b9589cef016e1b7ae74100be163e611809b8cde883cc77aebfed0",
+      "category": "version-control",
+      "tags": [
+        "分支",
+        "提交",
+        "合并",
+        "语义化版本"
+      ],
+      "source_documents": [
+        "Git Documentation — git commit / merge / rebase / reset（官方命令参考）https://git-scm.com/docs",
+        "Pro Git Book（分支、变基、工作流官方开源书籍）https://git-scm.com/book/",
+        "Semantic Versioning 2.0.0（MAJOR.MINOR.PATCH 版本号语义）https://semver.org/",
+        "Conventional Commits 1.0.0（提交信息约定）https://www.conventionalcommits.org/"
+      ],
+      "verified_at": "2026-12-15",
+      "owner": "待指定（业务/合规负责人）",
+      "version": "sample-1.0",
+      "effective_from": null,
+      "review_status": "draft_needs_owner_review",
+      "characters": 1267,
+      "source_type": "官方标准 / 上游项目官方文档"
+    },
+    {
+      "path": "documents/it_operations-01.md",
+      "title": "Linux 参考指南",
+      "format": "md",
+      "sha256": "1a859d52ade5cdc7777f9ff2ac92af97b81d9b67d01fcf3a944c8fe0c1419c1e",
+      "category": "os-operations",
+      "tags": [
+        "文件系统",
+        "权限",
+        "进程",
+        "systemd"
+      ],
+      "source_documents": [
+        "Linux man-pages project（命令与系统调用手册，如 man 7 inode、man 1 ps）https://www.kernel.org/doc/man-pages/",
+        "Filesystem Hierarchy Standard 3.0（目录结构与用途，/etc /var /usr 等）https://refspecs.linuxfoundation.org/fhs.shtml",
+        "systemd Documentation — systemctl / journalctl（服务管理与日志查询）https://www.freedesktop.org/wiki/Software/systemd/",
+        "The Linux Documentation Project — Linux Administrator's Guide"
+      ],
+      "verified_at": "2026-12-15",
+      "owner": "待指定（业务/合规负责人）",
+      "version": "sample-1.0",
+      "effective_from": null,
+      "review_status": "draft_needs_owner_review",
+      "characters": 1360,
+      "source_type": "官方标准 / 上游项目官方文档"
+    },
+    {
+      "path": "documents/it_operations-02.md",
+      "title": "Docker 参考指南",
+      "format": "md",
+      "sha256": "e460b5bb778da34b5505d6d2cd660a7fc160dc9672618ebc966d481492a999d1",
+      "category": "container",
+      "tags": [
+        "镜像",
+        "Dockerfile",
+        "数据卷",
+        "Compose"
+      ],
+      "source_documents": [
+        "Docker Documentation — Dockerfile best practices / storage / networking https://docs.docker.com/",
+        "OCI Image Format Specification（开放容器镜像格式规范）https://opencontainers.org/",
+        "The Twelve-Factor App（配置外置、无状态进程、端口绑定）https://12factor.net/",
+        "Docker Compose Specification（多容器编排文件格式）https://compose-spec.io/"
+      ],
+      "verified_at": "2026-12-15",
+      "owner": "待指定（业务/合规负责人）",
+      "version": "sample-1.0",
+      "effective_from": null,
+      "review_status": "draft_needs_owner_review",
+      "characters": 1307,
+      "source_type": "官方标准 / 上游项目官方文档"
+    },
+    {
+      "path": "documents/it_operations-03.md",
+      "title": "网络诊断参考指南",
+      "format": "md",
+      "sha256": "07aea1b2dec3c8f1b2d9039cc0c6ae4b6c2e9f44c63937963164c41bc4de7213",
+      "category": "networking",
+      "tags": [
+        "TCP/IP",
+        "ICMP",
+        "DNS",
+        "排障"
+      ],
+      "source_documents": [
+        "RFC 9293: Transmission Control Protocol (TCP) https://www.rfc-editor.org/rfc/rfc9293",
+        "RFC 792: Internet Control Message Protocol (ICMP，ping/traceroute 依据) https://www.rfc-editor.org/rfc/rfc792",
+        "RFC 1918: Address Allocation for Private Internets（私有地址段）https://www.rfc-editor.org/rfc/rfc1918",
+        "RFC 9499: Domain Names - Concepts and Facilities（DNS 基础）https://www.rfc-editor.org/rfc/rfc9499"
+      ],
+      "verified_at": "2026-12-15",
+      "owner": "待指定（业务/合规负责人）",
+      "version": "sample-1.0",
+      "effective_from": null,
+      "review_status": "draft_needs_owner_review",
+      "characters": 1391,
+      "source_type": "官方标准 / 上游项目官方文档"
+    },
+    {
+      "path": "documents/it_operations-04.md",
+      "title": "日志分析参考指南",
+      "format": "md",
+      "sha256": "e116752d972f6acb23c8e78ca3d2ca2db52e6827d5052764db869eb4821552b1",
+      "category": "observability",
+      "tags": [
+        "结构化日志",
+        "syslog",
+        "Trace Context",
+        "关联ID"
+      ],
+      "source_documents": [
+        "RFC 5424: The Syslog Protocol（日志消息格式与严重级别）https://www.rfc-editor.org/rfc/rfc5424",
+        "W3C Trace Context — traceparent/tracestate（分布式追踪上下文传播）https://www.w3.org/TR/trace-context/",
+        "OpenTelemetry Documentation — Logs / Traces / Metrics https://opentelemetry.io/docs/",
+        "Google SRE Book — Chapter on debugging with logs（日志与可观测性实践）https://sre.google/sre-book/"
+      ],
+      "verified_at": "2026-12-15",
+      "owner": "待指定（业务/合规负责人）",
+      "version": "sample-1.0",
+      "effective_from": null,
+      "review_status": "draft_needs_owner_review",
+      "characters": 1322,
+      "source_type": "官方标准 / 上游项目官方文档"
+    },
+    {
+      "path": "documents/it_operations-05.md",
+      "title": "监控告警参考指南",
+      "format": "md",
+      "sha256": "3a61b2a4929c04719570e5b3950affaa28eaf08cac92a178c9370ec70e9d183a",
+      "category": "monitoring",
+      "tags": [
+        "SLI/SLO",
+        "黄金信号",
+        "Prometheus",
+        "告警疲劳"
+      ],
+      "source_documents": [
+        "Google SRE Book — Service Level Objectives / The Four Golden Signals https://sre.google/sre-book/",
+        "Prometheus Documentation — concepts, alerting rules, Alertmanager https://prometheus.io/docs/",
+        "ISO/IEC 20000-1:2018（IT 服务管理体系要求，事件与服务级别管理）",
+        "W3C WebPerf / USE method（Brendan Gregg，资源利用率/饱和度/错误）"
+      ],
+      "verified_at": "2026-12-15",
+      "owner": "待指定（业务/合规负责人）",
+      "version": "sample-1.0",
+      "effective_from": null,
+      "review_status": "draft_needs_owner_review",
+      "characters": 1216,
+      "source_type": "官方标准 / 上游项目官方文档"
+    }
+  ]
+}

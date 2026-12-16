@@ -1,0 +1,44 @@
+{
+  "schema_version": "2.0.0",
+  "resource_key": "examples.it_helpdesk",
+  "key": "it_helpdesk",
+  "name": "IT 服务台",
+  "description": "登录故障排查、故障分级、高风险变更审批的 ReAct IT 服务台案例模板。",
+  "category": "it_helpdesk",
+  "source": "examples",
+  "version": "1.0.0",
+  "engine": "react",
+  "install_mode": "manual",
+  "status": "template",
+  "employee_policy": "reuse_official",
+  "employee_ref": "engineering-14",
+  "capabilities": [
+    "knowledge",
+    "connector"
+  ],
+  "knowledge": [
+    {
+      "path": "knowledge/01-incident-triage.md",
+      "title": "IT 故障分级与初筛规范（示例）"
+    },
+    {
+      "path": "knowledge/02-account-and-login-troubleshooting.md",
+      "title": "账号与登录故障排查手册（示例）"
+    },
+    {
+      "path": "knowledge/03-change-approval-and-escalation.md",
+      "title": "变更审批与升级规范（示例）"
+    }
+  ],
+  "connector": "connector.json",
+  "service_application": "service_application.json",
+  "evaluation": "evaluation.json",
+  "files": [
+    "knowledge/01-incident-triage.md",
+    "knowledge/02-account-and-login-troubleshooting.md",
+    "knowledge/03-change-approval-and-escalation.md",
+    "connector.json",
+    "service_application.json",
+    "evaluation.json"
+  ]
+}

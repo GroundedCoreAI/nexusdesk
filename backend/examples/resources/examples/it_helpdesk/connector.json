@@ -1,0 +1,138 @@
+{
+  "key": "examples.it_helpdesk.connectors",
+  "name": "IT 工单连接器模板",
+  "type": "http",
+  "description": "工单查询与工单更新（需审批）的连接器模板；默认禁用。",
+  "base_url": null,
+  "auth": {
+    "type": "api_key",
+    "header": "X-API-Key",
+    "credential_ref": null
+  },
+  "enabled": false,
+  "operations": [
+    {
+      "name": "ticket_lookup",
+      "description": "按工单号查询工单状态、优先级与处理记录（只读）。",
+      "method": "GET",
+      "path": "/tickets/{ticket_id}",
+      "path_params": [
+        {
+          "name": "ticket_id",
+          "type": "string",
+          "required": true
+        }
+      ],
+      "request_example": {
+        "path": {
+          "ticket_id": "<工单号>"
+        }
+      },
+      "response_mapping": {
+        "ticket_id": "data.id",
+        "title": "data.title",
+        "status": "data.status",
+        "priority": "data.priority",
+        "assignee": "data.assignee",
+        "updated_at": "data.updated_at"
+      },
+      "tool_schema": {
+        "name": "ticket_lookup",
+        "description": "查询IT工单详情；调用前需核验请求人身份与工单归属。",
+        "input_schema": {
+          "type": "object",
+          "properties": {
+            "ticket_id": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "ticket_id"
+          ]
+        }
+      },
+      "read_only": true,
+      "requires_approval": false,
+      "enabled": false
+    },
+    {
+      "name": "ticket_update",
+      "description": "更新工单优先级、状态或处理备注（写操作，需审批）。",
+      "method": "PATCH",
+      "path": "/tickets/{ticket_id}",
+      "path_params": [
+        {
+          "name": "ticket_id",
+          "type": "string",
+          "required": true
+        }
+      ],
+      "body_schema": {
+        "type": "object",
+        "properties": {
+          "priority": {
+            "type": "string",
+            "enum": [
+              "P1",
+              "P2",
+              "P3"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "open",
+              "in_progress",
+              "pending",
+              "resolved"
+            ]
+          },
+          "note": {
+            "type": "string"
+          }
+        }
+      },
+      "request_example": {
+        "path": {
+          "ticket_id": "<工单号>"
+        },
+        "body": {
+          "status": "in_progress",
+          "note": "<处理说明>"
+        }
+      },
+      "response_mapping": {
+        "ticket_id": "data.id",
+        "status": "data.status"
+      },
+      "tool_schema": {
+        "name": "ticket_update",
+        "description": "更新工单信息；属于写操作，需值班负责人审批后执行。",
+        "input_schema": {
+          "type": "object",
+          "properties": {
+            "ticket_id": {
+              "type": "string"
+            },
+            "priority": {
+              "type": "string"
+            },
+            "status": {
+              "type": "string"
+            },
+            "note": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "ticket_id"
+          ]
+        }
+      },
+      "read_only": false,
+      "requires_approval": true,
+      "enabled": false
+    }
+  ],
+  "note": "不包含真实工单、账号或日志；管理员配置系统地址和最小权限凭据后启用。"
+}

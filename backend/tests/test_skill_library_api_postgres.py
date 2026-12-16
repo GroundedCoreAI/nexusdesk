@@ -1452,7 +1452,7 @@ async def test_import_rejection_creates_nothing(skill_platform, package_storage)
 
 async def test_import_refuses_to_truncate_long_instructions(skill_platform, package_storage):
     client, _, _ = skill_platform
-    body = b"# " + b"x" * 25_000 + b"\n"
+    body = b"# " + b"x" * 35_000 + b"\n"
 
     response = await import_package(client, build_package({"SKILL.md": body}))
     assert response.status_code == 422

@@ -1,0 +1,12 @@
+{
+  "source": "system",
+  "strategy": "reuse_existing_bootstrap",
+  "resources": [
+    "database migrations",
+    "tenant and workspace",
+    "administrator and permissions",
+    "runtime registrations"
+  ],
+  "creates_demo_data": false,
+  "note": "清单仅声明依赖，不替换现有系统初始化代码。"
+}

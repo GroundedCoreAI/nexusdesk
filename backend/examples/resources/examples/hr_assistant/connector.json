@@ -1,0 +1,144 @@
+{
+  "key": "examples.hr_assistant.connectors",
+  "name": "人事制度与申请连接器模板",
+  "type": "http",
+  "description": "制度查询与请假申请提交的连接器模板；默认禁用，不包含真实员工数据。",
+  "base_url": null,
+  "auth": {
+    "type": "bearer_token",
+    "credential_ref": null
+  },
+  "enabled": false,
+  "operations": [
+    {
+      "name": "policy_lookup",
+      "description": "按制度编号或关键词查询已发布人事制度（只读）。",
+      "method": "GET",
+      "path": "/hr/policies/{policy_id}",
+      "path_params": [
+        {
+          "name": "policy_id",
+          "type": "string",
+          "required": true
+        }
+      ],
+      "query_params": [
+        {
+          "name": "effective_on",
+          "type": "string",
+          "format": "date",
+          "required": false
+        }
+      ],
+      "request_example": {
+        "path": {
+          "policy_id": "<制度编号>"
+        }
+      },
+      "response_mapping": {
+        "title": "data.title",
+        "version": "data.version",
+        "effective_date": "data.effective_date",
+        "sections": "data.sections[]"
+      },
+      "tool_schema": {
+        "name": "policy_lookup",
+        "description": "查询已发布的人事制度正文与版本信息；只读。",
+        "input_schema": {
+          "type": "object",
+          "properties": {
+            "policy_id": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "policy_id"
+          ]
+        }
+      },
+      "read_only": true,
+      "requires_approval": false,
+      "enabled": false
+    },
+    {
+      "name": "leave_request_submit",
+      "description": "代员工提交请假申请（写操作，需本人确认并走审批流程）。",
+      "method": "POST",
+      "path": "/hr/leave-requests",
+      "body_schema": {
+        "type": "object",
+        "properties": {
+          "employee_id": {
+            "type": "string"
+          },
+          "leave_type": {
+            "type": "string",
+            "enum": [
+              "annual",
+              "sick",
+              "personal",
+              "other"
+            ]
+          },
+          "start_date": {
+            "type": "string",
+            "format": "date"
+          },
+          "end_date": {
+            "type": "string",
+            "format": "date"
+          }
+        },
+        "required": [
+          "employee_id",
+          "leave_type",
+          "start_date",
+          "end_date"
+        ]
+      },
+      "request_example": {
+        "body": {
+          "employee_id": "<员工号>",
+          "leave_type": "annual",
+          "start_date": "2026-02-01",
+          "end_date": "2026-02-02"
+        }
+      },
+      "response_mapping": {
+        "request_id": "data.request_id",
+        "status": "data.status"
+      },
+      "tool_schema": {
+        "name": "leave_request_submit",
+        "description": "提交请假申请；写操作，需本人确认并进入主管审批，Agent 不得自行批准。",
+        "input_schema": {
+          "type": "object",
+          "properties": {
+            "employee_id": {
+              "type": "string"
+            },
+            "leave_type": {
+              "type": "string"
+            },
+            "start_date": {
+              "type": "string"
+            },
+            "end_date": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "employee_id",
+            "leave_type",
+            "start_date",
+            "end_date"
+          ]
+        }
+      },
+      "read_only": false,
+      "requires_approval": true,
+      "enabled": false
+    }
+  ],
+  "note": "未接入真实 HR 系统；管理员需配置系统地址、凭据和数据权限。"
+}
