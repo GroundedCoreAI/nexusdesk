@@ -1,0 +1,27 @@
+{
+  "key": "examples.customer_service.app",
+  "name": "智能客户服务",
+  "description": "基于官方客服专员与本案示例知识、连接器模板构建的客服助手草稿。",
+  "type": "chat_assistant",
+  "employee_ref": "service-52",
+  "knowledge_refs": [
+    "knowledge/01-order-shipping-lookup.md",
+    "knowledge/02-after-sales-policy.md",
+    "knowledge/03-escalation-and-service-tone.md"
+  ],
+  "connector_ref": "connector.json",
+  "evaluation_ref": "evaluation.json",
+  "channel": {
+    "type": "web_chat",
+    "config": null
+  },
+  "status": "draft",
+  "publish": false,
+  "setup_steps": [
+    "导入知识文档并建立本案知识库",
+    "填写连接器 base_url 与凭据并按最小权限启用",
+    "运行评测用例并确认引用与审批行为",
+    "由管理员绑定渠道后发布"
+  ],
+  "note": "复用官方员工 service-52；不自动创建客户、订单、退款记录或会话。"
+}

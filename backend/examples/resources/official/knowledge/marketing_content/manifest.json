@@ -1,0 +1,272 @@
+{
+  "resource_key": "official.knowledge.marketing_content",
+  "name": "市场营销与内容创作知识库（B 路线 · 公开法规摘编）",
+  "source": "official",
+  "source_type": "公开法律法规 / 官方规范",
+  "version": "sample-1.0",
+  "verified_at": "2026-12-15",
+  "applicable_version": "现行有效法规 2026-12 核对版",
+  "review_policy": "本文库为公开权威资料（官方标准/公开法规）的中文摘编与通用操作参考，须由业务与合规负责人核对现行有效版本、填写生效日期后方可作为正式知识发布。",
+  "documents": [
+    {
+      "path": "documents/marketing-01.md",
+      "title": "市场调研参考指南",
+      "format": "md",
+      "sha256": "b1aafc25959aabf95e71a723a241eb596eab4677993f67e0b90539a677bf5b7a",
+      "category": "market-research",
+      "tags": [
+        "合规",
+        "个人信息",
+        "反不正当竞争",
+        "数据合法来源"
+      ],
+      "source_documents": [
+        "《中华人民共和国个人信息保护法》第五条、第六条、第十三条（合法正当必要、最小范围、处理合法基础）http://www.npc.gov.cn/",
+        "《中华人民共和国反不正当竞争法》（2025年修订，2025-10-15施行）第九条（虚假宣传）http://www.npc.gov.cn/",
+        "《中华人民共和国统计法》关于统计调查对象与数据真实性的规定",
+        "《中华人民共和国数据安全法》关于数据分类分级与合法收集的规定"
+      ],
+      "verified_at": "2026-12-15",
+      "owner": "待指定（业务/合规负责人）",
+      "version": "sample-1.0",
+      "effective_from": null,
+      "review_status": "draft_needs_owner_review",
+      "characters": 1059,
+      "source_type": "公开法律法规 / 官方规范"
+    },
+    {
+      "path": "documents/marketing-02.md",
+      "title": "STP 参考指南",
+      "format": "md",
+      "sha256": "e039379b7954b002dc7d56498383ac29f4c648e9a17f555f58bc8b2a60c275f5",
+      "category": "segmentation",
+      "tags": [
+        "市场细分",
+        "合规",
+        "反歧视",
+        "自动化决策"
+      ],
+      "source_documents": [
+        "《中华人民共和国个人信息保护法》第二十四条（自动化决策透明、公平，不得实行不合理差别待遇）http://www.npc.gov.cn/",
+        "《中华人民共和国消费者权益保护法》第八条、第十条（知情权、公平交易权）",
+        "《中华人民共和国广告法》第四条（广告不得虚假或引人误解）",
+        "《中华人民共和国反不正当竞争法》（2025年修订）第九条（虚假宣传对象扩展至其他经营者）"
+      ],
+      "verified_at": "2026-12-15",
+      "owner": "待指定（业务/合规负责人）",
+      "version": "sample-1.0",
+      "effective_from": null,
+      "review_status": "draft_needs_owner_review",
+      "characters": 1051,
+      "source_type": "公开法律法规 / 官方规范"
+    },
+    {
+      "path": "documents/marketing-03.md",
+      "title": "4P 参考指南",
+      "format": "md",
+      "sha256": "e458ae0378d54608dd542a3d7aadf1d5893c92bc0217e59817104fecf3d6175b",
+      "category": "marketing-mix",
+      "tags": [
+        "产品",
+        "价格",
+        "渠道",
+        "促销合规"
+      ],
+      "source_documents": [
+        "《中华人民共和国价格法》关于明码标价、禁止价格欺诈的规定",
+        "《中华人民共和国广告法》第四条、第二十八条（虚假广告、价格等与实际情况不符）",
+        "《中华人民共和国消费者权益保护法》第二十六条（格式条款的提示说明义务）",
+        "《中华人民共和国反不正当竞争法》（2025年修订）第九条、第十一条（虚假宣传、有奖销售）"
+      ],
+      "verified_at": "2026-12-15",
+      "owner": "待指定（业务/合规负责人）",
+      "version": "sample-1.0",
+      "effective_from": null,
+      "review_status": "draft_needs_owner_review",
+      "characters": 1028,
+      "source_type": "公开法律法规 / 官方规范"
+    },
+    {
+      "path": "documents/marketing-04.md",
+      "title": "品牌定位参考指南",
+      "format": "md",
+      "sha256": "2f62366ec27fe51209dbf6a6b400b6980574998279dfab2e0699a1cdc8246d87",
+      "category": "branding",
+      "tags": [
+        "商标",
+        "混淆行为",
+        "绝对化用语",
+        "虚假宣传"
+      ],
+      "source_documents": [
+        "《中华人民共和国商标法》关于商标注册与专用权保护的规定",
+        "《中华人民共和国反不正当竞争法》（2025年修订）第七条（混淆行为，含新媒体账号名称、应用程序名称或图标）http://www.npc.gov.cn/",
+        "《中华人民共和国广告法》第九条（不得使用‘国家级’‘最高级’‘最佳’等用语）",
+        "《中华人民共和国广告法》第四条、第二十八条（广告真实性与虚假广告情形）"
+      ],
+      "verified_at": "2026-12-15",
+      "owner": "待指定（业务/合规负责人）",
+      "version": "sample-1.0",
+      "effective_from": null,
+      "review_status": "draft_needs_owner_review",
+      "characters": 1003,
+      "source_type": "公开法律法规 / 官方规范"
+    },
+    {
+      "path": "documents/marketing-05.md",
+      "title": "SEO 参考指南",
+      "format": "md",
+      "sha256": "f259ac80ed62a76650098f2ca803e97b45fd49406d69acc96fee1dfbd2bc28a4",
+      "category": "search",
+      "tags": [
+        "搜索关键词",
+        "混淆行为",
+        "广告标识",
+        "真实信息"
+      ],
+      "source_documents": [
+        "《中华人民共和国反不正当竞争法》（2025年修订）第七条（将他人标识设为搜索关键词引人误认属混淆行为）http://www.npc.gov.cn/",
+        "《中华人民共和国广告法》第四条（广告真实性）",
+        "《互联网广告管理办法》（国家市场监督管理总局令第72号，2023-05-01施行，广告可识别性要求）",
+        "《中华人民共和国个人信息保护法》第二十四条（自动化决策与个性化推送的透明度要求）"
+      ],
+      "verified_at": "2026-12-15",
+      "owner": "待指定（业务/合规负责人）",
+      "version": "sample-1.0",
+      "effective_from": null,
+      "review_status": "draft_needs_owner_review",
+      "characters": 999,
+      "source_type": "公开法律法规 / 官方规范"
+    },
+    {
+      "path": "documents/content_creation-01.md",
+      "title": "内容选题参考指南",
+      "format": "md",
+      "sha256": "f2ccaa9b2f76a6530f3b279880fb0d83438a5ee849582ba99a480966a0f0dad9",
+      "category": "content-planning",
+      "tags": [
+        "选题合规",
+        "虚假信息",
+        "个人信息",
+        "敏感领域"
+      ],
+      "source_documents": [
+        "《中华人民共和国广告法》第四条、第九条（真实性及禁止情形）",
+        "《中华人民共和国反不正当竞争法》（2025年修订）第九条（虚假宣传）",
+        "《中华人民共和国个人信息保护法》第十三条、第二十八条（处理合法基础与敏感个人信息）",
+        "《网络信息内容生态治理规定》（国家互联网信息办公室，2020-03-01施行，违法与不良信息要求）"
+      ],
+      "verified_at": "2026-12-15",
+      "owner": "待指定（业务/合规负责人）",
+      "version": "sample-1.0",
+      "effective_from": null,
+      "review_status": "draft_needs_owner_review",
+      "characters": 958,
+      "source_type": "公开法律法规 / 官方规范"
+    },
+    {
+      "path": "documents/content_creation-02.md",
+      "title": "标题设计参考指南",
+      "format": "md",
+      "sha256": "17993094ad11d9f0871662629fd68ed1321a37fbec8e81caa0e14a9a432f270a",
+      "category": "headline",
+      "tags": [
+        "标题党",
+        "绝对化用语",
+        "广告标识",
+        "真实一致"
+      ],
+      "source_documents": [
+        "《中华人民共和国广告法》第九条（不得使用‘国家级’‘最高级’‘最佳’等用语）、第二十八条（虚假广告）",
+        "《中华人民共和国反不正当竞争法》（2025年修订）第九条（虚假或引人误解的商业宣传）",
+        "《互联网广告管理办法》（2023-05-01施行，广告可识别性与真实性要求）",
+        "《网络信息内容生态治理规定》（杜绝标题党、虚假信息）"
+      ],
+      "verified_at": "2026-12-15",
+      "owner": "待指定（业务/合规负责人）",
+      "version": "sample-1.0",
+      "effective_from": null,
+      "review_status": "draft_needs_owner_review",
+      "characters": 927,
+      "source_type": "公开法律法规 / 官方规范"
+    },
+    {
+      "path": "documents/content_creation-03.md",
+      "title": "商业文案参考指南",
+      "format": "md",
+      "sha256": "1d669c5e15ec68053fe0c8ab467ae19a92e5a7c8eb00418cd97e46ec805e2d23",
+      "category": "copywriting",
+      "tags": [
+        "广告真实性",
+        "虚假广告",
+        "格式条款",
+        "代言证明"
+      ],
+      "source_documents": [
+        "《中华人民共和国广告法》第四条、第九条、第二十八条（真实性、禁止情形与虚假广告认定）",
+        "《中华人民共和国广告法》第十六条、第十七条（医疗、药品、保健食品广告限制，非医疗广告不得涉及疾病治疗功能）",
+        "《中华人民共和国消费者权益保护法》第二十六条（格式条款提示说明义务）",
+        "《中华人民共和国反不正当竞争法》（2025年修订）第九条（虚假宣传）"
+      ],
+      "verified_at": "2026-12-15",
+      "owner": "待指定（业务/合规负责人）",
+      "version": "sample-1.0",
+      "effective_from": null,
+      "review_status": "draft_needs_owner_review",
+      "characters": 989,
+      "source_type": "公开法律法规 / 官方规范"
+    },
+    {
+      "path": "documents/content_creation-04.md",
+      "title": "短视频脚本参考指南",
+      "format": "md",
+      "sha256": "7b07747a271592a388bbad7daa8ccfc85a5224a748bfbdb32cd0885b71c7452e",
+      "category": "short-video",
+      "tags": [
+        "广告标识",
+        "直播营销",
+        "未成年人",
+        "内容治理"
+      ],
+      "source_documents": [
+        "《互联网广告管理办法》（国家市场监督管理总局令第72号，2023-05-01施行，直播营销构成商业广告须遵守广告法）",
+        "《中华人民共和国广告法》第四条、第九条、第二十八条（真实性与虚假广告）",
+        "《网络信息内容生态治理规定》（2020-03-01施行，违法不良信息与未成年人保护）",
+        "《中华人民共和国个人信息保护法》第二十八条、第三十一条（敏感信息与不满十四周岁未成年人个人信息）"
+      ],
+      "verified_at": "2026-12-15",
+      "owner": "待指定（业务/合规负责人）",
+      "version": "sample-1.0",
+      "effective_from": null,
+      "review_status": "draft_needs_owner_review",
+      "characters": 977,
+      "source_type": "公开法律法规 / 官方规范"
+    },
+    {
+      "path": "documents/content_creation-05.md",
+      "title": "视频分镜参考指南",
+      "format": "md",
+      "sha256": "98223bfa7292ea86a6c2efb903cb4bfa28a33fec13f16ccacdcc8d7d6bcacfb9",
+      "category": "storyboard",
+      "tags": [
+        "画面合规",
+        "肖像授权",
+        "版权素材",
+        "广告标识"
+      ],
+      "source_documents": [
+        "《中华人民共和国广告法》第九条、第二十八条（禁止情形与虚假广告，含场景与效果呈现）",
+        "《中华人民共和国民法典》第一千零一十九条（肖像权保护，未经同意不得制作使用公开肖像）",
+        "《中华人民共和国著作权法》关于作品使用与许可的规定",
+        "《互联网广告管理办法》（2023-05-01施行，广告可识别性要求）"
+      ],
+      "verified_at": "2026-12-15",
+      "owner": "待指定（业务/合规负责人）",
+      "version": "sample-1.0",
+      "effective_from": null,
+      "review_status": "draft_needs_owner_review",
+      "characters": 934,
+      "source_type": "公开法律法规 / 官方规范"
+    }
+  ]
+}

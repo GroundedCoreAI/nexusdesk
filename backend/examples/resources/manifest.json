@@ -1,0 +1,38 @@
+{
+  "schema": "nexusdesk-official-resources-bundle/v1",
+  "version": "3.3.0",
+  "generated_at": "2026-12-15",
+  "description": "Merged baseline: v3.1-compact official skills + v3.2 example cases + six B-route knowledge libraries.",
+  "based_on": [
+    "v3.1-compact: 18 upstream Agent Skills, 20 employees, 8 teams, assets, system manifest",
+    "v3.2: 5 improved ReAct example cases",
+    "nexusdesk-knowledge-b-sample: 10 rewritten product documents",
+    "nexusdesk-knowledge-five-libs: 50 rewritten documents across five libraries"
+  ],
+  "counts": {
+    "employees": 20,
+    "teams": 8,
+    "skills": 18,
+    "knowledge_libraries": 6,
+    "knowledge_documents": 60,
+    "knowledge_evaluations": 300,
+    "example_cases": 5,
+    "example_knowledge_documents": 15,
+    "example_evaluations": 30
+  },
+  "entries": {
+    "official_manifest": "official/manifest.json",
+    "skills_catalog": "official/skills/catalog.json",
+    "skills_checksums": "official/skills/checksums.sha256",
+    "knowledge_manifest": "official/knowledge/manifest.json",
+    "system_manifest": "system/manifest.json",
+    "examples": "examples/"
+  },
+  "sources": {
+    "skills_repository": "https://github.com/anthropics/skills",
+    "skills_commit": "c82f95bc9d46711013adb11f692bcd915f559ce0",
+    "nexusdesk_doc_commit": "00dbd514d597077055805b18e465b9d3dbd1ec78",
+    "base_commit": "c19d7a24db17496c65a2efa6881fedc9e47d55b4"
+  },
+  "integrity": "SHA256SUMS at package root covers every file except itself"
+}

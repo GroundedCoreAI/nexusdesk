@@ -1,0 +1,30 @@
+{
+  "key": "official-team-06",
+  "name": "内容创作团队",
+  "leader": "content-25",
+  "members": [
+    {
+      "key": "content-25",
+      "role": "负责人",
+      "responsibility": "受众洞察、卖点和行动引导"
+    },
+    {
+      "key": "office-05",
+      "role": "信息研究员",
+      "responsibility": "资料检索、来源核验和综合"
+    },
+    {
+      "key": "product-39",
+      "role": "UI 设计师",
+      "responsibility": "视觉层级、组件和一致性"
+    }
+  ],
+  "output": "选题、脚本、分镜、视觉提示词",
+  "example": "基于用户提供的真实材料，完成选题、脚本、分镜、视觉提示词，列明证据、假设及待确认事项。",
+  "icon": "assets/icons/official-team-06.svg",
+  "collaboration": "负责人明确目标、分配任务并核验成员输出；按需选择单人、串行或并行模式，不假设自动调度。",
+  "recommended_tasks": [
+    "基于用户提供的真实材料，完成选题、脚本、分镜、视觉提示词，列明证据、假设及待确认事项。",
+    "针对真实输入制定内容创作团队的交付计划"
+  ]
+}

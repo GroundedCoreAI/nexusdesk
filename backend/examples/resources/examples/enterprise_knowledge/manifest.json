@@ -1,0 +1,44 @@
+{
+  "schema_version": "2.0.0",
+  "resource_key": "examples.enterprise_knowledge",
+  "key": "enterprise_knowledge",
+  "name": "企业知识助手",
+  "description": "授权文档检索、版本引用、冲突识别与缺口上报的企业知识助手案例模板。",
+  "category": "enterprise_knowledge",
+  "source": "examples",
+  "version": "1.0.0",
+  "engine": "react",
+  "install_mode": "manual",
+  "status": "template",
+  "employee_policy": "reuse_official",
+  "employee_ref": "office-knowledge",
+  "capabilities": [
+    "knowledge",
+    "connector"
+  ],
+  "knowledge": [
+    {
+      "path": "knowledge/01-retrieval-and-citation-policy.md",
+      "title": "企业知识检索与引用规范（示例）"
+    },
+    {
+      "path": "knowledge/02-document-version-and-approval.md",
+      "title": "制度版本与生效规则（示例）"
+    },
+    {
+      "path": "knowledge/03-answer-templates-and-gaps.md",
+      "title": "答复模板与知识缺口处理（示例）"
+    }
+  ],
+  "connector": "connector.json",
+  "service_application": "service_application.json",
+  "evaluation": "evaluation.json",
+  "files": [
+    "knowledge/01-retrieval-and-citation-policy.md",
+    "knowledge/02-document-version-and-approval.md",
+    "knowledge/03-answer-templates-and-gaps.md",
+    "connector.json",
+    "service_application.json",
+    "evaluation.json"
+  ]
+}

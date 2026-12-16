@@ -1,0 +1,30 @@
+{
+  "key": "official-team-05",
+  "name": "市场营销团队",
+  "leader": "marketing-20",
+  "members": [
+    {
+      "key": "marketing-20",
+      "role": "负责人",
+      "responsibility": "目标、渠道、预算和转化指标"
+    },
+    {
+      "key": "marketing-18",
+      "role": "市场研究员",
+      "responsibility": "市场规模、细分和竞争证据"
+    },
+    {
+      "key": "content-25",
+      "role": "文案策划师",
+      "responsibility": "受众洞察、卖点和行动引导"
+    }
+  ],
+  "output": "品牌推广方案、营销物料",
+  "example": "基于用户提供的真实材料，完成品牌推广方案、营销物料，列明证据、假设及待确认事项。",
+  "icon": "assets/icons/official-team-05.svg",
+  "collaboration": "负责人明确目标、分配任务并核验成员输出；按需选择单人、串行或并行模式，不假设自动调度。",
+  "recommended_tasks": [
+    "基于用户提供的真实材料，完成品牌推广方案、营销物料，列明证据、假设及待确认事项。",
+    "针对真实输入制定市场营销团队的交付计划"
+  ]
+}

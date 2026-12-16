@@ -1,0 +1,272 @@
+{
+  "resource_key": "official.knowledge.product_data",
+  "name": "产品设计与数据分析知识库（B 路线 · 官方文档摘编）",
+  "source": "official",
+  "source_type": "官方标准 / 上游项目官方文档",
+  "version": "sample-1.0",
+  "verified_at": "2026-12-15",
+  "applicable_version": "ISO/NIST/W3C/官方项目文档 2026-12 核对版",
+  "review_policy": "本文库为公开权威资料（官方标准/公开法规）的中文摘编与通用操作参考，须由业务与合规负责人核对现行有效版本、填写生效日期后方可作为正式知识发布。",
+  "documents": [
+    {
+      "path": "documents/product_design-01.md",
+      "title": "需求分析参考指南",
+      "format": "md",
+      "sha256": "7ebb71cb119d1f5e5509bc2322f844d5542aa0180c3ab59a6aaa5943b0db5b97",
+      "category": "requirements",
+      "tags": [
+        "需求工程",
+        "ISO 29148",
+        "可验证性",
+        "干系人"
+      ],
+      "source_documents": [
+        "ISO/IEC/IEEE 29148:2018 Systems and software engineering — Life cycle processes — Requirements engineering（需求工程过程与需求质量特征）",
+        "ISO/IEC/IEEE 15288:2023（系统与软件生命周期过程，干系人参与）",
+        "INCOSE Guide for Writing Requirements（需求表述与质量标准）https://www.incose.org/",
+        "W3C Web Accessibility Initiative — 需求与用户场景（可访问性需求示例）https://www.w3.org/WAI/"
+      ],
+      "verified_at": "2026-12-15",
+      "owner": "待指定（业务/合规负责人）",
+      "version": "sample-1.0",
+      "effective_from": null,
+      "review_status": "draft_needs_owner_review",
+      "characters": 1216,
+      "source_type": "官方标准 / 上游项目官方文档"
+    },
+    {
+      "path": "documents/product_design-02.md",
+      "title": "PRD 参考指南",
+      "format": "md",
+      "sha256": "2a0fe59bd7c5f0a474016369c7f6e2b652dc226a5c7e1eb942f4ddcb1e244e51",
+      "category": "product-doc",
+      "tags": [
+        "PRD",
+        "验收标准",
+        "范围",
+        "可追踪"
+      ],
+      "source_documents": [
+        "ISO/IEC/IEEE 29148:2018（软件需求规格说明 SRS 的内容与质量要求）",
+        "ISO/IEC/IEEE 12207:2017（软件生命周期过程，需求与验证的关系）",
+        "INCOSE Guide for Writing Requirements（需求表述规范）",
+        "W3C Web Content Accessibility Guidelines (WCAG) 2.2（可访问性验收要求）https://www.w3.org/TR/WCAG22/"
+      ],
+      "verified_at": "2026-12-15",
+      "owner": "待指定（业务/合规负责人）",
+      "version": "sample-1.0",
+      "effective_from": null,
+      "review_status": "draft_needs_owner_review",
+      "characters": 1117,
+      "source_type": "官方标准 / 上游项目官方文档"
+    },
+    {
+      "path": "documents/product_design-03.md",
+      "title": "用户研究参考指南",
+      "format": "md",
+      "sha256": "02e79fa05aa07491fd88e7d60acc66e0f67fc2aea87e4a35c7c51f76feeb7663",
+      "category": "user-research",
+      "tags": [
+        "以用户为中心",
+        "ISO 9241-210",
+        "抽样",
+        "伦理"
+      ],
+      "source_documents": [
+        "ISO 9241-210:2019 Ergonomics of human-system interaction — Human-centred design for interactive systems（以用户为中心的设计流程）",
+        "ISO 9241-11:2018（可用性：效能、效率、满意度）",
+        "W3C WAI — 让用户参与可访问性评估 https://www.w3.org/WAI/",
+        "Nielsen Norman Group — 可用性研究方法（业界通行方法，非官方标准，仅作方法参考）https://www.nngroup.com/"
+      ],
+      "verified_at": "2026-12-15",
+      "owner": "待指定（业务/合规负责人）",
+      "version": "sample-1.0",
+      "effective_from": null,
+      "review_status": "draft_needs_owner_review",
+      "characters": 1155,
+      "source_type": "官方标准 / 上游项目官方文档"
+    },
+    {
+      "path": "documents/product_design-04.md",
+      "title": "用户画像参考指南",
+      "format": "md",
+      "sha256": "ef366885954cb709d03d52a43d9fc77af6284bd763b589619d3fdacca68bb687",
+      "category": "user-model",
+      "tags": [
+        "画像",
+        "场景",
+        "反刻板",
+        "数据最小化"
+      ],
+      "source_documents": [
+        "ISO 9241-210:2019（用户特征与情境-of-use 的描述要求）",
+        "ISO 9241-11:2018（用户、任务与环境对可用性的影响）",
+        "个人信息保护法（画像涉及个人信息时的合法基础、最小必要与自动化决策约束）http://www.npc.gov.cn/",
+        "W3C WAI — 用户多样性考量 https://www.w3.org/WAI/"
+      ],
+      "verified_at": "2026-12-15",
+      "owner": "待指定（业务/合规负责人）",
+      "version": "sample-1.0",
+      "effective_from": null,
+      "review_status": "draft_needs_owner_review",
+      "characters": 1042,
+      "source_type": "官方标准 / 上游项目官方文档"
+    },
+    {
+      "path": "documents/product_design-05.md",
+      "title": "用户旅程参考指南",
+      "format": "md",
+      "sha256": "06caf6dd0aa611ab4d2751bc6b8fd79de644b42422af745f2b8bf536baf5b0e9",
+      "category": "journey",
+      "tags": [
+        "旅程地图",
+        "触点",
+        "峰终",
+        "跨团队"
+      ],
+      "source_documents": [
+        "ISO 9241-210:2019（以用户为中心的设计：用户体验与情境）",
+        "ISO 9241-11:2018（效能、效率、满意度视角）",
+        "W3C WAI — 全流程可访问性考量 https://www.w3.org/WAI/",
+        "Nielsen Norman Group — Journey Mapping（业界方法参考，非官方标准）https://www.nngroup.com/"
+      ],
+      "verified_at": "2026-12-15",
+      "owner": "待指定（业务/合规负责人）",
+      "version": "sample-1.0",
+      "effective_from": null,
+      "review_status": "draft_needs_owner_review",
+      "characters": 1022,
+      "source_type": "官方标准 / 上游项目官方文档"
+    },
+    {
+      "path": "documents/data_analysis-01.md",
+      "title": "数据清洗参考指南",
+      "format": "md",
+      "sha256": "3a4259de78cc3100bed2f16f2b5235cebfd5ca6b2188ad8a3e6e5148ba8a2aaa",
+      "category": "data-prep",
+      "tags": [
+        "缺失值",
+        "异常值",
+        "可追溯",
+        "隐私"
+      ],
+      "source_documents": [
+        "pandas Documentation — 缺失数据、重复值、数据类型与合并（官方用户指南）https://pandas.pydata.org/docs/",
+        "ISO 8000-1:2022 Data quality — Overview and state of the art（数据质量框架）",
+        "W3C Data Quality Vocabulary (DQV)（数据质量词汇）https://www.w3.org/TR/vocab-dqv/",
+        "个人信息保护法（数据处理的最小必要与目的限制原则）http://www.npc.gov.cn/"
+      ],
+      "verified_at": "2026-12-15",
+      "owner": "待指定（业务/合规负责人）",
+      "version": "sample-1.0",
+      "effective_from": null,
+      "review_status": "draft_needs_owner_review",
+      "characters": 1132,
+      "source_type": "官方标准 / 上游项目官方文档"
+    },
+    {
+      "path": "documents/data_analysis-02.md",
+      "title": "SQL 分析参考指南",
+      "format": "md",
+      "sha256": "1c23925ee54e1ee63dd1e30e38e84647a119d00f93a0dc90a1b0a9b49b6560a4",
+      "category": "sql",
+      "tags": [
+        "聚合",
+        "窗口函数",
+        "JOIN",
+        "可复核"
+      ],
+      "source_documents": [
+        "ISO/IEC 9075（SQL 标准，数据库语言 SQL）",
+        "PostgreSQL Documentation — Queries / Window Functions / Aggregate Functions（官方参考）https://www.postgresql.org/docs/current/",
+        "SQL Style Guide（可读性与命名约定参考，社区资料非官方标准）https://www.sqlstyle.guide/",
+        "The Twelve-Factor App（数据处理与配置外置原则）https://12factor.net/"
+      ],
+      "verified_at": "2026-12-15",
+      "owner": "待指定（业务/合规负责人）",
+      "version": "sample-1.0",
+      "effective_from": null,
+      "review_status": "draft_needs_owner_review",
+      "characters": 1142,
+      "source_type": "官方标准 / 上游项目官方文档"
+    },
+    {
+      "path": "documents/data_analysis-03.md",
+      "title": "指标体系参考指南",
+      "format": "md",
+      "sha256": "436bf69a5f66ac1bd911595b23157e82fd24f88a72d0440f7986bc9441b4ddf7",
+      "category": "metrics",
+      "tags": [
+        "SMART",
+        "北极星指标",
+        "口径",
+        "反作弊"
+      ],
+      "source_documents": [
+        "ISO 9001:2015 — 9.1 监视、测量、分析与评价（指标与监视的测量框架）",
+        "ISO/IEC 20000-1:2018（服务级别与绩效指标管理）",
+        "Google SRE Book — Service Level Indicators/Objectives（可度量的服务指标方法）https://sre.google/sre-book/",
+        "NIST — 指标与数据质量相关指南（Statistics and Data Quality）https://www.nist.gov/"
+      ],
+      "verified_at": "2026-12-15",
+      "owner": "待指定（业务/合规负责人）",
+      "version": "sample-1.0",
+      "effective_from": null,
+      "review_status": "draft_needs_owner_review",
+      "characters": 1073,
+      "source_type": "官方标准 / 上游项目官方文档"
+    },
+    {
+      "path": "documents/data_analysis-04.md",
+      "title": "描述统计参考指南",
+      "format": "md",
+      "sha256": "7e71952c8342230f5a59499d5bd572e43bdd596201a96e22308baa939e8c21f4",
+      "category": "statistics",
+      "tags": [
+        "集中趋势",
+        "分位数",
+        "分布",
+        "可视化"
+      ],
+      "source_documents": [
+        "NIST/SEMATECH e-Handbook of Statistical Methods（描述统计、分布、分位数）https://www.itl.nist.gov/div898/handbook/",
+        "ISO 3534-1:2006 Statistics — Vocabulary and symbols（统计术语与符号）",
+        "GNU PSPP / R Documentation — descriptive statistics（官方统计软件文档）https://www.r-project.org/",
+        "W3C — 数据可视化可访问性考量（图表文字替代与色彩）https://www.w3.org/WAI/"
+      ],
+      "verified_at": "2026-12-15",
+      "owner": "待指定（业务/合规负责人）",
+      "version": "sample-1.0",
+      "effective_from": null,
+      "review_status": "draft_needs_owner_review",
+      "characters": 1138,
+      "source_type": "官方标准 / 上游项目官方文档"
+    },
+    {
+      "path": "documents/data_analysis-05.md",
+      "title": "假设检验参考指南",
+      "format": "md",
+      "sha256": "059ae8f6e92d6965a41fb808cd8bb42f8c091c70c3e28e2fe88ca286c5cba1c4",
+      "category": "statistics",
+      "tags": [
+        "假设",
+        "p 值",
+        "置信区间",
+        "可重复"
+      ],
+      "source_documents": [
+        "NIST/SEMATECH e-Handbook of Statistical Methods — Hypothesis Testing（假设检验步骤与解释）https://www.itl.nist.gov/div898/handbook/",
+        "ISO 3534-3:2013 Statistics — Vocabulary and symbols — Design of experiments（试验设计术语）",
+        "R Documentation — t.test / chisq.test / lm（官方统计检验实现说明）https://www.r-project.org/",
+        "ASA Statement on Statistical Significance and P-Values（美国统计协会关于 p 值的声明）https://www.amstat.org/"
+      ],
+      "verified_at": "2026-12-15",
+      "owner": "待指定（业务/合规负责人）",
+      "version": "sample-1.0",
+      "effective_from": null,
+      "review_status": "draft_needs_owner_review",
+      "characters": 1268,
+      "source_type": "官方标准 / 上游项目官方文档"
+    }
+  ]
+}

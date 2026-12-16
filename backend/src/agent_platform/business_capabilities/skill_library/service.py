@@ -2286,8 +2286,8 @@ def _definition_from_package(inspected: InspectedPackage) -> SkillDefinition:
     """
 
     instructions = inspected.body.strip() or inspected.skill_description.strip()
-    if len(instructions) > 20_000:
-        # The column caps at 20k. Truncating would quietly drop part of a third
+    if len(instructions) > 30_000:
+        # The definition contract caps at 30k. Truncating would quietly drop part of a third
         # party's instructions, which changes behaviour rather than just looks.
         raise DomainError("skill_package_instructions_too_long", 422)
     return _validated_definition(

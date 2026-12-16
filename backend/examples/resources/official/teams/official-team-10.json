@@ -1,0 +1,30 @@
+{
+  "key": "official-team-10",
+  "name": "智能办公团队",
+  "leader": "office-01",
+  "members": [
+    {
+      "key": "office-01",
+      "role": "负责人",
+      "responsibility": "行政事务、通知和日程协调"
+    },
+    {
+      "key": "office-02",
+      "role": "文档专员",
+      "responsibility": "文档结构、文字编辑和规范化"
+    },
+    {
+      "key": "office-05",
+      "role": "信息研究员",
+      "responsibility": "资料检索、来源核验和综合"
+    }
+  ],
+  "output": "办公文档、统计表格、汇报材料",
+  "example": "基于用户提供的真实材料，完成办公文档、统计表格、汇报材料，列明证据、假设及待确认事项。",
+  "icon": "assets/icons/official-team-10.svg",
+  "collaboration": "负责人明确目标、分配任务并核验成员输出；按需选择单人、串行或并行模式，不假设自动调度。",
+  "recommended_tasks": [
+    "基于用户提供的真实材料，完成办公文档、统计表格、汇报材料，列明证据、假设及待确认事项。",
+    "针对真实输入制定智能办公团队的交付计划"
+  ]
+}

@@ -1,0 +1,40 @@
+{
+  "key": "official-team-11",
+  "name": "项目交付团队",
+  "leader": "business-45",
+  "members": [
+    {
+      "key": "business-45",
+      "role": "负责人",
+      "responsibility": "范围、依赖、风险和交付"
+    },
+    {
+      "key": "product-37",
+      "role": "产品经理",
+      "responsibility": "需求优先级、验收和产品目标"
+    },
+    {
+      "key": "engineering-09",
+      "role": "软件架构师",
+      "responsibility": "架构边界、技术选型和非功能需求"
+    },
+    {
+      "key": "engineering-13",
+      "role": "测试工程师",
+      "responsibility": "测试设计、边界覆盖和缺陷复现"
+    },
+    {
+      "key": "engineering-14",
+      "role": "DevOps 工程师",
+      "responsibility": "部署、可观测性和回滚"
+    }
+  ],
+  "output": "项目计划、风险清单、交付报告",
+  "example": "基于用户提供的真实材料，完成项目计划、风险清单、交付报告，列明证据、假设及待确认事项。",
+  "icon": "assets/icons/official-team-11.svg",
+  "collaboration": "负责人明确目标、分配任务并核验成员输出；按需选择单人、串行或并行模式，不假设自动调度。",
+  "recommended_tasks": [
+    "基于用户提供的真实材料，完成项目计划、风险清单、交付报告，列明证据、假设及待确认事项。",
+    "针对真实输入制定项目交付团队的交付计划"
+  ]
+}

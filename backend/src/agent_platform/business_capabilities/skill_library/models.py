@@ -100,7 +100,7 @@ class SkillDefinition(Contract):
     creation_mode: SkillCreationMode = "professional"
     type: SkillType = "instruction"
     trigger: SkillTrigger = "agent_auto"
-    instructions: str = Field(default="", max_length=20_000)
+    instructions: str = Field(default="", max_length=30_000)
     parameters: list[SkillParameter] = Field(default_factory=list, max_length=50)
     output: SkillOutput = Field(default_factory=SkillOutput)
     dependencies: SkillDependencies = Field(default_factory=SkillDependencies)
