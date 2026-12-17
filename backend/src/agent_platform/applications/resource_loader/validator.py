@@ -1,8 +1,8 @@
 """Offline validation for the v3.3 merged resource bundle (no DB writes).
 
 Four layers are checked: official skills (upstream catalog + SHA-256),
-official employees/teams, six rewritten knowledge libraries with structured
-evaluations, and the five ReAct example cases.  Finally the bundle manifest
+official employees/teams, ten knowledge libraries with structured
+evaluations, and the six ReAct example cases.  Finally the bundle manifest
 counts and the package-wide SHA256SUMS are verified.
 """
 import hashlib
@@ -48,8 +48,8 @@ def _check_skill_checksums(skills_dir, entries):
 
 def _validate_examples(root, official_keys):
     case_files = sorted((root / "examples").glob("*/manifest.json"))
-    if len(case_files) != 5:
-        raise ValueError(f"Expected 5 example cases, found {len(case_files)}")
+    if len(case_files) != 6:
+        raise ValueError(f"Expected 6 example cases, found {len(case_files)}")
     case_keys, questions = set(), set()
     evaluations = documents = 0
     for manifest_path in case_files:
@@ -197,8 +197,8 @@ def validate(root=ROOT):
     _check_skill_checksums(skills_dir, entries)
 
     employee_keys = {p["key"] for p in people}
-    assert len(people) == len(employee_keys) == 20
-    assert len(teams) == len({t["key"] for t in teams}) == 8
+    assert len(people) == len(employee_keys) == 25
+    assert len(teams) == len({t["key"] for t in teams}) == 10
     for p in people:
         assert set(p["skill_keys"]) <= set(skill_keys)
         assert (official / p["avatar"]).is_file() and len(p["examples"]) >= 3

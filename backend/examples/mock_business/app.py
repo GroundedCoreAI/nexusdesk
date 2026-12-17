@@ -29,6 +29,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 
 from . import fixtures as fx
+from . import star_mall_data as star
 
 TOKEN = os.environ.get("MOCK_AUTH_TOKEN", "").strip()
 LATENCY_MS = int(os.environ.get("MOCK_LATENCY_MS", "0") or 0)
@@ -95,8 +96,17 @@ class FareDispute(Body):
     reason: str = Field(default="", description="异议说明")
 
 
+class StarAfterSaleCreate(Body):
+    customer_id: str = Field(description="客户编号（模拟归属字段）")
+    order_no: str = Field(description="订单号")
+    reason: str = Field(description="申请原因")
+    confirmed: bool = Field(description="客户是否已确认申请内容")
+
+
 # Mutating calls land here so a reset restores the documented fixtures.
 CREATED: list[dict[str, Any]] = []
+# Star Mall receipts are deduplicated by (order_no, kind) until reset.
+STAR_RECEIPTS: dict[tuple[str, str], dict[str, Any]] = {}
 FAULT = {"mode": "", "remaining": 0}
 COUNTER = {"requests": 0}
 SEQ: dict[str, int] = {}
@@ -181,6 +191,7 @@ async def health() -> dict[str, Any]:
 @app.post("/_admin/reset", operation_id="mock_admin_reset", summary="重置演示数据")
 async def reset() -> dict[str, Any]:
     CREATED.clear()
+    STAR_RECEIPTS.clear()
     SEQ.clear()
     FAULT.update({"mode": "", "remaining": 0})
     COUNTER["requests"] = 0
@@ -493,3 +504,117 @@ async def community_content(content_id: str = Query(..., description="内容 ID"
 async def membership_entitlement(account_id: str = Query(..., description="账号 ID")) -> Any:
     membership = fx.MEMBERSHIPS.get(account_id)
     return not_found(f"会员信息不存在: {account_id}") if membership is None else ok(membership)
+
+
+# --------------------------------------------------------------------------
+# 星辰商城（star_mall）：商品 / 订单 / 物流查询与售后受理
+# --------------------------------------------------------------------------
+
+
+def _star_order_for(customer_id: str, order_no: str) -> tuple[dict[str, Any] | None, Any]:
+    """Return one owned order or the response that refuses to disclose it."""
+
+    order = star.ORDERS.get(order_no)
+    if order is None:
+        return None, not_found(f"订单不存在: {order_no}")
+    if order["customer_id"] != customer_id:
+        return None, JSONResponse(
+            status_code=403,
+            content={"code": 40301, "message": "无权访问该订单", "data": None},
+        )
+    return order, None
+
+
+@app.get("/star/product", operation_id="star_product", summary="星辰商城商品查询")
+async def star_product(sku: str = Query(..., description="商品 SKU，如 SKU002")) -> Any:
+    product = star.PRODUCTS.get(sku)
+    return not_found(f"商品不存在: {sku}") if product is None else ok(product)
+
+
+@app.get("/star/order", operation_id="star_order", summary="星辰商城订单查询")
+async def star_order(
+    customer_id: str = Query(..., description="客户编号（模拟归属字段）"),
+    order_no: str = Query(..., description="订单号"),
+) -> Any:
+    order, error = _star_order_for(customer_id, order_no)
+    return error if error is not None else ok(order)
+
+
+@app.get("/star/logistics", operation_id="star_logistics", summary="星辰商城物流查询")
+async def star_logistics(
+    customer_id: str = Query(..., description="客户编号（模拟归属字段）"),
+    order_no: str = Query(..., description="订单号"),
+) -> Any:
+    order, error = _star_order_for(customer_id, order_no)
+    if error is not None:
+        return error
+    shipment = star.LOGISTICS.get(order["order_no"])
+    if shipment is None:
+        return not_found(f"订单暂无物流信息: {order['order_no']}")
+    return ok({**shipment, "status": order["status"]})
+
+
+def _star_after_sale(kind: str, body: StarAfterSaleCreate) -> Any:
+    """Record a simulated after-sale request; never claim it was executed."""
+
+    order, error = _star_order_for(body.customer_id, body.order_no)
+    if error is not None:
+        return error
+    if not body.confirmed:
+        return JSONResponse(
+            status_code=400,
+            content={"code": 40001, "message": "请先确认申请内容后再提交", "data": None},
+        )
+    order_no = order["order_no"]
+    reason = body.reason.strip() or "未填写"
+    recorded = next(
+        (
+            item
+            for item in star.AFTER_SALES
+            if item["order_no"] == order_no and item["kind"] == kind
+        ),
+        None,
+    )
+    if recorded is not None:
+        return ok(
+            {
+                "case_id": recorded["case_id"],
+                "order_no": order_no,
+                "kind": kind,
+                "status": recorded["status"],
+                "reason": reason,
+                "simulated": True,
+                "requires_approval": True,
+                "message": "已存在受理记录，返回原模拟回执；需人工审批后处理",
+            }
+        )
+    key = (order_no, kind)
+    receipt = STAR_RECEIPTS.get(key)
+    if receipt is None:
+        receipt = {
+            "case_id": next_no("AS"),
+            "order_no": order_no,
+            "kind": kind,
+            "status": "待审批",
+            "reason": reason,
+            "simulated": True,
+            "requires_approval": True,
+            "message": "模拟回执：申请已登记，需人工审批后处理，尚未执行",
+        }
+        STAR_RECEIPTS[key] = receipt
+    return ok(dict(receipt))
+
+
+@app.post("/star/refund", operation_id="star_refund", summary="星辰商城退款申请")
+async def star_refund(body: StarAfterSaleCreate) -> Any:
+    return _star_after_sale("退款", body)
+
+
+@app.post("/star/exchange", operation_id="star_exchange", summary="星辰商城换货申请")
+async def star_exchange(body: StarAfterSaleCreate) -> Any:
+    return _star_after_sale("换货", body)
+
+
+@app.post("/star/repair", operation_id="star_repair", summary="星辰商城维修申请")
+async def star_repair(body: StarAfterSaleCreate) -> Any:
+    return _star_after_sale("维修", body)

@@ -1,0 +1,220 @@
+{
+  "key": "examples.star_mall_service.connectors",
+  "name": "星辰模拟商城",
+  "type": "http",
+  "description": "演示接口，需配置独立模拟服务地址。",
+  "base_url": null,
+  "enabled": false,
+  "auth": {
+    "type": "bearer_token",
+    "credential_ref": null
+  },
+  "operations": [
+    {
+      "name": "star_product",
+      "description": "商品查询",
+      "method": "GET",
+      "path": "/star/product",
+      "read_only": true,
+      "requires_approval": false,
+      "tool_schema": {
+        "name": "star_product",
+        "description": "商品查询",
+        "input_schema": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "sku"
+          ],
+          "properties": {
+            "sku": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "response_mapping": {
+        "result": "data"
+      }
+    },
+    {
+      "name": "star_order",
+      "description": "订单查询",
+      "method": "GET",
+      "path": "/star/order",
+      "read_only": true,
+      "requires_approval": false,
+      "tool_schema": {
+        "name": "star_order",
+        "description": "订单查询",
+        "input_schema": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "customer_id",
+            "order_no"
+          ],
+          "properties": {
+            "customer_id": {
+              "type": "string"
+            },
+            "order_no": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "response_mapping": {
+        "result": "data"
+      }
+    },
+    {
+      "name": "star_logistics",
+      "description": "物流查询",
+      "method": "GET",
+      "path": "/star/logistics",
+      "read_only": true,
+      "requires_approval": false,
+      "tool_schema": {
+        "name": "star_logistics",
+        "description": "物流查询",
+        "input_schema": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "customer_id",
+            "order_no"
+          ],
+          "properties": {
+            "customer_id": {
+              "type": "string"
+            },
+            "order_no": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "response_mapping": {
+        "result": "data"
+      }
+    },
+    {
+      "name": "star_refund",
+      "description": "退款申请",
+      "method": "POST",
+      "path": "/star/refund",
+      "read_only": false,
+      "requires_approval": true,
+      "tool_schema": {
+        "name": "star_refund",
+        "description": "退款申请",
+        "input_schema": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "customer_id",
+            "order_no",
+            "reason",
+            "confirmed"
+          ],
+          "properties": {
+            "customer_id": {
+              "type": "string"
+            },
+            "order_no": {
+              "type": "string"
+            },
+            "reason": {
+              "type": "string"
+            },
+            "confirmed": {
+              "type": "boolean"
+            }
+          }
+        }
+      },
+      "response_mapping": {
+        "result": "data"
+      }
+    },
+    {
+      "name": "star_exchange",
+      "description": "换货申请",
+      "method": "POST",
+      "path": "/star/exchange",
+      "read_only": false,
+      "requires_approval": true,
+      "tool_schema": {
+        "name": "star_exchange",
+        "description": "换货申请",
+        "input_schema": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "customer_id",
+            "order_no",
+            "reason",
+            "confirmed"
+          ],
+          "properties": {
+            "customer_id": {
+              "type": "string"
+            },
+            "order_no": {
+              "type": "string"
+            },
+            "reason": {
+              "type": "string"
+            },
+            "confirmed": {
+              "type": "boolean"
+            }
+          }
+        }
+      },
+      "response_mapping": {
+        "result": "data"
+      }
+    },
+    {
+      "name": "star_repair",
+      "description": "维修申请",
+      "method": "POST",
+      "path": "/star/repair",
+      "read_only": false,
+      "requires_approval": true,
+      "tool_schema": {
+        "name": "star_repair",
+        "description": "维修申请",
+        "input_schema": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "customer_id",
+            "order_no",
+            "reason",
+            "confirmed"
+          ],
+          "properties": {
+            "customer_id": {
+              "type": "string"
+            },
+            "order_no": {
+              "type": "string"
+            },
+            "reason": {
+              "type": "string"
+            },
+            "confirmed": {
+              "type": "boolean"
+            }
+          }
+        }
+      },
+      "response_mapping": {
+        "result": "data"
+      }
+    }
+  ]
+}

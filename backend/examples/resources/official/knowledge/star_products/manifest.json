@@ -1,0 +1,232 @@
+{
+  "resource_key": "official.knowledge.star_products",
+  "name": "星辰商城商品选购",
+  "source": "official",
+  "source_type": "模拟业务手册",
+  "version": "1.0.0",
+  "verified_at": "2026-12-17",
+  "applicable_version": "1.0",
+  "review_policy": "仅供演示",
+  "documents": [
+    {
+      "path": "documents/star_products-01.md",
+      "title": "通勤耳机",
+      "format": "md",
+      "sha256": "ce815b19b38ccf4097101b2d75b3f3df12f84dfd46e04b36d633185ade60a11d",
+      "category": "star_products",
+      "tags": [
+        "星辰商城",
+        "商品选购",
+        "通勤耳机"
+      ],
+      "source_documents": [
+        "星辰商城模拟业务手册 · 商品选购"
+      ],
+      "verified_at": "2026-12-17",
+      "owner": "星辰商城演示运营组",
+      "version": "1.0",
+      "effective_from": "2026-12-17",
+      "review_status": "draft_needs_owner_review",
+      "characters": 1145,
+      "source_type": "虚构商城演示规则"
+    },
+    {
+      "path": "documents/star_products-02.md",
+      "title": "智能手表",
+      "format": "md",
+      "sha256": "49af6e006eea54e428cbc129966fc6535c134b231d78cd7ccc8eb39d0c424ec6",
+      "category": "star_products",
+      "tags": [
+        "星辰商城",
+        "商品选购",
+        "智能手表"
+      ],
+      "source_documents": [
+        "星辰商城模拟业务手册 · 商品选购"
+      ],
+      "verified_at": "2026-12-17",
+      "owner": "星辰商城演示运营组",
+      "version": "1.0",
+      "effective_from": "2026-12-17",
+      "review_status": "draft_needs_owner_review",
+      "characters": 1147,
+      "source_type": "虚构商城演示规则"
+    },
+    {
+      "path": "documents/star_products-03.md",
+      "title": "双卡手机",
+      "format": "md",
+      "sha256": "8be4368337dc9359b9467848f8b11be2b8cd79e4115cb6edc4d7195f2438a715",
+      "category": "star_products",
+      "tags": [
+        "星辰商城",
+        "商品选购",
+        "双卡手机"
+      ],
+      "source_documents": [
+        "星辰商城模拟业务手册 · 商品选购"
+      ],
+      "verified_at": "2026-12-17",
+      "owner": "星辰商城演示运营组",
+      "version": "1.0",
+      "effective_from": "2026-12-17",
+      "review_status": "draft_needs_owner_review",
+      "characters": 1153,
+      "source_type": "虚构商城演示规则"
+    },
+    {
+      "path": "documents/star_products-04.md",
+      "title": "便携电脑",
+      "format": "md",
+      "sha256": "e20a8abf806f33e6cc26206b752629cba82600f6aa27931d819dec77ddbf3423",
+      "category": "star_products",
+      "tags": [
+        "星辰商城",
+        "商品选购",
+        "便携电脑"
+      ],
+      "source_documents": [
+        "星辰商城模拟业务手册 · 商品选购"
+      ],
+      "verified_at": "2026-12-17",
+      "owner": "星辰商城演示运营组",
+      "version": "1.0",
+      "effective_from": "2026-12-17",
+      "review_status": "draft_needs_owner_review",
+      "characters": 1158,
+      "source_type": "虚构商城演示规则"
+    },
+    {
+      "path": "documents/star_products-05.md",
+      "title": "平板选购",
+      "format": "md",
+      "sha256": "fbd771c5fce085ce86736b7d0e668d0cec5fe6a47f4f3badc210a9f1c37f0b1a",
+      "category": "star_products",
+      "tags": [
+        "星辰商城",
+        "商品选购",
+        "平板选购"
+      ],
+      "source_documents": [
+        "星辰商城模拟业务手册 · 商品选购"
+      ],
+      "verified_at": "2026-12-17",
+      "owner": "星辰商城演示运营组",
+      "version": "1.0",
+      "effective_from": "2026-12-17",
+      "review_status": "draft_needs_owner_review",
+      "characters": 1119,
+      "source_type": "虚构商城演示规则"
+    },
+    {
+      "path": "documents/star_products-06.md",
+      "title": "移动电源",
+      "format": "md",
+      "sha256": "cfe773e760e878adb374734e0d2de56d0e8cdd53f55b9124961024c0376cd301",
+      "category": "star_products",
+      "tags": [
+        "星辰商城",
+        "商品选购",
+        "移动电源"
+      ],
+      "source_documents": [
+        "星辰商城模拟业务手册 · 商品选购"
+      ],
+      "verified_at": "2026-12-17",
+      "owner": "星辰商城演示运营组",
+      "version": "1.0",
+      "effective_from": "2026-12-17",
+      "review_status": "draft_needs_owner_review",
+      "characters": 1127,
+      "source_type": "虚构商城演示规则"
+    },
+    {
+      "path": "documents/star_products-07.md",
+      "title": "充电器",
+      "format": "md",
+      "sha256": "b3358cf502b3fb30c4111dded09e6ad45be1038e6d6cbff30b0dd3ba9576bbe9",
+      "category": "star_products",
+      "tags": [
+        "星辰商城",
+        "商品选购",
+        "充电器"
+      ],
+      "source_documents": [
+        "星辰商城模拟业务手册 · 商品选购"
+      ],
+      "verified_at": "2026-12-17",
+      "owner": "星辰商城演示运营组",
+      "version": "1.0",
+      "effective_from": "2026-12-17",
+      "review_status": "draft_needs_owner_review",
+      "characters": 1139,
+      "source_type": "虚构商城演示规则"
+    },
+    {
+      "path": "documents/star_products-08.md",
+      "title": "快充线材",
+      "format": "md",
+      "sha256": "23757b787a5d9842c52851ae2ea54b33964ca279d8e479c41db1f1507da1f7e7",
+      "category": "star_products",
+      "tags": [
+        "星辰商城",
+        "商品选购",
+        "快充线材"
+      ],
+      "source_documents": [
+        "星辰商城模拟业务手册 · 商品选购"
+      ],
+      "verified_at": "2026-12-17",
+      "owner": "星辰商城演示运营组",
+      "version": "1.0",
+      "effective_from": "2026-12-17",
+      "review_status": "draft_needs_owner_review",
+      "characters": 1106,
+      "source_type": "虚构商城演示规则"
+    },
+    {
+      "path": "documents/star_products-09.md",
+      "title": "手写笔兼容",
+      "format": "md",
+      "sha256": "d0597ca9f8bdc3f206e8e56e2da6709a60a7f729278a29061aa700a3dc018866",
+      "category": "star_products",
+      "tags": [
+        "星辰商城",
+        "商品选购",
+        "手写笔兼容"
+      ],
+      "source_documents": [
+        "星辰商城模拟业务手册 · 商品选购"
+      ],
+      "verified_at": "2026-12-17",
+      "owner": "星辰商城演示运营组",
+      "version": "1.0",
+      "effective_from": "2026-12-17",
+      "review_status": "draft_needs_owner_review",
+      "characters": 1077,
+      "source_type": "虚构商城演示规则"
+    },
+    {
+      "path": "documents/star_products-10.md",
+      "title": "扩展坞",
+      "format": "md",
+      "sha256": "580a0950517a959ba139b39f3ae0589c057f92ba4c3bf270d8feda38ab326693",
+      "category": "star_products",
+      "tags": [
+        "星辰商城",
+        "商品选购",
+        "扩展坞"
+      ],
+      "source_documents": [
+        "星辰商城模拟业务手册 · 商品选购"
+      ],
+      "verified_at": "2026-12-17",
+      "owner": "星辰商城演示运营组",
+      "version": "1.0",
+      "effective_from": "2026-12-17",
+      "review_status": "draft_needs_owner_review",
+      "characters": 1126,
+      "source_type": "虚构商城演示规则"
+    }
+  ]
+}

@@ -26,6 +26,22 @@
     {
       "key": "nexusdesk",
       "manifest": "nexusdesk/manifest.json"
+    },
+    {
+      "key": "star_products",
+      "manifest": "star_products/manifest.json"
+    },
+    {
+      "key": "star_orders",
+      "manifest": "star_orders/manifest.json"
+    },
+    {
+      "key": "star_after_sales",
+      "manifest": "star_after_sales/manifest.json"
+    },
+    {
+      "key": "star_service_policy",
+      "manifest": "star_service_policy/manifest.json"
     }
   ]
 }

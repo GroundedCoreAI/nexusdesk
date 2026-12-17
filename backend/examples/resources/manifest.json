@@ -1,8 +1,8 @@
 {
   "schema": "nexusdesk-official-resources-bundle/v1",
   "version": "3.3.0",
-  "generated_at": "2026-12-15",
-  "description": "Merged baseline: v3.1-compact official skills + v3.2 example cases + six B-route knowledge libraries.",
+  "generated_at": "2026-12-17",
+  "description": "Official resources with six examples including the Star Mall support scenario.",
   "based_on": [
     "v3.1-compact: 18 upstream Agent Skills, 20 employees, 8 teams, assets, system manifest",
     "v3.2: 5 improved ReAct example cases",
@@ -10,15 +10,15 @@
     "nexusdesk-knowledge-five-libs: 50 rewritten documents across five libraries"
   ],
   "counts": {
-    "employees": 20,
-    "teams": 8,
+    "employees": 25,
+    "teams": 10,
     "skills": 18,
-    "knowledge_libraries": 6,
-    "knowledge_documents": 60,
-    "knowledge_evaluations": 300,
-    "example_cases": 5,
-    "example_knowledge_documents": 15,
-    "example_evaluations": 30
+    "knowledge_libraries": 10,
+    "knowledge_documents": 100,
+    "knowledge_evaluations": 500,
+    "example_cases": 6,
+    "example_knowledge_documents": 18,
+    "example_evaluations": 60
   },
   "entries": {
     "official_manifest": "official/manifest.json",
