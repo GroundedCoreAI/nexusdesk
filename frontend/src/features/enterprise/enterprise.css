@@ -653,3 +653,15 @@
 @media (prefers-reduced-motion: reduce) {
   .ep-pill, .ep-shortcut { transition: none; }
 }
+
+.enterprise-page .ep-metric-delta { color: var(--sk-muted); }
+.ep-todo-list > li > button { padding-inline: 0; margin-right: auto; }
+.ep-row-bottom:not(:has(.ep-assistant)) { grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr)); }
+.ep-hero-sub { overflow-wrap: anywhere; }
+.ep-metric-value { overflow-wrap: anywhere; }
+.ep-metric:has(.ep-spark) { padding-bottom: 34px; }
+.ep-metric .ep-spark { bottom: 4px; }
+.enterprise-page .ep-hero-copy { min-width: 0; padding-inline-end: 105px; }
+@media (max-width: 600px) {
+  .enterprise-page .ep-hero-copy { padding-inline-end: 0; padding-bottom: 34px; }
+}

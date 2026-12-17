@@ -1787,6 +1787,13 @@ async def channel_webhook(cid: UUID, provider: str, request: Request):
     return JSONResponse({"ok": True})
 
 
+@router.get("/enterprise/overview")
+async def enterprise_overview(request: Request, user: Reader) -> dict:
+    from .enterprise_dashboard import dashboard
+
+    return await dashboard(request, user)
+
+
 @router.get("/observability/summary")
 async def summary(request: Request, user: Reader):
     return await application(request).observability.summary(
