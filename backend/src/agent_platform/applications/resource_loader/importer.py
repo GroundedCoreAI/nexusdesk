@@ -13,7 +13,9 @@ exists instead of creating duplicates.
 from __future__ import annotations
 
 import io
+import os
 import zipfile
+from contextlib import nullcontext
 from pathlib import Path
 from uuid import UUID
 
@@ -49,11 +51,88 @@ class _Body:
         self.__dict__.update(values)
 
 
+class _Transaction:
+    """Run several service calls inside one caller-owned transaction."""
+
+    def __init__(self, connection):
+        self.connection = connection
+
+    def begin(self):
+        return nullcontext(self.connection)
+
+    connect = begin
+
+
 def _failure(exc: Exception) -> dict:
     return {
         "error": getattr(exc, "code", None) or type(exc).__name__,
         "detail": str(exc)[:300],
     }
+
+
+DEFAULT_EXAMPLE_MOCK_BASE_URL = "http://127.0.0.1:8010"
+
+
+def _mock_base_url() -> str:
+    return (
+        os.environ.get("AGENT_EXAMPLE_MOCK_BASE_URL", "").strip()
+        or DEFAULT_EXAMPLE_MOCK_BASE_URL
+    )
+
+
+async def _require_react_employee(
+    connection, tenant: str, scope, employee_id, label: str
+) -> dict:
+    """Resolve one employee in scope and require an active published ReAct version."""
+
+    from agent_platform.business_capabilities.agent_config import teams
+    from agent_platform.core_platform.platform_services.persistence.store import one
+
+    row = await one(
+        connection,
+        """
+SELECT a.id,a.archived,a.work_enabled,a.published_version,v.config
+FROM agents a
+LEFT JOIN agent_versions v ON v.agent_id=a.id AND v.version=a.published_version
+WHERE a.id=:id AND a.tenant_id=:tenant
+  AND a.business_id=:business AND a.workspace_id=:workspace
+""",
+        id=UUID(str(employee_id)),
+        tenant=tenant,
+        business=scope.business_id,
+        workspace=scope.workspace_id,
+    )
+    if not row or row["archived"] or not row["work_enabled"] or not row["published_version"]:
+        raise ValueError(f"employee not published: {label}")
+    if teams.execution_protocol(row["config"]) != "react":
+        raise ValueError(f"employee is not ReAct: {label}")
+    return row
+
+
+async def _validated_team_members(connection, tenant: str, scope, team_id, label: str) -> dict:
+    """Resolve a team in scope and verify every member is a published ReAct employee."""
+
+    from agent_platform.business_capabilities.agent_config import teams
+
+    try:
+        uid = UUID(str(team_id))
+        team = await teams.get_team(connection, scope, uid)
+        detail = await teams.team_detail(connection, scope, uid)
+    except Exception as exc:  # noqa: BLE001 - report the team code without leaking SQL
+        raise ValueError(
+            f"team unavailable: {label}: {getattr(exc, 'code', type(exc).__name__)}"
+        ) from None
+    members = {}
+    for member in detail["members"]:
+        await _require_react_employee(
+            connection,
+            tenant,
+            scope,
+            member["agent_id"],
+            f"{label}/{member.get('name') or member['agent_id']}",
+        )
+        members[str(member["agent_id"])] = member
+    return team, members
 
 
 # ---------------------------------------------------------------------------
@@ -363,7 +442,7 @@ async def import_teams(engine, tenant: str, scope, groups: list[dict], ids: dict
         many,
     )
 
-    result = {"created": [], "preserved": [], "failed": [], "engine_gate_bypassed": []}
+    result = {"created": [], "preserved": [], "failed": [], "engine_gate_bypassed": [], "ids": {}}
     for team in groups:
         key = team["key"]
         actor = f"{ACTOR_PREFIX}:{key}"
@@ -380,6 +459,7 @@ async def import_teams(engine, tenant: str, scope, groups: list[dict], ids: dict
                 )
             if rows:
                 result["preserved"].append(key)
+                result["ids"][key] = str(rows[0]["id"])
                 continue
             missing = [
                 member
@@ -408,7 +488,7 @@ async def import_teams(engine, tenant: str, scope, groups: list[dict], ids: dict
             )
             try:
                 async with engine.begin() as c:
-                    await teams.save_team(c, scope, actor, body)
+                    saved = await teams.save_team(c, scope, actor, body)
             except DomainError as exc:
                 if exc.code != "ai_team_codex_cli_required":
                     raise
@@ -418,9 +498,10 @@ async def import_teams(engine, tenant: str, scope, groups: list[dict], ids: dict
                 # the already validated draft directly instead of editing
                 # business rules; the read model still reports the block.
                 async with engine.begin() as c:
-                    await teams.persist_team(c, scope, actor, body)
+                    saved = await teams.persist_team(c, scope, actor, body)
                 result["engine_gate_bypassed"].append(key)
             result["created"].append(key)
+            result["ids"][key] = str(saved["id"])
         except Exception as exc:  # noqa: BLE001
             result["failed"].append({"key": key, **_failure(exc)})
     return result
@@ -570,6 +651,118 @@ async def import_knowledge(
 # ---------------------------------------------------------------------------
 
 
+def _connector_is_fixed(connector: dict) -> bool:
+    """Only fixed-path operations with closed schemas become bound skills.
+
+    Legacy example connectors describe path-parameter or open-schema templates
+    and stay template-only metadata instead of generating invalid skills.
+    """
+
+    operations = connector.get("operations") or []
+    if not operations:
+        return False
+    for op in operations:
+        path = str(op.get("path") or "").strip()
+        schema = (op.get("tool_schema") or {}).get("input_schema")
+        if (
+            not str(op.get("name") or "").strip()
+            or "{" in path
+            or not path.startswith("/")
+            or str(op.get("method") or "").upper() not in {"GET", "POST"}
+            or not isinstance(schema, dict)
+            or schema.get("type") != "object"
+            or schema.get("additionalProperties") is not False
+        ):
+            return False
+    return True
+
+
+async def _import_connector_template(
+    service_apps,
+    tenant: str,
+    actor: str,
+    app_key: str,
+    scope,
+    connector: dict,
+) -> tuple[list[str], list[str]]:
+    """Create disabled template connections and skills from fixed-path operations."""
+
+    base = str(connector.get("base_url") or "").strip() or _mock_base_url()
+    base = base.rstrip("/")
+    connector_name = str(connector.get("name") or "连接器模板").strip()
+    connection_keys: list[str] = []
+    skill_keys: list[str] = []
+    seen_connections: set[str] = set()
+    seen_skills: set[str] = set()
+    for op in connector["operations"]:
+        name = str(op.get("name") or "").strip()
+        method = str(op.get("method") or "").upper()
+        path = str(op.get("path") or "").strip()
+        if not name or "{" in path or not path.startswith("/") or method not in {"GET", "POST"}:
+            raise ValueError(f"connector operation is not a fixed path: {name or path}")
+        input_schema = (op.get("tool_schema") or {}).get("input_schema")
+        if not isinstance(input_schema, dict):
+            raise TypeError(f"connector operation missing tool schema: {name}")
+        connection_key = name.replace("_", "-")[:64]
+        if connection_key in seen_connections or name in seen_skills:
+            raise ValueError(f"duplicate connector operation: {name}")
+        seen_connections.add(connection_key)
+        seen_skills.add(name)
+        description = str(op.get("description") or name).strip()
+        write = not bool(op.get("read_only", True))
+        requires_confirmation = bool(op.get("requires_approval")) or write
+
+        await service_apps.create_connection(
+            tenant,
+            actor,
+            app_key,
+            {
+                "key": connection_key,
+                "name": f"{connector_name}·{description}"[:100],
+                "executor_kind": "http",
+                "endpoint": f"{base}{path}",
+                "method": method,
+                "public_headers": {},
+                "auth_kind": "none",
+                "timeout_seconds": 10,
+                "max_response_bytes": 16000,
+                "config": {"template": True, "operation": name, "connector": connector.get("key")},
+            },
+            scope=scope,
+        )
+        connection_keys.append(connection_key)
+        await service_apps.create_skill(
+            tenant,
+            actor,
+            app_key,
+            {
+                "key": name,
+                "type": "action" if write else "query",
+                "name": description[:100],
+                "description": f"{connector_name}：{description}（禁用模板技能，启用前请核对地址与审批）"[:1000],
+                "enabled": False,
+                "connection_key": connection_key,
+                "parameters": input_schema,
+                "argument_mapping": {},
+                "result_mapping": dict(op.get("response_mapping") or {}),
+                "result_schema": {"type": "object", "additionalProperties": True},
+                "write_operation": write,
+                "safety": {
+                    "requires_confirmation": requires_confirmation,
+                    "max_amount": None,
+                    "allowed_roles": [],
+                    "idempotency": "required" if write else "none",
+                    "timeout_seconds": 10,
+                    "on_error": "handoff" if write else "fail",
+                    "allow_confirmation_exemption": False,
+                },
+            },
+            scope=scope,
+        )
+        skill_keys.append(name)
+    return connection_keys, skill_keys
+
+
 async def import_examples(
     service_apps,
     knowledge,
@@ -579,8 +772,13 @@ async def import_examples(
     scope,
     embed_profile: dict,
     ids: dict,
+    team_ids: dict,
+    library_ids: dict,
     root: Path,
 ) -> dict:
+    from agent_platform.business_capabilities.customer_service.service_apps.models import (
+        ReceptionPolicy,
+    )
     from agent_platform.core_platform.platform_services.persistence.store import (
         DomainError,
         one,
@@ -612,15 +810,66 @@ async def import_examples(
             employee_ref = app_spec["employee_ref"]
             if employee_ref not in ids:
                 raise ValueError(f"missing employee id: {employee_ref}")
+
+            reception_payload = None
+            quality_team = None
+            library_keys: list[str] = []
             async with engine.connect() as c:
-                agent = await one(
-                    c,
-                    "SELECT id,published_version FROM agents WHERE id=:id AND tenant_id=:t",
-                    id=ids[employee_ref],
-                    t=tenant,
-                )
-            if not agent or not agent.get("published_version"):
-                raise ValueError(f"employee not published: {employee_ref}")
+                agent = await _require_react_employee(c, tenant, scope, ids[employee_ref], employee_ref)
+                team_ref = app_spec.get("team_ref")
+                service_team = None
+                members = {}
+                if team_ref:
+                    if team_ref not in team_ids:
+                        raise ValueError(f"missing team id: {team_ref}")
+                    service_team, members = await _validated_team_members(
+                        c, tenant, scope, team_ids[team_ref], team_ref
+                    )
+                    if str(agent["id"]) not in members:
+                        raise ValueError(f"primary employee not in team {team_ref}: {employee_ref}")
+                quality_ref = app_spec.get("quality_team_ref")
+                if quality_ref:
+                    if quality_ref not in team_ids:
+                        raise ValueError(f"missing team id: {quality_ref}")
+                    quality = await _validated_team_members(
+                        c, tenant, scope, team_ids[quality_ref], quality_ref
+                    )
+                    quality_team = {
+                        "ref": quality_ref,
+                        "id": str(quality[0]["id"]),
+                        "member_count": len(quality[1]),
+                    }
+                reception_spec = app_spec.get("reception")
+                if reception_spec is not None:
+                    if service_team is None:
+                        raise ValueError("reception policy requires team_ref")
+                    routes = []
+                    for route in reception_spec.get("routes") or []:
+                        ref = route.get("employee_ref")
+                        if ref not in ids:
+                            raise ValueError(f"missing route employee id: {ref}")
+                        if str(ids[ref]) not in members:
+                            raise ValueError(f"route employee not in team {team_ref}: {ref}")
+                        routes.append({"keyword": route.get("keyword"), "agent_id": str(ids[ref])})
+                    payload = {
+                        key: reception_spec[key]
+                        for key in (
+                            "handoff_words",
+                            "start_hour",
+                            "end_hour",
+                            "utc_offset",
+                            "max_turns",
+                        )
+                        if key in reception_spec
+                    }
+                    payload["team_id"] = str(service_team["id"])
+                    payload["routes"] = routes
+                    try:
+                        reception_payload = ReceptionPolicy.model_validate(payload).model_dump(
+                            mode="json"
+                        )
+                    except ValueError as exc:
+                        raise ValueError(f"invalid reception policy: {exc}") from None
 
             docs = [
                 (
@@ -641,51 +890,118 @@ async def import_examples(
                 docs,
                 embed_profile,
             )
+            kb_ids = [str(kb["id"])]
+            for key in app_spec.get("library_refs") or []:
+                kid = library_ids.get(key)
+                if not kid:
+                    raise ValueError(f"missing knowledge library: {key}")
+                async with engine.connect() as c:
+                    found = await one(
+                        c,
+                        """SELECT id FROM knowledge_bases
+WHERE id=:id AND tenant_id=:t AND business_id=:b AND workspace_id=:w AND enabled""",
+                        id=UUID(str(kid)),
+                        t=tenant,
+                        b=scope.business_id,
+                        w=scope.workspace_id,
+                    )
+                if found is None:
+                    raise ValueError(f"knowledge library unavailable: {key}")
+                if str(kid) not in kb_ids:
+                    kb_ids.append(str(kid))
+                library_keys.append(key)
 
+            rules = {"fallback": "handoff", "handoff_queue": "customer-service"}
+            if reception_payload is not None:
+                rules["reception"] = reception_payload
+            config = {
+                "schema_version": "v2",
+                "name": app_spec["name"],
+                "description": app_spec.get("description", ""),
+                "agent": {
+                    "id": str(agent["id"]),
+                    "version": int(agent["published_version"]),
+                },
+                "rules": rules,
+            }
+            if quality_team is not None:
+                config["metadata"] = {
+                    "quality_team_ref": quality_team["ref"],
+                    "quality_team_id": quality_team["id"],
+                }
             body = _Body(
                 key=app_key,
                 name=app_spec["name"],
                 description=app_spec.get("description", ""),
-                config={
-                    "schema_version": "v2",
-                    "name": app_spec["name"],
-                    "description": app_spec.get("description", ""),
-                    "agent": {
-                        "id": str(agent["id"]),
-                        "version": int(agent["published_version"]),
-                    },
-                },
+                config=config,
             )
-            application = await service_apps.create(tenant, actor, app_key, body, scope=scope)
+            fixed_connector = _connector_is_fixed(connector)
+            connection_keys: list[str] = []
+            connector_skills: list[str] = []
 
-            skill_body = {
-                "key": f"{case_key}-knowledge",
-                "type": "knowledge",
-                "name": f"{manifest['name']}知识检索",
-                "description": app_spec.get("description", "")[:1000],
-                "enabled": True,
-                "knowledge_base_ids": [str(kb["id"])],
-            }
-            try:
-                skill = await service_apps.create_skill(
-                    tenant, actor, app_key, skill_body, scope=scope
-                )
-                skill_key = skill["key"]
-            except DomainError as exc:
-                if exc.code != "service_application_skill_key_conflict":
+            # One transaction for the draft, its knowledge skill and every
+            # connector template so a mid-way failure never leaves a partial draft.
+            async with engine.connect() as connection:
+                original_engine = service_apps.engine
+                service_apps.engine = _Transaction(connection)
+                transaction = await connection.begin()
+                try:
+                    application = await service_apps.create(
+                        tenant, actor, app_key, body, scope=scope
+                    )
+                    skill_body = {
+                        "key": f"{case_key}-knowledge",
+                        "type": "knowledge",
+                        "name": f"{manifest['name']}知识检索",
+                        "description": app_spec.get("description", "")[:1000],
+                        "enabled": True,
+                        "knowledge_base_ids": kb_ids,
+                    }
+                    try:
+                        skill = await service_apps.create_skill(
+                            tenant, actor, app_key, skill_body, scope=scope
+                        )
+                        skill_key = skill["key"]
+                    except DomainError as exc:
+                        if exc.code != "service_application_skill_key_conflict":
+                            raise
+                        skill_key = skill_body["key"]
+                    if fixed_connector:
+                        connection_keys, connector_skills = await _import_connector_template(
+                            service_apps, tenant, actor, app_key, scope, connector
+                        )
+                    await transaction.commit()
+                except Exception:
+                    await transaction.rollback()
                     raise
-                skill_key = skill_body["key"]
+                finally:
+                    service_apps.engine = original_engine
 
             result["applications"].append(
                 {
                     "key": app_key,
                     "id": application.get("id"),
                     "employee": employee_ref,
+                    "team": app_spec.get("team_ref"),
+                    "quality_team": quality_team,
+                    "libraries": library_keys,
                     "knowledge_base_id": kb["id"],
+                    "knowledge_bases": kb_ids,
                     "knowledge_skill": skill_key,
+                    "connections": connection_keys,
+                    "connector_skills": connector_skills,
                 }
             )
-            if not connector.get("enabled"):
+            if connection_keys:
+                result["notes"].append(
+                    {
+                        "key": case_key,
+                        "connector": connector.get("name"),
+                        "note": "已生成禁用的模板连接与技能，需管理员核对地址与审批后启用",
+                        "skills": connector_skills,
+                    }
+                )
+            elif not connector.get("enabled"):
                 result["notes"].append(
                     {
                         "key": case_key,
@@ -704,6 +1020,8 @@ async def import_examples(
 
 
 async def import_all(settings, scope, *, root: Path | None = None, include_examples: bool = True) -> dict:
+    from sqlalchemy import text
+
     from agent_platform.applications.platform_runtime.runtime_composition import (
         runtime_services,
     )
@@ -715,13 +1033,21 @@ async def import_all(settings, scope, *, root: Path | None = None, include_examp
     root = root or ROOT
     tenant = settings.tenant_id
     actor = f"{ACTOR_PREFIX}:bootstrap"
-    people, groups = load(root)
+    people, team_specs = load(root)
     report: dict = {}
+    lock_key = f"official-resources-import:{scope.tenant_id}:{scope.business_id}:{scope.workspace_id}"
     async with runtime_services(settings) as runtime:
-        token = bind_scope(scope)
+        groups_ = runtime.groups
+        engine = groups_.runtime.engine
+        # Serialize concurrent startups of the same scope; the lock is session
+        # level because the import touches several pooled connections.
+        lock_connection = await engine.connect()
+        token = None
         try:
-            groups_ = runtime.groups
-            engine = groups_.runtime.engine
+            await lock_connection.execute(
+                text("SELECT pg_advisory_lock(hashtext(:key))"), {"key": lock_key}
+            )
+            token = bind_scope(scope)
             report["profiles"] = profiles = await ensure_demo_profiles(
                 groups_.runtime.gateway.catalog, tenant, actor
             )
@@ -731,10 +1057,10 @@ async def import_all(settings, scope, *, root: Path | None = None, include_examp
             report["employees"] = employees = await import_employees(
                 groups_.business.agents, engine, tenant, scope, profiles["chat"], people
             )
-            report["teams"] = await import_teams(
-                engine, tenant, scope, groups, employees["ids"]
+            report["teams"] = team_result = await import_teams(
+                engine, tenant, scope, team_specs, employees["ids"]
             )
-            report["knowledge"] = await import_knowledge(
+            report["knowledge"] = knowledge_result = await import_knowledge(
                 groups_.business.knowledge,
                 groups_.business.knowledge_workspace,
                 engine,
@@ -744,6 +1070,11 @@ async def import_all(settings, scope, *, root: Path | None = None, include_examp
                 root,
             )
             if include_examples:
+                library_ids = {
+                    item["key"]: item["id"]
+                    for item in knowledge_result["libraries"]
+                    if item.get("id")
+                }
                 report["examples"] = await import_examples(
                     groups_.business.service_apps,
                     groups_.business.knowledge,
@@ -753,8 +1084,18 @@ async def import_all(settings, scope, *, root: Path | None = None, include_examp
                     scope,
                     profiles["embed"],
                     employees["ids"],
+                    team_result["ids"],
+                    library_ids,
                     root,
                 )
         finally:
-            reset_scope(token)
+            if token is not None:
+                reset_scope(token)
+            try:
+                if token is not None:
+                    await lock_connection.execute(
+                        text("SELECT pg_advisory_unlock(hashtext(:key))"), {"key": lock_key}
+                    )
+            finally:
+                await lock_connection.close()
     return report

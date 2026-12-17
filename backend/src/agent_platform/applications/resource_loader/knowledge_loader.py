@@ -77,6 +77,6 @@ def inventory(root=ROOT):
             "documents": len(paths), "evaluations": len(evaluations),
             "types": sorted(types), "behaviors": sorted(behaviors),
         })
-    if len(result) != 6 or len({x["key"] for x in result}) != 6:
-        raise ValueError("Expected 6 unique libraries")
+    if len(result) != 10 or len({x["key"] for x in result}) != 10:
+        raise ValueError("Expected 10 unique libraries")
     return result

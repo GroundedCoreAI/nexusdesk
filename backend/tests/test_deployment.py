@@ -133,6 +133,105 @@ def test_migrate_runs_only_base_initialization(monkeypatch):
         assert steps == ["initialize_base"]
 
 
+def test_official_resources_import_requires_quickstart_demo(monkeypatch):
+    import asyncio
+
+    assert asyncio.run(bootstrap.initialize_official_resources(configuration())) is None
+
+
+def test_quickstart_imports_official_resources_in_default_scope(monkeypatch):
+    import asyncio
+
+    from agent_platform.applications.resource_loader import importer
+
+    calls = {}
+
+    async def fake_import_all(settings, scope, **kwargs):
+        calls["settings"] = settings
+        calls["scope"] = scope
+        calls["kwargs"] = kwargs
+        return {"examples": {"applications": []}}
+
+    monkeypatch.setattr(importer, "import_all", fake_import_all)
+    settings = configuration(
+        environment="development",
+        quickstart_mode=True,
+        model_backend="demo",
+    )
+    report = asyncio.run(bootstrap.initialize_official_resources(settings))
+    assert report == {"examples": {"applications": []}}
+    assert calls["settings"] is settings
+    assert calls["scope"].tenant_id == settings.tenant_id
+    assert calls["scope"].business_id == "customer-service"
+    assert calls["scope"].workspace_id == "default"
+    assert calls["kwargs"] == {}
+
+
+def test_quickstart_main_imports_official_resources_after_base(monkeypatch):
+    import types
+
+    steps = []
+    exec_calls = []
+
+    class FakeAsyncio:
+        @staticmethod
+        def run(coroutine):
+            steps.append(coroutine.cr_code.co_name)
+            coroutine.close()
+
+    monkeypatch.setattr(bootstrap, "asyncio", FakeAsyncio)
+    monkeypatch.setattr(bootstrap, "local_token", lambda path: "a-valid-deployment-token")
+    monkeypatch.setattr(
+        bootstrap,
+        "Settings",
+        lambda: configuration(quickstart_mode=True, model_backend="demo"),
+    )
+    monkeypatch.setattr(bootstrap, "render_nginx_config", lambda settings: "server {}")
+    monkeypatch.setattr(bootstrap.os, "execvp", lambda *args: exec_calls.append(args))
+    monkeypatch.setattr(
+        bootstrap.subprocess,
+        "run",
+        lambda *args, **kwargs: types.SimpleNamespace(returncode=0),
+    )
+
+    bootstrap.main("quickstart")
+    assert steps == ["initialize_base", "initialize_official_resources"]
+    assert exec_calls == [("supervisord", ["supervisord", "-c", "/app/deploy/supervisord.conf"])]
+
+
+def test_report_official_resources_logs_failures_and_summary(capsys):
+    report = {
+        "employees": {"created": ["employee-1"]},
+        "examples": {"applications": [{"key": "case-star_mall_service"}]},
+        "skills": {
+            "failed": [
+                {
+                    "key": "skill-creator",
+                    "error": "skill_package_instructions_too_long",
+                    "detail": "too long",
+                }
+            ]
+        },
+    }
+    assert bootstrap.report_official_resources(report) is False
+    out, err = capsys.readouterr()
+    assert "Official resource import failed [skills] skill-creator" in err
+    assert "too long" in err
+    assert "imported with warnings: 1 new employees, 1 new example applications." in out
+
+
+def test_report_official_resources_ready_summary(capsys):
+    report = {
+        "employees": {"created": ["employee-1", "employee-2"]},
+        "examples": {"applications": [{"key": "case-star_mall_service"}]},
+        "skills": {"failed": []},
+    }
+    assert bootstrap.report_official_resources(report) is True
+    out, err = capsys.readouterr()
+    assert err == ""
+    assert "Official resources ready: 2 new employees, 1 new example applications." in out
+
+
 @pytest.mark.asyncio
 async def test_unconfigured_model_never_falls_back_to_demo():
     from agent_platform.core_platform.agent_runtime.schemas import RuntimeFault

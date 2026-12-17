@@ -1,13 +1,13 @@
 {
   "version": "3.3.0",
   "source": "official",
-  "employees": 20,
-  "teams": 8,
+  "employees": 25,
+  "teams": 10,
   "skills": 18,
   "base_commit": "c19d7a24db17496c65a2efa6881fedc9e47d55b4",
-  "knowledge_libraries": 6,
-  "knowledge_documents": 60,
-  "knowledge_evaluations": 300,
+  "knowledge_libraries": 10,
+  "knowledge_documents": 100,
+  "knowledge_evaluations": 500,
   "skills_source": {
     "repository": "https://github.com/anthropics/skills",
     "commit": "c82f95bc9d46711013adb11f692bcd915f559ce0",

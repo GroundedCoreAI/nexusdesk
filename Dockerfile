@@ -93,6 +93,9 @@ COPY backend/src ./src
 COPY backend/migrations ./migrations
 COPY backend/alembic.ini ./
 COPY deploy/container ./deploy
+# Bundled official resource pack for the demo startup importer
+# (NEXUSDESK_RESOURCES_ROOT can point at another catalog in deployment).
+COPY backend/examples/resources ./examples/resources
 RUN uv sync --frozen --no-dev --no-editable
 # The Codex CLI lives on the same filesystem as the process that spawns it, so
 # an enabled deployment needs no host bind mount. Ownership matches the non-root
@@ -133,6 +136,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends postgresql-15 \
     && rm -rf /var/lib/apt/lists/* /var/lib/postgresql/15/main
 COPY --from=demo-vector /extension/ /
 COPY backend/examples/mock_business/*.py /app/mock_business/
+COPY backend/examples/mock_business/star_mall /app/mock_business/star_mall
 COPY deploy/demo/start.sh /app/deploy/start-demo.sh
 COPY deploy/demo/supervisord.conf /app/deploy/demo-supervisord.conf
 COPY deploy/demo/supervisor_failure.py /app/deploy/demo-failure.py
