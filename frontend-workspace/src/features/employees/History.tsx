@@ -1,3 +1,4 @@
+import labels from './zh-CN.json';
 import { useState } from 'react';
 import { useResource } from '../dispatch/api';
 import { storeConversation } from '../../shared/api/client';
@@ -31,5 +32,19 @@ export function History({operator}:{operator:boolean}) {
         <button disabled={page*12>=data.total} onClick={()=>setPage(page+1)}>{c.next}</button>
       </div>}
     </div>}
+  </section>;
+}
+
+export interface RecentChatsProps { resume:(chat:Chat)=>void }
+
+export function RecentChats({resume}:RecentChatsProps) {
+  const {data}=useResource<{items:Chat[]}>('/conversations?workspace_history=true&page_size=5&page=1');
+  if (!data?.items?.length) return null;
+  return <section className="recent chat-list">
+    <h2>{labels.recent}</h2>
+    {data.items.map(chat=><button key={chat.id} title={chat.agent_name} onClick={()=>{
+      storeConversation({id:chat.id,agentId:chat.agent_id,agentName:chat.agent_name});
+      resume(chat);
+    }}><span>{chat.preview || chat.agent_name}</span></button>)}
   </section>;
 }
