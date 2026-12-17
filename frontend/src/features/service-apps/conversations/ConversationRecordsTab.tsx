@@ -1,3 +1,5 @@
+import { MenuVisibility } from '../../../app/menuAccess';
+import { useContext } from 'react';
 import { SearchField } from '../../../shared/components/SearchField';
 import { StatusLabel } from '../../../shared/components/StatusLabel';
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
@@ -151,10 +153,12 @@ export function ConversationRecordsTab({
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState('');
     const [refreshKey, setRefreshKey] = useState(0);
+    const visible = useContext(MenuVisibility);
     const [detailOpen, setDetailOpen] = useState(false);
     const [detailLoading, setDetailLoading] = useState(false);
     const [detailError, setDetailError] = useState('');
     const [detail, setDetail] = useState<ApplicationConversationDetail | null>(null);
+    const runtimeId = detail?.turns?.find(turn => turn.runtime_conversation_id)?.runtime_conversation_id;
     const [diagnosticTurn, setDiagnosticTurn] = useState<ApplicationConversationTurn | null>(null);
     const [diagnostic, setDiagnostic] = useState<ApplicationTurnDiagnostics | null>(null);
     const [diagnosticLoading, setDiagnosticLoading] = useState(false);
@@ -606,6 +610,7 @@ export function ConversationRecordsTab({
                             <div className="sa-conversation-detail-title">
                                 <CustomerServiceOutlined/>
                                 <div>
+                                     {visible('conversations') && runtimeId && <Button href={`#/conversations/_all?focus=${encodeURIComponent(runtimeId)}`}>{say('查看会话')}</Button>}
                                     <h4>{detail.conversation_title || shortId(detail.id)}</h4>
                                     <span className="mono">{detail.id}</span>
                                 </div>

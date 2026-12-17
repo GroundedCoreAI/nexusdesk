@@ -13,6 +13,7 @@ BUILTINS = (
     MenuLeaf("overview", "customer-service", "工作台"),
     MenuLeaf("conversations", "customer-service", "会话工作台"),
     MenuLeaf("tickets", "customer-service", "服务工单"),
+    MenuLeaf("business-analytics", "customer-service", "数据分析"),
     MenuLeaf("memory", "customer-service", "客户管理"),
     MenuLeaf("service-apps", "service-policy", "服务应用"),
     MenuLeaf("handoff", "service-policy", "人工协同"),

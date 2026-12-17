@@ -34,6 +34,7 @@ from agent_platform.extension_contracts import BusinessScope
 from .models import (
     ApplicationSkill,
     ConnectionCredentialInput,
+    ReceptionPolicy,
     ReleaseSnapshot,
     ServiceExperienceConfig,
 )
@@ -300,7 +301,13 @@ class ServiceApplicationService:
         ).strip()
         if len(handoff_message) > 1000:
             raise DomainError("service_application_handoff_message_invalid", 422)
+        reception = source.get("reception", current.get("reception"))
+        try:
+            policy = ReceptionPolicy.model_validate(reception) if reception is not None else None
+        except ValueError as exc:
+            raise DomainError("service_reception_invalid", 422) from exc
         return {
+            **({"reception": policy.model_dump(mode="json")} if policy else {}),
             "fallback": resolved_fallback,
             "handoff_queue": handoff_queue,
             "handoff_message": handoff_message,
@@ -1587,18 +1594,20 @@ ORDER BY version DESC LIMIT :limit OFFSET :offset
             )
             # The tab only renders the newest few versions; the total lets the
             # UI say "showing 8 of N" instead of silently truncating history.
-            version_total = (await one(
-                connection,
-                """
+            version_total = (
+                await one(
+                    connection,
+                    """
 SELECT count(*) AS total FROM service_application_versions
 WHERE tenant_id=:tenant AND business_id=:scope_business
   AND workspace_id=:scope_workspace AND application_id=:application
 """,
-                tenant=tenant,
-                application=row["id"],
-                scope_business=resolved.business_id,
-                scope_workspace=resolved.workspace_id,
-            ))["total"]
+                    tenant=tenant,
+                    application=row["id"],
+                    scope_business=resolved.business_id,
+                    scope_workspace=resolved.workspace_id,
+                )
+            )["total"]
         published_version = row.get("published_version")
         # ``version_pin`` empty means "follow the newest release", so those
         # bindings count against the published version rather than as unpinned
@@ -3495,8 +3504,7 @@ WHERE tenant_id=:tenant AND business_id=:scope_business
         embeddings = [
             row
             for row in gateway
-            if row.get("operation") in {"embed", "embedding"}
-            and row.get("offset_ms") is not None
+            if row.get("operation") in {"embed", "embedding"} and row.get("offset_ms") is not None
         ]
         used: set[int] = set()
         for call in tool_calls:
@@ -3668,8 +3676,10 @@ WHERE tenant_id=:tenant AND business_id=:scope_business
                 # so the digest must be derived from the same string.
                 client_external = f"debug:{session_key}"
                 runtime_external = (
-                    "app:" + str(application["application_key"])
-                    + ":" + _session_digest(
+                    "app:"
+                    + str(application["application_key"])
+                    + ":"
+                    + _session_digest(
                         str(application["application_key"]),
                         client_external,
                     )
@@ -3800,9 +3810,7 @@ WHERE tenant_id=:tenant AND business_id=:scope_business
         ]
         trace = {
             "application_key": snapshot.get("key"),
-            "application_version": snapshot.get(
-                "version", row.get("application_version")
-            ),
+            "application_version": snapshot.get("version", row.get("application_version")),
             "agent_id": str(agent["id"]) if agent.get("id") else None,
             "agent_version": agent.get("version"),
             "skills": [
@@ -3822,14 +3830,10 @@ WHERE tenant_id=:tenant AND business_id=:scope_business
             ],
             "status": "submitted",
             "conversation_id": (
-                str(row["runtime_conversation_id"])
-                if row.get("runtime_conversation_id")
-                else None
+                str(row["runtime_conversation_id"]) if row.get("runtime_conversation_id") else None
             ),
             "ledger_conversation_id": (
-                str(row["ledger_conversation_id"])
-                if row.get("ledger_conversation_id")
-                else None
+                str(row["ledger_conversation_id"]) if row.get("ledger_conversation_id") else None
             ),
             "run_id": str(row["runtime_run_id"]) if row.get("runtime_run_id") else None,
             "simulation": False,
@@ -4061,7 +4065,6 @@ WHERE id=:id AND tenant_id=:tenant
             tenant=tenant,
             actor=actor,
         )
-
 
 
 __all__ = [

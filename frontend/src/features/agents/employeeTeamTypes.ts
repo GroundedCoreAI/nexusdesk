@@ -37,6 +37,7 @@ export interface TeamCandidate {
 }
 
 export interface TeamSettings {
+  realtime?: boolean;
   icon: number;
   type: string;
   duties: string[];

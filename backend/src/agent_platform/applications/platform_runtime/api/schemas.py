@@ -121,7 +121,14 @@ class DecisionInput(Input):
     approve: bool
 
 
+class ServiceOutcome(Input):
+    resolved: bool
+    reason: str = Field(default="", max_length=500)
+    rating: int | None = Field(default=None, ge=1, le=5)
+
+
 class TicketUpdate(Input):
+    assignee_id: UUID | None = None
     status: Literal["open", "in_progress", "waiting_customer", "resolved", "closed"]
     note: str = Field(default="", max_length=8000)
     revision: int = Field(ge=1)

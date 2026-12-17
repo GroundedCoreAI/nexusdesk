@@ -1,6 +1,7 @@
 import { SearchField } from '../../shared/components/SearchField';
 import { StatusLabel } from '../../shared/components/StatusLabel';
-import { useEffect, useMemo, useState } from 'react';
+import { MenuVisibility } from '../../app/menuAccess';
+import { useContext, useEffect, useMemo, useState } from 'react';
 import { Button, Input, Spin } from 'antd';
 import {
   ClockCircleOutlined,
@@ -116,12 +117,14 @@ function LoadingState({ label }: { label?: string }) {
 }
 
 export function HandoffPage() {
-  const rows = useResource<HandoffRow[]>('/handoffs', 3000);
+  const visible = useContext(MenuVisibility);
+  const params = new URLSearchParams(location.hash.split('?')[1]);
+  const rows = useResource<HandoffRow[]>(params.get('status') === 'waiting' ? '/handoffs?waiting_first=true' : '/handoffs', 3000);
   const actor = useResource<{ actor: string }>('/me');
   const action = useAction();
   const { operator, admin } = useAccess();
 
-  const [filter, setFilter] = useState<HandoffFilter>('all');
+  const [filter, setFilter] = useState<HandoffFilter>(params.get('status') === 'waiting' ? 'waiting' : 'all');
   const [query, setQuery] = useState('');
   const [selectedId, setSelectedId] = useState('');
   const [assignee, setAssignee] = useState('');
@@ -186,7 +189,7 @@ export function HandoffPage() {
   const canHandleActive = Boolean(
     operator
       && selected?.status === 'active'
-      && (admin || !currentActor || selected.assignee === currentActor),
+      && (admin || (!!currentActor && selected.assignee === currentActor)),
   );
   const canClaim = Boolean(operator && selected?.status === 'waiting');
 
@@ -205,7 +208,10 @@ export function HandoffPage() {
         revision: selected.revision,
       });
       refreshAll();
-    }, t('已接管，请到会话工作台回复'));
+      if (visible('conversations') && (!admin || !assignee.trim() || assignee.trim() === currentActor)) {
+        location.hash = `#/conversations/_all?focus=${encodeURIComponent(selected.conversation_id)}`;
+      }
+    }, t('已接管'));
   }
 
   function transition(operation: 'resume' | 'close') {
@@ -476,6 +482,7 @@ export function HandoffPage() {
                   onClick={claim}
                 >{t('接管')}</Button>}
                 {selected.status === 'active' && <>
+                  {visible('conversations') && <Button href={`#/conversations/_all?focus=${encodeURIComponent(selected.conversation_id)}`}>{t('查看会话')}</Button>}
                   <Button
                     type="primary"
                     loading={action.busy}

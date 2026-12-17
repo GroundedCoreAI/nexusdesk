@@ -255,6 +255,7 @@ async function mockConsole(
     page: Page,
     requests: string[] = [],
     options: {
+        applicationKey?: string;
         rules?: unknown;
         readiness?: unknown;
         role?: string;
@@ -276,9 +277,17 @@ async function mockConsole(
     await page.route('**/api/v1/**', async route => {
         const request = route.request();
         const url = new URL(request.url());
-        const path = url.pathname.replace('/api/v1', '');
+        const requestedPath = url.pathname.replace('/api/v1', '');
+        const path = options.applicationKey
+            ? requestedPath.replace('/service-apps/' + options.applicationKey, '/service-apps/consumer-service')
+            : requestedPath;
         requests.push(`${request.method()} ${path}${url.search}`);
 
+        if (path === '/system/settings/preferences') {
+            return route.fulfill({ json: { values: {
+                name: 'NexusDesk', language: 'zh-CN', timezone: 'Asia/Shanghai', compactDates: false,
+            } } });
+        }
         if (path === '/me') {
             return route.fulfill({
                 json: {
@@ -331,6 +340,7 @@ async function mockConsole(
                 : origin === 'user'
                     ? (applicationArchived ? [] : [{
                         ...application,
+                        key: options.applicationKey ?? application.key,
                         status: applicationStatus,
                         revision: applicationRevision,
                         draft_revision: applicationRevision,
@@ -384,6 +394,7 @@ async function mockConsole(
             return route.fulfill({
                 json: {
                     ...detail,
+                    key: options.applicationKey ?? detail.key,
                     ...(options.rules === undefined ? {} : { rules: options.rules }),
                     ...(options.experienceAccess ? { experience_access: options.experienceAccess } : {}),
                 },
@@ -1435,4 +1446,16 @@ test('governed experience uses the discovered release and hides revoked copied r
     await expect(page.getByRole('tab', { name: '体验与调试' })).toHaveCount(0);
     await expect(page.getByText(experience.experience.welcome_text, { exact: true })).toHaveCount(0);
     expect(requests.filter(request => request.startsWith('GET /service-apps/consumer-service/experience'))).toEqual([]);
+});
+
+test('opens a seeded application with underscores and reloads its rules', async ({ page }) => {
+    await mockConsole(page, [], { applicationKey: 'case-customer_service' });
+    await page.goto('/#/service-apps');
+    await page.locator('.sa-app-card').click();
+    await expect(page).toHaveURL(/#\/service-apps\/case-customer_service$/);
+    await page.getByRole('tab', { name: '业务规则' }).click();
+    await expect(page).toHaveURL(/case-customer_service\/rules$/);
+    await page.reload();
+    await expect(page.getByRole('tab', { name: '业务规则', selected: true })).toBeVisible();
+    await expect(page.locator('.sa-detail-title-line h2')).toHaveText('购物消费服务应用');
 });

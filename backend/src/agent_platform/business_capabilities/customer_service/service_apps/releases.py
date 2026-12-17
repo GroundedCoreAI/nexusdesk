@@ -10,6 +10,7 @@ from uuid import UUID, uuid4
 
 from pydantic import Field
 
+from agent_platform.business_capabilities.agent_config import teams
 from agent_platform.core_platform.platform_services.persistence.store import (
     DomainError,
     audit,
@@ -40,6 +41,7 @@ from .models import (
     ServiceApplicationVersion,
     ServiceExperienceConfig,
     SkillType,
+    TeamRelease,
 )
 from .skills import ApplicationSkillService
 
@@ -307,6 +309,38 @@ ORDER BY id
             for row in rows
         ]
 
+    async def _service_team(
+        self, conn: Any, application: dict, rules: ApplicationRules, primary: ReleaseAgent
+    ) -> TeamRelease | None:
+        policy = rules.reception
+        if not policy or not policy.team_id:
+            return None
+        scope = application["scope"]
+        team = await teams.get_team(conn, scope, policy.team_id, lock=True)
+        members = await teams.team_detail(conn, scope, team["id"])
+        selected = {primary.id, *(route.agent_id for route in policy.routes)}
+        people = {m["agent_id"]: m for m in members["members"]}
+        if not selected.issubset(people):
+            raise DomainError("service_team_member_required", 422)
+        pinned = []
+        for aid in sorted(selected):
+            person = people[aid]
+            version = primary.version if aid == primary.id else person["published_version"]
+            row = await one(
+                conn,
+                """SELECT v.config FROM agents a JOIN agent_versions v
+              ON v.agent_id=a.id AND v.version=:version WHERE a.id=:aid AND a.work_enabled
+              AND NOT a.archived AND a.tenant_id=:tenant AND a.business_id=:business
+              AND a.workspace_id=:workspace FOR SHARE OF a""",
+                aid=aid,
+                version=version,
+                **teams.scope_params(scope),
+            )
+            if not row or teams.execution_protocol(row["config"]) != "react":
+                raise DomainError("service_team_react_required", 422)
+            pinned.append(ReleaseAgent(id=aid, version=version))
+        return TeamRelease(id=team["id"], revision=team["revision"], members=pinned)
+
     async def readiness(
         self,
         tenant: str,
@@ -339,6 +373,12 @@ ORDER BY id
             )
             try:
                 rules = self._rules(application)
+                await self._service_team(
+                    conn,
+                    application,
+                    rules,
+                    ReleaseAgent(id=application["agent_id"], version=application["agent_version"]),
+                )
                 checks.append(
                     ReadinessCheck(
                         code="application_rules_valid",
@@ -346,7 +386,7 @@ ORDER BY id
                         message="Application fallback rules are valid",
                     )
                 )
-            except (ValueError, TypeError):
+            except (ValueError, TypeError, DomainError):
                 checks.append(
                     ReadinessCheck(
                         code="application_rules_valid",
@@ -498,6 +538,9 @@ ORDER BY id
             for row in await self._connection_rows(connection, tenant, application)
         ]
         snapshot = ReleaseSnapshot(
+            team=await self._service_team(
+                connection, application, self._rules(application), release_agent
+            ),
             agent=release_agent,
             skills=skills,
             connections=connections,
@@ -753,6 +796,20 @@ WHERE tenant_id=:tenant
             )
             if not agent_ok:
                 raise DomainError(f"service_application_rollback_{agent_code}", 409)
+            if target_snapshot.team:
+                scope = application["scope"]
+                team_id = target_snapshot.team.id
+                await teams.get_team(connection, scope, team_id, lock=True)
+                detail = await teams.team_detail(connection, scope, team_id)
+                members = {person["agent_id"] for person in detail["members"]}
+                for member in target_snapshot.team.members:
+                    if member.id not in members:
+                        raise DomainError("service_application_rollback_member_missing", 409)
+                    valid, code = await self._validate_agent(
+                        connection, tenant, application, member.id, member.version
+                    )
+                    if not valid:
+                        raise DomainError(f"service_application_rollback_{code}", 409)
             connection_keys = {item.key: item for item in target_snapshot.connections}
             for skill in target_snapshot.skills:
                 if not skill.enabled or skill.connection_key is None:

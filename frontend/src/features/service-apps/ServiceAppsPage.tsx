@@ -1,7 +1,7 @@
 import { Alert, Button } from 'antd';
 import { ApplicationCatalog } from './catalog/ApplicationCatalog';
 import { StandardApplicationCatalog } from './catalog/StandardApplicationCatalog';
-import { ApplicationDetail } from './detail/ApplicationDetail';
+import { ApplicationDetail, parseApplicationRoute } from './detail/ApplicationDetail';
 import { say } from './labels';
 import './service-apps.css';
 
@@ -17,7 +17,7 @@ export function ServiceAppsPage({ route, onNavigate }: Props) {
     if (route === '/service-apps/standards') {
         return <StandardApplicationCatalog onNavigate={onNavigate}/>;
     }
-    if (/^\/service-apps\/[a-z0-9-]+(?:\/(?:overview|agent|experience|skills|rules|conversations|release))?$/.test(route)) {
+    if (parseApplicationRoute(route)) {
         return <ApplicationDetail
             route={route}
             onNavigate={onNavigate}

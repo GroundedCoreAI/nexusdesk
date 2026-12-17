@@ -161,7 +161,9 @@ def application_knowledge_base_ids(
         if skill.get("type") != "knowledge" or skill.get("enabled", True) is False:
             continue
         declared = tuple(
-            dict.fromkeys(str(item) for item in (skill.get("knowledge_base_ids") or ()) if str(item))
+            dict.fromkeys(
+                str(item) for item in (skill.get("knowledge_base_ids") or ()) if str(item)
+            )
         )
         if declared:
             return declared
@@ -181,6 +183,8 @@ class ApplicationRuntimeContext:
     skills: tuple[dict[str, Any], ...]
     connections: tuple[dict[str, Any], ...]
     builtin_tools: tuple[str, ...]
+    reception: dict | None = None
+    team: dict | None = None
 
     @property
     def agent_id(self) -> UUID:
@@ -205,6 +209,7 @@ class ApplicationRuntimeContext:
             "skills": list(self.skills),
             "connections": list(self.connections),
             "builtin_tools": list(self.builtin_tools),
+            **({"team": self.team} if self.team else {}),
         }
 
     def trace_payload(self) -> dict[str, Any]:
@@ -435,6 +440,8 @@ class ApplicationRuntimeResolver:
             skills=skills,
             connections=connections,
             builtin_tools=builtin_tools,
+            reception=_mapping(config.get("rules")).get("reception"),
+            team=config.get("team"),
         )
 
     async def resolve_conversation(

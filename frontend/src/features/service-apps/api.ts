@@ -195,6 +195,7 @@ function normalizeFallback(value: unknown): ApplicationRules['fallback'] {
 function normalizeRules(raw: unknown): ApplicationRules {
     const value = record(raw);
     return {
+        reception: value.reception as ApplicationRules['reception'],
         fallback: normalizeFallback(value.fallback),
         handoff_queue: text(value.handoff_queue),
         handoff_message: text(value.handoff_message),
