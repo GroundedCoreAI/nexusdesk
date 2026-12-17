@@ -1,3 +1,4 @@
+import { RunOverview } from './RunOverview';
 import { StatusLabel } from './StatusLabel';
 import { t, dateTime, errorText } from '../../i18n/index';
 import { message } from 'antd';
@@ -410,7 +411,12 @@ export function KnowledgeRecall({ items }: {
 export function Trace({ runId }: {
     runId: string | null;
 }) {
-    const { events, rounds, tools, error } = useRunStream(runId);
+    return <RunTrace key={runId} runId={runId}/>;
+}
+
+function RunTrace({runId}:{runId:string|null}) {
+    const { events, rounds, tools, error, finished } = useRunStream(runId);
+    const [filter,setFilter]=useState('');
     if (!runId)
         return <Empty>{t("选择一次运行查看事件")}</Empty>;
     // Retrieval evidence is the point of tracing a RAG run; the raw event log buries
@@ -419,13 +425,13 @@ export function Trace({ runId }: {
     const modelMs = rounds.reduce((sum, r) => sum + (r.durationMs || 0), 0);
     const toolMs = tools.reduce((sum, x) => sum + (x.durationMs || 0), 0);
     const tokens = rounds.reduce((sum, r) => sum + (r.tokens || 0), 0);
-    return <div className="trace"><Alert error={error}/>
+    return <div className="trace"><RunOverview key={runId} id={runId} events={events} finished={finished}/><Alert error={error}/>
     {(rounds.length > 0 || tools.length > 0) && <div className="trace-summary"><div className="trace-totals"><span>{t("共 {{v0}} 轮", { v0: rounds.length })}</span><span className="mono">{t("模型 {{v0}}", { v0: seconds(modelMs) })}</span><span className="mono">{t("工具 {{v0}}", { v0: seconds(toolMs) })}</span>{tokens > 0 && <span className="mono">{tokens.toLocaleString()} tokens</span>}</div>
     {rounds.map(r => <div key={r.round} className={`trace-verdict ${r.toolCalls ? 'is-preamble' : 'is-answer'}`}><strong>{t("第 {{v0}} 轮", { v0: r.round })}</strong><Badge value={r.toolCalls ? t("过程") : t("最终回答")}/><span className="mono muted">{seconds(r.durationMs)}</span>{r.firstTokenMs != null && <span className="mono muted">{t("首字 {{v0}}", { v0: `${r.firstTokenMs}ms` })}</span>}{r.toolCalls ? <span className="muted">{t("调用 {{v0}} 个工具", { v0: r.toolCalls })}</span> : null}{r.tokens ? <span className="mono muted">{r.tokens.toLocaleString()} tokens</span> : null}</div>)}
     {tools.map((x, i) => <div key={`${x.callId}-${i}`} className="trace-verdict"><Badge value={x.ok ? t("成功") : t("失败")}/><span className="mono">{x.name}</span><span className="mono muted">{seconds(x.durationMs)}</span>{x.error && <small className="error-text">{x.error}</small>}</div>)}
     </div>}
     {retrievals.length > 0 && <KnowledgeRecall items={retrievals}/>}
     {rounds.map(r => <div key={r.round} className="trace-round"><small className="mono muted">{t("第 {{v0}} 轮", { v0: r.round })}{r.toolCalls ? t("（过程）") : ''}</small>{r.reasoning ? <details open><summary>{t("思维链")}</summary><pre className="mono">{r.reasoning}</pre></details> : null}{r.text ? <pre className="mono">{r.text}</pre> : null}</div>)}
-    {events.length > 0 && <details className="trace-raw"><summary>{t("原始事件（{{v0}}）", { v0: events.length })}</summary>{events.map(event => <details key={event.id}><summary><span className="mono">{String(event.id).padStart(2, '0')}</span> {event.type}</summary><pre>{JSON.stringify(event.data, null, 2)}</pre></details>)}</details>}
+    {events.length > 0 && <details className="trace-raw"><summary>{t("原始事件（{{v0}}）", { v0: events.length })}</summary><input type="search" aria-label={t('搜索')} placeholder={t('搜索')} value={filter} onChange={e=>setFilter(e.target.value)}/>{events.filter(e=>e.type.toLowerCase().includes(filter.trim().toLowerCase())).map(event => <details key={event.id}><summary><span className="mono">{String(event.id).padStart(2, '0')}</span> {event.type}</summary><pre>{JSON.stringify(event.data, null, 2)}</pre></details>)}</details>}
     {events.length === 0 && rounds.length === 0 && <Empty>{t("等待执行事件\u2026")}</Empty>}</div>;
 }

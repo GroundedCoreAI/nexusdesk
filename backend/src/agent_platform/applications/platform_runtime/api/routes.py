@@ -1824,6 +1824,17 @@ async def memory_alerts(
     return await application(request).observability.memory_alerts(user.tenant, window_hours)
 
 
+@router.get("/observability/runs/{rid}/detail")
+async def run_detail(rid: UUID, request: Request, user: Reader) -> dict:
+    run = await request.app.state.runtime.repository.get(
+        rid, user.tenant, request.state.business_scope
+    )
+    if run is None:
+        raise DomainError("not_found", 404)
+    await verify_runtime_owner(request, user.tenant, run)
+    return await application(request).observability.run_detail(user.tenant, run)
+
+
 @router.get("/observability/runs/{rid}/trace")
 async def unified_trace(rid: UUID, request: Request, user: Reader):
     repository = request.app.state.runtime.repository
