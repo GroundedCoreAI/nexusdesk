@@ -70,8 +70,10 @@ export function EmployeeTeamsPage({ route, onNavigate }: { route: string; onNavi
       onEdit={admin ? () => { action.clear(); onNavigate('/employee-teams/' + activeId + '/edit'); } : undefined}/>;
   }
   const teams = list.data ?? [];
-  const ready = teams.filter(team => team.executor_eligible).length;
-  const filtered = teams.filter(team => (eligible === undefined || eligible === team.executor_eligible) && (!mine || team.mine)
+  const readyForWork = (team: typeof teams[number]) => team.executor_eligible ||
+    (team.settings.realtime && team.engine_label === 'ReAct' && team.executor_block_reason === 'ai_team_codex_cli_required');
+  const ready = teams.filter(readyForWork).length;
+  const filtered = teams.filter(team => (eligible === undefined || eligible === !!readyForWork(team)) && (!mine || team.mine)
     && (app === undefined || team.settings.app_ids.includes(app))
     && [team.name, team.owner_name ?? ''].some(value => value.toLowerCase().includes(query.trim().toLowerCase())));
 
@@ -122,9 +124,11 @@ export function EmployeeTeamsPage({ route, onNavigate }: { route: string; onNavi
               </div>
               <div className="et-team-bottom">
                 <div><strong>{team.executor_name || '—'}</strong> · {team.engine_label || '—'}
-                  <small data-ready={team.executor_eligible}>{team.executor_eligible ? t('aiTeams.ready') : readinessText(team.executor_block_reason)}</small>
+                  <small data-ready={!!readyForWork(team)}>{team.settings.realtime && readyForWork(team) ? t('实时客服团队') : team.executor_eligible ? t('aiTeams.ready') : readinessText(team.executor_block_reason)}</small>
                 </div>
-                {(team.executor_eligible ? operator : admin) && <Button size="small" type="link" onClick={event => {
+                {team.settings.realtime ? <Button type="link" onClick={event => {
+                  event.stopPropagation(); onNavigate('/employee-teams/' + team.id);
+                }}>{t('查看详情')}</Button> : (team.executor_eligible ? operator : admin) && <Button size="small" type="link" onClick={event => {
                   event.stopPropagation();
                   onNavigate('/employee-teams/' + team.id + (team.executor_eligible ? '/tasks' : '/edit'));
                 }}>{t(team.executor_eligible ? 'aiTeams.dispatch' : 'aiTeams.repair')}</Button>}

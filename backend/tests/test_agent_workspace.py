@@ -196,7 +196,7 @@ async def test_ai_team_persists_members_and_dispatches_to_current_executor(platf
             unavailable = (await client.get(endpoint)).json()
             assert unavailable["executor_block_reason"] == "tenant_not_allowed"
             patch.setattr(
-                runtime.groups.business.customer.settings,
+                runtime.groups.business.submission.settings,
                 "codex_trusted_tenants",
                 (settings.tenant_id,),
             )
@@ -214,13 +214,13 @@ async def test_ai_team_persists_members_and_dispatches_to_current_executor(platf
 
             patch.setattr(team_health, "verified_on_connection", verified)
             patch.setattr(
-                runtime.groups.business.customer.settings, "codex_allowed_versions", ("0.1.0",)
+                runtime.groups.business.submission.settings, "codex_allowed_versions", ("0.1.0",)
             )
             assert (await client.get(endpoint)).json()[
                 "executor_block_reason"
             ] == "codex_version_unavailable"
             patch.setattr(
-                runtime.groups.business.customer.settings, "codex_allowed_versions", ("0.169.0",)
+                runtime.groups.business.submission.settings, "codex_allowed_versions", ("0.169.0",)
             )
             assert (await client.get(endpoint)).json()[
                 "executor_block_reason"
@@ -229,14 +229,19 @@ async def test_ai_team_persists_members_and_dispatches_to_current_executor(platf
         before = await counts()
         stale = await client.post(endpoint + "/tasks", json={**task_input, "team_revision": 999})
         assert stale.status_code == 409
-        original_send = runtime.groups.business.customer.send
+        submission = type(runtime.groups.business.submission)
+        original_submit = submission.submit
 
         async def reject(*args, **kwargs):
-            await original_send(*args, **kwargs)
-            return {"rejected": "ai_team_task_not_queued"}
+            await original_submit(*args, **kwargs)
+            raise DomainError("ai_team_task_not_queued", 409)
 
+        async def unexpected_customer_message(*args, **kwargs):
+            pytest.fail("team tasks must not use customer routing")
+
+        monkeypatch.setattr(runtime.groups.business.customer, "send", unexpected_customer_message)
         with monkeypatch.context() as patch:
-            patch.setattr(runtime.groups.business.customer, "send", reject)
+            patch.setattr(submission, "submit", reject)
             rejected = await client.post(endpoint + "/tasks", json=task_input)
             assert rejected.status_code == 409
         assert await counts() == before
@@ -254,6 +259,8 @@ async def test_ai_team_persists_members_and_dispatches_to_current_executor(platf
         assert (
             conversation.status_code == 200 and conversation.json()["id"] == task["conversation_id"]
         )
+        inbox = await client.get("/api/v1/conversations?customer_only=true")
+        assert task["conversation_id"] not in {item["id"] for item in inbox.json()["items"]}
         run = await runtime.repository.get(task["run_id"], settings.tenant_id)
         assert run["config"]["agent"]["id"] == second["id"]
         replay = await client.post(endpoint + "/tasks", json=task_input)

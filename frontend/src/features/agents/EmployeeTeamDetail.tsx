@@ -133,6 +133,9 @@ export function EmployeeTeamDetail({ team: initial, apps, onBack, onEdit, startT
   }
   const app = team.settings.app_ids.map(id => apps[id]).join(' · ') || apps[4];
   const executor = team.members.find(member => member.agent_id === team.default_agent_id);
+  const realtime = team.settings.realtime;
+  const available = (m: TeamDetail['members'][number]) => m.executor_eligible ||
+    (realtime && m.engine_label === 'ReAct' && m.executor_block_reason === 'ai_team_codex_cli_required');
   const members = <article className="etd-panel">
     <Table<TeamDetail['members'][number]> rowKey="agent_id" dataSource={team.members} scroll={{ x: 620 }} pagination={false}
       columns={[
@@ -140,7 +143,7 @@ export function EmployeeTeamDetail({ team: initial, apps, onBack, onEdit, startT
           <>{name}{member.agent_id === team.default_agent_id && <Tag color="blue">{t('aiTeams.executor')}</Tag>}</> },
         { title: t('aiTeams.role'), dataIndex: 'role' },
         { title: t('aiTeams.responsibility'), dataIndex: 'responsibility' },
-        { title: t('aiTeams.engine'), render: (_, member) => <Tag color={member.executor_eligible ? 'green' : 'default'}>{member.engine_label || '—'} · {t(member.executor_eligible ? 'aiTeams.ready' : 'aiTeams.blocked')}</Tag> },
+        { title: t('aiTeams.engine'), render: (_, member) => <Tag color={available(member) ? 'green' : 'default'}>{member.engine_label || '—'} · {t(available(member) ? 'aiTeams.ready' : 'aiTeams.blocked')}</Tag> },
         { title: t('状态'), render: (_, member) => member.archived ? t('已归档') : !member.work_enabled
           ? t('employeeProfile.disabled') : member.published_version ? t('已发布') : t('未发布') },
       ]}/>
@@ -163,11 +166,11 @@ export function EmployeeTeamDetail({ team: initial, apps, onBack, onEdit, startT
         <dt><AppstoreOutlined/> {t('aiTeams.business')}</dt><dd>{app}</dd>
       </dl>
     </header>
-    <Tabs className="etd-tabs" defaultActiveKey={startTasks ? 'tasks' : 'overview'} items={[
+    <Tabs className="etd-tabs" defaultActiveKey={startTasks && !realtime ? 'tasks' : 'overview'} items={[
       { key: 'overview', label: t('aiTeams.overview'), icon: <AppstoreOutlined/>, children:
         <article className="etd-panel"><Descriptions column={1} items={[
           { key: 'executor', label: t('aiTeams.executor'), children: executor?.name ?? '—' },
-          { key: 'engine', label: t('aiTeams.engine'), children: <>{team.engine_label || '—'} · {team.executor_eligible ? t('aiTeams.ready') : readinessText(team.executor_block_reason)}</> },
+          { key: 'engine', label: t('aiTeams.engine'), children: <>{team.engine_label || '—'} · {realtime && executor && available(executor) ? t('实时客服团队') : team.executor_eligible ? t('aiTeams.ready') : readinessText(team.executor_block_reason)}</> },
           { key: 'scope', label: t('aiTeams.scope'), children: team.settings.scope || '—' },
           { key: 'channels', label: t('aiTeams.channels'), children: team.settings.channels.join(' · ') || '—' },
           { key: 'sla', label: 'SLA', children: team.settings.sla || '—' },
@@ -175,10 +178,11 @@ export function EmployeeTeamDetail({ team: initial, apps, onBack, onEdit, startT
       { key: 'members', label: t('aiTeams.members'), icon: <TeamOutlined/>, children: members },
       { key: 'settings', label: t('aiTeams.settings'), children: <article className="etd-panel">
         <h2>{t('aiTeams.executor')} · {executor?.name || '—'}</h2>
-        <p>{t('aiTeams.cliHint')}</p><p>{t('aiTeams.sequence')}</p><p>{t('aiTeams.fanout')}</p>
+        {realtime ? <p>{t('在服务应用的业务规则中配置接待团队和委派关键词，发布后生效。')}</p> :
+          <><p>{t('aiTeams.cliHint')}</p><p>{t('aiTeams.sequence')}</p><p>{t('aiTeams.fanout')}</p></>}
         {onEdit && <Button onClick={onEdit}>{t('aiTeams.edit')}</Button>}
       </article> },
-      { key: 'tasks', label: t('aiTeams.tasks'), icon: <ProfileOutlined/>, children: <TeamTasks team={team} refresh={refresh}/> },
+      { key: 'tasks', disabled: !!realtime, label: t('aiTeams.tasks'), icon: <ProfileOutlined/>, children: <TeamTasks team={team} refresh={refresh}/> },
     ]}/>
   </section>;
 }

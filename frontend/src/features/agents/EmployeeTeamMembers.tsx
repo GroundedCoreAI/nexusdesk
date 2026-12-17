@@ -64,7 +64,7 @@ export function EmployeeTeamMembers({ value, onChange, candidates }: { value: Me
         </section>
         <section className="etc-member-panel etc-member-config">
           <h3>团队配置</h3>
-          <div><strong>默认执行员工</strong><div><Select aria-label="默认执行员工" placeholder="选择默认执行员工" value={executor || undefined} disabled={!members.length} options={members.map(({id,name,available,tag}) => ({label:name+' · '+tag,value:id,disabled:!available}))} onChange={next => onChange({...value,executor:next})}/><small>{t('aiTeams.cliHint')}</small></div></div>
+          <div><strong>默认执行员工</strong><div><Select aria-label="默认执行员工" placeholder="选择默认执行员工" value={executor || undefined} disabled={!members.length} options={members.map(({id,name,available,tag}) => ({label:name+' · '+tag,value:id,disabled:!available}))} onChange={next => onChange({...value,executor:next})}/><small>{members.find(m => m.id === executor)?.tag.includes('ReAct') ? t('实时客服团队') : t('aiTeams.cliHint')}</small></div></div>
         </section>
       </div>
     </div>

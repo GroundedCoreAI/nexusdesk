@@ -8,6 +8,8 @@ from uuid import UUID, uuid4
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from agent_platform.business_capabilities.conversation.customer_scope import customer_scope
+from agent_platform.business_capabilities.conversation.execution import RunSubmission
 from agent_platform.business_capabilities.conversation.service import add_message
 from agent_platform.business_capabilities.customer_service.routing.decision import (
     RoutingDecision,
@@ -30,7 +32,6 @@ from agent_platform.business_capabilities.customer_service.service_apps.runtime 
     ApplicationRuntimeResolver,
 )
 from agent_platform.business_capabilities.memory.events import enqueue_event_task
-from agent_platform.core_platform.agent_runtime.schemas import RunRequest
 from agent_platform.core_platform.authorization.bindings import RunIdentity, check_row_owner
 from agent_platform.core_platform.platform_services.persistence.store import (
     DomainError,
@@ -47,6 +48,8 @@ from agent_platform.core_platform.platform_services.tenant_isolation.service imp
 )
 from agent_platform.extension_contracts import BusinessScope, EventEnvelope, EventPublisher
 
+from .service_apps.reception import route_turn
+
 
 class TicketProposal(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
@@ -54,7 +57,7 @@ class TicketProposal(BaseModel):
     description: str = Field(min_length=1, max_length=8000)
 
 
-TICKET_VIEW = """SELECT t.*,d.description,d.resolution,
+TICKET_FROM = """d.description,d.resolution,
     COALESCE((SELECT l.content FROM ticket_process_log l WHERE l.ticket_id=t.id
         AND l.tenant_id=t.tenant_id AND l.business_id=t.business_id
         AND l.workspace_id=t.workspace_id
@@ -67,6 +70,8 @@ TICKET_VIEW = """SELECT t.*,d.description,d.resolution,
     FROM tickets t JOIN tickets_detail d
         ON d.ticket_id=t.id AND d.tenant_id=t.tenant_id
         AND d.business_id=t.business_id AND d.workspace_id=t.workspace_id """
+
+TICKET_VIEW = "SELECT t.*," + TICKET_FROM
 
 # Sentinel for "the caller did not mention due_at" — distinct from an
 # explicit None, which clears the column (R12).
@@ -94,6 +99,7 @@ class CustomerService:
             handoffs,
         )
         self.settings, self.snapshot = settings, snapshot
+        self.submission = RunSubmission(repository, settings, snapshot)
         # Phase 4 (R13): optional memory service for the blacklist auto
         # handoff; None keeps every legacy wiring unchanged.
         self.memory = memory
@@ -226,6 +232,30 @@ class CustomerService:
                 settings=self.settings,
                 routing_settings=self.routing_settings,
             )
+            if (
+                application_context
+                and application_context.reception
+                and ingress.decision.action == "submit_agent_run"
+            ):
+                selected = await route_turn(
+                    c, tenant, cid, message, application_context, self.agents
+                )
+                if selected is None:
+                    from dataclasses import replace
+
+                    ingress = replace(
+                        ingress,
+                        decision=replace(
+                            ingress.decision,
+                            action="request_handoff",
+                            disposition="handoff",
+                            execution_tier=None,
+                            reason_code="service_reception",
+                            matched_rule_id="service_reception",
+                        ),
+                    )
+                else:
+                    application_context = selected
             await self._record_decision(c, ingress.decision)
             return await self._apply_decision(
                 c,
@@ -277,6 +307,8 @@ class CustomerService:
                 if decision.reason_code == "blacklist_flag"
                 else "用户请求人工服务"
             )
+            if decision.matched_rule_id == "service_reception":
+                reason = "接待策略转人工"
             handoff = await self.handoffs.request(
                 tenant,
                 actor,
@@ -336,21 +368,7 @@ class CustomerService:
         elif self.settings.model_backend == "unconfigured":
             # Defensive only: decide_ingress turns this path into a persisted reject.
             raise DomainError("model_not_configured", 409)
-        row = await self.repository.submit(
-            tenant,
-            RunRequest(conversation_id=conv["external_id"], message=message),
-            snapshot,
-            self.settings.queue_capacity,
-            self.settings.tenant_capacity,
-            self.settings.queue_timeout_seconds,
-            scope=BusinessScope(
-                tenant_id=conv["tenant_id"],
-                business_id=conv["business_id"],
-                workspace_id=conv["workspace_id"],
-            ),
-            connection=conn,
-            identity=run_identity,
-        )
+        row = await self.submission.submit(conn, conv, snapshot, message, actor, run_identity)
         if application_context is not None and self.application_runtime is not None:
             await self.application_runtime.record_trace(
                 conn,
@@ -359,7 +377,6 @@ class CustomerService:
                 conversation_id=UUID(str(conv["id"])),
                 run_id=UUID(str(row["id"])),
             )
-        await audit(conn, tenant, actor, "run.submitted", row["id"])
         return {
             "conversation_id": conv["id"],
             "run": {"id": row["id"], "status": row["status"]},
@@ -782,16 +799,43 @@ class CustomerService:
             )
         return result
 
-    async def tickets(self, tenant, scope: BusinessScope | None = None):
+    async def tickets(
+        self,
+        tenant,
+        scope: BusinessScope | None = None,
+        *,
+        run_identity=None,
+        cid: UUID | None = None,
+        tid: UUID | None = None,
+        open_only: bool = False,
+    ):
         resolved = resolve_scope(tenant, scope)
         scope_sql, scope_params = scope_predicate(resolved, alias="t")
         async with self.engine.connect() as c:
             return await many(
                 c,
-                TICKET_VIEW
-                + " WHERE t.tenant_id=:t AND "
+                """SELECT t.*,v.channel,v.application_id,v.application_version,
+                  (SELECT s.name FROM staff_accounts s WHERE s.id=t.assignee_id AND s.tenant_id=t.tenant_id) AS assignee_name,
+                  (SELECT jsonb_agg(l ORDER BY l.id DESC) FROM (
+                    SELECT id,actor_id,action_type,content,old_status,new_status,created_at,new_assignee_id
+                    FROM ticket_process_log WHERE ticket_id=t.id AND tenant_id=t.tenant_id
+                    AND business_id=t.business_id AND workspace_id=t.workspace_id ORDER BY id DESC LIMIT 50
+                  ) l) AS timeline,"""
+                + TICKET_FROM
+                + """ JOIN runtime_conversations v ON (v.id,v.tenant_id,v.business_id,v.workspace_id)
+                     =(t.conversation_id,t.tenant_id,t.business_id,t.workspace_id)
+                     WHERE t.tenant_id=:t AND (NOT :open_only OR t.status='open')
+                     AND (CAST(:cid AS uuid) IS NULL OR t.conversation_id=:cid)
+                     AND (CAST(:tid AS uuid) IS NULL OR t.id=:tid) AND """
+                + customer_scope("v")
+                + " AND "
                 + scope_sql
                 + " ORDER BY t.created_at DESC,t.id DESC LIMIT 100",
+                cid=cid,
+                tid=tid,
+                open_only=open_only,
+                bound_owner=run_identity.principal_id if run_identity else None,
+                bound_workspace=run_identity.workspace_id if run_identity else None,
                 t=tenant,
                 **scope_params,
             )
@@ -827,6 +871,7 @@ class CustomerService:
         revision,
         is_commitment=False,
         due_at=UNSET,
+        assignee_id=UNSET,
         scope: BusinessScope | None = None,
     ):
         resolved = resolve_scope(tenant, scope)
@@ -879,7 +924,7 @@ class CustomerService:
                 status=status,
                 **scope_params,
             )
-            if status == "resolved":
+            if status == "resolved" and (note.strip() or row["status"] != status):
                 await execute(
                     c,
                     "UPDATE tickets_detail SET resolution=:note "
@@ -908,6 +953,39 @@ class CustomerService:
                     old=row["status"],
                     new=status,
                     note=note,
+                )
+            if due_at is not UNSET and due_at is not None and due_at.tzinfo is None:
+                raise DomainError("ticket_deadline_timezone_required", 422)
+            if assignee_id is not UNSET and row["assignee_id"] != assignee_id:
+                if assignee_id and not await one(
+                    c,
+                    """SELECT id FROM staff_accounts
+                    WHERE tenant_id=:t AND id=:aid AND role='operator' AND enabled FOR SHARE""",
+                    t=tenant,
+                    aid=assignee_id,
+                ):
+                    raise DomainError("ticket_assignee_unavailable", 422)
+                await execute(
+                    c,
+                    "UPDATE tickets SET assignee_id=:aid WHERE id=:id AND tenant_id=:t AND "
+                    + scope_sql,
+                    id=tid,
+                    t=tenant,
+                    aid=assignee_id,
+                    **scope_params,
+                )
+                await execute(
+                    c,
+                    """INSERT INTO ticket_process_log(tenant_id,business_id,workspace_id,
+                    ticket_id,actor_type,actor_id,action_type,old_assignee_id,new_assignee_id)
+                    VALUES(:t,:b,:w,:id,'staff',:actor,'assigned',:old,:new)""",
+                    t=tenant,
+                    b=resolved.business_id,
+                    w=resolved.workspace_id,
+                    id=tid,
+                    actor=actor,
+                    old=row["assignee_id"],
+                    new=assignee_id,
                 )
             # Phase 4 (R12): operators may set or clear due_at; the built-in
             # complaint-risk rule scans this column. Every change is logged

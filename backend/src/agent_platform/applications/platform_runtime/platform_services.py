@@ -2,6 +2,7 @@ from agent_platform.business_capabilities.agent_config.service import AgentServi
 from agent_platform.business_capabilities.approval.service import ApprovalService
 from agent_platform.business_capabilities.approval.tools import ApprovalToolContribution
 from agent_platform.business_capabilities.channel.service import ChannelService
+from agent_platform.business_capabilities.conversation.execution import RunSubmission
 from agent_platform.business_capabilities.conversation.service import ConversationService
 from agent_platform.business_capabilities.customer_service.confirmation import (
     CustomerConfirmationAdapter,
@@ -126,6 +127,7 @@ class PlatformServices:
         self.conversations = ConversationService(engine, settings.history_turns, self.memory)
         self.handoffs = HandoffService(engine, repository)
         self.customer_routing_settings = load_customer_service_routing_settings()
+        self.submission = RunSubmission(repository, settings, snapshot)
         self.customer = CustomerService(
             engine,
             repository,

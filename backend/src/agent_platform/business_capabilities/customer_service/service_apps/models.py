@@ -227,9 +227,36 @@ class ApplicationSkill(ServiceApplicationModel):
         return self
 
 
+class ServiceRoute(ServiceApplicationModel):
+    keyword: str = Field(min_length=1, max_length=50)
+    agent_id: UUID
+
+
+class ReceptionPolicy(ServiceApplicationModel):
+    team_id: UUID | None = None
+    routes: list[ServiceRoute] = Field(default_factory=list, max_length=20)
+    handoff_words: list[str] = Field(default_factory=list, max_length=30)
+    start_hour: int = Field(default=0, ge=0, le=23)
+    end_hour: int = Field(default=24, ge=1, le=24)
+    utc_offset: int = Field(default=480, ge=-720, le=840)
+    max_turns: int = Field(default=0, ge=0, le=100)
+
+    @model_validator(mode="after")
+    def valid_policy(self) -> Self:
+        words = [r.keyword.casefold() for r in self.routes]
+        if len(words) != len(set(words)) or (words and not self.team_id):
+            raise ValueError("unique routing words require a team")
+        if self.start_hour == self.end_hour or any(
+            not w.strip() or len(w) > 50 for w in self.handoff_words
+        ):
+            raise ValueError("invalid reception hours or handoff words")
+        return self
+
+
 class ApplicationRules(ServiceApplicationModel):
     """Application-wide fallback behavior when a skill cannot complete."""
 
+    reception: ReceptionPolicy | None = Field(default=None, exclude_if=lambda v: v is None)
     fallback: ErrorBehavior = ErrorBehavior.HANDOFF
     handoff_queue: str | None = Field(default=None, min_length=1, max_length=100)
     handoff_message: str = Field(default="", max_length=1000)
@@ -558,11 +585,18 @@ class ReleaseConnection(ConnectionMutableFields):
     digest: str = Field(pattern=r"^sha256:[a-f0-9]{64}$")
 
 
+class TeamRelease(ServiceApplicationModel):
+    id: UUID
+    revision: int
+    members: list[ReleaseAgent]
+
+
 class ReleaseSnapshot(ServiceApplicationModel):
     """The immutable, canonical payload stored in a published version."""
 
     schema_version: Literal["v2"] = "v2"
     agent: ReleaseAgent
+    team: TeamRelease | None = Field(default=None, exclude_if=lambda v: v is None)
     skills: list[ApplicationSkill] = Field(default_factory=list, max_length=50)
     connections: list[ReleaseConnection] = Field(default_factory=list, max_length=20)
     rules: ApplicationRules

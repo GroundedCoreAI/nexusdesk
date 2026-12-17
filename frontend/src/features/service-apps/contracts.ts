@@ -74,6 +74,15 @@ export interface ApplicationConnection {
 }
 
 export interface ApplicationRules {
+    reception?: {
+        team_id?: string | null;
+        routes: { keyword: string; agent_id: string }[];
+        handoff_words: string[];
+        start_hour: number;
+        end_hour: number;
+        utc_offset: number;
+        max_turns: number;
+    };
     fallback: 'handoff' | 'fallback' | 'fail';
     handoff_queue: string;
     handoff_message: string;

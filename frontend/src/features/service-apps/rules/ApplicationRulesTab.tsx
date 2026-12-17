@@ -6,7 +6,7 @@ import {
     StopOutlined,
 } from '@ant-design/icons';
 import {
-    Alert,
+    Alert, InputNumber, Space,
     Button,
     Form,
     Input,
@@ -16,7 +16,8 @@ import {
     Tag,
     type TableColumnsType,
 } from 'antd';
-import { toast } from '../../../shared/components/ui';
+import type { TeamSummary, TeamDetail } from '../../agents/employeeTeamTypes';
+import { toast, useResource } from '../../../shared/components/ui';
 import { updateApplication } from '../api';
 import {
     DEFAULT_PAGE_SIZE,
@@ -27,6 +28,7 @@ import {
 import { say, skillTypeLabel } from '../labels';
 
 interface Values {
+    reception: ApplicationRules['reception'];
     fallback: ApplicationRules['fallback'];
     handoff_queue: string;
     handoff_message: string;
@@ -47,15 +49,23 @@ export function ApplicationRulesTab({
     onDirtyChange: (dirty: boolean) => void;
 }) {
     const [form] = Form.useForm<Values>();
+    const teamId = Form.useWatch(['reception','team_id'], form);
+    const teams = useResource<TeamSummary[]>(readOnly ? null : '/ai-teams');
+    const team = useResource<TeamDetail>(teamId ? `/ai-teams/${teamId}` : null);
+    const members = (team.data?.members ?? []).filter(m =>
+        m.engine_label === 'ReAct' && m.work_enabled && !m.archived && m.published_version);
     const [busy, setBusy] = useState(false);
 
     useEffect(() => {
-        form.setFieldsValue(application.rules);
+        form.setFieldsValue({...application.rules, reception: application.rules.reception ?? {
+            routes: [], handoff_words: [], start_hour: 0, end_hour: 24, utc_offset: 480, max_turns: 0,
+        }});
         onDirtyChange(false);
     }, [application.rules, form, onDirtyChange]);
 
     async function save() {
         const values = await form.validateFields();
+        if (values.reception && !values.reception.team_id) values.reception.routes = [];
         setBusy(true);
         try {
             const summary = await updateApplication(application.key, {
@@ -154,6 +164,48 @@ export function ApplicationRulesTab({
                     disabled={readOnly}
                     onValuesChange={() => onDirtyChange(true)}
                 >
+                    <Form.Item name={['reception','team_id']} label={say('实时客服团队')}
+                        extra={say('留空使用单员工。默认接待员工须为团队成员，按顺序匹配首个关键词。')}>
+                        <Select allowClear loading={teams.loading} onChange={() => form.setFieldValue(['reception','routes'], [])}
+                            options={(Array.isArray(teams.data) ? teams.data : []).map(team => ({value:team.id,label:team.name}))}/>
+                    </Form.Item>
+                    {teamId && <>
+                        {team.data && !members.some(m => m.agent_id === application.agent.id) &&
+                            <Alert type="warning" title={say('请将应用绑定到团队内已发布的 ReAct 员工')}/>}
+                        <Form.List name={['reception','routes']}>
+                            {(fields,{add,remove}) => <Space orientation="vertical">
+                                {fields.map(({key,name}) => <Space wrap key={key}>
+                                    <Form.Item name={[name,'keyword']} rules={[{required:true,whitespace:true}]}>
+                                        <Input placeholder={say('关键词')} maxLength={50}/>
+                                    </Form.Item>
+                                    <Form.Item name={[name,'agent_id']} rules={[{required:true}]}>
+                                        <Select style={{minWidth:180}} placeholder={say('AI 员工')} options={members.map(m =>
+                                            ({value:m.agent_id,label:m.name+' · v'+m.published_version}))}/>
+                                    </Form.Item>
+                                    <Button onClick={() => remove(name)}>{say('删除')}</Button>
+                                </Space>)}
+                                <Button disabled={readOnly || fields.length>=20} onClick={() => add()}>{say('添加委派规则')}</Button>
+                            </Space>}
+                        </Form.List>
+                    </>}
+                    <Form.Item name={['reception','handoff_words']} label={say('转人工关键词')}>
+                        <Select mode="tags" tokenSeparators={[',','，']} maxCount={30}/>
+                    </Form.Item>
+                    <Space wrap>
+                        <Form.Item name={['reception','start_hour']} label={say('AI 开始时刻')} rules={[{required:true}]}>
+                            <InputNumber min={0} max={23} precision={0}/>
+                        </Form.Item>
+                        <Form.Item name={['reception','end_hour']} label={say('AI 结束时刻')} rules={[{required:true}]}>
+                            <InputNumber min={1} max={24} precision={0}/>
+                        </Form.Item>
+                        <Form.Item name={['reception','utc_offset']} label={say('UTC 偏移分钟')} rules={[{required:true}]}>
+                            <InputNumber min={-720} max={840} precision={0}/>
+                        </Form.Item>
+                    </Space>
+                    <Form.Item name={['reception','max_turns']} label={say('自动接待轮数上限（0 不限）')}
+                        extra={say('超过上限或不在 AI 服务时段时进入人工队列。')} rules={[{required:true}]}>
+                        <InputNumber min={0} max={100} precision={0}/>
+                    </Form.Item>
                     <Form.Item name="fallback" label={say('兜底策略')}>
                         <Select options={[
                             { value: 'handoff', label: say('转人工') },

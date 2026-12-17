@@ -29,9 +29,11 @@ from agent_platform.applications.platform_runtime.api.schemas import (
     HandoffInput,
     HandoffTransition,
     MessageInput,
+    ServiceOutcome,
     StaffInput,
     TicketUpdate,
 )
+from agent_platform.business_capabilities.customer_service import operations
 from agent_platform.business_capabilities.customer_service.service import UNSET
 from agent_platform.core_platform.platform_services.identity.access import (
     Operator,
@@ -89,6 +91,47 @@ async def conversation_transition(
     )
 
 
+@router.get("/conversations/analytics")
+async def analytics(
+    request: Request, user: Reader, days: Annotated[int, Query(ge=1, le=90)] = 7
+) -> dict:
+    return await operations.analytics(
+        business(request).conversations.engine,
+        user.tenant,
+        request.state.business_scope,
+        runtime_identity(request, user),
+        days,
+    )
+
+
+@router.post("/conversations/{cid}/outcome")
+async def record_outcome(cid: UUID, body: ServiceOutcome, request: Request, user: Operator) -> dict:
+    await verify_conversation_access(request, user, cid)
+    return await operations.outcome(
+        business(request).conversations.engine,
+        user.tenant,
+        request.state.business_scope,
+        runtime_identity(request, user),
+        cid,
+        user.actor,
+        body.resolved,
+        body.reason,
+        body.rating,
+    )
+
+
+@router.get("/conversations/overview")
+async def customer_overview(
+    request: Request,
+    user: Reader,
+    days: Annotated[int, Query(ge=1, le=31)] = 7,
+    offset: Annotated[int, Query(ge=-840, le=840)] = 0,
+) -> dict:
+    return await business(request).conversations.customer_overview(
+        user.tenant, request.state.business_scope, runtime_identity(request, user), days, offset
+    )
+
+
 @router.get("/conversations")
 async def conversations(
     request: Request,
@@ -98,6 +141,7 @@ async def conversations(
     agent_id: UUID | None = None,
     status: Literal["all", "bot", "waiting", "human", "closed"] = "all",
     workspace_history: bool = False,
+    customer_only: bool = False,
 ):
     return await business(request).conversations.list_paginated(
         user.tenant,
@@ -105,6 +149,7 @@ async def conversations(
         page_size,
         agent_id=str(agent_id) if agent_id else None,
         status=status,
+        customer_only=customer_only,
         workspace_actor=user.actor if workspace_history else None,
         scope=request.state.business_scope,
         run_identity=runtime_identity(request, user),
@@ -324,9 +369,13 @@ async def request_handoff(cid: UUID, body: HandoffInput, request: Request, user:
 
 
 @router.get("/handoffs")
-async def handoffs(request: Request, user: Reader):
+async def handoffs(
+    request: Request, user: Reader, cid: UUID | None = None, waiting_first: bool = False
+):
     return await business(request).handoffs.list(
         user.tenant,
+        waiting_first=waiting_first,
+        cid=cid,
         scope=request.state.business_scope,
         run_identity=runtime_identity(request, user),
     )
@@ -369,8 +418,21 @@ async def decision(aid: UUID, body: DecisionInput, request: Request, user: Opera
 
 
 @router.get("/tickets")
-async def tickets(request: Request, user: Reader):
-    return await business(request).customer.tickets(user.tenant, scope=request.state.business_scope)
+async def tickets(
+    request: Request,
+    user: Reader,
+    cid: UUID | None = None,
+    tid: UUID | None = None,
+    open_only: bool = False,
+):
+    return await business(request).customer.tickets(
+        user.tenant,
+        scope=request.state.business_scope,
+        run_identity=runtime_identity(request, user),
+        cid=cid,
+        tid=tid,
+        open_only=open_only,
+    )
 
 
 @router.patch("/tickets/{tid}")
@@ -378,6 +440,8 @@ async def ticket(tid: UUID, body: TicketUpdate, request: Request, user: Operator
     # due_at only travels when the field was sent explicitly (set or clear);
     # an omitted field keeps the stored deadline.
     due_at = body.due_at if "due_at" in body.model_fields_set else UNSET
+    if "assignee_id" in body.model_fields_set and user.role != "admin":
+        raise DomainError("ticket_assignment_requires_admin", 403)
     return await business(request).customer.update_ticket(
         user.tenant,
         user.actor,
@@ -387,5 +451,6 @@ async def ticket(tid: UUID, body: TicketUpdate, request: Request, user: Operator
         body.revision,
         body.is_commitment,
         due_at=due_at,
+        assignee_id=body.assignee_id if "assignee_id" in body.model_fields_set else UNSET,
         scope=request.state.business_scope,
     )

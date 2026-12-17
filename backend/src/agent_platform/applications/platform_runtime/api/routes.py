@@ -547,9 +547,12 @@ async def agents(
 
 
 @router.get("/agents/counts")
-async def agent_counts(request: Request, user: Reader):
+async def agent_counts(request: Request, user: Reader, customer_only: bool = False):
     return await business(request).conversations.counts_by_agent(
-        user.tenant, scope=request.state.business_scope
+        user.tenant,
+        scope=request.state.business_scope,
+        customer_only=customer_only,
+        run_identity=runtime_identity(request, user),
     )
 
 

@@ -62,7 +62,7 @@ async def diagnose(
     if not people:
         return
     agents = services.agents
-    settings = services.customer.settings
+    settings = services.submission.settings
     registered = _adapter_registered(agents.adapter_registry, "codex", "cli_exec", "v1")
     reason = codex_unavailable_reason(
         settings,

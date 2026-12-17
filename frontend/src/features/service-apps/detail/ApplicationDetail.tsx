@@ -43,9 +43,9 @@ const tabs: Array<{ key: ApplicationTabKey; label: string }> = [
     { key: 'release', label: '发布' },
 ];
 
-function routeParts(route: string) {
+export function parseApplicationRoute(route: string) {
     const match = route.match(
-        /^\/service-apps\/([a-z0-9-]+)(?:\/(overview|agent|experience|skills|rules|conversations|release))?$/,
+        /^\/service-apps\/([a-z0-9_-]+)(?:\/(overview|agent|experience|skills|rules|conversations|release))?$/,
     );
     if (!match) return null;
     return {
@@ -62,7 +62,7 @@ export function ApplicationDetail({
     onNavigate: (path: string) => void;
 }) {
     const { admin } = useAccess();
-    const parts = useMemo(() => routeParts(route), [route]);
+    const parts = useMemo(() => parseApplicationRoute(route), [route]);
     const [application, setApplication] = useState<ApplicationDetailType | null>(null);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState('');

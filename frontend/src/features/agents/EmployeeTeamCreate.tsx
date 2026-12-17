@@ -39,19 +39,20 @@ export function EmployeeTeamCreate({ apps, options, initial, busy, error, onCanc
   const [icon, setIcon] = useState(settings?.icon ?? 0);
   const [selectedDuties, setDuties] = useState<string[]>(settings?.duties ?? []);
   const [appIds, setAppIds] = useState<number[]>(settings?.app_ids ?? []);
-  const [selectedChannels, setChannels] = useState(settings?.channels ?? channels.slice(0, 3));
-  const [scenes, setScenes] = useState(settings?.scope ? settings.scope.split('、') : duties.slice(0, 4));
+  const [selectedChannels, setChannels] = useState(settings?.channels ?? []);
+  const [scenes, setScenes] = useState(settings?.scope ? settings.scope.split('、') : []);
   const [sla, setSla] = useState(settings?.sla || slaOptions[0]);
+  const isReception = (id: string) => options.agents.some(a => a.id === id && a.engine_label === 'ReAct' && a.executor_block_reason === 'ai_team_codex_cli_required');
   const candidates: TeamCandidate[] = options.agents.map(agent => ({
     id: agent.id, name: agent.name, role: agent.job_title || t('aiTeams.member'),
     responsibility: (agent.job_description ?? '').slice(0, 100),
-    tag: [agent.employee_no, agent.engine_label || t('aiTeams.unknown'), !agent.executor_eligible && t('aiTeams.blocked')].filter(Boolean).join(' · '),
-    available: agent.executor_eligible,
+    tag: [agent.employee_no, agent.engine_label || t('aiTeams.unknown'), !agent.executor_eligible && !isReception(agent.id) && t('aiTeams.blocked')].filter(Boolean).join(' · '),
+    available: agent.executor_eligible || isReception(agent.id),
   }));
   const [selection, setSelection] = useState<MemberSelection>({
     members: initial?.members.map(member => ({
       id: member.agent_id, name: member.name, role: member.role, responsibility: member.responsibility,
-      tag: member.engine_label || t('aiTeams.unknown'), available: member.executor_eligible,
+      tag: member.engine_label || t('aiTeams.unknown'), available: member.executor_eligible || isReception(member.agent_id),
     })) ?? [],
     executor: initial?.default_agent_id ?? '',
   });
@@ -75,7 +76,7 @@ export function EmployeeTeamCreate({ apps, options, initial, busy, error, onCanc
     }
     onCreate({
       name: name.trim(), identifier: identifier.trim() || null, description: description.trim(),
-      settings: { type, icon, duties: selectedDuties, app_ids: appIds, scope: scenes.join('、'),
+      settings: { ...(isReception(selection.executor) ? { realtime: true } : {}), type, icon, duties: selectedDuties, app_ids: appIds, scope: scenes.join('、'),
         channels: selectedChannels, sla },
       members: selection.members.map(member => ({
         agent_id: member.id, role: member.role.trim(), responsibility: member.responsibility.trim(),
@@ -142,7 +143,7 @@ export function EmployeeTeamCreate({ apps, options, initial, busy, error, onCanc
           {step === 3 && <div className="et-review">
             <strong>{name} · {t('aiTeams.memberCount {{v0}}', { v0: selection.members.length })}</strong>
             <span>{t('aiTeams.executor')} · {selection.members.find(item => item.id === selection.executor)?.name}</span>
-            <span>{selection.members.find(item => item.id === selection.executor)?.available ? t('aiTeams.ready') + ' · Codex CLI' : t('aiTeams.cliHint')}</span>
+            <span>{isReception(selection.executor) ? t('实时客服团队') : selection.members.find(item => item.id === selection.executor)?.available ? t('aiTeams.ready') + ' · Codex CLI' : t('aiTeams.cliHint')}</span>
           </div>}
           {step === 3 && <EmployeeTeamOwner kind={ownerKind} onKindChange={setOwnerKind} owner={owner}
             onOwnerChange={ownerKind === 'ai' ? setAiOwner : setHumanOwner}

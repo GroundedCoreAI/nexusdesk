@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from 'react';
+import { MenuVisibility } from '../../app/menuAccess';
+import { useContext, useEffect, useMemo, useState } from 'react';
 import { Button } from 'antd';
 import { StopOutlined } from '@ant-design/icons';
 import { t, errorText } from '../../i18n';
@@ -66,16 +67,18 @@ function ConversationWorkbench({ agentId, focus, onBack }: {
   const [filterAgentId, setFilterAgentId] = useState('');
   const listAgentId = agentId || filterAgentId;
   const conversations = useResource<ConversationPage>(
-    `/conversations?page=${page}&page_size=${pageSize}${listAgentId ? `&agent_id=${encodeURIComponent(listAgentId)}` : ''}&status=${status}`,
+    `/conversations?customer_only=true&page=${page}&page_size=${pageSize}${listAgentId ? `&agent_id=${encodeURIComponent(listAgentId)}` : ''}&status=${status}`,
     5000,
   );
   const agents = useResource<Agent[]>('/agents?include_archived=true');
   // Same source as the workbench entry page: agents that have conversations.
-  const counts = useResource<AgentCounts>('/agents/counts', 10000);
+  const counts = useResource<AgentCounts>('/agents/counts?customer_only=true', 10000);
   const homeAgentIds = counts.data
     ? (counts.data.items || []).filter(item => item.agent_id).map(item => item.agent_id || '')
     : null;
   const action = useAction();
+  const visible = useContext(MenuVisibility);
+  const [created, setCreated] = useState<{ cid: string; tid: string } | null>(null);
   const { operator } = useAccess();
 
   const [selected, setSelected] = useState('');
@@ -233,17 +236,18 @@ function ConversationWorkbench({ agentId, focus, onBack }: {
           onPageChange={setPage}
         />
         <section className="c-panel c-chat-card">
-          <ConversationHeader
+          <ConversationHeader key={selected}
             detail={detail.data}
             agent={detailAgent}
             active={active}
             operator={operator}
             actionBusy={action.busy}
-            onRefresh={detail.refresh}
+            onRefresh={() => { detail.refresh(); conversations.refresh(); counts.refresh(); }}
             onTrace={setTraceRun}
             onTransition={transitionConversation}
             onHandoff={handoffConversation}
           />
+          {visible('tickets') && created?.cid === selected && <Button href={`#/tickets?tid=${created.tid}`}>{t('查看工单')}</Button>}
           {active && (
             <div className="c-run-status">
               <Badge value={active.status} />
@@ -259,7 +263,12 @@ function ConversationWorkbench({ agentId, focus, onBack }: {
             actions={detail.data?.actions || []}
             disabled={!operator || !!active || !!detail.data?.deleted_agent}
             busy={action.busy}
-            onConfirm={async id => { await post(`/actions/${id}/decision`, { approve: true }); detail.refresh(); }}
+            onConfirm={async id => {
+              const ticket = await post<{ id?: string; ticket_no?: string }>(
+                `/actions/${id}/decision`, { approve: true });
+              if (ticket?.id && ticket.ticket_no) setCreated({ cid: selected, tid: ticket.id });
+              detail.refresh();
+            }}
             onReject={async id => { await post(`/actions/${id}/decision`, { approve: false }); detail.refresh(); }}
           />
           <MessageList
@@ -270,6 +279,7 @@ function ConversationWorkbench({ agentId, focus, onBack }: {
             onTrace={setTraceRun}
           />
           <MessageComposer
+            key={selected}
             detail={detail.data}
             active={active}
             operator={operator}
