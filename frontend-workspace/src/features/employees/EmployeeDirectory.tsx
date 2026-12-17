@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
-import { RobotOutlined, SafetyCertificateOutlined, SearchOutlined, UserOutlined } from '@ant-design/icons';
+import { RobotOutlined, SafetyCertificateOutlined, SearchOutlined, ArrowLeftOutlined, ArrowUpOutlined, ArrowDownOutlined, InfoCircleOutlined, CloseOutlined } from '@ant-design/icons';
 import {
   request, agentCatalog, conversationHistory, createConversation, sendMessage, storedConversation,
   storeConversation, streamRunEvents, type Agent, type AgentPage, type HistoryItem,
 } from '../../shared/api/client';
 import { Materials, withFiles, type Material } from '../dispatch/Delivery';
 import { Answer, ReviewActions } from './ConversationTools';
+import { WorkPanel, Timeline, SaveLink, DocumentCard, stepLabel, type Step } from './WorkPanel';
 import copy from './zh-CN.json';
 import './employee-directory.css';
 
@@ -83,13 +84,46 @@ export function EmployeeDirectory({ onSelect, readOnly }: { readOnly: boolean; o
   </>;
 }
 
-export function EmployeeChat({ agentId, agent, initialFiles, onBack, onConsumed, initialDraft = '' }: { onConsumed: () => void; initialDraft?: string; agentId: string; agent?: Agent; initialFiles: Material[]; onBack: () => void }) {
+export function EmployeeChat({ agentId, agent: selected, onUpdated, initialFiles, onBack, onConsumed, initialDraft = '' }: { onUpdated: () => void; onConsumed: () => void; initialDraft?: string; agentId: string; agent?: Agent; initialFiles: Material[]; onBack: () => void }) {
   const [conversation, setConversation] = useState(() => {
     const previous = storedConversation(agentId);
     return previous?.agentId === agentId ? previous : null;
   });
+  const [restored,setRestored] = useState<Agent>();
+  const agent = selected ?? restored;
+  const savedName = conversation?.agentName;
+  useEffect(()=>{
+    if (selected || !savedName) return;
+    let active=true;
+    void agentCatalog(savedName,1).then(page=>{
+      if (active) setRestored(page.items.find(item=>item.id===agentId));
+    }).catch(()=>{/* Keep the saved name when the catalog is unavailable. */});
+    return ()=>{active=false;};
+  },[selected,savedName,agentId]);
+  const [panel,setPanel]=useState(false);
+  const [steps,setSteps]=useState<Step[]>([]);
+  const details = useRef<HTMLDialogElement>(null);
+  const input = useRef<HTMLTextAreaElement>(null);
+  const [away,setAway] = useState(false);
   const name = agent?.name || conversation?.agentName || copy.employee;
   const [draft, setDraft] = useState(initialDraft);
+  const topic = agent?.tags?.[0] || agent?.profile?.job_title || name;
+  const shortcuts = [
+    [copy.about,copy.aboutPrompt],
+    [agent?.tags?.[0] || copy.plan,copy.topic.replace('{topic}',topic)],
+    ...copy.labels.map((label,index)=>[label,copy.prompts[index]]),
+  ];
+  function insert(prompt:string) {
+    setDraft(value=>prompt+value);
+    input.current?.focus();
+  }
+  useEffect(()=>{
+    const el=input.current;
+    if (el) {
+      el.style.height='auto';
+      el.style.height=el.scrollHeight+'px';
+    }
+  },[draft]);
   const [files,setFiles] = useState(initialFiles);
   const [reading,setReading] = useState(false);
   const [stage,setStage] = useState('');
@@ -127,7 +161,7 @@ export function EmployeeChat({ agentId, agent, initialFiles, onBack, onConsumed,
    */
   useEffect(() => {
     if (follow.current && (busy || messages.length)) bottom.current?.scrollIntoView({block:'nearest'});
-  },[answer,pending,busy,messages]);
+  },[answer,pending,busy,messages,steps]);
 
   async function stop() {
     if (!run || stopping) return;
@@ -141,6 +175,9 @@ export function EmployeeChat({ agentId, agent, initialFiles, onBack, onConsumed,
     stream.current?.abort();
     stream.current = null;
     storeConversation(null, agentId);
+    setSteps([]);
+    setAway(false);
+    follow.current=true;
     setConversation(null);
     setFiles([]);
     onConsumed();
@@ -175,6 +212,7 @@ export function EmployeeChat({ agentId, agent, initialFiles, onBack, onConsumed,
     const controller = new AbortController();
     stream.current = controller;
     follow.current=true;
+    setSteps([]);
     setStage(copy.waiting);
     setStopping(false);
     setBusy(true);
@@ -225,11 +263,24 @@ export function EmployeeChat({ agentId, agent, initialFiles, onBack, onConsumed,
       }
       if (result.run) {
         setRun(result.run.id);
+        const started=performance.now();
         let completed = false;
         let cancelled = false;
         await streamRunEvents(result.run.id, 0, controller.signal, event => {
-          const label = copy.stage[event.type as keyof typeof copy.stage];
-          if (typeof label === 'string') setStage(label);
+          const data=event.data;
+          const step:Step={
+            type:event.type,
+            name:typeof data.name==='string'?data.name:undefined,
+            duration_ms:typeof data.duration_ms==='number'?data.duration_ms:undefined,
+            result_chars:typeof data.result_chars==='number'?data.result_chars:undefined,
+            ok:typeof data.ok==='boolean'?data.ok:undefined,
+          };
+          const label=stepLabel(step);
+          if (label) {
+            const terminal=['run.completed','run.failed','run.cancelled'].includes(step.type);
+            setStage(terminal?label+' · '+copy.duration+' '+((performance.now()-started)/1000).toFixed(1)+' s':label);
+            setSteps(previous=>[...previous.slice(-99),step]);
+          }
           if (event.type === 'run.cancelled') cancelled=true;
           if (event.type === 'model.delta' && typeof event.data.text === 'string') {
             enqueue(event.data.text);
@@ -259,6 +310,7 @@ export function EmployeeChat({ agentId, agent, initialFiles, onBack, onConsumed,
               await new Promise(resolve => window.setTimeout(resolve, 25));
             }
             if (controller.signal.aborted) return;
+            onUpdated();
             setMessages(history.items);
             setHasMore(history.has_more);
             setAnswer('');
@@ -277,7 +329,22 @@ export function EmployeeChat({ agentId, agent, initialFiles, onBack, onConsumed,
   }
 
   return <section className="conversation">
-    <header><button type="button" onClick={onBack}>{copy.back}</button><h1>{name}</h1>
+    <header>
+      <button title={copy.back} aria-label={copy.back} onClick={onBack}><ArrowLeftOutlined/></button>
+      <span className="avatar">{Array.from(name)[0]}</span>
+      <h1><button title={copy.info} onClick={()=>{setPanel(true);details.current?.showModal();}}>{name} <InfoCircleOutlined/></button></h1>
+      {agent && <small>{agent.work_enabled===false ? copy.disabled : agent.profile?.work_status==='working' ? copy.working : copy.available}</small>}
+      <button className="work-open" onClick={()=>{setPanel(true);details.current?.showModal();}}>{copy.panel}</button>
+      <dialog ref={details} onClose={()=>setPanel(false)} className="employee-info" aria-label={copy.info}>
+        <button aria-label={copy.close} onClick={()=>details.current?.close()}><CloseOutlined/></button>
+        <h2>{name}</h2>
+        <p>{[agent?.profile?.department_name,agent?.profile?.job_title,agent?.profile?.employee_no].filter(Boolean).join(' · ')}</p>
+        <p>{agent?.profile?.job_description || agent?.description || copy.materials}</p>
+        {!!agent?.tags?.length && <><h3>{copy.skills}</h3><p>{agent.tags.join(' · ')}</p></>}
+        <p>{agent?.team_names?.join(' · ')}</p>
+        {panel && busy && <Timeline steps={steps}/>}
+        {panel && conversation && <WorkPanel key={conversation.id+String(busy)} cid={conversation.id}/>}
+      </dialog>
       <button type="button" className="new-chat" onClick={startNew} disabled={reading || loading || busy || (!conversation && messages.length === 0)}>
         {copy.newChat}
       </button>
@@ -285,48 +352,67 @@ export function EmployeeChat({ agentId, agent, initialFiles, onBack, onConsumed,
     <div className="messages" onScroll={e=>{
       const el=e.currentTarget;
       follow.current=el.scrollHeight-el.scrollTop-el.clientHeight<65;
+      setAway(!follow.current);
     }}>
-      {!loading && !pending && messages.length===0 && <section className="welcome-agent">
+      {!loading && !busy && !error && !pending && messages.length===0 && <section className="welcome-agent">
         <span className="avatar"><RobotOutlined/></span>
         <h2>{agent?.profile?.job_title || name}</h2>
         {(agent?.profile?.job_description || agent?.description) &&
           <p><strong>{copy.skills} · </strong>{agent?.profile?.job_description || agent?.description}</p>}
         <p>{copy.materials}</p>
-        <div className="actions">{copy.labels.map((label,i)=>
-          <button key={label} onClick={()=>setDraft(value=>copy.prompts[i]+value)}>{label}</button>)}</div>
+        <div className="actions">{shortcuts.map(([label,prompt],i)=>
+          <button key={i} onClick={()=>insert(prompt)}>{label}<ArrowUpOutlined/></button>)}</div>
       </section>}
       {hasMore && <button disabled={busy || loading} onClick={()=>{follow.current=false;void earlier();}}>{copy.earlier}</button>}
       {loading && <p role="status">{copy.loading}</p>}
-      {messages.map(message => <div className="message" key={message.id}>
-        <span className="avatar">{message.role==='user'? <UserOutlined/>:<RobotOutlined/>}</span>
+      {messages.map(message => <div className={message.role==='user'?'message mine':'message'} key={message.id}>
+        {message.role!=='user' && <span className="avatar">{Array.from(name)[0]}</span>}
         <div><strong>{message.role === 'user' ? copy.you : name}</strong>
-          {message.created_at && <time>{new Date(message.created_at).toLocaleString()}</time>}
-          {message.role==='assistant' ? <Answer text={message.content}/> :
-            <p style={{whiteSpace:'pre-wrap'}}>{message.content}</p>}</div>
+          {message.created_at && <time title={new Date(message.created_at).toLocaleString()}>{new Date(message.created_at).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'})}</time>}
+          {message.role==='assistant' ? <><Answer text={message.content}>
+            {message===messages.at(-1) && !busy && !loading && !reading && !draft && <>
+              {!files.length && messages.at(-2)?.role==='user' &&
+                <button onClick={()=>{
+                  if (window.confirm(copy.retryConfirm)) void submit(messages.at(-2)?.content);
+                }}>{copy.retryAnswer}</button>}
+              <button className="feedback" onClick={()=>insert(copy.feedbackPrompt)}>{copy.feedback}</button>
+            </>}
+          </Answer>
+          {conversation && <DocumentCard cid={conversation.id} message={message}/>}</> :
+            <><p style={{whiteSpace:'pre-wrap'}}>{message.content}</p>
+              {conversation && message.role==='user' && <SaveLink cid={conversation.id} message={message}/>}</>}</div>
       </div>)}
-      {!busy && !loading && !draft && !files.length && messages.at(-1)?.role==='assistant' &&
-        messages.at(-2)?.role==='user' && <button className="retry-answer" onClick={()=>{
-          if (window.confirm(copy.retryConfirm)) void submit(messages.at(-2)?.content);
-        }}>{copy.retryAnswer}</button>}
       {pending && <p className="pending">{pending}</p>}
       {answer && <div className="message">
         <span className="avatar"><RobotOutlined /></span>
         <div><strong>{name}</strong><p className="typing">{answer}</p></div>
       </div>}
-      {busy && <small role="status">{stage}</small>}
+      {steps.length>0 && <details className="live-log">
+        <summary>{copy.live} · {stage}</summary><Timeline steps={steps}/>
+      </details>}
+      {busy && !steps.length && <small role="status">{stage}</small>}
       {!busy && conversation && <ReviewActions id={conversation.id}/>}
       {error && <p role="alert">{error}</p>}
       <div ref={bottom}/>
     </div>
+    <div className="composer-wrap">
+    {away && messages.length>0 && <button className="jump" title={copy.bottom} onClick={()=>bottom.current?.scrollIntoView({block:'nearest'})}><ArrowDownOutlined/></button>}
     <form className="composer" onSubmit={event => { event.preventDefault(); void submit(); }}>
-      <textarea aria-label={copy.message} placeholder={copy.message} maxLength={8000} disabled={busy}
+      <textarea ref={input} rows={1} title={copy.keyboard} aria-label={copy.message} placeholder={copy.to.replace('{name}',name)}
+        onKeyDown={event=>{
+          if (event.key==='Enter' && !event.shiftKey && !event.nativeEvent.isComposing && event.keyCode!==229) {
+            event.preventDefault();
+            event.currentTarget.form?.requestSubmit();
+          }
+        }} maxLength={8000} disabled={busy}
         value={draft} onChange={event => setDraft(event.target.value)} />
       {!busy && <Materials files={files} change={setFiles} reading={reading} setReading={setReading}/>}
       {used>8000 && <p role="alert">{copy.overflow}</p>}
-      <div className="composer-tools"><small>{used} / 8000</small>
+      <div className="composer-tools">{used>=7200 && <small>{used} / 8000</small>}
         {run ? <button type="button" className="send" disabled={stopping} onClick={()=>void stop()}>{copy.stop}</button>
-          : <button className="primary send" disabled={busy || reading || loading || used>8000 || !draft.trim()}>{copy.send}</button>}
+          : <button aria-label={copy.send} title={copy.send} className="primary send" disabled={busy || reading || loading || used>8000 || !draft.trim()}><ArrowUpOutlined/></button>}
       </div>
     </form>
+    </div>
   </section>;
 }

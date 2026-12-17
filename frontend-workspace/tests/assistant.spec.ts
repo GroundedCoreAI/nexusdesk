@@ -21,7 +21,7 @@ async function setup(page:Page) {
     if(path==='/conversations') return send({id});
     if(path.endsWith('/messages')) return send({run:{id:run}});
     if(path.endsWith('/events')) return route.fulfill({contentType:'text/event-stream',
-      body:'event: model.delta\ndata: {"text":"检查"}\n\nid: 2\nevent: run.completed\ndata: {}\n\n'});
+      body:'id: 1\nevent: tool.completed\ndata: {"name":"lookup","duration_ms":42,"ok":true,"args":"private-input"}\n\nevent: model.delta\ndata: {"text":"检查"}\n\nid: 2\nevent: run.completed\ndata: {}\n\n'});
     if(path.endsWith('/history')) return send({items:[{id,role:'assistant',run_id:run,content:'检查完成\n\n|分类|数量|\n|---|---|\n|服务|2|'}]});
     if(path.endsWith('/decision')) { actions.length=0; return send({}); }
     if(path==='/conversations/'+id) return send({actions});
@@ -41,8 +41,14 @@ test('mobile recommendation, evidence, delivery and explicit ticket creation', a
   await page.getByText('确认人选，查看需求').click();
   await expect(page.locator('.welcome-agent')).toContainText('复核分类');
   expect(posts).toHaveLength(0);
-  await page.getByText('发送消息').click();
+  await page.getByRole('button',{name:'发送消息'}).click();
   await expect(page.locator('.rich table')).toContainText('服务');
+  await page.locator('.live-log summary').click();
+  await expect(page.locator('.live-log')).toContainText('lookup');
+  await expect(page.locator('.live-log')).toContainText('42 ms');
+  await expect(page.locator('.live-log')).not.toContainText('private-input');
+  await page.locator('.reply-card summary').first().click();
+  await expect(page.locator('.reply-card pre')).toContainText('检查完成');
   expect(posts[1]).toContain('来源001');
   expect(posts).toHaveLength(2);
   await expect(page.getByText('确认创建工单',{exact:true})).toBeVisible();
@@ -106,7 +112,7 @@ test('stop requests cancellation of the active run',async ({page})=>{
   await page.locator('textarea').fill('复核分类');
   await page.getByText('自动匹配',{exact:true}).click();
   await page.getByText('确认人选，查看需求').click();
-  await page.getByText('发送消息').click();
+  await page.getByRole('button',{name:'发送消息'}).click();
   await page.getByText('停止生成').click();
   await expect(page.getByText('本次生成已停止')).toBeVisible();
 });

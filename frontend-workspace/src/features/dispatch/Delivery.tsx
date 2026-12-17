@@ -71,9 +71,9 @@ export function Materials({files,change,reading,setReading}: {
     {change ? <>
       <input type="file" hidden ref={input} multiple accept=".txt,.md,.csv,.json,.pdf,.docx,.xlsx,.png,.jpg,.jpeg"
         onChange={e => {void add(Array.from(e.target.files || [])); e.target.value='';}}/>
-      <button type="button" disabled={reading || files.length >= 3} onClick={() => input.current?.click()}>
+      <button type="button" title={c.fileTip} disabled={reading || files.length >= 3} onClick={() => input.current?.click()}>
         <PaperClipOutlined aria-hidden="true"/>{reading ? c.extracting : c.upload}
-      </button> <small>{c.fileTip}</small>
+      </button> <small className={files.length || reading ? undefined : "file-hint"}>{c.fileTip}</small>
     </> : <h2>{c.materials}</h2>}
     {error && <p role="alert">{error}</p>}
     {files.map(file => <div className="ws-row" key={file.name}>

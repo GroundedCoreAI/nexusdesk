@@ -1,3 +1,4 @@
+import { Links } from '../employees/WorkPanel';
 import { Export } from './Export';
 import { Materials, Review, saveText, type WorkTask, type Delivery } from './Delivery';
 import { useEffect, useState } from 'react';
@@ -31,7 +32,7 @@ export function Recent({onUpdate}: {onUpdate?:(key:string)=>void}) {
   </section>;
 }
 
-export function Inbox({results}: {results: boolean}) {
+export function Inbox({results,operator}: {results: boolean;operator:boolean}) {
   const [page,setPage] = useState(1);
   const size = 12;
   const [status,setStatus] = useState('');
@@ -62,6 +63,7 @@ export function Inbox({results}: {results: boolean}) {
   }
   return <section className="page">
     <div className="actions"><h1>{results ? c.results : c.inbox}</h1><button onClick={refresh}>{c.refresh}</button></div>
+    {operator && <Links results={results}/>}
     <p>{results ? c.done : c.mine}</p>
     {!results && <div className="tabs">{[
       ['', '', c.allTasks],['active','',c.active],['completed','pending',c.reviewTab],

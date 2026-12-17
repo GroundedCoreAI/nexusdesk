@@ -1,6 +1,8 @@
+from __future__ import annotations
+
 import json
 import logging
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 from agent_platform.business_capabilities.customer_service.service_apps.business_conversations import (
     BusinessConversationService,
@@ -216,6 +218,101 @@ class ConversationService:
                 "page": page,
                 "page_size": page_size,
             }
+
+    async def workspace_links(
+        self,
+        tenant: str,
+        actor: str,
+        scope: BusinessScope | None,
+        identity: RunIdentity | None,
+        *,
+        role: str,
+        page: int = 1,
+        cid: UUID | None = None,
+        save: UUID | None = None,
+    ) -> list[dict]:
+        """Keep a reference only. Recheck ownership and conversation visibility on every read."""
+        clause, params = scope_predicate(resolve_scope(tenant, scope), "c")
+        params.update(
+            tenant=tenant,
+            actor=actor,
+            role=role,
+            owner=identity.principal_id if identity else None,
+            workspace=identity.workspace_id if identity else None,
+        )
+        visible = (
+            """
+            JOIN runtime_conversations c ON c.id=m.conversation_id
+            WHERE c.tenant_id=:tenant AND c.channel='workspace' AND c.source='business'
+            AND c.agent_id IS NOT NULL AND m.role=:role AND m.role IN ('user','assistant')
+            AND (c.authorization_owner_id IS NULL OR
+                 (c.authorization_owner_id=:owner AND c.workspace_id=:workspace))
+            AND EXISTS (SELECT 1 FROM audit_records a WHERE a.actor=:actor
+                AND a.tenant_id=c.tenant_id AND a.business_id=c.business_id
+                AND a.workspace_id=c.workspace_id AND a.action='conversation.created'
+                AND a.resource=CAST(c.id AS text))
+            AND """
+            + clause
+        )
+        if cid is not None:
+            visible += " AND c.id=:cid"
+            params["cid"] = cid
+        async with self.engine.begin() as conn:
+            if save is not None:
+                required(
+                    await one(
+                        conn,
+                        "SELECT m.id FROM conversation_messages m "
+                        + visible
+                        + " AND m.id=:mid FOR KEY SHARE OF m",
+                        mid=save,
+                        **params,
+                    )
+                )
+                await execute(
+                    conn,
+                    """INSERT INTO workspace_chat_links(actor,message_id)
+                    VALUES (:actor,:mid) ON CONFLICT DO NOTHING""",
+                    actor=actor,
+                    mid=save,
+                )
+                return []
+            return await many(
+                conn,
+                """SELECT m.id,m.content,m.run_id,c.id AS conversation_id,c.agent_id,l.saved_at,
+                (SELECT name FROM agents WHERE id=c.agent_id AND tenant_id=c.tenant_id) AS agent_name,
+                (SELECT status FROM runtime_runs WHERE id=m.run_id AND conversation_id=c.id) AS status
+                FROM workspace_chat_links l JOIN conversation_messages m ON m.id=l.message_id """
+                + visible
+                + """ AND l.actor=:actor
+                ORDER BY l.saved_at DESC,m.id DESC LIMIT 13 OFFSET :offset""",
+                offset=(page - 1) * 12,
+                **params,
+            )
+
+    async def workspace_steps(
+        self, tenant: str, cid: UUID, scope: BusinessScope | None
+    ) -> list[dict]:
+        """Called after conversation access verification. Exclude tool inputs and outputs."""
+        clause, params = scope_predicate(resolve_scope(tenant, scope), "r")
+        async with self.engine.connect() as conn:
+            return await many(
+                conn,
+                """
+                SELECT e.run_id,e.seq,e.type,e.created_at,e.data->>'name' AS name,
+                    e.data->'duration_ms' AS duration_ms,e.data->'ok' AS ok,
+                    e.data->'result_chars' AS result_chars
+                FROM runtime_events e JOIN runtime_runs r ON r.id=e.run_id
+                WHERE r.conversation_id=:cid AND r.tenant_id=:tenant AND """
+                + clause
+                + """
+                AND e.type IN ('tool.started','tool.completed','model.started','run.started',
+                    'run.completed','run.failed','run.cancelled','run.queued','run.cancel_requested')
+                ORDER BY r.created_at DESC,e.seq DESC LIMIT 100""",
+                cid=cid,
+                tenant=tenant,
+                **params,
+            )
 
     async def agent_counts(
         self, tenant, agent_id: str | None = None, scope: BusinessScope | None = None

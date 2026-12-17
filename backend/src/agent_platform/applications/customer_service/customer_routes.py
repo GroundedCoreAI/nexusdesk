@@ -126,6 +126,53 @@ async def create_conversation(body: ConversationInput, request: Request, user: O
     )
 
 
+@router.get("/workspace-links")
+async def workspace_links(
+    request: Request,
+    user: Operator,
+    role: Literal["user", "assistant"],
+    cid: UUID | None = None,
+    page: Annotated[int, Query(ge=1, le=100000)] = 1,
+) -> dict:
+    items = await business(request).conversations.workspace_links(
+        user.tenant,
+        user.actor,
+        request.state.business_scope,
+        runtime_identity(request, user),
+        role=role,
+        page=page,
+        cid=cid,
+    )
+    return {"items": items[:12], "has_more": len(items) > 12}
+
+
+@router.put("/conversations/{cid}/workspace-links/{role}/{mid}")
+async def save_workspace_link(
+    request: Request, user: Operator, cid: UUID, mid: UUID, role: Literal["user", "assistant"]
+) -> dict:
+    await verify_conversation_access(request, user, cid)
+    await business(request).conversations.workspace_links(
+        user.tenant,
+        user.actor,
+        request.state.business_scope,
+        runtime_identity(request, user),
+        role=role,
+        cid=cid,
+        save=mid,
+    )
+    return {"saved": True}
+
+
+@router.get("/conversations/{cid}/workspace-steps")
+async def workspace_steps(request: Request, user: Operator, cid: UUID) -> dict:
+    await verify_conversation_access(request, user, cid)
+    return {
+        "items": await business(request).conversations.workspace_steps(
+            user.tenant, cid, request.state.business_scope
+        )
+    }
+
+
 @router.get("/conversations/{cid}")
 async def conversation(
     cid: UUID, request: Request, user: Reader, after: Annotated[int, Query(ge=0)] = 0
