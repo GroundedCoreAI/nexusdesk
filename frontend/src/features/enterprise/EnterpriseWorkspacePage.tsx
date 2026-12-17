@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import { Button, Input } from 'antd';
 import {
   AppstoreFilled,
@@ -12,98 +12,62 @@ import {
   ClockCircleFilled,
   DatabaseFilled,
   ExclamationCircleFilled,
-  FileFilled,
   FundFilled,
-  HeartFilled,
   HomeOutlined,
-  MessageFilled,
   SafetyCertificateFilled,
   SendOutlined,
   SettingFilled,
   SettingOutlined,
-  ThunderboltFilled,
 } from '@ant-design/icons';
 import { useTranslation } from 'react-i18next';
+import { useResource } from '../../shared/components/ui';
 import './enterprise.css';
 
-type SeriesKey = 'service' | 'finance' | 'sales' | 'research';
-
-type MetricSpec = {
-  key: string;
-  value: string;
-  delta: string;
-  tone: 'blue' | 'green' | 'orange' | 'red';
-  spark?: number[];
-  sparkTone?: string;
+type SeriesKey = 'workspace' | 'application' | 'other';
+type Metrics = {
+  runs: number;
+  success: number | null;
+  duration: number | null;
+  tokens: number | null;
+  measured: number;
+};
+type Dashboard = {
+  updated: string;
+  business: string;
+  workspace: string;
+  current: Metrics;
+  previous: Metrics;
+  days: (Metrics & { day: string; active: number; workspace: number; application: number })[];
+  agents: { total: number; enabled: number; busy: number; waiting: number; queued: number };
+  todos: Record<string, number>;
+  workers: { alive: number; expected: number } | null;
+  gateway_ms: number | null;
 };
 
-type TodoSpec = { key: string; tone: 'blue' | 'purple'; iconTone: 'blue' | 'orange' | 'purple'; title: string; time: string };
-
-/** Enterprise aggregates have no backend endpoints yet — single swap point. */
-const DEMO = {
-  metrics: [
-    { key: 'tasks', value: '12.8万', delta: '↑12.5%', tone: 'blue', spark: [32, 38, 35, 42, 40, 46, 44, 52] } satisfies MetricSpec,
-    { key: 'success', value: '98.2%', delta: '↑0.3%', tone: 'green', spark: [88, 90, 89, 92, 91, 94, 93, 96] },
-    { key: 'duration', value: '28s', delta: '↓8.7%', tone: 'blue', spark: [46, 42, 44, 38, 36, 34, 30, 28], sparkTone: 'teal' },
-    { key: 'satisfaction', value: '96.5%', delta: '↑1.2%', tone: 'orange', spark: [80, 84, 83, 88, 90, 89, 92, 95], sparkTone: 'purple' },
-    { key: 'pending', value: '23', delta: '', tone: 'red' },
-  ],
-  days: ['08-13', '08-14', '08-15', '08-16', '08-17', '08-18', '08-19'],
-  series: {
-    service: [2800, 3200, 2950, 3400, 3520, 3350, 3620],
-    finance: [2100, 2400, 2250, 2500, 2680, 2550, 2760],
-    sales: [1500, 1750, 1600, 1850, 1980, 1900, 2080],
-    research: [900, 1050, 1100, 1200, 1250, 1300, 1420],
-  } as Record<SeriesKey, number[]>,
-  seriesMax: 6000,
-  agents: {
-    rate: 98.2,
-    online: 48,
-    busy: 12,
-    offline: 6,
-    trend: [28, 36, 32, 40, 34, 44, 38, 48, 42, 52, 46, 56, 50, 58, 54, 62],
-  },
-  todos: [
-    { key: 'service', tone: 'blue', iconTone: 'blue', title: '客户咨询：订单异常未发货，请协助处理', time: '23分钟前' },
-    { key: 'finance', tone: 'purple', iconTone: 'orange', title: '报销申请：金额异常，请核实', time: '5分钟前' },
-    { key: 'sales', tone: 'blue', iconTone: 'blue', title: '销售线索：高意向客户跟进', time: '8分钟前' },
-  ] satisfies TodoSpec[],
-  health: { availability: '99.9%', response: '95 ms' },
+const destinations = {
+  pending: 'team-tasks', approved: 'team-tasks', returned: 'team-tasks',
+  approvals: 'approvals', tickets: 'tickets', handoff: 'handoff',
 };
 
 const SHORTCUTS = [
   { key: 'appCenter', icon: <AppstoreFilled />, tint: 'blue', target: 'service-apps' },
-  { key: 'taskCenter', icon: <CarryOutFilled />, tint: 'blue', target: '' },
+  { key: 'taskCenter', icon: <CarryOutFilled />, tint: 'blue', target: 'team-tasks' },
   { key: 'knowledge', icon: <BookFilled />, tint: 'blue', target: 'knowledge' },
-  { key: 'analytics', icon: <FundFilled />, tint: 'blue', target: '' },
+  { key: 'analytics', icon: <FundFilled />, tint: 'blue', target: 'observability' },
   { key: 'approval', icon: <CheckSquareFilled />, tint: 'orange', target: 'approvals' },
-  { key: 'settings', icon: <SettingFilled />, tint: 'teal', target: 'access' },
+  { key: 'settings', icon: <SettingFilled />, tint: 'teal', target: 'system-settings' },
 ] as const;
 
-const SERIES_META: Array<{ key: SeriesKey; colorVar: string; legendKey: string }> = [
-  { key: 'service', colorVar: 'var(--sk-blue)', legendKey: 'service' },
-  { key: 'finance', colorVar: 'var(--sk-accent-purple)', legendKey: 'finance' },
-  { key: 'sales', colorVar: 'var(--sk-accent-orange)', legendKey: 'sales' },
-  { key: 'research', colorVar: 'var(--sk-accent-teal)', legendKey: 'research' },
+const SERIES_META: { key: SeriesKey; colorVar: string }[] = [
+  { key: 'workspace', colorVar: 'var(--sk-blue)' },
+  { key: 'application', colorVar: 'var(--sk-accent-purple)' },
+  { key: 'other', colorVar: 'var(--sk-accent-orange)' },
 ];
 
-/** Catmull-Rom → cubic bezier for smooth multi-series lines. */
-function smoothPath(values: number[], width: number, height: number, max: number) {
-  const step = width / Math.max(values.length - 1, 1);
-  const points = values.map((value, index) => [index * step, height - (value / max) * height] as const);
-  let path = `M${points[0][0].toFixed(1)},${points[0][1].toFixed(1)}`;
-  for (let i = 0; i < points.length - 1; i += 1) {
-    const previous = points[i - 1] || points[i];
-    const current = points[i];
-    const next = points[i + 1];
-    const after = points[i + 2] || next;
-    const c1x = current[0] + (next[0] - previous[0]) / 6;
-    const c1y = current[1] + (next[1] - previous[1]) / 6;
-    const c2x = next[0] - (after[0] - current[0]) / 6;
-    const c2y = next[1] - (after[1] - current[1]) / 6;
-    path += ` C${c1x.toFixed(1)},${c1y.toFixed(1)} ${c2x.toFixed(1)},${c2y.toFixed(1)} ${next[0].toFixed(1)},${next[1].toFixed(1)}`;
-  }
-  return path;
+function linePath(values: number[], width: number, height: number, max: number) {
+  return values.map((value, index) =>
+    `${index ? 'L' : 'M'}${index * width / (values.length - 1)},${height * (1 - value / max)}`
+  ).join(' ');
 }
 
 function Sparkline({ values, tone }: { values: number[]; tone: string }) {
@@ -122,63 +86,105 @@ function Sparkline({ values, tone }: { values: number[]; tone: string }) {
   );
 }
 
-export function EnterpriseWorkspacePage({ onNavigate }: { onNavigate?: (path: string) => void }) {
+export function EnterpriseWorkspacePage({ onNavigate, visible, onAskAssistant }: {
+  onNavigate: (id: string) => void;
+  visible: (id: string) => boolean;
+  onAskAssistant?: (text: string) => void;
+}) {
   const { t } = useTranslation();
+  const { data: raw, error, refresh } = useResource<Dashboard>('/enterprise/overview', 60000);
   const [filter, setFilter] = useState<'all' | SeriesKey>('all');
-  const [activeDay, setActiveDay] = useState(4);
+  const [activeDay, setActiveDay] = useState(6);
   const [draft, setDraft] = useState('');
   const plotRef = useRef<HTMLDivElement | null>(null);
+  if (error) return <div role="alert">{error} <Button onClick={refresh}>{t('managed.retry')}</Button></div>;
+  if (!raw) return <div role="status">{t('managed.loading')}</div>;
 
-  const visibleSeries = useMemo(
-    () => SERIES_META.filter(item => filter === 'all' || item.key === filter),
-    [filter],
-  );
-
+  const { days, current, previous, workers, agents } = raw;
+  const visibleSeries = SERIES_META.filter(item => filter === 'all' || item.key === filter);
+  const series = {
+    workspace: days.map(day => day.workspace),
+    application: days.map(day => day.application),
+    other: days.map(day => day.runs - day.workspace - day.application),
+  };
+  const todos = Object.entries(destinations)
+    .filter(([key, target]) => visible(target) && raw.todos[key] != null)
+    .map(([key, target]) => ({ key, target, count: raw.todos[key] }));
+  const pending = todos.reduce((sum, item) => sum + item.count, 0);
+  const metrics = (['runs', 'success', 'duration', 'tokens'] as const).map((key, i) => {
+    const value = current[key];
+    const baseline = previous[key];
+    const change = value == null || !baseline ? null : (value / baseline - 1) * 100;
+    const samples = days.map(day => day[key]);
+    return {
+      key, tone: ['blue', 'green', 'orange', 'blue'][i],
+      value: value == null ? '—' : value.toLocaleString() + (key === 'success' ? '%' : key === 'duration' ? ' s' : ''),
+      delta: change == null ? '—' : `${change > 0 ? '+' : ''}${change.toFixed(1)}%`,
+      spark: samples.every((n): n is number => n != null) ? samples : null,
+    };
+  });
+  const data = {
+    metrics, series, days: days.map(day => day.day.slice(5)),
+    seriesMax: Math.max(3, Math.ceil(Math.max(...visibleSeries.flatMap(item => series[item.key])) / 3) * 3),
+    agents: {
+      ...agents,
+      rate: agents.total ? Math.round(100 * agents.enabled / agents.total) : 0,
+      idle: agents.total - agents.busy - agents.waiting,
+      trend: days.map(day => day.active),
+    },
+  };
+  const degraded = workers && workers.alive < workers.expected;
   const chartWidth = 560;
   const chartHeight = 190;
   function pickDay(event: React.MouseEvent) {
     const rect = plotRef.current?.getBoundingClientRect();
     if (!rect || rect.width === 0) return;
     const ratio = Math.min(Math.max((event.clientX - rect.left) / rect.width, 0), 1);
-    setActiveDay(Math.round(ratio * (DEMO.days.length - 1)));
+    setActiveDay(Math.round(ratio * (data.days.length - 1)));
   }
 
-  const trendMax = Math.max(...DEMO.agents.trend);
+  const trendMax = Math.max(1, ...data.agents.trend);
 
   return <div className="enterprise-page">
     <section className="ep-hero">
       <div className="ep-hero-copy">
         <span className="ep-hero-badge">{t('enterprise.hero.badge')}</span>
         <h1 className="ep-hero-title">{t('enterprise.hero.title')}</h1>
-        <p className="ep-hero-sub">{t('enterprise.hero.subtitle')}</p>
+        <p className="ep-hero-sub">{raw.business} / {raw.workspace} · {days[0].day} – {days[6].day} (UTC+8) · {t('enterprise.live.updated')} {new Date(raw.updated).toLocaleTimeString()}</p>
       </div>
-      <Button type="text" className="ep-hero-more">{t('enterprise.hero.more')}<ArrowRightOutlined /></Button>
+      <Button type="text" className="ep-hero-more" onClick={refresh}>{t('enterprise.live.refresh')}<ArrowRightOutlined /></Button>
       <div className="ep-hero-art" aria-hidden="true"><img src="/assets/enterprise/hero-city.svg" alt="" /></div>
     </section>
 
     <div className="ep-metrics">
-      {DEMO.metrics.map(metric => <article key={metric.key} className={`ep-metric tone-${metric.tone}`}>
+      {data.metrics.map(metric => <article key={metric.key} className={`ep-metric tone-${metric.tone}`}>
         <span className="ep-metric-icon"><MetricIcon metricKey={metric.key} tone={metric.tone} /></span>
         <div className="ep-metric-copy">
-          <small className="ep-metric-label">{t(`enterprise.metric.${metric.key}`)}</small>
+          <small className="ep-metric-label">{t(`enterprise.live.${metric.key}`)}</small>
           <strong className="ep-metric-value">{metric.value}</strong>
-          {metric.delta
-            ? <em className="ep-metric-delta">{metric.delta}</em>
-            : <em className="ep-metric-delta ep-metric-meta">{t('enterprise.metric.pendingMeta')}</em>}
+          <em className="ep-metric-delta">{t('enterprise.live.compare')} {metric.delta}</em>
+          {metric.key === 'tokens' && <small>{t('enterprise.live.samples')} {current.measured}/{current.runs}</small>}
         </div>
-        {metric.spark && <Sparkline values={metric.spark} tone={metric.sparkTone ?? metric.tone} />}
-        {metric.key === 'pending' && <ArrowRightOutlined className="ep-metric-arrow" />}
+        {metric.spark && <Sparkline values={metric.spark} tone={metric.tone} />}
       </article>)}
+      <article className="ep-metric tone-red">
+        <span className="ep-metric-icon"><ExclamationCircleFilled /></span>
+        <div className="ep-metric-copy">
+          <small className="ep-metric-label">{t('enterprise.metric.pending')}</small>
+          <strong className="ep-metric-value">{todos.length ? pending : '—'}</strong>
+          <em className="ep-metric-meta">{t('enterprise.live.now')}</em>
+        </div>
+      </article>
     </div>
 
     <div className="ep-row-main">
-      <section className="ui-card-surface ep-panel ep-overview" aria-label={t('enterprise.overview.title')}>
+      <section className="ui-card-surface ep-panel ep-overview" aria-label={t('enterprise.live.chart')}>
         <header className="ep-panel-head">
-          <h2 className="ep-panel-title">{t('enterprise.overview.title')}</h2>
-          <Button type="link" size="small" className="ep-link">{t('enterprise.overview.all')}<ArrowRightOutlined /></Button>
+          <h2 className="ep-panel-title">{t('enterprise.live.chart')}</h2>
+          {visible('service-apps') && <Button onClick={() => onNavigate('service-apps')} type="link" size="small" className="ep-link">{t('enterprise.overview.all')}<ArrowRightOutlined /></Button>}
         </header>
         <div className="ep-pills" role="tablist" aria-label={t('enterprise.filter.label')}>
-          {(['all', 'service', 'finance', 'sales', 'research'] as const).map(key => (
+          {(['all', 'workspace', 'application', 'other'] as const).map(key => (
             <button
               key={key}
               type="button"
@@ -187,18 +193,18 @@ export function EnterpriseWorkspacePage({ onNavigate }: { onNavigate?: (path: st
               className={`ep-pill ${filter === key ? 'is-active' : ''}`}
               onClick={() => setFilter(key)}
             >
-              {key === 'all' ? t('enterprise.filter.all') : t(`enterprise.filter.${key}`)}
+              {key === 'all' ? t('enterprise.filter.all') : t(`enterprise.live.${key}`)}
             </button>
           ))}
         </div>
         <div className="ep-chart">
           <ul className="ep-chart-axis">
-            <li>6k</li><li>4k</li><li>2k</li><li>0</li>
+            {[3, 2, 1, 0].map(i => <li key={i}>{data.seriesMax / 3 * i}</li>)}
           </ul>
-          <div className="ep-plot" ref={plotRef} onMouseMove={pickDay} onMouseLeave={() => setActiveDay(4)}>
+          <div className="ep-plot" ref={plotRef} onMouseMove={pickDay} onMouseLeave={() => setActiveDay(6)}>
             <div className="ep-legend">
               {visibleSeries.map(item => (
-                <span key={item.key}><i style={{ background: item.colorVar }} />{t(`enterprise.legend.${item.legendKey}`)}</span>
+                <span key={item.key}><i style={{ background: item.colorVar }} />{t(`enterprise.live.${item.key}`)}</span>
               ))}
             </div>
             <svg viewBox={`0 0 ${chartWidth} ${chartHeight}`} preserveAspectRatio="none" aria-hidden="true">
@@ -211,62 +217,62 @@ export function EnterpriseWorkspacePage({ onNavigate }: { onNavigate?: (path: st
                 className="ep-grid-line"
               />)}
               {visibleSeries.map(item => (
-                <path key={item.key} d={smoothPath(DEMO.series[item.key], chartWidth, chartHeight, DEMO.seriesMax)} style={{ stroke: item.colorVar }} />
+                <path key={item.key} d={linePath(data.series[item.key], chartWidth, chartHeight, data.seriesMax)} style={{ stroke: item.colorVar }} />
               ))}
-              {visibleSeries.map(item => DEMO.series[item.key].map((value, i) => (
+              {visibleSeries.map(item => data.series[item.key].map((value, i) => (
                 <circle
                   key={`${item.key}-pt-${i}`}
-                  cx={(i / (DEMO.days.length - 1)) * chartWidth}
-                  cy={chartHeight - (value / DEMO.seriesMax) * chartHeight}
+                  cx={(i / (data.days.length - 1)) * chartWidth}
+                  cy={chartHeight - (value / data.seriesMax) * chartHeight}
                   r="3"
                   style={{ fill: item.colorVar }}
                 />
               )))}
               <line
-                x1={(activeDay / (DEMO.days.length - 1)) * chartWidth}
-                x2={(activeDay / (DEMO.days.length - 1)) * chartWidth}
+                x1={(activeDay / (data.days.length - 1)) * chartWidth}
+                x2={(activeDay / (data.days.length - 1)) * chartWidth}
                 y1="0"
                 y2={chartHeight}
                 className="ep-cursor-line"
               />
             </svg>
-            <div className="ep-tooltip" style={{ left: `${(activeDay / (DEMO.days.length - 1)) * 100}%` }}>
-              <b className="ep-tooltip-day">{DEMO.days[activeDay]}</b>
+            <div className="ep-tooltip" style={{ transform: `translate(-${activeDay / (data.days.length - 1) * 100}%, -50%)`, left: `${(activeDay / (data.days.length - 1)) * 100}%` }}>
+              <b className="ep-tooltip-day">{data.days[activeDay]}</b>
               {visibleSeries.map(item => (
                 <span key={item.key} className="ep-tooltip-row">
                   <i style={{ background: item.colorVar }} />
-                  {t(`enterprise.legend.${item.legendKey}`)} {DEMO.series[item.key][activeDay].toLocaleString()}
+                  {t(`enterprise.live.${item.key}`)} {data.series[item.key][activeDay].toLocaleString()}
                 </span>
               ))}
             </div>
           </div>
         </div>
         <ul className="ep-chart-days">
-          {DEMO.days.map(day => <li key={day}>{day}</li>)}
+          {data.days.map(day => <li key={day}>{day}</li>)}
         </ul>
       </section>
 
       <section className="ui-card-surface ep-panel ep-agents" aria-label={t('enterprise.agents.title')}>
           <header className="ep-panel-head">
             <h2 className="ep-panel-title">{t('enterprise.agents.title')}</h2>
-            <Button type="link" size="small" className="ep-link">{t('enterprise.agents.viewAll')}<ArrowRightOutlined /></Button>
+          {visible('employees') && <Button onClick={() => onNavigate('employees')} type="link" size="small" className="ep-link">{t('enterprise.agents.viewAll')}<ArrowRightOutlined /></Button>}
           </header>
           <div className="ep-agents-body">
-            <div className="ep-ring" style={{ ['--pct' as string]: `${DEMO.agents.rate * 3.6}deg` }}>
-              <span className="ep-ring-value">{DEMO.agents.rate}%</span>
-              <small className="ep-ring-label">{t('enterprise.agents.onlineRate')}</small>
+            <div className="ep-ring" style={{ ['--pct' as string]: `${data.agents.rate * 3.6}deg` }}>
+              <span className="ep-ring-value">{agents.total ? data.agents.rate + "%" : "—"}</span>
+              <small className="ep-ring-label">{t('enterprise.live.rate')}</small>
             </div>
             <ul className="ep-agent-stats">
-              <li><i className="ep-dot dot-green" /><span className="ep-agent-name">{t('enterprise.agents.online')}</span><b className="ep-agent-count">{DEMO.agents.online}</b></li>
-              <li><i className="ep-dot dot-orange" /><span className="ep-agent-name">{t('enterprise.agents.busy')}</span><b className="ep-agent-count">{DEMO.agents.busy}</b></li>
-              <li><i className="ep-dot dot-red" /><span className="ep-agent-name">{t('enterprise.agents.offline')}</span><b className="ep-agent-count">{DEMO.agents.offline}</b></li>
+              <li><i className="ep-dot dot-green" /><span className="ep-agent-name">{t('enterprise.live.idle')}</span><b className="ep-agent-count">{data.agents.idle}</b></li>
+              <li><i className="ep-dot dot-orange" /><span className="ep-agent-name">{t('enterprise.agents.busy')}</span><b className="ep-agent-count">{data.agents.busy}</b></li>
+              <li><i className="ep-dot dot-red" /><span className="ep-agent-name">{t('enterprise.live.waiting')}</span><b className="ep-agent-count">{data.agents.waiting}</b></li>
             </ul>
           </div>
           <div className="ep-trend">
-            <small className="ep-trend-label">{t('enterprise.agents.trend')}</small>
-            <div className="ep-trend-bars" aria-hidden="true">
-              {DEMO.agents.trend.map((value, index) => (
-                <i key={index} style={{ height: `${Math.max((value / trendMax) * 100, 12)}%` }} />
+            <small className="ep-trend-label">{t('enterprise.live.active')}</small>
+            <div className="ep-trend-bars" role="img" aria-label={data.agents.trend.map((n, i) => data.days[i] + " · " + n).join(", ")}>
+              {data.agents.trend.map((value, index) => (
+                <i key={index} title={data.days[index] + " · " + value} style={{ height: `${(value / trendMax) * 100}%` }} />
               ))}
             </div>
           </div>
@@ -275,13 +281,12 @@ export function EnterpriseWorkspacePage({ onNavigate }: { onNavigate?: (path: st
         <section className="ui-card-surface ep-panel ep-shortcuts" aria-label={t('enterprise.shortcuts.title')}>
           <header className="ep-panel-head"><h2 className="ep-panel-title">{t('enterprise.shortcuts.title')}</h2></header>
           <div className="ep-shortcut-grid">
-            {SHORTCUTS.map(item => (
+            {SHORTCUTS.filter(item => visible(item.target) && (item.key !== 'approval' || raw.todos.approvals != null)).map(item => (
               <button
                 key={item.key}
                 type="button"
                 className="ep-shortcut"
-                disabled={!item.target}
-                onClick={() => { if (item.target && onNavigate) onNavigate(`/${item.target}`); }}
+                onClick={() => onNavigate(item.target)}
               >
                 <span className={`ep-shortcut-icon tint-${item.tint}`}>{item.icon}</span>
                 <span>{t(`enterprise.shortcut.${item.key}`)}</span>
@@ -295,68 +300,63 @@ export function EnterpriseWorkspacePage({ onNavigate }: { onNavigate?: (path: st
       <section className="ui-card-surface ep-panel ep-todo" aria-label={t('enterprise.todo.title')}>
         <header className="ep-panel-head">
           <h2 className="ep-panel-title">{t('enterprise.todo.title')}</h2>
-          <Button type="link" size="small" className="ep-link">{t('enterprise.todo.viewAll')}<ArrowRightOutlined /></Button>
+
         </header>
         <ul className="ep-todo-list">
-          {DEMO.todos.map(todo => <li key={todo.key}>
-            <span className={`ep-todo-icon tone-${todo.iconTone}`}>{todo.key === 'service' ? <MessageFilled /> : todo.key === 'finance' ? <FileFilled /> : <ThunderboltFilled />}</span>
-            <div className="ep-todo-copy">
-              <b className="ep-todo-title">{t(`enterprise.todo.${todo.key}Full`)}</b>
-            </div>
-            <span className={`ep-todo-tag tone-${todo.tone}`}>{t(`enterprise.tag.${todo.key}`)}</span>
-            <time>{t(`enterprise.todo.${todo.key}Time`)}</time>
+          {todos.filter(item => item.count > 0).map(todo => <li key={todo.key}>
+            <Button type="link" onClick={() => onNavigate(todo.target)}>{t(`enterprise.live.${todo.key}`)}</Button>
+            <b>{todo.count.toLocaleString()}</b>
           </li>)}
+          {!pending && <li>{todos.length ? t('enterprise.live.empty') : '—'}</li>}
         </ul>
       </section>
 
       <section className="ui-card-surface ep-panel ep-health" aria-label={t('enterprise.health.title')}>
         <header className="ep-panel-head">
           <h2 className="ep-panel-title">{t('enterprise.health.title')}</h2>
-          <Button type="link" size="small" className="ep-link">{t('enterprise.health.detail')}<ArrowRightOutlined /></Button>
+          {visible('observability') && <Button onClick={() => onNavigate('observability')} type="link" size="small" className="ep-link">{t('enterprise.health.detail')}<ArrowRightOutlined /></Button>}
         </header>
         <div className="ep-health-body">
           <div className="ep-health-status">
-            <span className="ep-health-shield"><SafetyCertificateFilled /></span>
-            <div><b className="ep-health-name">{t('enterprise.health.status')}</b><small className="ep-health-desc">{t('enterprise.health.statusDesc')}</small></div>
+            {degraded ? <ExclamationCircleFilled style={{ color: 'var(--sk-accent-orange)' }} />
+              : <span className="ep-health-shield"><SafetyCertificateFilled /></span>}
+            <div>
+              <b>{degraded ? t('enterprise.live.degraded') : t('enterprise.live.connected')}</b>
+              <small className="ep-health-desc">{t('enterprise.live.workers')} {workers ? `${workers.alive}/${workers.expected}` : '—'}</small>
+            </div>
           </div>
           <div className="ep-health-stats">
-            <div><strong className="ep-health-value">{DEMO.health.availability}</strong><small className="ep-health-label">{t('enterprise.health.availability')}</small></div>
-            <div><strong className="ep-health-value">{DEMO.health.response}</strong><small className="ep-health-label">{t('enterprise.health.response')}</small></div>
+            <div><strong className="ep-health-value">{agents.queued}</strong><small className="ep-health-label">{t('enterprise.live.queue')}</small></div>
+            <div><strong className="ep-health-value">{raw.gateway_ms == null ? '—' : Math.round(raw.gateway_ms) + ' ms'}</strong><small className="ep-health-label">{t('enterprise.live.gateway')}</small></div>
           </div>
         </div>
       </section>
 
-      <section className="ui-card-surface ep-panel ep-assistant" aria-label={t('enterprise.assistant.title')}>
+      {onAskAssistant && <section className="ui-card-surface ep-panel ep-assistant" aria-label={t('enterprise.live.assistant')}>
         <header className="ep-panel-head">
-          <h2 className="ep-panel-title">{t('enterprise.assistant.title')}</h2>
-          <Button type="link" size="small" className="ep-link">{t('enterprise.assistant.more')}<ArrowRightOutlined /></Button>
+          <h2 className="ep-panel-title">{t('enterprise.live.assistant')}</h2>
+
         </header>
         <div className="ep-assistant-body">
           <span className="ep-assistant-face"><img src="/assets/skills/skill-guide-robot.png" alt="" /></span>
           <div className="ep-assistant-bubble">
-            <p className="ep-assistant-text">{t('enterprise.assistant.greeting')}</p>
-            <ul>
-              <li>{t('enterprise.assistant.item1')}</li>
-              <li>{t('enterprise.assistant.item2')}</li>
-              <li>{t('enterprise.assistant.item3')}</li>
-            </ul>
+            <p className="ep-assistant-text">{t('enterprise.assistant.item3')}</p>
           </div>
         </div>
-        <form className="ep-assistant-form" onSubmit={event => { event.preventDefault(); setDraft(''); }}>
+        <form className="ep-assistant-form" onSubmit={event => { event.preventDefault(); if (draft.trim()) { onAskAssistant(draft.trim()); setDraft(''); } }}>
           <Input variant="borderless" value={draft} onChange={event => setDraft(event.target.value)} placeholder={t('enterprise.assistant.placeholder')} />
           <Button type="primary" shape="circle" htmlType="submit" icon={<SendOutlined />} aria-label={t('enterprise.assistant.send')} />
         </form>
-      </section>
+      </section>}
     </div>
   </div>;
 }
 
 function MetricIcon({ metricKey, tone }: { metricKey: string; tone: string }) {
-  if (metricKey === 'tasks') return <DatabaseFilled />;
+  if (metricKey === 'runs') return <DatabaseFilled />;
   if (tone === 'green') return <CheckCircleFilled />;
-  if (tone === 'orange') return <HeartFilled />;
-  if (tone === 'red') return <ExclamationCircleFilled />;
-  return <ClockCircleFilled />;
+  if (tone === 'orange') return <ClockCircleFilled />;
+  return <BarChartOutlined />;
 }
 
 const PLACEHOLDER_META = {
