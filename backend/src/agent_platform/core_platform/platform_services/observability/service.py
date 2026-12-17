@@ -632,6 +632,43 @@ class ObservabilityService:
                 lim=limit,
             )
 
+    async def run_detail(self, tenant: str, run: dict) -> dict:
+        from .run_detail import run_metadata
+
+        params = {"rid": run["id"], "tenant": tenant}
+        async with self.engine.connect() as c:
+            terminal = await one(
+                c,
+                """SELECT u.usage FROM runtime_usage_ledger u
+                WHERE u.run_id=:rid AND u.tenant_id=:tenant AND u.source='engine_terminal'
+                  AND NOT EXISTS (SELECT 1 FROM runtime_usage_ledger s WHERE s.supersedes_id=u.id)
+                ORDER BY u.created_at DESC LIMIT 1""",
+                **params,
+            )
+            result = run_metadata(run, (terminal or {}).get("usage"))
+            result["timeline"] = await many(
+                c,
+                """SELECT e.seq,e.type,e.created_at,e.trace_id,e.source
+                FROM runtime_events e JOIN runtime_runs r ON r.id=e.run_id
+                WHERE r.id=:rid AND r.tenant_id=:tenant AND e.type!='tool.replay'
+                ORDER BY e.seq DESC LIMIT 200""",
+                **params,
+            )
+            result["timeline"].reverse()
+            result["models"] = await many(
+                c,
+                """SELECT operation,profile_id,profile_version,status,error_code,duration_ms
+                FROM gateway_calls WHERE run_id=:rid AND tenant_id=:tenant ORDER BY created_at""",
+                **params,
+            )
+            result["tools"] = await many(
+                c,
+                """SELECT tool_name,tool_version,status,error_code,duration_ms
+                FROM tool_calls WHERE run_id=:rid AND tenant_id=:tenant ORDER BY created_at""",
+                **params,
+            )
+            return result
+
     async def trace(self, tenant, rid, scope=None):
         resolved = resolve_scope(tenant, scope)
         scope_sql, scope_params = scope_predicate(resolved)
