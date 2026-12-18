@@ -5,7 +5,11 @@ ARG NGINX_IMAGE=nginx:1.28-alpine
 # time: the runtime ships the native binary and never carries a Node runtime.
 # The binary itself is statically linked against musl, so the Debian *build*
 # image choice does not constrain the base image that runs it.
-ARG CODEX_BUILD_IMAGE=node:22-bookworm-slim
+# `node:22-slim-bookworm` is the canonical Debian Bookworm slim tag; the older
+# `node:22-bookworm-slim` spelling is kept here as an overridable default only
+# because several regional registries mirror that alias but not the canonical
+# one. Deployments can switch with `CODEX_BUILD_IMAGE` in .env.
+ARG CODEX_BUILD_IMAGE=node:22-slim-bookworm
 # Pin the exact CLI version. npm publishes platform builds as separate versions
 # of the same package (`@openai/codex@<version>-linux-x64`), so a release can
 # exist without a linux-x64 build (0.177.1 does). npm silently skips a missing
@@ -86,9 +90,22 @@ RUN set -eu; \
 FROM ${PYTHON_IMAGE} AS backend
 ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 UV_LINK_MODE=copy PATH=/app/.venv/bin:$PATH
 WORKDIR /app
-RUN pip install --no-cache-dir uv==0.7.21 && useradd --uid 10001 --create-home nexusdesk && mkdir -p /data/credentials && chown -R nexusdesk:nexusdesk /data
+# Package index overrides. The committed uv.lock pins pypi.org URLs, so the
+# default below keeps the reproducible `--frozen` path used by CI. Deployments
+# whose build hosts cannot reach pypi.org set PIP_INDEX_URL / UV_INDEX_URL to a
+# mirror (e.g. https://mirrors.cloud.tencent.com/pypi/simple/) in .env; a
+# non-empty UV_INDEX_URL drops `--frozen` so uv resolves against that mirror.
+ARG PIP_INDEX_URL=https://pypi.org/simple
+ARG UV_INDEX_URL=
+RUN pip install --no-cache-dir --index-url "${PIP_INDEX_URL}" uv==0.7.21 \
+    && useradd --uid 10001 --create-home nexusdesk && mkdir -p /data/credentials \
+    && chown -R nexusdesk:nexusdesk /data
 COPY backend/pyproject.toml backend/uv.lock ./
-RUN uv sync --frozen --no-dev --no-install-project
+RUN if [ -n "${UV_INDEX_URL}" ]; then \
+      uv sync --no-dev --no-install-project --index-url "${UV_INDEX_URL}"; \
+    else \
+      uv sync --frozen --no-dev --no-install-project; \
+    fi
 COPY backend/src ./src
 COPY backend/migrations ./migrations
 COPY backend/alembic.ini ./
@@ -96,7 +113,11 @@ COPY deploy/container ./deploy
 # Bundled official resource pack for the demo startup importer
 # (NEXUSDESK_RESOURCES_ROOT can point at another catalog in deployment).
 COPY backend/examples/resources ./examples/resources
-RUN uv sync --frozen --no-dev --no-editable
+RUN if [ -n "${UV_INDEX_URL}" ]; then \
+      uv sync --no-dev --no-editable --index-url "${UV_INDEX_URL}"; \
+    else \
+      uv sync --frozen --no-dev --no-editable; \
+    fi
 # The Codex CLI lives on the same filesystem as the process that spawns it, so
 # an enabled deployment needs no host bind mount. Ownership matches the non-root
 # runtime user. Installing it does not enable it: the Phase 5 switches and both

@@ -42,6 +42,9 @@ services:
       AGENT_QUICKSTART_MODE: "true"
       AGENT_MODEL_BACKEND: demo
       AGENT_SEED_EXECUTION_GOVERNANCE_DEMO: "true"
+      # Pin the bundled resource catalog path (uv non-editable installs place
+      # the package under .venv, breaking catalog.py's __file__-relative default).
+      NEXUSDESK_RESOURCES_ROOT: ${NEXUSDESK_RESOURCES_ROOT:-/app/examples/resources}
       # Model-gateway egress allowlist (JSON array), APPEND-ONLY: whatever is set
       # here is merged on top of the built-in list of bundled-channel hosts, so
       # leaving it empty still reaches every seeded channel. Add a custom

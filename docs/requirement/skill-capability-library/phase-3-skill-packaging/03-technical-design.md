@@ -247,7 +247,7 @@ Two consequences of doing it in one transaction:
 - `draft_revision` stays at `1`. This is one creation event, not a create
   followed by an attach; the `UPDATE` only sets `draft_package_id`.
 
-A body longer than the 30 000-character instruction limit is rejected with
+A body longer than the 40 000-character instruction limit is rejected with
 `skill_package_instructions_too_long` instead of being truncated: silently
 dropping part of a third party's instructions changes what the Skill does.
 

@@ -83,10 +83,33 @@ services:
       retries: 10
       start_period: 60s
 
+  # A fresh named volume is created root:root, but the MinIO image runs as an
+  # unprivileged uid. Establish ownership once, as root, before the server
+  # starts. Idempotent: it runs on every `up` and converges on the same state.
+  # The target uid/gid is pinned to 1001 (the bitnami/minio user used in this
+  # deployment); if MINIO_IMAGE is switched to another distribution with a
+  # different unprivileged uid, update the chown target here to match.
+  minio-volume-init:
+    image: ${MINIO_VOLUME_INIT_IMAGE:-docker.1ms.run/pgvector/pgvector:pg17}
+    profiles: [minio]
+    restart: "no"
+    user: "0:0"
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        chown -R 1001:1001 /data
+    volumes:
+      - minio_data:/data
+    logging: *mid-logging
+    pids_limit: 64
+
   minio:
     image: ${MINIO_IMAGE:-minio/minio:RELEASE.2025-04-22T22-12-26Z}
     profiles: [minio]
     restart: unless-stopped
+    depends_on:
+      minio-volume-init:
+        condition: service_completed_successfully
     command: [server, /data]
     environment:
       MINIO_ROOT_USER: ${MINIO_ROOT_USER:?set MINIO_ROOT_USER in deploy/production/.env}
@@ -101,7 +124,7 @@ services:
     security_opt:
       - no-new-privileges:true
     healthcheck:
-      # curl is part of the official minio/minio image.
+      # curl is present in both the official minio/minio and bitnami images.
       test: [CMD, curl, -f, http://127.0.0.1:9000/minio/health/live]
       interval: 10s
       timeout: 5s
@@ -109,9 +132,11 @@ services:
       start_period: 20s
 
   # Creates the knowledge bucket exactly once. migrate only performs a
-  # read-only head_bucket check, so the bucket has to exist first. The
-  # minio/minio image already contains the `mc` client, so no extra image is
-  # pulled. `mc` reads MC_HOST_<alias>, which avoids a persistent mc config.
+  # read-only head_bucket check, so the bucket has to exist first. The `mc`
+  # client ships inside the MinIO image, so no extra image is pulled. `mc`
+  # reads MC_HOST_<alias>, which avoids a persistent mc config. The client
+  # path differs between image distributions, so probe for it at runtime
+  # instead of exposing a configuration knob.
   minio-init:
     image: ${MINIO_IMAGE:-minio/minio:RELEASE.2025-04-22T22-12-26Z}
     profiles: [minio]
@@ -123,8 +148,18 @@ services:
       # MINIO_ROOT_PASSWORD is embedded in this URL: keep it URL-safe
       # (letters/digits, or percent-encode reserved characters).
       MC_HOST_local: http://${MINIO_ROOT_USER:?set MINIO_ROOT_USER in deploy/production/.env}:${MINIO_ROOT_PASSWORD:?set MINIO_ROOT_PASSWORD in deploy/production/.env}@minio:9000
-    entrypoint: [/usr/bin/mc]
-    command: [mb, --ignore-existing, "local/${KNOWLEDGE_S3_BUCKET:-agent-knowledge}"]
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        if [ -x /usr/bin/mc ]; then
+          MC=/usr/bin/mc
+        elif [ -x /opt/bitnami/minio-client/bin/mc ]; then
+          MC=/opt/bitnami/minio-client/bin/mc
+        else
+          echo "mc not found" >&2
+          exit 1
+        fi
+        exec "$$MC" mb --ignore-existing "local/${KNOWLEDGE_S3_BUCKET:-agent-knowledge}"
     logging: *mid-logging
     pids_limit: 64
 
