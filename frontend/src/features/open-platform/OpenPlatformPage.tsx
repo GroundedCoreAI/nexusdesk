@@ -1,7 +1,7 @@
 import { SearchField } from '../../shared/components/SearchField';
 import {consoleTheme} from '../../styles/theme';
 import { useEffect, useState } from 'react';
-import { Alert, App, Button, Card, Checkbox, ConfigProvider, Dropdown, Empty, Form, Input, InputNumber, Modal, Pagination, Select, Space, Spin, Switch, Table, Tabs, Tag, Typography } from 'antd';
+import { Alert, App, Button, Card, Checkbox, ConfigProvider, Dropdown, Empty, Form, Input, InputNumber, Modal, Pagination, Select, Space, Skeleton, Spin, Switch, Table, Tabs, Tag, Typography } from 'antd';
 import { ApiOutlined, ArrowLeftOutlined, ArrowRightOutlined, DeleteOutlined, MoreOutlined, PlusOutlined, ReloadOutlined, UndoOutlined } from '@ant-design/icons';
 import { t, dateTime } from '../../i18n';
 import { api, patch, post, put } from '../../shared/api/client';
@@ -130,7 +130,7 @@ function ApplicationWorkspace({route,onNavigate}:{route:string;onNavigate:(path:
   const appId=base.split('/')[2]||'';const tab=base.split('/')[3]||'settings';
   const presetSubject=params.get('service_application_id')||'';
   const presetVersion=Number(params.get('application_version')||'')||undefined;
-  const [page,setPage]=useState(1);const [status,setStatus]=useState('all');const [q,setQ]=useState('');const [editing,setEditing]=useState<{value:Application|null;preset?:{subject?:string;version?:number}}|null>(null);
+  const [page,setPage]=useState(1);const [status,setStatus]=useState('all');const [draft,setDraft]=useState('');const [q,setQ]=useState('');const [editing,setEditing]=useState<{value:Application|null;preset?:{subject?:string;version?:number}}|null>(null);
   const [deleting,setDeleting]=useState<{app:Application;impact:ArchiveImpact|null;confirm:string}|null>(null);const [archiving,setArchiving]=useState(false);const [purging,setPurging]=useState<{app:Application;impact:PurgeImpact|null;confirm:string}|null>(null);
   useEffect(()=>{
     if(params.get('create')!=='1'||appId||!admin)return;
@@ -146,11 +146,56 @@ function ApplicationWorkspace({route,onNavigate}:{route:string;onNavigate:(path:
   const confirmPurge=async()=>{if(!purging)return;setArchiving(true);try{await api<void>(`${ROOT}/${purging.app.id}?confirm=true&purge=true`,{method:'DELETE'});setPurging(null);catalog.refresh();message.success(t('应用已彻底删除'));}catch(e){message.error(errorOf(e));}finally{setArchiving(false);}};
   return <ConfigProvider theme={consoleTheme}><div className="op-workspace">
     {error&&<Alert type="error" showIcon title={error} action={<Button onClick={()=>{catalog.refresh();detail.refresh();agents.refresh();}}>{t('重试')}</Button>}/>}
-    {!appId?<div className="catalog-layout"><aside className="catalog-filter"><h3>{t('企业应用')}</h3><p>{t('状态')}</p><Space wrap size={6}>{[{value:'all',label:t('全部')},{value:'enabled',label:t('已启用')},{value:'disabled',label:t('已停用')},{value:'archived',label:t('已归档')}].map(item=><Button size="small" key={item.value} type={status===item.value?'primary':'default'} onClick={()=>{setStatus(item.value);setPage(1);}}>{item.label}</Button>)}</Space><div className="catalog-help"><p>{t('将 Agent 接入企业业务系统，独立管理授权、密钥与调用记录。')}</p><Button type="link" disabled={!admin} onClick={()=>onNavigate('/open-platform/identity')}>{t('企业身份与 SSO')} →</Button></div></aside><div className="catalog-content">
-      <div className="catalog-toolbar workspace-controls ui-filterbar"><SearchField aria-label={t('搜索应用名称')} placeholder={t('搜索应用名称')} allowClear onSearch={v=>{setQ(v);setPage(1);}}/><Button aria-label={t('创建应用')} type="primary" icon={<PlusOutlined aria-hidden/>} disabled={!admin} onClick={()=>setEditing({value:null})}>{t('创建应用')}</Button></div>
-      <p className="op-muted">{t('共 {{count}} 个应用',{count:catalog.data?.total||0})}</p>
-      {catalog.loading?<Spin/>:catalog.data?.items.length?<div className="op-grid">{catalog.data.items.map(a=><Card key={a.id} className="op-app-card"><div className="op-card-top"><div className="op-icon"><ApiOutlined/></div><div><h3>{a.name}</h3></div><span className={'catalog-state'+(a.archived?'':a.enabled?' enabled':'')}>{a.archived?t('已归档'):a.enabled?t('已启用'):t('已停用')}</span></div><p className="op-description">{a.description||t('暂无描述')}</p><div className="op-card-footer"><span>{a.target?.target_kind==='service_application'?t('交付：{{name}}',{name:a.target.name||a.target.key||''}):t('授权 {{count}} 个 Agent',{count:a.agent_ids.length})}</span>{a.archived?(admin&&<Space size={0}><Button type="link" icon={<UndoOutlined/>} onClick={()=>void restoreApp(a)}>{t('恢复')}</Button><Dropdown menu={{items:[{key:'purge',danger:true,icon:<DeleteOutlined/>,label:t('彻底删除'),onClick:()=>openPurge(a)}]}} trigger={['click']}><Button type="text" size="small" aria-label={t('更多操作')} icon={<MoreOutlined/>}/></Dropdown></Space>):<Space size={0}><Button type="link" icon={<ArrowRightOutlined/>} onClick={()=>onNavigate(`/open-platform/${a.id}/settings`)}>{t('管理')}</Button>{admin&&<Dropdown menu={{items:[{key:'delete',danger:true,icon:<DeleteOutlined/>,label:t('删除应用'),onClick:()=>openDelete(a)}]}} trigger={['click']}><Button type="text" size="small" aria-label={t('更多操作')} icon={<MoreOutlined/>}/></Dropdown>}</Space>}</div></Card>)}</div>:<Empty description={status==='archived'?t('没有已归档的应用'):t('创建第一个应用，开始企业集成。')}/>}
-      <Pagination current={page} pageSize={20} total={catalog.data?.total||0} onChange={setPage} showSizeChanger={false}/></div></div>:detail.loading?<Spin/>:app?<>
+    {!appId?<section className="op-catalog">
+      <header>
+        <div>
+          <h3>{t('企业应用')} {!catalog.loading && catalog.data && <small>{t('共 {{count}} 个应用',{count:catalog.data.total})}</small>}</h3>
+          <p>{t('将 Agent 接入企业业务系统，独立管理授权、密钥与调用记录。')}</p>
+        </div>
+        <Button aria-label={t('创建应用')} type="primary" icon={<PlusOutlined aria-hidden/>} disabled={!admin} onClick={()=>setEditing({value:null})}>{t('创建应用')}</Button>
+      </header>
+      <div className="op-filters">
+        <Space wrap size={4} role="group" aria-label={t('状态')}>
+          {[{value:'all',label:t('全部')},{value:'enabled',label:t('已启用')},{value:'disabled',label:t('已停用')},{value:'archived',label:t('已归档')}].map(item=>
+            <Button key={item.value} type="text" aria-pressed={status===item.value} onClick={()=>{setStatus(item.value);setPage(1);}}>{item.label}</Button>
+          )}
+        </Space>
+        <SearchField placeholder={t('搜索应用名称')} value={draft} onChange={e=>setDraft(e.target.value)} onSearch={v=>{setQ(v.trim());setPage(1);}}/>
+      </div>
+      {catalog.loading ? <div className="op-grid">
+        {[0,1,2].map(key=><Card key={key}><Skeleton active avatar paragraph={{rows:2}}/></Card>)}
+      </div> : catalog.data?.items.length ? <div className="op-grid">
+        {catalog.data.items.map(a=><Card key={a.id} className="op-app-card">
+          <div className="op-card-top">
+            <div className="op-icon"><ApiOutlined/></div>
+            <div className="op-app-name">
+              <h3 title={a.name}>{a.name}</h3>
+              <span className="op-status" data-state={a.archived?'archived':a.enabled?'enabled':'disabled'}>
+                {a.archived?t('已归档'):a.enabled?t('已启用'):t('已停用')}
+              </span>
+            </div>
+            {admin && <Dropdown trigger={['click']} menu={{items:[a.archived
+              ? {key:'purge',danger:true,icon:<DeleteOutlined/>,label:t('彻底删除'),onClick:()=>openPurge(a)}
+              : {key:'delete',danger:true,icon:<DeleteOutlined/>,label:t('删除应用'),onClick:()=>openDelete(a)}
+            ]}}>
+              <Button type="text" size="small" aria-label={t('更多操作')} icon={<MoreOutlined/>}/>
+            </Dropdown>}
+          </div>
+          <p className="op-description" title={a.description||undefined}>{a.description||t('暂无描述')}</p>
+          <div className="op-card-footer">
+            <span>{a.target?.target_kind==='service_application'?t('交付：{{name}}',{name:a.target.name||a.target.key||''}):t('授权 {{count}} 个 Agent',{count:a.agent_ids.length})}</span>
+            {a.archived
+              ? admin && <Button type="link" icon={<UndoOutlined/>} onClick={()=>void restoreApp(a)}>{t('恢复')}</Button>
+              : <Button className="op-manage" type="link" icon={<ArrowRightOutlined aria-hidden/>} iconPlacement="end" onClick={()=>onNavigate(`/open-platform/${a.id}/settings`)}>{t('管理')}</Button>}
+          </div>
+        </Card>)}
+      </div> : !catalog.error && <Empty description={q||status!=='all' ? status==='archived'&&!q?t('没有已归档的应用'):t('暂无匹配记录') : t('创建第一个应用，开始企业集成。')}>
+        {q||status!=='all'
+          ? <Button onClick={()=>{setDraft('');setQ('');setStatus('all');setPage(1);}}>{t('重置')}</Button>
+          : admin && <Button type="primary" onClick={()=>setEditing({value:null})}>{t('创建应用')}</Button>}
+      </Empty>}
+      <Pagination hideOnSinglePage current={page} pageSize={20} total={catalog.data?.total||0} onChange={setPage} showSizeChanger={false}/>
+    </section>:detail.loading?<Spin/>:app?<>
       <div className="op-heading"><Space><Button icon={<ArrowLeftOutlined/>} aria-label={t('返回应用列表')} onClick={()=>onNavigate('/open-platform')}/><div><h2>{app.name}</h2><Typography.Text type="secondary" copyable>App ID: {app.id}</Typography.Text></div></Space><Tag color={app.enabled?'success':'default'}>{app.enabled?t('已启用'):t('已停用')}</Tag></div>
       <Tabs destroyOnHidden activeKey={tab} onChange={key=>onNavigate(`/open-platform/${app.id}/${key}`)} items={[{key:'settings',label:t('应用配置')},{key:'integrations',label:t('集成配置')},{key:'channels',label:t('客服渠道')},{key:'embed',label:t('聊天页面')},{key:'webhook',label:t('Webhook 回调')},{key:'keys',label:t('应用密钥')},{key:'docs',label:t('接入文档')},{key:'debug',label:t('在线调试')},{key:'logs',label:t('调用日志')}]} />
       {tab==='settings'&&<Card title={t('应用配置')} extra={<Button disabled={!admin} onClick={()=>setEditing({value:app})}>{t('编辑应用')}</Button>}><p>{app.description||t('暂无描述')}</p>

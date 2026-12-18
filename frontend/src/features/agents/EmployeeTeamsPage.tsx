@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { AppstoreOutlined, BarChartOutlined, BookOutlined, CodeOutlined, CustomerServiceOutlined, PlusOutlined, ProfileOutlined, SearchOutlined, TeamOutlined, UnorderedListOutlined, UserOutlined } from '@ant-design/icons';
-import { Button, Empty, Input, Segmented, Select, Spin } from 'antd';
+import { Button, Empty, Input, Pagination, Segmented, Select, Spin } from 'antd';
 import { employeeTeamCreatePath } from '../../app/hashRouter';
 import { t } from '../../i18n/index';
 import { post, put } from '../../shared/api/client';
@@ -21,6 +21,8 @@ export function EmployeeTeamsPage({ route, onNavigate }: { route: string; onNavi
   const [mine, setMine] = useState(false);
   const [app, setApp] = useState<number>();
   const [query, setQuery] = useState('');
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(12);
   const [view, setView] = useState('cards');
   const apps = [t('aiTeams.customerService'), t('AI 财务运营'), t('AI 销售'), t('AI 研发'), t('aiTeams.general')];
   const creating = route === employeeTeamCreatePath;
@@ -77,6 +79,9 @@ export function EmployeeTeamsPage({ route, onNavigate }: { route: string; onNavi
     && (app === undefined || team.settings.app_ids.includes(app))
     && [team.name, team.owner_name ?? ''].some(value => value.toLowerCase().includes(query.trim().toLowerCase())));
 
+  const current = Math.min(page, Math.max(1, Math.ceil(filtered.length / pageSize)));
+  const visibleTeams = filtered.slice((current - 1) * pageSize, current * pageSize);
+
   return <section className="employee-teams">
     <header className="et-hero">
       <div><h1>{t('团队管理')}</h1><p>{t('aiTeams.intro')}</p></div>
@@ -84,17 +89,17 @@ export function EmployeeTeamsPage({ route, onNavigate }: { route: string; onNavi
     </header>
     {!!teams.length && <div className="et-counts">
       {([['all', teams.length, undefined], ['ready', ready, true], ['blocked', teams.length - ready, false]] as const).map(([key, count, value]) =>
-        <button type="button" key={key} aria-pressed={eligible === value} onClick={() => { setEligible(value); setMine(false); }}>
+        <button type="button" key={key} aria-pressed={eligible === value} onClick={() => { setEligible(value); setMine(false); setPage(1); }}>
           {t('aiTeams.' + key)}<strong>{count}</strong>
         </button>)}
       <div>{t('aiTeams.seats')}<strong>{teams.reduce((total, team) => total + team.member_count, 0)}</strong></div>
     </div>}
     <div className="et-toolbar">
-      <Button type={mine || eligible !== undefined ? 'default' : 'primary'} onClick={() => { setMine(false); setEligible(undefined); }}>{t('aiTeams.all')} <b>{teams.length}</b></Button>
-      <Button type={mine ? 'primary' : 'default'} onClick={() => { setMine(true); setEligible(undefined); }}>{t('aiTeams.mine')} <b>{teams.filter(team => team.mine).length}</b></Button>
+      <Button type={mine || eligible !== undefined ? 'default' : 'primary'} onClick={() => { setMine(false); setEligible(undefined); setPage(1); }}>{t('aiTeams.all')} <b>{teams.length}</b></Button>
+      <Button type={mine ? 'primary' : 'default'} onClick={() => { setMine(true); setEligible(undefined); setPage(1); }}>{t('aiTeams.mine')} <b>{teams.filter(team => team.mine).length}</b></Button>
       <Select aria-label={t('aiTeams.business')} placeholder={t('aiTeams.business')} allowClear value={app}
-        onChange={setApp} options={apps.map((label, value) => ({ label, value }))}/>
-      <Input prefix={<SearchOutlined />} allowClear value={query} onChange={event => setQuery(event.target.value)}
+        onChange={value => { setApp(value); setPage(1); }} options={apps.map((label, value) => ({ label, value }))}/>
+      <Input prefix={<SearchOutlined />} allowClear value={query} onChange={event => { setQuery(event.target.value); setPage(1); }}
         placeholder={t('aiTeams.search')} aria-label={t('aiTeams.search')}/>
       <Segmented value={view} onChange={setView} aria-label={t('aiTeams.layout')} options={[
         { value: 'cards', icon: <AppstoreOutlined aria-label={t('卡片视图')}/> },
@@ -107,10 +112,10 @@ export function EmployeeTeamsPage({ route, onNavigate }: { route: string; onNavi
     <Alert error={list.error}/>
     <Spin spinning={list.loading}>
       {!list.error && !filtered.length ? <Empty description={teams.length ? t('aiTeams.empty') : t('aiTeams.setup')}>
-        {!!teams.length && <Button onClick={() => { setQuery(''); setMine(false); setApp(undefined); setEligible(undefined); }}>{t('aiTeams.reset')}</Button>}
+        {!!teams.length && <Button onClick={() => { setQuery(''); setMine(false); setApp(undefined); setEligible(undefined); setPage(1); }}>{t('aiTeams.reset')}</Button>}
       </Empty> :
         <div className={view === 'list' ? 'et-grid et-list' : 'et-grid'}>
-          {filtered.map(team => {
+          {visibleTeams.map(team => {
             const Icon = icons[team.settings.icon] ?? TeamOutlined;
             return <article key={team.id} className="et-team" onClick={() => openTeam(team.id)}>
               <div className="et-team-top"><span className="et-icon"><Icon /></span><div>
@@ -136,6 +141,21 @@ export function EmployeeTeamsPage({ route, onNavigate }: { route: string; onNavi
             </article>;
           })}
         </div>}
+      {filtered.length > 0 && <div className="et-pagination">
+        <span>{t('共 {{count}} 条', { count: filtered.length })}</span>
+        {filtered.length > 12 && <Pagination
+          current={current}
+          total={filtered.length}
+          pageSize={pageSize}
+          pageSizeOptions={[12, 24, 48]}
+          showSizeChanger
+          responsive
+          onChange={(next, size) => {
+            setPage(size === pageSize ? next : 1);
+            setPageSize(size);
+          }}
+        />}
+      </div>}
     </Spin>
   </section>;
 }
