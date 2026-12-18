@@ -53,8 +53,7 @@ DEPLOYMENT_TEMPLATES = (
     REPO / "deploy/quickstart/.env.example",
     REPO / "deploy/quickstart/compose.yaml",
     REPO / "deploy/production/compose.yaml",
-    REPO / "deploy/production/compose.bundled.yaml",
-    REPO / "deploy/production/compose.postgres.yaml",
+    REPO / "deploy/production/compose-mid.yaml",
     REPO / "deploy/demo/compose.yaml",
     REPO / "deploy/knowledge/compose.yaml",
 )
