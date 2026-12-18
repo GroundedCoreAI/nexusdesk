@@ -309,14 +309,14 @@ async def initialize_base(settings: Settings, mode: str) -> None:
 
 
 async def initialize_official_resources(settings: Settings) -> dict | None:
-    """Import the bundled demo catalog after migrations in quickstart mode.
+    """Import the bundled demo catalog when the seed switch is enabled.
 
-    Production and migrate-only deployments never write demo resources here.
+    Applies to every deployment shape (quickstart, demo and production migrate).
     The importer is idempotent and serialized by a database advisory lock, so a
     restart preserves user edits and concurrent startups do not duplicate rows.
     """
 
-    if not settings.quickstart_mode or settings.model_backend != "demo":
+    if not settings.seed_execution_governance_demo:
         return None
     from agent_platform.applications.resource_loader.importer import import_all
     from agent_platform.core_platform.platform_services.tenant_isolation.service import (
@@ -382,13 +382,13 @@ def main(mode):
     else:
         raise RuntimeError("Unknown deployment mode")
     asyncio.run(initialize_base(settings, mode))
-    if mode == "quickstart":
+    if settings.seed_execution_governance_demo:
         try:
             report = asyncio.run(initialize_official_resources(settings))
             report_official_resources(report)
-        except Exception as exc:  # noqa: BLE001 -- demo API still starts; failure is logged
+        except Exception as exc:  # noqa: BLE001 -- service still starts; failure is logged
             print(
-                "Official resource import failed during quickstart startup: "
+                "Official resource import failed during startup: "
                 + (str(exc) if isinstance(exc, RuntimeError) else type(exc).__name__),
                 file=sys.stderr,
                 flush=True,

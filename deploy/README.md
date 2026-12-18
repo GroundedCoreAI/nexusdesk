@@ -148,7 +148,7 @@ AGENT_KNOWLEDGE_S3_ACCESS_KEY=REPLACE_ME
 AGENT_KNOWLEDGE_S3_SECRET_KEY=REPLACE_ME
 ```
 
-使用 `--bundled` 时，Compose 会覆盖上面两组连接参数，自动连接内置 Milvus 和 MinIO。请在生产 `.env` 设置 `MINIO_ROOT_USER` 和 URL 安全的随机密码 `MINIO_ROOT_PASSWORD`，可通过 `KNOWLEDGE_S3_BUCKET` 修改默认桶名。
+中间件定义集中在 `deploy/production/compose-mid.yaml`，按 `postgres`、`minio`、`milvus` 三个 profile 选择启动。使用 `--bundled` 时，脚本会同时启用这三个 profile，并生成本次部署专用的环境文件覆盖上面两组连接参数；只内置 PostgreSQL 时按 `NEXUSDESK_DATABASE_MODE=bundled` 仅启用 `postgres` profile。请在生产 `.env` 设置 `MINIO_ROOT_USER` 和 URL 安全的随机密码 `MINIO_ROOT_PASSWORD`，可通过 `KNOWLEDGE_S3_BUCKET` 修改默认桶名。
 
 外部镜像部署（`--pull`）需设置 `NEXUSDESK_IMAGE_REGISTRY` 和 `NEXUSDESK_VERSION`。
 

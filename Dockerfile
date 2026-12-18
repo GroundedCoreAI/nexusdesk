@@ -143,6 +143,7 @@ COPY deploy/demo/supervisor_failure.py /app/deploy/demo-failure.py
 ENV PATH=/usr/lib/postgresql/15/bin:$PATH \
     AGENT_DATABASE_URL=postgresql+asyncpg://nexusdesk@/postgres?host=/tmp/nexusdesk-postgres \
     AGENT_ENVIRONMENT=production AGENT_QUICKSTART_MODE=true AGENT_EMBEDDED_WORKER=true \
+    AGENT_SEED_EXECUTION_GOVERNANCE_DEMO=true \
     AGENT_MODEL_BACKEND=demo AGENT_REQUIRE_PASSWORD_CHANGE=false \
     AGENT_MODEL_CREDENTIAL_KEY_FILE=/data/credentials/master.key \
     AGENT_EXECUTION_CREDENTIAL_KEY_FILE=/data/credentials/execution.key \

@@ -77,6 +77,10 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_prefix="AGENT_", env_file=".env", extra="ignore")
     app_name: str = "nexusdesk"
     quickstart_mode: bool = False
+    # Optional demo catalog import at startup. Unlike baseline capabilities this
+    # only controls whether the bundled official resource pack is written into an
+    # empty database; it is safe to leave off for a clean production install.
+    seed_execution_governance_demo: bool = False
     environment: str = "development"
     # Authorization is enforced, never staged: a decision is always evaluated,
     # recorded, and applied.
