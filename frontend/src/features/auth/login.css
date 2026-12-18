@@ -23,8 +23,8 @@
   min-height:100dvh;
   padding:24px 16px;
   gap:24px;
-  --brand-ink:var(--nexus-ink);
 }
+.initial-password-page > .brand-glyph{width:42px;height:42px}
 .initial-password-page .ant-card-head-title{
   text-align:center;
   white-space:normal;

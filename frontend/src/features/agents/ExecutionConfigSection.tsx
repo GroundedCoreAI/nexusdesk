@@ -1,7 +1,8 @@
 import { errorText, t } from '../../i18n/index';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { InputNumber, Select } from 'antd';
+import type { usePinnedSkills } from './EmployeeSkills';
+import { InputNumber, Modal, Select } from 'antd';
 import {
   SUPPORTED_ENGINES,
   listExecutionCredentials,
@@ -122,6 +123,7 @@ function distinctCredentials(items: ExecutionCredentialSummary[] | null): Execut
 }
 
 interface Props {
+    pinned: ReturnType<typeof usePinnedSkills>;
     config: AgentConfig;
     /**
      * Field catalog from `GET /agents/config-schema`. Used for the bounds and
@@ -143,8 +145,11 @@ interface Props {
     modelPicker?: ReactNode;
     replyLanguage?: ReactNode;
 }
-export function ExecutionConfigSection({ config, onChange, agentId, canEdit, busy, saveError, profiles, modelPicker, replyLanguage, schema }: Props) {
+export function ExecutionConfigSection({ pinned, config, onChange, agentId, canEdit, busy, saveError, profiles, modelPicker, replyLanguage, schema }: Props) {
     useTranslation();
+    const [confirmSwitch, setConfirmSwitch] = useState(false);
+    useEffect(() => setConfirmSwitch(false), [agentId]);
+    const packages = pinned.rows.filter(row => row.resource_type === 'package');
     const view = readExecution(config);
     const issues = executionIssues(config);
     const codexAvailable = schema?.codex?.unavailable_reason === null;
@@ -282,13 +287,29 @@ export function ExecutionConfigSection({ config, onChange, agentId, canEdit, bus
           aria-label={t('运行方式')}
           value={view.engine.engine_id}
           options={engineOptions}
-          disabled={!canEdit || busy}
+          disabled={!canEdit || busy || (codexCliSelected && !pinned.complete)}
           onChange={value => {
             const chosen = SUPPORTED_ENGINES.find(item => item.engine_id === value);
-            if (chosen) onChange(patchEngine(config, chosen));
+            if (chosen?.engine_id === 'react' && packages.length) setConfirmSwitch(true);
+            else if (chosen) onChange(patchEngine(config, chosen));
           }}
         />
       </Field>
+      {codexCliSelected && !pinned.complete && !pinned.loading &&
+        <p className="agent-muted">{t('employeeDetail.checkSkills')}</p>}
+      <Modal open={confirmSwitch} title={t('employeeDetail.switchTitle')}
+        okText={t('employeeDetail.switchConfirm')} cancelText={t('取消')}
+        okButtonProps={{danger:true, disabled: !canEdit || busy || !pinned.complete}}
+        onCancel={() => setConfirmSwitch(false)} onOk={() => {
+          const react = SUPPORTED_ENGINES.find(item => item.engine_id === 'react');
+          if (!react || !pinned.complete) return;
+          const skill_refs = config.skill_refs?.filter(ref => !packages.some(item => item.id === ref.id));
+          onChange(patchEngine({...config, skill_refs}, react));
+          setConfirmSwitch(false);
+        }}>
+        <p>{t('employeeDetail.switchHint')}</p>
+        <ul>{packages.map(item => <li key={item.id}>{item.name} · v{item.version}</li>)}</ul>
+      </Modal>
       <Field label={t('会话模式')}>
         <Select
           aria-label={t('会话模式')}

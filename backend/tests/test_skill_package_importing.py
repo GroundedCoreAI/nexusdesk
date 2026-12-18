@@ -68,9 +68,7 @@ def test_wrapping_directory_is_stripped():
 
 
 def test_scripts_are_allowed_but_flagged():
-    inspected = inspect_package(
-        build({"SKILL.md": SKILL_MD, "scripts/main.py": b"print('hi')\n"})
-    )
+    inspected = inspect_package(build({"SKILL.md": SKILL_MD, "scripts/main.py": b"print('hi')\n"}))
 
     assert inspected.has_scripts is True
     assert inspected.entrypoint == "scripts/main.py"
@@ -134,9 +132,7 @@ def test_nested_archive_is_rejected():
 
 
 def test_missing_manifest_is_rejected():
-    assert rejected(build({"README.md": b"# nothing here"})) == (
-        "skill_package_missing_manifest"
-    )
+    assert rejected(build({"README.md": b"# nothing here"})) == ("skill_package_missing_manifest")
 
 
 def test_empty_and_non_zip_payloads():
@@ -171,3 +167,36 @@ def test_manifest_without_frontmatter_falls_back_to_body():
 def test_broken_frontmatter_is_rejected():
     document = b"---\nname: [unclosed\n---\nbody\n"
     assert rejected(build({"SKILL.md": document})) == "skill_package_manifest_invalid"
+
+
+def test_private_skill_tree(tmp_path):
+    import os
+
+    from agent_platform.business_capabilities.skill_library.codex_packages import _install
+
+    if not hasattr(os, "O_NOFOLLOW"):
+        pytest.skip("requires POSIX directory descriptors")
+    home = tmp_path / "home"
+    home.mkdir()
+    files = {
+        "demo": {"SKILL.md": SKILL_MD, "references/faq.md": b"faq", "scripts/demo.py": b"pass"}
+    }
+    _install(home, files)
+    root = home / "skills" / "demo"
+    assert (root / "references/faq.md").read_bytes() == b"faq"
+    assert (root / "scripts/demo.py").stat().st_mode & 0o777 == 0o600
+    with pytest.raises(FileExistsError):
+        _install(home, files)
+    other = tmp_path / "other"
+    other.mkdir()
+    (other / "skills").symlink_to(root)
+    with pytest.raises(FileExistsError):
+        _install(other, files)
+    with pytest.raises(ValueError):
+        _install(tmp_path, {"demo": {"../../outside": b"no"}})
+    assert not (tmp_path / "outside").exists()
+
+
+def test_duplicate_normalized_entry_rejected():
+    data = build({"SKILL.md": SKILL_MD, "docs//a": b"a", "docs/a": b"b"})
+    assert rejected(data) == "skill_package_duplicate_path"

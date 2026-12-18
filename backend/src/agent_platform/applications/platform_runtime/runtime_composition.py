@@ -31,6 +31,7 @@ from agent_platform.business_capabilities.knowledge.capability import KnowledgeC
 from agent_platform.business_capabilities.memory.capability import MemoryCapability
 from agent_platform.business_capabilities.memory.injection import MemoryInjection
 from agent_platform.business_capabilities.memory.store import build_memory_store
+from agent_platform.business_capabilities.skill_library.codex_packages import CodexPackages
 from agent_platform.business_capabilities.skill_library.query_authorization import (
     SkillQueryAuthorization,
 )
@@ -625,6 +626,7 @@ def _codex_adapters(
     execution_broker=None,
     codex_provider_resolver: CodexProviderResolver | None = None,
     diagnostics: ParserDiagnosticCollector | None = None,
+    codex_packages: CodexPackages | None = None,
 ) -> tuple[
     tuple[AdapterDescriptor, Callable[[], AgentEngineAdapter]],
     tuple[AdapterDescriptor, Callable[[], AgentEngineAdapter]],
@@ -722,8 +724,15 @@ def _codex_adapters(
                 raise RuntimeError("persistent Codex requires a claimed session binding")
             if previous_session_id is not None:
                 prior_session = (previous_storage_key, UUID(str(previous_session_id)))
+        snapshot = context.row.get("config", {}).get("agent", {})
+        prepare_skills = None
+        if snapshot.get("config", {}).get("skill_refs"):
+            if codex_packages is None or context.scope is None:
+                raise RuntimeError("missing scoped Skill provider")
+            prepare_skills = codex_packages.bind(context.scope, snapshot)
         return CodexCliAdapter(
             runtime_host,
+            prepare_skills=prepare_skills,
             config=published,
             gate=gate,
             workdir_root=settings.execution_workdir_root,
@@ -787,6 +796,7 @@ def _build_execution_orchestrator(
     execution_runtime: "ExecutionRuntimeSubsystem | None" = None,
     execution_broker=None,
     codex_provider_resolver: CodexProviderResolver | None = None,
+    codex_packages: CodexPackages | None = None,
 ) -> ExecutionOrchestrator:
     """Register production metadata and wire the Phase 3 seams from settings.
 
@@ -829,6 +839,7 @@ def _build_execution_orchestrator(
         execution_broker,
         codex_provider_resolver,
         diagnostics=collector,
+        codex_packages=codex_packages,
     ):
         # Registering a disabled descriptor is legal and is what keeps the
         # Engine/Protocol pairing enumerable; resolution still fails closed with
@@ -1601,6 +1612,7 @@ async def runtime_services(
                 execution_runtime=execution_runtime,
                 execution_broker=execution_broker,
                 codex_provider_resolver=codex_provider_resolver,
+                codex_packages=CodexPackages(engine, settings),
             )
             platform.evaluation = EvaluationService(engine, platform.agents, factory)
             groups.application.evaluation = platform.evaluation

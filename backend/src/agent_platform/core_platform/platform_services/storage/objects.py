@@ -39,15 +39,25 @@ class S3Archive:
         await asyncio.to_thread(upload)
         return {"bucket": bucket, "key": key}
 
-    async def get(self, key) -> bytes:
+    async def get(
+        self, key: str, *, max_bytes: int | None = None, expected_bucket: str | None = None
+    ) -> bytes:
         bucket = self._resolve()[1]
+
+        if expected_bucket is not None and expected_bucket != bucket:
+            raise DomainError("skill_package_bucket_mismatch", 409)
 
         def download() -> bytes:
             client = self._client()
             try:
                 response = client.get_object(Bucket=bucket, Key=key)
                 try:
-                    return response["Body"].read()
+                    if max_bytes is None:
+                        return response["Body"].read()
+                    data = response["Body"].read(max_bytes + 1)
+                    if len(data) > max_bytes:
+                        raise DomainError("skill_package_too_large", 413)
+                    return data
                 finally:
                     response["Body"].close()
             finally:
