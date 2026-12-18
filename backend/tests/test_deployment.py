@@ -133,10 +133,49 @@ def test_migrate_runs_only_base_initialization(monkeypatch):
         assert steps == ["initialize_base"]
 
 
-def test_official_resources_import_requires_quickstart_demo(monkeypatch):
+def test_official_resources_import_requires_seed_switch(monkeypatch):
     import asyncio
 
+    from agent_platform.applications.resource_loader import importer
+
+    async def fake_import_all(settings, scope, **kwargs):
+        return {"employees": {"created": []}}
+
+    monkeypatch.setattr(importer, "import_all", fake_import_all)
     assert asyncio.run(bootstrap.initialize_official_resources(configuration())) is None
+    settings = configuration(
+        environment="development",
+        quickstart_mode=False,
+        model_backend="unconfigured",
+        seed_execution_governance_demo=True,
+    )
+    assert asyncio.run(bootstrap.initialize_official_resources(settings)) == {
+        "employees": {"created": []}
+    }
+
+
+def test_migrate_imports_official_resources_when_switch_enabled(monkeypatch):
+    import types
+
+    steps = []
+
+    class FakeAsyncio:
+        @staticmethod
+        def run(coroutine):
+            steps.append(coroutine.cr_code.co_name)
+            coroutine.close()
+
+    monkeypatch.setattr(bootstrap, "asyncio", FakeAsyncio)
+    monkeypatch.setattr(
+        bootstrap, "subprocess", types.SimpleNamespace(run=lambda *args, **kwargs: None)
+    )
+    monkeypatch.setattr(
+        bootstrap,
+        "Settings",
+        lambda: configuration(seed_execution_governance_demo=True),
+    )
+    bootstrap.main("migrate")
+    assert steps == ["initialize_base", "initialize_official_resources"]
 
 
 def test_quickstart_imports_official_resources_in_default_scope(monkeypatch):
@@ -157,6 +196,7 @@ def test_quickstart_imports_official_resources_in_default_scope(monkeypatch):
         environment="development",
         quickstart_mode=True,
         model_backend="demo",
+        seed_execution_governance_demo=True,
     )
     report = asyncio.run(bootstrap.initialize_official_resources(settings))
     assert report == {"examples": {"applications": []}}
@@ -184,7 +224,11 @@ def test_quickstart_main_imports_official_resources_after_base(monkeypatch):
     monkeypatch.setattr(
         bootstrap,
         "Settings",
-        lambda: configuration(quickstart_mode=True, model_backend="demo"),
+        lambda: configuration(
+            quickstart_mode=True,
+            model_backend="demo",
+            seed_execution_governance_demo=True,
+        ),
     )
     monkeypatch.setattr(bootstrap, "render_nginx_config", lambda settings: "server {}")
     monkeypatch.setattr(bootstrap.os, "execvp", lambda *args: exec_calls.append(args))
