@@ -71,3 +71,15 @@
   .employee-teams .etd-tabs .ant-tabs-tab{margin:0;padding:8px 10px}
   .employee-teams .etd-panel .ant-table-wrapper{overflow-x:auto}
 }
+
+.employee-teams .et-pagination {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 20px;
+  color: #667085;
+  font-size: 14px;
+}
+.employee-teams .et-pagination .ant-pagination {margin: 0; flex-wrap: wrap}
