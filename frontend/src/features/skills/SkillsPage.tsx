@@ -4,13 +4,15 @@ import { useEffect, useState } from 'react';
 import { Alert, App as AntApp, Button, Dropdown, Empty, Pagination, Select, Skeleton } from 'antd';
 import {
   AppstoreFilled,
-  ArrowRightOutlined,
+  AppstoreOutlined,
+  CheckCircleOutlined,
+  ThunderboltOutlined,
+  StarOutlined,
   ArrowUpOutlined,
   DeleteOutlined,
   EditOutlined,
   MoreOutlined,
   PlusOutlined,
-  RightOutlined,
   StarFilled,
   UnorderedListOutlined,
 } from '@ant-design/icons';
@@ -23,6 +25,8 @@ import { SkillEditor, type EditorSection } from './SkillEditor';
 import {
   SKILL_CATEGORIES,
   SKILL_STATUSES,
+  SKILL_WEIGHT_CLASSES,
+  type SkillWeightClass,
   type SkillCategory,
   type SkillReference,
   type SkillStatus,
@@ -43,17 +47,6 @@ const PAGE_SIZE_OPTIONS = [8, 16, 32];
 
 const detailTabs: SkillDetailTab[] = ['overview', 'capability', 'resources', 'tests', 'versions', 'analytics'];
 const editorSections: EditorSection[] = ['basic', 'capability', 'parameters', 'dependencies', 'runtime'];
-
-// The product has no in-app documentation host yet; these point at the same
-// repository the guide links to, so the rows are real destinations rather than
-// dead "#" anchors. Move them to a setting when a docs site exists.
-const SKILL_DOC_BASE = 'https://github.com/GroundedCoreAI/nexusdesk/tree/main/docs';
-const SKILL_GUIDE_URL = `${SKILL_DOC_BASE}/requirement/skill-capability-library`;
-const SKILL_RESOURCES = [
-  { key: 'practices', href: SKILL_GUIDE_URL },
-  { key: 'examples', href: `${SKILL_GUIDE_URL}/phase-3-skill-packaging` },
-  { key: 'community', href: 'https://github.com/GroundedCoreAI/nexusdesk/discussions' },
-] as const;
 
 interface SkillsPageProps {
   route?: string;
@@ -180,6 +173,7 @@ function SkillCatalogPage({
   const [debouncedQuery, setDebouncedQuery] = useState('');
   const [category, setCategory] = useState<CategoryFilter>('all');
   const [status, setStatus] = useState<StatusFilter>('all');
+  const [weight, setWeight] = useState<SkillWeightClass | 'all'>('all');
   const [sort, setSort] = useState<SkillSort>('latest');
   const [view, setView] = useState<SkillView>('grid');
   const [page, setPage] = useState(1);
@@ -189,6 +183,7 @@ function SkillCatalogPage({
     q: debouncedQuery,
     category,
     status,
+    weight,
     sort,
     page,
     page_size: pageSize,
@@ -209,7 +204,7 @@ function SkillCatalogPage({
   // previous result set means nothing in the new one.
   useEffect(() => {
     setPage(1);
-  }, [category, status, sort, pageSize]);
+  }, [category, status, weight, sort, pageSize]);
 
   const items = catalog.data?.items ?? [];
   const overview = useSkillOverview();
@@ -237,6 +232,7 @@ function SkillCatalogPage({
     setDebouncedQuery('');
     setCategory('all');
     setStatus('all');
+    setWeight('all');
     setPage(1);
   };
 
@@ -303,10 +299,10 @@ function SkillCatalogPage({
   const popularItems = overview.data?.popular ?? [];
   const locale = i18n.language || 'zh-CN';
   const metricCards = [
-    { key: 'total', icon: 'metric-total', tone: 'blue', value: stats?.total.value ?? totalCount, change: stats?.total.change, unit: 'percent' as const },
-    { key: 'published', icon: 'metric-published', tone: 'teal', value: stats?.published.value ?? publishedCount, change: stats?.published.change, unit: 'percent' as const },
-    { key: 'in_use', icon: 'metric-usage', tone: 'purple', value: stats?.in_use.value ?? null, change: stats?.in_use.change, unit: 'percent' as const },
-    { key: 'rating', icon: 'metric-rating', tone: 'orange', value: stats?.rating.value ?? null, change: stats?.rating.change, unit: 'stars' as const },
+    { key: 'total', icon: <AppstoreOutlined />, tone: 'blue', value: stats?.total.value ?? totalCount, change: stats?.total.change, unit: 'percent' as const },
+    { key: 'published', icon: <CheckCircleOutlined />, tone: 'teal', value: stats?.published.value ?? publishedCount, change: stats?.published.change, unit: 'percent' as const },
+    { key: 'in_use', icon: <ThunderboltOutlined />, tone: 'purple', value: stats?.in_use.value ?? null, change: stats?.in_use.change, unit: 'percent' as const },
+    { key: 'rating', icon: <StarOutlined />, tone: 'orange', value: stats?.rating.value ?? null, change: stats?.rating.change, unit: 'stars' as const },
   ];
 
   return (
@@ -337,15 +333,6 @@ function SkillCatalogPage({
             </button>
           ))}
         </div>
-        <Button
-          type="primary"
-          icon={<PlusOutlined />}
-          disabled={!canManage}
-          title={createButtonTitle}
-          onClick={onOpenCreate}
-        >
-          {t('skill.action.create')}
-        </Button>
       </div>
 
       {permissions.error && (
@@ -359,17 +346,14 @@ function SkillCatalogPage({
         />
       )}
 
-      <div className="skills-dashboard">
         <main className="skills-main-column">
           <section className="skills-metrics" aria-label={t('skill.catalog.metricsLabel')}>
             {metricCards.map(card => (
-              <article className="skill-metric ui-card-metric" key={card.key}>
-                <span className={`metric-icon metric-icon-${card.tone}`}>
-                  <img src={`/assets/skills/${card.icon}.png`} alt="" />
-                </span>
-                <div>
-                  <span>{t(`skill.catalog.metric.${card.key}`)}</span>
-                  <strong>
+              <article className={`skill-metric skill-metric-${card.tone}`} key={card.key}>
+                <span className="skill-metric-label">{t(`skill.catalog.metric.${card.key}`)}</span>
+                <span className="skill-metric-icon" aria-hidden="true">{card.icon}</span>
+                <div className="skill-metric-value">
+                  <strong className={card.value === null ? 'is-missing' : undefined}>
                     {card.unit === 'stars'
                       ? card.value === null
                         ? '—'
@@ -382,6 +366,24 @@ function SkillCatalogPage({
             ))}
           </section>
 
+          {popularItems.length > 0 && (
+            <section className="skills-popular" aria-label={t('skill.catalog.side.popularTitle')}>
+              <h2>{t('skill.catalog.side.popularTitle')}</h2>
+              <div className="skills-popular-items">
+                {popularItems.map((item, index) => (
+                  <button type="button" key={item.key} title={item.name || item.key}
+                    onClick={() => onNavigate(`/skills/${encodeURIComponent(item.key)}`)}>
+                    <b>{index + 1}</b><span>{item.name || item.key}</span>
+                    {item.success_rate !== null && <small>{(item.success_rate * 100).toFixed(1)}%</small>}
+                  </button>
+                ))}
+              </div>
+              <Button type="link" onClick={() => { clearFilters(); setSort('usage'); }}>
+                {t('skill.catalog.side.viewAll')}
+              </Button>
+            </section>
+          )}
+
           <section className="skills-catalog-panel" aria-label={t('skill.catalog.listTitle')}>
             {/* The heading is gone from the layout on purpose — the page title and
                 the metric strip already say what this is. Keep the count in the
@@ -390,7 +392,6 @@ function SkillCatalogPage({
             <div className="skills-toolbar ui-filterbar">
               <SearchField
                 className="skills-search"
-
                 value={query}
                 onChange={event => setQuery(event.target.value)}
                 placeholder={t('skill.catalog.searchPlaceholder')}
@@ -406,14 +407,14 @@ function SkillCatalogPage({
                   label: item === 'all' ? t('skill.catalog.allStatuses') : t(`skill.status.${item}`),
                 }))}
               />
-              <Select<CategoryFilter>
-                value={category}
-                onChange={setCategory}
-                aria-label={t('skill.catalog.filterCategory')}
-                options={categoryOptions.map(item => ({
-                  value: item,
-                  label: item === 'all' ? t('skill.catalog.allCategories') : t(`skill.category.${item}`),
-                }))}
+              <Select<SkillWeightClass | 'all'>
+                value={weight}
+                onChange={setWeight}
+                aria-label={t('skill.catalog.filterWeight')}
+                options={[
+                  { value: 'all', label: t('skill.catalog.allWeights') },
+                  ...SKILL_WEIGHT_CLASSES.map(value => ({ value, label: t(`skill.weight.${value}`) })),
+                ]}
               />
               <Select<SkillSort>
                 value={sort}
@@ -425,6 +426,9 @@ function SkillCatalogPage({
                   { value: 'name', label: t('skill.catalog.sort.name') },
                 ]}
               />
+              {(query || category !== 'all' || status !== 'all' || weight !== 'all') && (
+                <Button type="link" onClick={clearFilters}>{t('skill.catalog.clearFilters')}</Button>
+              )}
               <div className="skills-view-switch" role="group" aria-label={t('skill.catalog.viewLabel')}>
                 <button
                   type="button"
@@ -445,6 +449,16 @@ function SkillCatalogPage({
                   <UnorderedListOutlined />
                 </button>
               </div>
+              <Button
+                className="skills-create"
+                type="primary"
+                icon={<PlusOutlined />}
+                disabled={!canManage}
+                title={createButtonTitle}
+                onClick={onOpenCreate}
+              >
+                {t('skill.action.create')}
+              </Button>
             </div>
 
             {catalog.loading && items.length === 0 && (
@@ -476,7 +490,6 @@ function SkillCatalogPage({
               <div className="skills-empty">
                 <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={t('skill.catalog.emptyBody')} />
                 <div className="skill-state-actions">
-                  <Button onClick={clearFilters}>{t('skill.catalog.clearFilters')}</Button>
                   <Button type="primary" disabled={!canManage} title={createButtonTitle} onClick={onOpenCreate}>
                     {t('skill.action.create')}
                   </Button>
@@ -509,10 +522,14 @@ function SkillCatalogPage({
                   >
                     <div className="skill-card-top">
                       <SkillSymbol category={skill.category} />
-                      <StatusLabel status={skill.status}>{t(`skill.status.${skill.status}`)}</StatusLabel>
+                      <div className="skill-card-badges">
+                        {skill.has_package ? <span className="skill-resource-package">{t('skill.package.title')}</span>
+                          : skill.draft_type && <span className="skill-resource-instruction">{t(`skill.type.${skill.draft_type}`)}</span>}
+                        <StatusLabel status={skill.status}>{t(`skill.status.${skill.status}`)}</StatusLabel>
+                      </div>
                     </div>
                     <h2>{skill.name || skill.key}</h2>
-                    <p>{skill.description || t('skill.catalog.noDescription')}</p>
+                    <p title={skill.description}>{skill.description || t('skill.catalog.noDescription')}</p>
                     <div className="skill-tags">
                       <span className="skill-category-tag">{t(`skill.category.${skill.category}`)}</span>
                       {skill.tags.slice(0, 2).map(tag => <span key={tag}>{tag}</span>)}
@@ -602,68 +619,6 @@ function SkillCatalogPage({
             )}
           </section>
         </main>
-
-        <aside className="skills-side-column" aria-label={t('skill.catalog.sideLabel')}>
-          <section className="skills-side-card skills-popular">
-            <div className="skills-side-heading">
-              <h2>{t('skill.catalog.side.popularTitle')}</h2>
-              <Button type="link" onClick={() => setSort('usage')}>{t('skill.catalog.side.viewAll')}</Button>
-            </div>
-            {popularItems.length > 0 ? popularItems.map((item, index) => (
-              <button
-                type="button"
-                className="popular-row popular-row-button"
-                key={item.key}
-                onClick={() => onNavigate(`/skills/${encodeURIComponent(item.key)}`)}
-              >
-                <span className={`popular-rank rank-${index + 1}`}>{index + 1}</span>
-                <span className="popular-row-copy">
-                  <strong>{item.name || item.key}</strong>
-                </span>
-                <span className="popular-rate">
-                  {item.success_rate === null ? '—' : `${(item.success_rate * 100).toFixed(1)}%`}
-                </span>
-              </button>
-            )) : (
-              <div className="skill-side-empty">
-                <p>{overview.loading ? t('common.loading') : t('skill.catalog.side.popularEmpty')}</p>
-              </div>
-            )}
-          </section>
-
-          <section className="skills-side-card skills-guide">
-            <div className="guide-copy">
-              <h2>{t('skill.catalog.side.guideTitle')}</h2>
-              <p>{t('skill.catalog.side.guideBody')}</p>
-              <Button
-                type="primary"
-                href={SKILL_GUIDE_URL}
-                target="_blank"
-                rel="noreferrer"
-              >
-                {t('skill.catalog.side.guideAction')}<ArrowRightOutlined />
-              </Button>
-            </div>
-            <img className="guide-robot" src="/assets/skills/skill-guide-robot.png" alt="" aria-hidden="true" />
-          </section>
-
-          <section className="skills-side-card skills-resources">
-            <div className="skills-side-heading">
-              <h2>{t('skill.catalog.side.resourcesTitle')}</h2>
-            </div>
-            <ul>
-              {SKILL_RESOURCES.map(resource => (
-                <li key={resource.key}>
-                  <a href={resource.href} target="_blank" rel="noreferrer">
-                    <RightOutlined aria-hidden="true" />
-                    {t(`skill.catalog.side.resource.${resource.key}`)}
-                  </a>
-                </li>
-              ))}
-            </ul>
-          </section>
-        </aside>
-      </div>
     </div>
   );
 }

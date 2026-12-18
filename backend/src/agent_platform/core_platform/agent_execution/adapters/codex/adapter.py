@@ -30,7 +30,7 @@ defined semantic: an unencodable prompt is ``INVALID_REQUEST``.
 
 import asyncio
 import json
-from collections.abc import AsyncIterator, Mapping, Sequence
+from collections.abc import AsyncIterator, Awaitable, Callable, Mapping, Sequence
 from pathlib import Path
 from uuid import UUID, uuid4
 
@@ -188,6 +188,7 @@ class CodexCliAdapter:
         persistent_session: bool = False,
         prior_session: tuple[UUID, UUID] | None = None,
         initial_instructions: str | None = None,
+        prepare_skills: Callable[[Path], Awaitable[None]] | None = None,
     ) -> None:
         self._host = host
         # Internal Fencing evidence captured from the claimed ExecutionContext;
@@ -207,6 +208,7 @@ class CodexCliAdapter:
         self._diagnostics = diagnostics
         self._persistent_session = persistent_session
         self._prior_session = prior_session
+        self._prepare_skills = prepare_skills
         self._initial_instructions = initial_instructions
         self._saved_storage_key: UUID | None = None
         self._config = config
@@ -349,6 +351,9 @@ class CodexCliAdapter:
             # is injected by the composition root; the published path_env is only
             # a legacy fallback for callers that did not wire the setting.
             engine_env = {"PATH": self._path_env or self._config.path_env}
+            if self._prepare_skills is not None:
+                await self._prepare_skills(private_home)
+                engine_env["CODEX_HOME"] = str(private_home)
             if home_config is not None:
                 write_private_engine_config(private_home, home_config)
                 engine_env["CODEX_HOME"] = str(private_home)

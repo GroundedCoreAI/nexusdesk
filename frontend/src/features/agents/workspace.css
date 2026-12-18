@@ -522,7 +522,7 @@
   .agent-editor-workspace .is-capability-grid .agent-execution-merged,
   .is-capability-grid .agent-model-picker-fields { grid-template-columns: minmax(0, 1fr); }
 }
-.is-capability-grid :is(#agent-prompt, #agent-memory) { grid-column: 1 / -1; }
+.is-capability-grid #agent-prompt { grid-column: 1 / -1; }
 
 /* 能力配置顶部三卡并排：模型配置 / 执行引擎 / 回复语言。字段标签内联到左侧，
    去掉嵌套灰卡与分隔线，把原先占掉大半屏的纵向堆叠压成一行。 */
@@ -596,3 +596,12 @@
     grid-column: 1 / -1;
   }
 }
+
+.employee-skill-picker { width: 100%; }
+.employee-skill-option { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.employee-skill-option > span:first-child, .employee-skill-option small {
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.employee-skill-option small { display: block; color: var(--sk-muted); }
+#agent-skills .agent-binding { margin-top: 10px; flex-wrap: wrap; }
+#agent-skills .agent-binding > span { flex: 1; min-width: 120px; }

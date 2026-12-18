@@ -737,3 +737,38 @@ def test_ephemeral_prompt_includes_employee_instructions() -> None:
     )
     payload = adapter._stdin_payload(_request(input="你可以做什么"))
     assert payload.decode() == "你是苏晴，担任服务质检员。\n\n你可以做什么"
+
+
+@pytest.mark.parametrize("fail", [True, False])
+def test_private_skills_before_host_start(tmp_path, fail):
+    async def scenario():
+        host = StubHost(_process_result())
+        request = await _make_workdir(tmp_path, _request())
+
+        async def prepare(home):
+            assert home.parent == tmp_path / request.execution_workdir
+            assert not host.started
+            if fail:
+                raise OSError("private package details")
+            (home / "skills").mkdir()
+
+        adapter = CodexCliAdapter(
+            host,
+            config=CodexConfig(version="0.169.0"),
+            gate=_ENABLED_GATE,
+            workdir_root=tmp_path,
+            resource_policy=_POLICY,
+            prepare_skills=prepare,
+        )
+        if fail:
+            with pytest.raises(AdapterExecutionError) as exc:
+                await adapter.start(request)
+            assert "private package details" not in str(exc.value)
+            assert not host.started
+        else:
+            await adapter.start(request)
+            spec = host.started[0][0]
+            assert (Path(spec.environment["CODEX_HOME"]) / "skills").is_dir()
+            assert spec.argv == CODEX_CLI_FIXED_ARGV
+
+    asyncio.run(scenario())

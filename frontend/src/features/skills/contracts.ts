@@ -123,6 +123,8 @@ export interface SkillPackageInfo extends SkillPackageBrief {
 }
 
 export interface SkillSummary {
+  draft_type?: SkillType | null;
+  has_package?: boolean;
   id: string;
   key: string;
   name: string;
@@ -495,6 +497,8 @@ export function normalizeSkillSummary(value: unknown, fallbackKey = ''): SkillSu
     tags: uniqueStrings(raw.tags),
     visibility: 'workspace',
     status: oneOf(raw.status, SKILL_STATUSES, publishedVersion ? 'published' : 'draft'),
+    has_package: booleanOf(raw.has_package, !!raw.package),
+    draft_type: SKILL_TYPES.find(type => type === raw.draft_type),
     weight_class: oneOf(raw.weight_class, SKILL_WEIGHT_CLASSES, 'declarative'),
     risk_level: riskLevel,
     risk_computed: oneOf(raw.risk_computed, SKILL_RISK_LEVELS, riskLevel),
