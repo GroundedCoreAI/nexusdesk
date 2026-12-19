@@ -44,7 +44,6 @@ const toolLabels: Record<string, string> = {
   'tool:knowledge.search': 'knowledgeSearchName',
 };
 const states: RuleState[] = ['ACTIVE', 'SCHEDULED', 'EXPIRED', 'REVOKED', 'DISABLED'];
-const platformRoles = ['admin', 'operator', 'viewer'];
 const ns = 'workspaceAuthorization.';
 
 function KnowledgeTarget({ client, documentNames }: {
@@ -207,8 +206,9 @@ export function WorkspaceRulePanel({
   }, [client, offset, resourceId, state, subject, type, version, toolOnly]));
 
   const subjectOptions = [
-    ...roles.map(role => ({ type: 'BUSINESS_ROLE' as const, id: role.id, label: role.name })),
-    ...platformRoles.map(id => ({ type: 'ROLE' as const, id, label: t(ns + id) })),
+    ...roles.filter(role => !role.retired_at).map(role => ({
+      type: 'ROLE' as const, id: role.id, label: role.builtin ? t('roleConsole.' + role.code) : role.name,
+    })),
     ...(members.data?.items ?? []).map(member => ({ type: 'USER' as const, id: member.id, label: member.name })),
   ].map(option => ({ ...option, value: option.type + ':' + option.id }));
   const subjectValue = subject && subject.type + ':' + subject.id;
@@ -235,9 +235,9 @@ export function WorkspaceRulePanel({
   }
 
   function subjectName(row: ListedRule) {
-    return row.subject_name ?? roles.find(role => row.subject_type === 'BUSINESS_ROLE' && role.id === row.subject_id)?.name
-      ?? (row.subject_type === 'ROLE' && platformRoles.includes(row.subject_id)
-        ? t(ns + row.subject_id) : t(ns + 'unknownSubject'));
+    const role = row.subject_type === 'ROLE' && roles.find(item => item.id === row.subject_id);
+    if (role) return role.builtin ? t('roleConsole.' + role.code) : role.name;
+    return row.subject_name ?? t(ns + 'unknownSubject');
   }
 
   function create(values: EditorFields) {
@@ -405,6 +405,7 @@ export function WorkspaceRulePanel({
       </Space>
     </div>
     <Drawer title={t(ns + 'check')} open={checking} onClose={() => setChecking(false)} size="large" destroyOnHidden>
+      <Alert showIcon type="info" title={t('memberConsole.selfOnly')} />
       {view.tab === 'menu' ? <MenuVerification client={client} initial={resourceId} />
         : <ResourceAuthorizationCheck workspace={workspace} toolName={selected?.grant?.tool_name} resource={view.tab === 'connector'
           && (toolOnly || selected?.grant?.resource_type === 'TOOL') ? 'tool' : view.tab} />}

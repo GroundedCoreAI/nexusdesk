@@ -3,6 +3,7 @@ from uuid import UUID, uuid4
 
 import pytest
 from sqlalchemy import text
+from test_access_control import activate, invite
 from test_platform_postgres import create_agent
 from test_platform_postgres import platform as _platform
 
@@ -399,6 +400,43 @@ async def test_ai_team_persists_members_and_dispatches_to_current_executor(platf
             assert "first finding" in run["input"] and "second finding" in run["input"]
             await finish(final["run_id"])
 
+        # A human plan cannot resume as an unbound service task, or retain a
+        # removed action, even if the scheduler still holds the same revision.
+        account = await invite(client, "team-worker", "operator")
+        _, human = await activate(client, "team-worker", account["temporary_password"])
+        human["X-Workspace-ID"] = "default"
+        uid = UUID(account["member"]["id"])
+        for fault in ("missing", "invalid", "revoked"):
+            request = {**payload, "id": str(uuid4()), "mode": "serial"}
+            accepted = await client.post(endpoint + "/tasks", headers=human, json=request)
+            assert accepted.status_code == 202, accepted.text
+            first_run = accepted.json()["steps"][0]["run_id"]
+            await finish(first_run)
+            human_key = {**key, "id": UUID(request["id"]), "created_by": f"enterprise:{uid}"}
+            async with runtime.repository.engine.begin() as c:
+                if fault == "revoked":
+                    await c.execute(
+                        text("DELETE FROM role_memberships WHERE user_id=:uid"), {"uid": uid}
+                    )
+                else:
+                    await c.execute(
+                        text("""UPDATE ai_team_tasks SET plan=jsonb_set(plan,'{identity}',CAST(:value AS jsonb))
+                                WHERE id=:id"""),
+                        {"value": "null" if fault == "missing" else "{}", "id": human_key["id"]},
+                    )
+            await team_dispatch.advance(runtime.groups.business, human_key)
+            async with runtime.repository.engine.connect() as c:
+                plan = await c.scalar(
+                    text("SELECT plan FROM ai_team_tasks WHERE id=:id AND NOT pending"),
+                    {"id": human_key["id"]},
+                )
+            assert plan["failure"] == "ai_team_authorization_changed"
+            assert "run_id" not in plan["steps"][1]
+
+        await _verify_independent_task_actions(
+            client, runtime, settings.tenant_id, endpoint, human, uid, finish, detail
+        )
+
         # A fresh scheduler instance must pick up a persisted plan without an open page.
         payload.update(id=str(uuid4()), mode="serial")
         persisted = (await client.post(endpoint + "/tasks", json=payload)).json()
@@ -476,8 +514,8 @@ async def test_ai_team_persists_members_and_dispatches_to_current_executor(platf
         async with runtime.repository.engine.connect() as c:
             owner = uuid4()
             await c.execute(
-                text("""INSERT INTO enterprise_users(id,tenant_id,name,role)
-                VALUES (:owner,:tenant,'Team owner','operator')"""),
+                text("""INSERT INTO enterprise_users(id,tenant_id,name)
+                VALUES (:owner,:tenant,'Team owner')"""),
                 {"owner": owner, "tenant": settings.tenant_id},
             )
             await c.execute(
@@ -640,12 +678,79 @@ async def test_ai_team_persists_members_and_dispatches_to_current_executor(platf
             )
 
 
+async def _verify_independent_task_actions(
+    client, runtime, tenant, endpoint, headers, uid, finish, foreign_detail
+) -> None:
+    role = uuid4()
+    engine = runtime.repository.engine
+    async with engine.begin() as c:
+        await c.execute(
+            text("INSERT INTO roles(id,tenant_id,name) VALUES (:id,:tenant,'Team worker')"),
+            {"id": role, "tenant": tenant},
+        )
+        await c.execute(
+            text("""INSERT INTO role_memberships(role_id,user_id,business_id,workspace_id)
+                    VALUES (:id,:uid,'customer-service','default')"""),
+            {"id": role, "uid": uid},
+        )
+
+    async def grant(action: str) -> None:
+        async with engine.begin() as c:
+            await c.execute(text("DELETE FROM role_actions WHERE role_id=:id"), {"id": role})
+            await c.execute(
+                text("""INSERT INTO role_actions(role_id,action_code,business_id,workspace_id)
+                        VALUES (:id,:action,'customer-service','default')"""),
+                {"id": role, "action": action},
+            )
+        me = await client.get("/api/v1/me", headers=headers)
+        assert me.json()["permissions"] == [action]
+
+    async def assert_binding(run_id: str, action: str) -> None:
+        async with engine.connect() as c:
+            binding = await c.scalar(
+                text("SELECT authorization_binding FROM runtime_runs WHERE id=:id"),
+                {"id": UUID(run_id)},
+            )
+        assert binding["required_action"] == action and binding["principal_id"] == str(uid)
+
+    await grant("team.task.submit")
+    body = {"id": str(uuid4()), "content": "Independent team task"}
+    accepted = await client.post(endpoint + "/tasks", headers=headers, json=body)
+    assert accepted.status_code == 202, accepted.text
+    run_id = accepted.json()["run_id"]
+    await assert_binding(run_id, "team.task.submit")
+    await finish(run_id)
+    control = endpoint + "/tasks/" + body["id"] + "/control"
+
+    async def decide(action: str, expected: int, path: str = control):
+        response = await client.post(
+            path, headers=headers, json={"action": action, "id": str(uuid4())}
+        )
+        assert response.status_code == expected, response.text
+        return response.json()
+
+    for action in ("cancel", "retry", "rerun", "revise", "approve", "accept", "return"):
+        await decide(action, 403)
+    await grant("team.task.control")
+    await decide("approve", 403)
+    rerun = await decide("rerun", 200)
+    await assert_binding(rerun["run_id"], "team.task.control")
+    await finish(rerun["run_id"])
+    await grant("team.task.review")
+    assert (await client.post(endpoint + "/tasks", headers=headers, json=body)).status_code == 403
+    await decide("rerun", 403)
+    await decide("approve", 404, foreign_detail + "/control")
+    assert (await decide("approve", 200))["delivery"] == "approved"
+    assert (await decide("accept", 200))["delivery"] == "accepted"
+
+
 async def test_agent_records_sources_and_full_history(platform):
     client, runtime, _settings = platform
     from test_access_control import activate, invite
 
     member = await invite(client, "playground-owner", "operator")
     _, owner_headers = await activate(client, "playground-owner", member["temporary_password"])
+    owner_headers["X-Workspace-ID"] = "default"
 
     agent, _ = await create_agent(client)
     other, _ = await create_agent(client)
@@ -743,6 +848,7 @@ async def test_playground_requires_available_published_agent(platform):
     # human principal owns it. Every accepted case below signs in.
     member = await invite(client, "playground-requester", "operator")
     _, headers = await activate(client, "playground-requester", member["temporary_password"])
+    headers["X-Workspace-ID"] = "default"
     agent, _ = await create_agent(client, publish=False)
     body = {"external_id": str(uuid4()), "agent_id": agent["id"], "source": "playground"}
     assert (

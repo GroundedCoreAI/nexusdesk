@@ -16,7 +16,6 @@ from agent_platform.core_platform.authorization.bindings import RunBinding
 from agent_platform.core_platform.authorization.repository import GrantRepository
 from agent_platform.core_platform.authorization.resources import KNOWLEDGE_QUERY_RESOURCE
 from agent_platform.core_platform.platform_services.identity.access import Principal
-from agent_platform.core_platform.platform_services.identity.permissions import permissions_for
 from agent_platform.core_platform.platform_services.persistence.store import DomainError, one
 from agent_platform.extension_contracts import ToolExecutionResult
 
@@ -186,7 +185,9 @@ class ProtectedKnowledgeRun:
         )
         if decision.connector is not None and not decision.connector.allowed:
             raise DomainError("CONNECTOR_GRANT_DENY", 403)
-        if not decision.allowed or "knowledge.read" not in permissions_for(decision.role):
+        if not decision.allowed or not {"knowledge.read", self.binding.required_action}.issubset(
+            decision.permissions
+        ):
             raise DomainError("ACL_REPLAY_UNVERIFIED", 403)
 
     @staticmethod

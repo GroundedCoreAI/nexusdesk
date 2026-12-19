@@ -14,7 +14,7 @@ async function setup(page:Page) {
     const path=new URL(req.url()).pathname.slice(7);
     const send=(json:unknown)=>route.fulfill({json});
     if(req.method()==='POST') posts.push(req.postData() || path);
-    if(path==='/me') return send({role:'operator',actor:'tester',tenant:'demo',workspace_id:'demo'});
+    if(path==='/me') return send({role:'custom',permissions:['runtime.run'],actor:'tester',tenant:'demo',workspace_id:'demo'});
     if(path==='/team-tasks') return send({items:[]});
     if(path==='/ai-teams') return send([]);
     if(path==='/agents/catalog') return send({items:[{...employee,id:randomUUID(),name:'禁用',work_enabled:false},employee],total:2,page_size:50});

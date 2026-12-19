@@ -7,6 +7,7 @@ from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from agent_platform.core_platform.authorization.bulk_governance import RevokeOperation
+from agent_platform.core_platform.authorization.role_subjects import affects_actor
 from agent_platform.core_platform.platform_services.persistence.store import DomainError, one
 from agent_platform.extension_contracts import BusinessScope
 
@@ -69,7 +70,7 @@ class KnowledgeBatchStore:
             expands = binding["effect"] == "DENY"
         if role != "admin" and (
             binding["subject_type"] in ORGANIZATION_SUBJECTS
-            or (expands and binding["subject_id"] in (str(user), role))
+            or (expands and await affects_actor(conn, scope, user, binding))
         ):
             raise DomainError("BATCH_NOT_AVAILABLE", 404)
 

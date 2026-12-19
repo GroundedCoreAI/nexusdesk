@@ -5,6 +5,7 @@ import json
 import logging
 from uuid import UUID, uuid4
 
+from pydantic import ValidationError
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncConnection
 
@@ -12,7 +13,7 @@ from agent_platform.applications.platform_runtime.service_groups import Business
 from agent_platform.applications.platform_runtime.team_health import diagnose
 from agent_platform.business_capabilities.agent_config import teams
 from agent_platform.core_platform.agent_runtime.schemas import BusyError, CapacityError
-from agent_platform.core_platform.authorization.bindings import RunIdentity
+from agent_platform.core_platform.authorization.bindings import RunIdentity, has_live_action
 from agent_platform.core_platform.platform_services.persistence.store import (
     DomainError,
     execute,
@@ -161,6 +162,9 @@ async def submit(
     people = await participants(
         services, c, scope, team, {default, *(item.agent_id for item in body.assignments)}
     )
+    if identity:
+        action = "team.task.submit" if operation == "submit" else "team.task.control"
+        identity = identity.model_copy(update={"required_action": action})
     plan = None
     rid = None
     if not assignments:
@@ -292,7 +296,9 @@ async def advance(services: BusinessCapabilityServices, key: dict) -> None:
             return
         where = " WHERE team_id=:team_id AND id=:id AND created_by=:created_by AND pending"
         row = await one(
-            c, "SELECT plan,content,materials FROM ai_team_tasks" + where + " FOR UPDATE", **key
+            c,
+            "SELECT plan,content,materials,operation FROM ai_team_tasks" + where + " FOR UPDATE",
+            **key,
         )
         if not row:
             return
@@ -301,7 +307,8 @@ async def advance(services: BusinessCapabilityServices, key: dict) -> None:
         started = [step for step in steps if step.get("run_id")]
         runs = await many(
             c,
-            "SELECT id,status,output FROM runtime_runs WHERE id=ANY(CAST(:ids AS uuid[]))",
+            """SELECT id,status,output,authorization_owner_id FROM runtime_runs
+               WHERE id=ANY(CAST(:ids AS uuid[]))""",
             ids=[UUID(s["run_id"]) for s in started],
         )
         if any(r["status"] in ("running", "queued") for r in runs):
@@ -326,14 +333,30 @@ async def advance(services: BusinessCapabilityServices, key: dict) -> None:
                     people[UUID(s["agent_id"])]["published_version"] != s["version"] for s in steps
                 ):
                     raise DomainError("ai_team_executor_changed", 409)
-                identity = (
-                    RunIdentity.model_validate(plan["identity"]) if plan["identity"] else None
-                )
+                try:
+                    identity = (
+                        RunIdentity.model_validate(plan["identity"])
+                        if plan.get("identity") is not None
+                        else None
+                    )
+                except ValidationError:
+                    raise DomainError("ai_team_authorization_changed", 403) from None
+                owner = identity.principal_id if identity else None
+                if any(run["authorization_owner_id"] != owner for run in runs) or (
+                    key["created_by"].startswith("enterprise:")
+                    and (owner is None or key["created_by"] != f"enterprise:{owner}")
+                ):
+                    raise DomainError("ai_team_authorization_changed", 403)
+                action = "team.task.submit" if row["operation"] == "submit" else "team.task.control"
+                if identity and identity.required_action == "runtime.run":
+                    # Historical plans stored the default runtime identity.
+                    identity = identity.model_copy(update={"required_action": "team.task.manage"})
                 if identity and (
-                    identity.tenant_id != scope.tenant_id
+                    identity.required_action not in {action, "team.task.manage"}
+                    or identity.tenant_id != scope.tenant_id
                     or identity.business_id != scope.business_id
                     or identity.workspace_id != scope.workspace_id
-                    or identity.role not in ("operator", "admin")
+                    or not await has_live_action(c, identity, identity.required_action)
                     or plan["authorization_revision"] != await authorization_revision(c, scope)
                 ):
                     raise DomainError("ai_team_authorization_changed", 403)

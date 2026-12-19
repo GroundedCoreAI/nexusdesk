@@ -269,11 +269,11 @@ export interface ResourceAuthorizationCheckProps {
 
 export function ResourceAuthorizationCheck({ workspace, resource, toolName }: ResourceAuthorizationCheckProps) {
   const { t } = useTranslation();
-  const { admin, role } = useAccess();
+  const { admin, operator } = useAccess();
   return <Space orientation="vertical" size="middle" style={{ width: '100%' }}>
     <Alert showIcon type="info" title={t('workspaceAuthorization.checkPurpose')} />
     {resource === 'knowledge' ? <KnowledgeCheck workspace={workspace} />
-      : admin || role === 'operator' ? <RuntimeCheck workspace={workspace} toolName={toolName} kind={resource} admin={admin} />
+      : admin || operator ? <RuntimeCheck workspace={workspace} toolName={toolName} kind={resource} admin={admin} />
         : <Alert showIcon type="info" title={t('workspaceAuthorization.checkRunRoleRequired')} />}
   </Space>;
 }

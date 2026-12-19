@@ -17,7 +17,7 @@ export function normalizeRoute(value: string) {
     if (legacy === '/authorization-check') params.set('view', 'verify');
     else {
       params.set('section', legacy.slice(1));
-      if (legacy === '/roles' && !params.has('tab') && !params.has('role')) params.set('tab', 'platform');
+      if (legacy === '/roles') params.delete('tab');
     }
     return '/workspace-authorization?' + params.toString();
   }

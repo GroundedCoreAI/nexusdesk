@@ -13,6 +13,7 @@ interface Props {
   agent: Agent | null;
   active: Run | null;
   operator: boolean;
+  canHandoff?: boolean;
   actionBusy: boolean;
   onRefresh: () => void;
   onTrace: (runId: string) => void;
@@ -25,6 +26,7 @@ export function ConversationHeader({
   agent,
   active,
   operator,
+  canHandoff = operator,
   actionBusy,
   onRefresh,
   onTrace,
@@ -32,7 +34,7 @@ export function ConversationHeader({
   onHandoff,
 }: Props) {
   const visible = useContext(MenuVisibility);
-  const { admin } = useAccess();
+  const admin = useAccess().permissions.includes('handoff.override');
   const action = useAction();
   const queue = visible('handoff') && (detail?.mode === 'waiting' || detail?.mode === 'human');
   const rows = useResource<Handoff[]>(queue ? `/handoffs?cid=${detail?.id}` : null, 5000);
@@ -122,13 +124,13 @@ export function ConversationHeader({
           </Tooltip>
           {visible('tickets') && <Button size="small" href={`#/tickets?cid=${detail.id}`}>{t('关联工单')}</Button>}
           {visible('handoff') && <Button size="small" href="#/handoff">{t('人工协同')}</Button>}
-          {operator && handoff && (handoff.status === 'waiting' || admin ||
+          {canHandoff && handoff && (handoff.status === 'waiting' || admin ||
             (me.data?.actor && me.data.actor === handoff.assignee)) &&
             <Button size="small" disabled={actionBusy || action.busy} onClick={handleHandoff}>
               {handoff.status === 'waiting' ? t('接管') : t('结束并恢复 Agent')}
             </Button>}
-          {operator && detail.mode === 'bot' && (
-            <Button size="small" icon={<CustomerServiceOutlined aria-hidden />} disabled={disabled || !!active} onClick={onHandoff}>
+          {canHandoff && detail.mode === 'bot' && (
+            <Button size="small" icon={<CustomerServiceOutlined aria-hidden />} disabled={actionBusy || !!active} onClick={onHandoff}>
               {t('转人工')}
             </Button>
           )}

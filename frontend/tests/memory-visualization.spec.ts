@@ -79,7 +79,7 @@ function visualizationRoutes(options: RouteOptions = {}) {
     const url = new URL(request.url());
     const path = url.pathname;
     requested?.push(path + url.search);
-    if (path.endsWith('/me')) return route.fulfill({ json: { role: options.role ?? 'operator', tenant: '测试企业' } });
+    if (path.endsWith('/me')) return route.fulfill({ json: { role: options.role ?? 'operator', can_operate: options.role !== 'viewer', permissions: options.role === 'admin' ? ['role.manage'] : [], tenant: '测试企业' } });
     if (path.endsWith('/memory/customers') && request.method() === 'GET') {
       options.onListQuery?.(url);
       const q = url.searchParams.get('q') || '';

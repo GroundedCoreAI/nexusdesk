@@ -1,6 +1,7 @@
 import {useEffect, useState, type ReactNode} from 'react';
-import {Alert, Button, Spin} from 'antd';
+import {Alert, Button, Spin, Space} from 'antd';
 import {token,setToken} from '../../shared/api/client';
+import { currentWorkspace, eligibleScopes, selectWorkspace, type ConsoleWorkspace } from '../../shared/api/consoleScope';
 import {normalizeRoute} from '../../app/hashRouter';
 import {t} from '../../i18n';
 import {LoginPage} from './LoginPage';
@@ -18,6 +19,7 @@ export function showLogin(expired=false) {
 export function AuthBoundary({children}:{children:ReactNode}) {
   const [login,setLogin]=useState(!location.hash||location.hash==='#/login');
   const [ready,setReady]=useState(false),[error,setError]=useState(false),[revision,setRevision]=useState(0);
+  const [unavailable, setUnavailable] = useState<ConsoleWorkspace[]>();
   const [mustChange,setMustChange]=useState(false);
   useEffect(()=>{const changed=()=>{const next=!location.hash||location.hash==='#/login';setLogin(next);if(!next)setRevision(v=>v+1);};
     const expired=()=>showLogin(true);const required=()=>{setLogin(true);setReady(false);};
@@ -27,7 +29,23 @@ export function AuthBoundary({children}:{children:ReactNode}) {
     async function check(){try{const r=await fetch('/api/v1/me',{signal:controller.signal,headers:credential?{Authorization:'Bearer '+credential}:{}});
       if(controller.signal.aborted||credential!==token())return;
       if(r.status===403){const data=await r.json();if(data.detail==='default_password_change_required'){setMustChange(true);setReady(false);return;}}
-      if(r.status===401||r.status===403){showLogin(!!credential);return;}if(!r.ok)throw Error();setMustChange(false);setReady(true);
+      if(r.status===401||r.status===403){showLogin(!!credential);return;}if(!r.ok)throw Error();
+      // Bootstrap without a workspace. Shell fetches scoped permissions after selection.
+      const me = await r.json();
+      if (controller.signal.aborted || credential !== token()) return;
+      const workspaces = eligibleScopes(me.eligible_workspaces);
+      const selected = currentWorkspace();
+      if (Array.isArray(me.eligible_workspaces) && ['local','sso'].includes(me.auth_source)) {
+        if (!workspaces.length || (selected && !workspaces.some(row => row.workspace_id === selected))) {
+          setUnavailable(workspaces);
+          setReady(false);
+          return;
+        }
+        if (!selected) selectWorkspace((workspaces.find(row => row.workspace_id === 'default') ?? workspaces[0]).workspace_id);
+      } else selectWorkspace();
+      setUnavailable(undefined);
+      setMustChange(false);
+      setReady(true);
     }catch{if(!controller.signal.aborted)setError(true);}}
     void check();const focus=()=>{if(token())void check();};window.addEventListener('focus',focus);
     return()=>{controller.abort();window.removeEventListener('focus',focus);};},[login,revision]);
@@ -35,6 +53,15 @@ export function AuthBoundary({children}:{children:ReactNode}) {
     sessionStorage.removeItem('nexusdesk-session-expired');const target=normalizeRoute(sessionStorage.getItem(destinationKey)||'/overview');sessionStorage.removeItem(destinationKey);
     history.replaceState(null,'','#'+(target==='/login'?'/overview':target));setLogin(false);setReady(false);setMustChange(false);setRevision(v=>v+1);
   }}/>;
+  if (unavailable) return <div className="auth-loading"><Space orientation="vertical">
+    <Alert type="warning" title={t('permission.noWorkspace')} />
+    {unavailable.map(row => <Button key={row.workspace_id} onClick={() => {
+      selectWorkspace(row.workspace_id);
+      location.replace('#/overview');
+      location.reload();
+    }}>{row.name}</Button>)}
+    <Button onClick={() => showLogin()}>{t('前往登录')}</Button>
+  </Space></div>;
   if(mustChange)return <InitialPassword/>;
   if(!ready)return <div className="auth-loading"><BrandMark/>{error?<Alert type="error" showIcon title={t('登录服务暂不可用，请稍后重试')} action={<Button onClick={()=>setRevision(v=>v+1)}>{t('重试')}</Button>}/>:<Spin size="large"/>}</div>;
   return children;

@@ -7,21 +7,22 @@ from agent_platform.applications.customer_service.authorization_console_routes i
 )
 from agent_platform.applications.customer_service.menu_registry import menu_registry
 from agent_platform.core_platform.authorization.menu_access import menu_decisions
-from agent_platform.core_platform.platform_services.identity.access import Admin, Reader
+from agent_platform.core_platform.platform_services.identity.access import Authenticated
+from agent_platform.core_platform.platform_services.identity.guards import RoleManage
 from agent_platform.core_platform.platform_services.tenant_isolation.service import persisted_scope
 
 router = APIRouter(prefix="/authorization/workspace", tags=["workspace-authorization"])
 
 
 @router.get("/menus")
-async def menus(request: Request, user: Admin) -> dict:
+async def menus(request: Request, user: RoleManage) -> dict:
     async with workspace_admin(request, user) as (conn, scope):
         leaves = tuple(leaf for leaf in menu_registry(request.app.state.runtime) if leaf.enabled)
         return await menu_decisions(conn, scope, user, leaves)
 
 
 @router.get("/menu-access")
-async def menu_access(request: Request, user: Reader) -> dict:
+async def menu_access(request: Request, user: Authenticated) -> dict:
     runtime = request.app.state.runtime
     scope = persisted_scope(user.tenant, request.state.business_scope)
     if scope != request.state.business_scope:

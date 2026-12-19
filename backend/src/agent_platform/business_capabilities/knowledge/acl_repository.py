@@ -5,7 +5,7 @@ from uuid import UUID, uuid4
 
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
-from agent_platform.core_platform.authorization.business_roles import active_role
+from agent_platform.core_platform.authorization.role_subjects import canonical_role_id
 from agent_platform.core_platform.platform_services.identity.access import Principal
 from agent_platform.core_platform.platform_services.persistence.store import (
     DomainError,
@@ -36,11 +36,12 @@ def user_identifier(principal: Principal) -> UUID | None:
         return None
 
 
-async def live_role(connection: AsyncConnection, tenant: str, user_id: UUID) -> str | None:
+async def live_role(connection: AsyncConnection, scope: BusinessScope, user_id: UUID) -> str | None:
     row = await one(
         connection,
-        "SELECT role FROM enterprise_users WHERE tenant_id=:t AND id=:id AND enabled FOR SHARE",
-        t=tenant,
+        """SELECT projected_role(id,:business_id,:workspace_id) AS role
+           FROM enterprise_users WHERE tenant_id=:tenant_id AND id=:id AND enabled FOR SHARE""",
+        **scope.model_dump(),
         id=user_id,
     )
     return row["role"] if row else None
@@ -103,7 +104,7 @@ class AclRepository:
         if scope.business_id is None or scope.workspace_id is None:
             raise DomainError("ACL_SCOPE_MISSING", 403)
         actor_id = user_identifier(actor)
-        if actor_id is None or await live_role(connection, scope.tenant_id, actor_id) != "admin":
+        if actor_id is None or await live_role(connection, scope, actor_id) != "admin":
             raise DomainError("ADMIN_REQUIRED", 403)
         return actor_id
 
@@ -138,17 +139,25 @@ class AclRepository:
         finally:
             reset_scope(token)
 
+    @staticmethod
+    async def _canonical_key(
+        connection: AsyncConnection, scope: BusinessScope, key: AclBindingKey
+    ) -> AclBindingKey:
+        if key.subject_type not in ("ROLE", "BUSINESS_ROLE"):
+            return key
+        identifier = await canonical_role_id(connection, scope, key.subject_id)
+        if not identifier:
+            raise DomainError("INVALID_ACL_SUBJECT", 400)
+        return key.model_copy(update={"subject_type": "ROLE", "subject_id": identifier})
+
     async def _validate_key(
         self, connection: AsyncConnection, scope: BusinessScope, key: AclBindingKey
     ) -> None:
         if key.subject_type == "USER" and not await live_role(
-            connection, scope.tenant_id, UUID(key.subject_id)
+            connection, scope, UUID(key.subject_id)
         ):
             raise DomainError("ACL_SUBJECT_INVALID", 400)
-        if key.subject_type == "BUSINESS_ROLE" and not await active_role(
-            connection, scope, key.subject_id
-        ):
-            raise DomainError("INVALID_ACL_SUBJECT", 400)
+        await self._canonical_key(connection, scope, key)
         if key.subject_type in ORGANIZATION_SUBJECTS:
             if self.directory is None or self.directory.scope != scope:
                 raise DomainError("SUBJECT_TYPE_UNSUPPORTED", 422)
@@ -215,6 +224,7 @@ class AclRepository:
         operation: UUID,
         expires_at: datetime | None,
     ) -> tuple[UUID, bool]:
+        key = await self._canonical_key(connection, scope, key)
         params = {
             **scope.model_dump(),
             **key.model_dump(),

@@ -1,0 +1,299 @@
+.org-wrap {
+  container: org / inline-size;
+  min-width: 0;
+  color: #14233f;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+.org-grid {
+  display: grid;
+  grid-template-columns: 272px minmax(0, 1fr) 264px;
+  min-height: 620px;
+  gap: 16px;
+}
+.org-grid > aside,
+.org-grid > .org-main {
+  border: 1px solid #dce4f0;
+  border-radius: 12px;
+  background: #fff;
+  min-width: 0;
+  padding: 16px;
+  overflow-wrap: anywhere;
+}
+.org-grid .org-flex {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.org-grid h3,
+.org-summary h3 {
+  margin: 0;
+  line-height: 26px;
+  font-size: 18px;
+  font-weight: 600;
+  color: #14233f;
+}
+.org-index .org-flex {
+  justify-content: space-between;
+}
+.org-index .ant-btn {
+  padding-inline: 10px;
+}
+.org-source {
+  font-weight: 600;
+  margin: 20px 0 10px;
+  line-height: 22px;
+}
+.org-source .anticon {
+  color: #1759d3;
+  margin-inline-end: 6px;
+}
+.org-index .ant-tree {
+  margin: 12px -8px 0;
+}
+.org-index .ant-tree .ant-tree-indent-unit {
+  width: 14px;
+}
+.org-index .ant-tree .ant-tree-switcher {
+  align-self: center;
+}
+.org-index .ant-tree .ant-tree-node-content-wrapper {
+  min-width: 0;
+  border-radius: 6px;
+  padding-inline: 6px;
+}
+.org-index .ant-tree .ant-tree-node-content-wrapper.ant-tree-node-selected {
+  background: #eaf2ff;
+  color: #1759d3;
+  box-shadow: inset 3px 0 #1759d3;
+}
+.org-index .ant-tree .ant-tree-treenode {
+  align-items: center;
+  padding-bottom: 2px;
+}
+.org-row,
+.org-child {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 500;
+  min-height: 46px;
+}
+.org-row > span:nth-child(2) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.org-row small,
+.org-child small {
+  background: #edf2fa;
+  padding: 0 7px;
+  font-size: 12px;
+  line-height: 21px;
+  margin-inline-start: auto;
+  border-radius: 12px;
+}
+.org-note,
+.org-summary p,
+.org-main p,
+.org-heading small {
+  color: #576986;
+  line-height: 18px;
+  font-size: 12px;
+}
+.org-note .ant-space {
+  display: flex;
+  margin-top: 8px;
+}
+.org-grid .org-icon {
+  display: grid;
+  place-items: center;
+  border-radius: 12px;
+  background: #eaf2ff;
+  color: #1759d3;
+  width: 56px;
+  height: 56px;
+  font-size: 28px;
+  margin-inline-end: 6px;
+}
+.org-heading {
+  flex: 1;
+  min-width: 100px;
+}
+.org-grid .org-heading h2 {
+  margin: 0 0 4px;
+  color: #14233f;
+  font-weight: 600;
+  font-size: 22px;
+  line-height: 30px;
+}
+.org-main .ant-tabs {
+  margin-top: 16px;
+}
+.org-main .org-actions {
+  margin: 4px 0 16px;
+}
+.org-actions .ant-input-affix-wrapper {
+  max-width: 220px;
+  flex: 1 1 130px;
+  margin-inline-start: auto;
+}
+.org-actions .ant-btn {
+  padding-inline: 10px;
+}
+.org-grid .ant-btn,
+.org-index .ant-input-affix-wrapper,
+.org-main .ant-input-affix-wrapper {
+  min-height: 38px;
+}
+.org-main .ant-table-container {
+  border-radius: 8px;
+  border: 1px solid #e5ebf5;
+}
+.org-main .ant-table .ant-table-thead > tr > th {
+  background: #f3f6fb;
+  color: #253956;
+  font-weight: 600;
+}
+.org-main .ant-table .ant-table-tbody > tr > td {
+  height: 60px;
+}
+.org-person,
+.org-child {
+  cursor: pointer;
+  color: #14233f;
+  background: none;
+  border: 0;
+  padding: 0;
+  text-align: start;
+  font: inherit;
+}
+.org-person {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.org-person:hover,
+.org-child:hover {
+  color: #1759d3;
+}
+.org-person .ant-avatar {
+  background: #dceaff;
+  color: #1759d3;
+  flex-shrink: 0;
+}
+.org-person small {
+  display: block;
+  font-size: 12px;
+  color: #576986;
+  font-weight: 400;
+}
+.org-chip {
+  font-size: 12px;
+  display: inline-block;
+  padding: 2px 6px;
+  border-radius: 6px;
+  background: #ebefff;
+  color: #223e7a;
+  margin: 2px;
+}
+.org-child {
+  width: 100%;
+  border-bottom: 1px solid #e5ebf5;
+}
+.org-summary dl {
+  margin: 12px 0 20px;
+}
+.org-summary dl > div {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  justify-content: space-between;
+  border-bottom: 1px solid #e5ebf5;
+  min-height: 44px;
+  padding-block: 8px;
+}
+.org-summary dt {
+  color: #576986;
+  flex-shrink: 0;
+}
+.org-summary dt .anticon {
+  margin-inline-end: 8px;
+}
+.org-summary dd {
+  margin: 0;
+  text-align: end;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+.org-summary p {
+  margin: 6px 0 16px;
+}
+.org-bar {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 6px;
+  margin-bottom: 14px;
+}
+.org-bar > div {
+  grid-column: 1/-1;
+  background: #edf2fa;
+  border-radius: 8px;
+}
+.org-bar i {
+  display: block;
+  height: 7px;
+  border-radius: 8px;
+}
+.org-form {
+  display: grid;
+  gap: 12px;
+  padding-block: 16px;
+  overflow-wrap: anywhere;
+}
+.org-form label .ant-input {
+  margin-top: 8px;
+}
+.org-grid .org-details,
+.org-grid .org-back {
+  display: none;
+}
+@container org (width<1240px) {
+  .org-grid {
+    grid-template-columns: 240px minmax(0, 1fr);
+  }
+  .org-grid .org-index {
+    padding: 12px;
+  }
+  .org-grid .org-aside {
+    display: none;
+  }
+  .org-grid .org-details {
+    display: inline-flex;
+  }
+}
+@container org (width<880px) {
+  .org-grid {
+    grid-template-columns: minmax(0, 1fr);
+    min-height: 0;
+  }
+  .org-grid .org-main,
+  .org-grid.org-active .org-index {
+    display: none;
+  }
+  .org-grid.org-active .org-main {
+    display: block;
+    padding: 12px;
+  }
+  .org-grid .org-back {
+    display: inline-flex;
+    margin-bottom: 16px;
+  }
+  .org-grid .org-actions .ant-input-affix-wrapper {
+    flex-basis: 100%;
+    max-width: none;
+  }
+}

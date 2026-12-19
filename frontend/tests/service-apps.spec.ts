@@ -294,7 +294,8 @@ async function mockConsole(
                     role: options.role || 'admin',
                     tenant: '演示企业',
                     actor: 'admin',
-                    permissions: [],
+                    can_operate: options.role !== 'viewer',
+                    permissions: (options.role ?? 'admin') === 'admin' ? ['role.manage'] : [],
                 },
             });
         }

@@ -187,19 +187,13 @@ export function useSkillDependencyOptions(enabled = true): RemoteState<SkillDepe
 }
 
 function derivePermissions(role: string, codes: string[]): SkillPermissions {
-  const hasSkillCodes = codes.some(code => code.startsWith('skill.'));
-  if (hasSkillCodes) {
-    return {
-      read: codes.includes('skill.read'),
-      manage: codes.includes('skill.manage'),
-      test: codes.includes('skill.test'),
-      publish: codes.includes('skill.publish'),
-      role,
-    };
-  }
-  if (role === 'admin') return { read: true, manage: true, test: true, publish: true, role };
-  if (role === 'operator') return { read: true, manage: false, test: true, publish: false, role };
-  return { read: true, manage: false, test: false, publish: false, role };
+  return {
+    read: codes.includes('skill.read'),
+    manage: codes.includes('skill.manage'),
+    test: codes.includes('skill.test'),
+    publish: codes.includes('skill.publish'),
+    role,
+  };
 }
 
 export function useSkillPermissions(): RemoteState<SkillPermissions> {

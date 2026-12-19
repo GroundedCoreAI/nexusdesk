@@ -1,3 +1,5 @@
+import { scopedHeaders, selectWorkspace } from './consoleScope';
+
 export interface PlatformModule { id: string; name: string; description: string; status: string }
 
 /** Exact engine/protocol/adapter triple stored under `engine` in the draft JSONB. */
@@ -1002,7 +1004,7 @@ export function cancelApproval(approvalId: string, revision: number) {
 }
 
 export function token() { return sessionStorage.getItem('agent-platform-token') || ''; }
-export function setToken(value: string) { if (value) sessionStorage.setItem('agent-platform-token', value); else sessionStorage.removeItem('agent-platform-token'); }
+export function setToken(value: string) { selectWorkspace(); if (value) sessionStorage.setItem('agent-platform-token', value); else sessionStorage.removeItem('agent-platform-token'); }
 async function fail(response: Response, credential: string): Promise<never> {
   let detail: unknown;
   try { detail = (await response.json() as { detail: unknown }).detail; } catch { detail = response.statusText; }
@@ -1012,7 +1014,7 @@ async function fail(response: Response, credential: string): Promise<never> {
   throw new Error(`${response.status} · ${typeof detail === 'string' ? detail : JSON.stringify(detail)}`);
 }
 export async function api<T>(path: string, options: RequestInit = {}): Promise<T> {
-  const headers = new Headers(options.headers);
+  const headers = scopedHeaders(options.headers);
   const credential = token();
   if (options.body) headers.set('Content-Type', 'application/json');
   if (credential) headers.set('Authorization', `Bearer ${credential}`);
@@ -1032,7 +1034,7 @@ export async function upload<T>(path: string, file: File): Promise<T> {
 /** Authenticated download that keeps the server's RFC 5987 filename. */
 export async function download(path: string): Promise<{ blob: Blob; filename: string }> {
   const credential = token();
-  const headers = new Headers();
+  const headers = scopedHeaders();
   if (credential) headers.set('Authorization', `Bearer ${credential}`);
   const response = await fetch('/api/v1' + path, { headers });
   if (!response.ok) return fail(response, credential);

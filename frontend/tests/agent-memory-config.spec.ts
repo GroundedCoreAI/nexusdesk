@@ -35,7 +35,7 @@ function agentRoutes(options: { role: string; caps?: Record<string, unknown>; dr
   return async (route: any) => {
     const request = route.request();
     const path = new URL(request.url()).pathname.replace('/api/v1', '');
-    if (path === '/me') return route.fulfill({ json: { role: options.role, tenant: '测试企业' } });
+    if (path === '/me') return route.fulfill({ json: { role: options.role, can_operate: options.role !== 'viewer', permissions: (options.role ?? 'admin') === 'admin' ? ['role.manage'] : [], tenant: '测试企业' } });
     if (path === '/agents/memory-config-caps') return route.fulfill({ json: caps });
     if (path === '/agents/catalog') return route.fulfill({ json: { items: [agent], total: 1, page: 1, page_size: 12 } });
     if (path === '/agents/agent-1' && request.method() === 'PUT') {

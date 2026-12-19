@@ -16,7 +16,11 @@ from agent_platform.core_platform.agent_runtime.schemas import (
     assistant_profile_fingerprint,
     skill_query_fingerprint,
 )
-from agent_platform.core_platform.authorization.bindings import RunBinding, restore_binding
+from agent_platform.core_platform.authorization.bindings import (
+    RunBinding,
+    has_live_action,
+    restore_binding,
+)
 from agent_platform.core_platform.platform_services.persistence.store import DomainError
 from agent_platform.core_platform.platform_services.platform_settings.managed import (
     bind_snapshot,
@@ -216,6 +220,10 @@ class RuntimeWorker:
                     prepared = await self.protected_run_check(row, binding)
                     if prepared is not None:
                         row = prepared
+                if binding is not None:
+                    async with self.repository.engine.connect() as connection:
+                        if not await has_live_action(connection, binding, binding.required_action):
+                            raise DomainError("IAM_DENY", 403)
             except DomainError as exc:
                 authorization_denied = True
                 try:

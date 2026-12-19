@@ -156,7 +156,7 @@ async def test_metric_http_sealed_query_grants_and_ledger(metric_platform, faile
     )
     assert invalid.status_code == 422 and invalid.json() == {"detail": "METRIC_QUERY_INVALID"}
     unscoped = {key: value for key, value in operator.items() if key != "X-Workspace-ID"}
-    assert (await client.post(f"{root}/query", headers=unscoped, json=params)).status_code == 422
+    assert (await client.post(f"{root}/query", headers=unscoped, json=params)).status_code == 403
 
     total = await client.post(f"{root}/query", headers=operator, json=params)
     status = await client.post(

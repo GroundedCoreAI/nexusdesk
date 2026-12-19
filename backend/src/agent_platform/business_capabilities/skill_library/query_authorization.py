@@ -11,7 +11,6 @@ from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 from agent_platform.core_platform.authorization.bindings import RunBinding
 from agent_platform.core_platform.authorization.ledger import DecisionLedger
 from agent_platform.core_platform.authorization.repository import GrantRepository
-from agent_platform.core_platform.platform_services.identity.permissions import permissions_for
 from agent_platform.core_platform.platform_services.persistence.store import DomainError
 from agent_platform.core_platform.platform_services.platform_settings.settings import Settings
 from agent_platform.extension_contracts import BusinessScope
@@ -109,7 +108,7 @@ class SkillQueryAuthorization:
                         scope.workspace_id,
                     )
                     or grant.role != binding.role
-                    or "skill.read" not in permissions_for(grant.role)
+                    or not {"skill.read", binding.required_action}.issubset(grant.permissions)
                 ):
                     reason = "IAM_DENY"
                 elif tool_revision is not None and grant.revision != tool_revision:

@@ -11,15 +11,19 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from agent_platform.core_platform.authorization.bindings import RunBinding, RunIdentity
-from agent_platform.core_platform.authorization.business_roles import active_role
+from agent_platform.core_platform.authorization.business_roles import WORKSPACE_ACTIONS
 from agent_platform.core_platform.authorization.resources import (
     CONNECTOR_VERSION,
     MENU_VERSION,
     resolve_query_resource,
     reviewed_connectors,
 )
+from agent_platform.core_platform.authorization.role_subjects import canonical_role_id
 from agent_platform.core_platform.platform_services.identity.access import Principal
-from agent_platform.core_platform.platform_services.identity.permissions import ROLE_NAMES
+from agent_platform.core_platform.platform_services.identity.permissions import (
+    ROLE_NAMES,
+    permissions_for,
+)
 from agent_platform.core_platform.platform_services.persistence.store import (
     DomainError,
     audit,
@@ -102,6 +106,11 @@ class GrantDecision:
     resource_enabled: bool = True
     effects: tuple[str, ...] = ()
     connector: ConnectorGrantDecision | None = None
+    workspace_actions: frozenset[str] = frozenset()
+
+    @property
+    def permissions(self) -> frozenset[str]:
+        return permissions_for(self.role) | (self.workspace_actions & WORKSPACE_ACTIONS)
 
 
 class GrantRepository:
@@ -126,16 +135,17 @@ class GrantRepository:
         self.tool_pilot_scope = tool_pilot_scope
 
     @staticmethod
-    async def _role(connection: AsyncConnection, tenant: str, user_id: str) -> str | None:
+    async def _role(connection: AsyncConnection, scope: BusinessScope, user_id: str) -> str | None:
         try:
             identifier = UUID(user_id)
         except ValueError:
             return None
         return await connection.scalar(
             text(
-                "SELECT role FROM enterprise_users WHERE tenant_id=:tenant AND id=:id AND enabled"
+                """SELECT projected_role(id,:business_id,:workspace_id)
+                FROM enterprise_users WHERE tenant_id=:tenant_id AND id=:id AND enabled"""
             ),
-            {"tenant": tenant, "id": identifier},
+            {**scope.model_dump(), "id": identifier},
         )
 
     async def create(
@@ -152,8 +162,9 @@ class GrantRepository:
             error = None
             try:
                 await self._require_admin(connection, scope, actor)
-                for grant in grants:
-                    await self.validate_grant(connection, scope, grant)
+                grants = tuple(
+                    [await self.validate_grant(connection, scope, grant) for grant in grants]
+                )
             except DomainError as exc:
                 error = exc
             else:
@@ -198,8 +209,12 @@ class GrantRepository:
         scope = persisted_scope(scope.tenant_id, scope)
         ids: list[UUID] = []
         async with self.engine.begin() as connection:
-            for grant in grants:
-                await self.validate_grant(connection, scope, grant)
+            await connection.execute(
+                text("SELECT ensure_builtin_roles(:tenant)"), {"tenant": scope.tenant_id}
+            )
+            grants = tuple(
+                [await self.validate_grant(connection, scope, grant) for grant in grants]
+            )
             # Serialize startup replicas with administrative changes. Any prior
             # decision, including expiry or revocation, supersedes this default.
             await self.lock_revision(connection, scope)
@@ -236,7 +251,7 @@ class GrantRepository:
 
     async def validate_grant(
         self, connection: AsyncConnection, scope: BusinessScope, grant: GrantInput
-    ) -> None:
+    ) -> GrantInput:
         if grant.resource_type == "TOOL":
             resource = resolve_query_resource(grant.resource_id, grant.resource_version)
             if resource.enforce_only and scope != self.tool_pilot_scope:
@@ -269,14 +284,19 @@ class GrantRepository:
             if resolver is None:
                 raise DomainError("RESOURCE_UNAVAILABLE", 404)
             await resolver(connection, scope, grant.resource_id, grant.resource_version)
-        if grant.subject_type == "ROLE":
-            valid = grant.subject_id in ROLE_NAMES
-        elif grant.subject_type == "BUSINESS_ROLE":
-            valid = await active_role(connection, scope, grant.subject_id)
-        else:
-            valid = bool(await self._role(connection, scope.tenant_id, grant.subject_id))
-        if not valid:
-            raise DomainError("INVALID_GRANT_SUBJECT", 400)
+        if grant.subject_type in ("ROLE", "BUSINESS_ROLE"):
+            subject_id = grant.subject_id
+            if subject_id not in ROLE_NAMES:
+                try:
+                    subject_id = str(UUID(subject_id))
+                except ValueError:
+                    raise DomainError("INVALID_GRANT_SUBJECT", 400) from None
+            identifier = await canonical_role_id(connection, scope, subject_id)
+            if identifier:
+                return grant.model_copy(update={"subject_type": "ROLE", "subject_id": identifier})
+        elif await self._role(connection, scope, grant.subject_id):
+            return grant.model_copy(update={"subject_id": str(UUID(grant.subject_id))})
+        raise DomainError("INVALID_GRANT_SUBJECT", 400)
 
     async def _require_admin(
         self, connection: AsyncConnection, scope: BusinessScope, actor: Principal | None
@@ -288,7 +308,7 @@ class GrantRepository:
             or actor.tenant != scope.tenant_id
             or actor.business_id not in (None, scope.business_id)
             or actor.workspace_id not in (None, scope.workspace_id)
-            or await self._role(connection, scope.tenant_id, actor.user_id) != "admin"
+            or await self._role(connection, scope, actor.user_id) != "admin"
         ):
             raise DomainError("ADMIN_REQUIRED", 403)
 
@@ -335,7 +355,7 @@ class GrantRepository:
     async def validate_batch_create(
         self, connection: AsyncConnection, scope: BusinessScope, grant: GrantInput
     ) -> None:
-        await self.validate_grant(connection, scope, grant)
+        grant = await self.validate_grant(connection, scope, grant)
         existing = await self._active_grant(
             connection, {**scope.model_dump(), **grant.model_dump()}
         )
@@ -439,7 +459,14 @@ class GrantRepository:
             rows = (
                 (
                     await conn.execute(
-                        text("""SELECT u.id AS principal, u.tenant_id, u.role, coalesce(r.revision,0) AS revision,
+                        text("""SELECT u.id AS principal, u.tenant_id, projected_role(u.id,:business,:workspace) AS role, coalesce(r.revision,0) AS revision,
+                      ARRAY(SELECT a.action_code FROM role_actions a
+                            JOIN effective_role_memberships m ON m.role_id=a.role_id
+                              AND m.business_id=a.business_id AND m.workspace_id=a.workspace_id
+                            JOIN roles b ON b.id=m.role_id AND NOT b.builtin
+                            WHERE m.user_id=u.id AND m.tenant_id=u.tenant_id
+                              AND m.business_id=:business AND m.workspace_id=:workspace
+                      ) AS workspace_actions,
                       (:key <> 'tool:customer.ticket.lookup' OR coalesce(r.ticket_lookup_enabled,true)) AS resource_enabled,
                       EXISTS (
                           SELECT 1 FROM resource_grants policy
@@ -449,6 +476,10 @@ class GrantRepository:
                       ) AS connector_configured,
                       g.id, g.effect, g.business_id, g.workspace_id, g.resource_type
                     FROM enterprise_users u
+                    JOIN tenant_workspaces w ON w.tenant_id=u.tenant_id AND w.business_id=:business
+                      AND w.workspace_id=:workspace AND w.enabled
+                    JOIN tenant_businesses biz ON biz.tenant_id=w.tenant_id
+                      AND biz.business_id=w.business_id AND biz.enabled
                     LEFT JOIN tenant_authorization_revisions r ON r.tenant_id=u.tenant_id
                     LEFT JOIN resource_grants g ON g.tenant_id=u.tenant_id
                       AND g.business_id=:business AND g.workspace_id=:workspace
@@ -459,12 +490,11 @@ class GrantRepository:
                       AND g.status='ACTIVE' AND g.effective_at<=now()
                       AND (g.expires_at IS NULL OR g.expires_at>now())
                       AND ((g.subject_type='USER' AND g.subject_id=CAST(u.id AS text))
-                        OR (g.subject_type='ROLE' AND g.subject_id=u.role)
-                        OR (g.subject_type='BUSINESS_ROLE' AND EXISTS (
-                            SELECT 1 FROM business_roles b JOIN business_role_members m ON m.role_id=b.id
-                            WHERE b.tenant_id=g.tenant_id AND b.business_id=g.business_id
-                              AND b.workspace_id=g.workspace_id AND b.retired_at IS NULL
-                              AND CAST(b.id AS text)=g.subject_id AND m.user_id=u.id
+                        OR (g.subject_type='ROLE' AND EXISTS (
+                            SELECT 1 FROM effective_role_memberships m
+                            WHERE m.tenant_id=g.tenant_id AND m.business_id=g.business_id
+                              AND m.workspace_id=g.workspace_id
+                              AND CAST(m.role_id AS text)=g.subject_id AND m.user_id=u.id
                         )))
                     WHERE u.id=:principal AND u.tenant_id=:tenant AND u.enabled
                     ORDER BY g.id"""),
@@ -485,7 +515,7 @@ class GrantRepository:
                 .mappings()
                 .all()
             )
-        if not rows:
+        if not rows or not rows[0]["role"]:
             return GrantDecision(None, 0, (), False)
         connector_decision = None
         if connector is not None and rows[0]["connector_configured"]:
@@ -511,6 +541,7 @@ class GrantRepository:
             rows[0]["resource_enabled"],
             tuple(sorted(effects)),
             connector_decision,
+            frozenset(rows[0]["workspace_actions"]),
         )
 
     async def revoke(self, scope: BusinessScope, actor: Principal | None, grant_id: UUID) -> None:

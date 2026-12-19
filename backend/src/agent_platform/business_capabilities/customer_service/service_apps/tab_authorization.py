@@ -12,7 +12,6 @@ from agent_platform.core_platform.authorization.bindings import identity_for
 from agent_platform.core_platform.authorization.ledger import DecisionLedger
 from agent_platform.core_platform.authorization.repository import GrantRepository
 from agent_platform.core_platform.platform_services.identity.access import Principal
-from agent_platform.core_platform.platform_services.identity.permissions import permissions_for
 from agent_platform.core_platform.platform_services.persistence.store import DomainError, many, one
 from agent_platform.core_platform.platform_services.platform_settings.settings import Settings
 from agent_platform.extension_contracts import BusinessScope
@@ -171,7 +170,7 @@ class PublishedExperienceAuthorization:
                     and same_revision
                     and grant.scope == expected
                     and grant.allowed
-                    and "application.experience.read" in permissions_for(grant.role)
+                    and "application.experience.read" in grant.permissions
                 )
                 allowed = allowed and access
                 await DecisionLedger(self.engine, "enforce").record(

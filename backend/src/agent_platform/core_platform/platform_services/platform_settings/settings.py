@@ -675,6 +675,39 @@ class Settings(BaseSettings):
         return value
 
     @model_validator(mode="after")
+    def apply_quickstart_authorization_defaults(self) -> "Settings":
+        """Enable the complete local authorization demo without scope env vars.
+
+        Quickstart is a single-tenant, single-workspace installation. Requiring
+        three JSON scope variables for that fixed topology made the shipped
+        demo start with knowledge ACL, governance and reviewed Skill features
+        silently unavailable. Production keeps explicit scope configuration so
+        an operator must choose the tenant and workspace deliberately.
+        """
+        if self.quickstart_mode and self.tenant_id == "local":
+            scope = BusinessScope(
+                tenant_id=self.tenant_id,
+                business_id="customer-service",
+                workspace_id="default",
+            )
+            if self.authorization_governance_scope is None:
+                self.authorization_governance_scope = scope
+            if self.assistant_profile_scope is None:
+                self.assistant_profile_scope = scope
+            if self.skill_query_contract_scope is None:
+                self.skill_query_contract_scope = scope
+            if self.knowledge_directory_scope is None:
+                self.knowledge_directory_scope = ScopedDirectoryBinding(
+                    tenant=self.tenant_id,
+                    business_id=scope.business_id,
+                    workspace_id=scope.workspace_id,
+                    namespace="quickstart",
+                    stream="default",
+                    max_age_seconds=300,
+                )
+        return self
+
+    @model_validator(mode="after")
     def validate_governance_scope(self) -> "Settings":
         # Governance routes 404 when no scope is configured; a configured scope
         # must be exact, otherwise it would widen every governance decision.

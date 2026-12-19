@@ -1,3 +1,4 @@
+import { useCustomerActions } from '../authorization-governance/useCustomerActions';
 import { SearchField } from '../../shared/components/SearchField';
 import { StatusLabel } from '../../shared/components/StatusLabel';
 import { MenuVisibility } from '../../app/menuAccess';
@@ -13,7 +14,6 @@ import {
 } from '@ant-design/icons';
 import { errorText, t } from '../../i18n/index';
 import {
-  post,
   type ConversationDetail,
   type Handoff,
   type HandoffContext,
@@ -122,7 +122,8 @@ export function HandoffPage() {
   const rows = useResource<HandoffRow[]>(params.get('status') === 'waiting' ? '/handoffs?waiting_first=true' : '/handoffs', 3000);
   const actor = useResource<{ actor: string }>('/me');
   const action = useAction();
-  const { operator, admin } = useAccess();
+  const { admin } = useAccess();
+  const {canHandoff: operator, mutate} = useCustomerActions();
 
   const [filter, setFilter] = useState<HandoffFilter>(params.get('status') === 'waiting' ? 'waiting' : 'all');
   const [query, setQuery] = useState('');
@@ -202,7 +203,7 @@ export function HandoffPage() {
   function claim() {
     if (!selected) return;
     void action.run(async () => {
-      await post(`/handoffs/${selected.id}/transition`, {
+      await mutate(`/handoffs/${selected.id}/transition`, {
         operation: 'claim',
         assignee: admin ? assignee.trim() || null : null,
         revision: selected.revision,
@@ -217,7 +218,7 @@ export function HandoffPage() {
   function transition(operation: 'resume' | 'close') {
     if (!selected) return;
     void action.run(async () => {
-      await post(`/handoffs/${selected.id}/transition`, {
+      await mutate(`/handoffs/${selected.id}/transition`, {
         operation,
         revision: selected.revision,
       });

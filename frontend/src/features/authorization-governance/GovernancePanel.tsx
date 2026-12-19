@@ -1,10 +1,10 @@
-import { useEffect, useState } from 'react';
-import { Alert, Button, Card, Descriptions, Input, Modal, Select, Space, Table } from 'antd';
+import { useEffect, useRef, useState } from 'react';
+import { Alert, Button, Card, Descriptions, Drawer, Input, Modal, Select, Space, Spin, Table, Tag } from 'antd';
 import { useTranslation } from 'react-i18next';
 import { dateTime } from '../../i18n';
 import {
-  commitGovernanceBatch, governanceCapabilities, governanceDecisionPage, previewGovernanceBatch,
-  type BatchPreview, type DecisionPage, type GovernanceCapabilities,
+  commitGovernanceBatch, exportDecisions, governanceCapabilities, governanceDecisionPage, previewGovernanceBatch,
+  type BatchPreview, type DecisionMetadata, type DecisionPage, type GovernanceCapabilities,
 } from '../../shared/api/authorizationGovernance';
 
 interface PendingBatch {
@@ -13,30 +13,46 @@ interface PendingBatch {
   replay: string;
 }
 
-export function GovernancePanel() {
+export function GovernancePanel({ decisionWorkspace }: { decisionWorkspace?: string } = {}) {
+  const { t } = useTranslation();
+  const [failed, setFailed] = useState(false);
+  const [retry, setRetry] = useState(0);
   const [capabilities, setCapabilities] = useState<GovernanceCapabilities>();
   useEffect(() => {
+    setFailed(false);
+    setCapabilities(undefined);
     const controller = new AbortController();
-    void governanceCapabilities(controller.signal)
+    void governanceCapabilities(controller.signal, decisionWorkspace)
       .then(value => { if (!controller.signal.aborted) setCapabilities(value); })
-      .catch(() => { if (!controller.signal.aborted) setCapabilities(undefined); });
+      .catch(() => { if (!controller.signal.aborted) setFailed(true); });
     return () => controller.abort();
-  }, []);
+  }, [decisionWorkspace, retry]);
+  if (decisionWorkspace && failed) return <Alert type="error" showIcon title={t('governance.failed')}
+    action={<Button onClick={() => setRetry(n => n + 1)}>{t('重试')}</Button>} />;
+  if (decisionWorkspace && !capabilities) return <Spin />;
+  if (decisionWorkspace && capabilities &&
+    ((!capabilities.read && !capabilities.export) || capabilities.workspace_id !== decisionWorkspace)) {
+    return <Alert type="warning" showIcon title={t('permission.unavailable')} />;
+  }
 
   return capabilities
-    ? <WorkspaceGovernance key={capabilities.workspace_id} capabilities={capabilities} />
+    ? <WorkspaceGovernance key={capabilities.workspace_id} capabilities={capabilities} decisionsOnly={!!decisionWorkspace} />
     : null;
 }
 
 interface WorkspaceGovernanceProps {
   capabilities: GovernanceCapabilities;
+  decisionsOnly: boolean;
 }
 
-function WorkspaceGovernance({ capabilities }: WorkspaceGovernanceProps) {
+function WorkspaceGovernance({ capabilities, decisionsOnly }: WorkspaceGovernanceProps) {
   const { t } = useTranslation();
   const [correlation, setCorrelation] = useState('');
   const [page, setPage] = useState<DecisionPage>();
-  const [shownCursor, setShownCursor] = useState<string | null>(null);
+  const [detail, setDetail] = useState<DecisionMetadata>();
+  const [history, setHistory] = useState<(string | null)[]>([null]);
+  const request = useRef<AbortController | null>(null);
+  useEffect(() => () => request.current?.abort(), []);
   const [store, setStore] = useState<'grants' | 'knowledge'>('grants');
   const [source, setSource] = useState('');
   const [pending, setPending] = useState<PendingBatch>();
@@ -63,17 +79,24 @@ function WorkspaceGovernance({ capabilities }: WorkspaceGovernanceProps) {
     }
   }
 
-  async function load(cursor: string | null) {
+  async function load(next: (string | null)[]) {
     await run(async () => {
-      setPage(await governanceDecisionPage(workspace, cursor, correlation.trim()));
-      setShownCursor(cursor);
+      const controller = new AbortController();
+      request.current = controller;
+      const data = await governanceDecisionPage(workspace, next.at(-1) ?? null, correlation.trim(), false, controller.signal);
+      if (controller.signal.aborted) return;
+      setPage(data);
+      setHistory(next);
     });
   }
 
   async function exportPage() {
     await run(async () => {
-      const data = await governanceDecisionPage(workspace, shownCursor, correlation.trim(), true);
-      const url = URL.createObjectURL(new Blob([JSON.stringify(data.items, null, 2)], {
+      const controller = new AbortController();
+      request.current = controller;
+      const items = await exportDecisions(workspace, correlation.trim(), controller.signal);
+      if (controller.signal.aborted) return;
+      const url = URL.createObjectURL(new Blob([JSON.stringify(items, null, 2)], {
         type: 'application/json',
       }));
       const link = document.createElement('a');
@@ -130,10 +153,11 @@ function WorkspaceGovernance({ capabilities }: WorkspaceGovernanceProps) {
               placeholder={t('governance.correlation')} value={correlation} onChange={event => {
                 setCorrelation(event.target.value);
                 setPage(undefined);
-                setShownCursor(null);
+                setHistory([null]);
+                setError(undefined);
               }}
             />
-            {capabilities.read && <Button disabled={working} onClick={() => void load(null)}>
+            {capabilities.read && <Button loading={working} onClick={() => void load([null])}>
               {t('governance.search')}
             </Button>}
             {capabilities.export && <Button disabled={working} onClick={() => void exportPage()}>
@@ -142,24 +166,38 @@ function WorkspaceGovernance({ capabilities }: WorkspaceGovernanceProps) {
           </Space>
           {page && <>
             <Table
-              size="small" pagination={false} rowKey={(item) => [
-                item.correlation_id, item.created_at, item.action, item.reason_code,
-              ].join(':')}
-              dataSource={page.items} scroll={{ x: 600 }}
+              size="small" pagination={false} loading={working} rowKey="index"
+              dataSource={page.items.map((item, index) => ({ ...item, index }))} scroll={{ x: 980 }}
               columns={[
                 { title: t('governance.time'), dataIndex: 'created_at', render: dateTime },
+                { title: t('governance.type'), dataIndex: 'resource_type' },
                 { title: t('governance.action'), dataIndex: 'action' },
-                { title: t('governance.result'), dataIndex: 'decision' },
+                { title: t('governance.result'), dataIndex: 'decision',
+                  render: value => value ? <Tag color={value.toLowerCase() === 'deny' ? 'red' : 'blue'}>{value}</Tag> : '—' },
                 { title: t('governance.reason'), dataIndex: 'reason_code' },
-                { title: t('governance.correlation'), dataIndex: 'correlation_id' },
+                { title: t('governance.policy'), dataIndex: 'policy_version' },
+                { title: t('governance.correlation'), dataIndex: 'correlation_id', ellipsis: true },
+                { title: t('permission.detail'), render: (_, record) => <Button type="link"
+                  onClick={() => setDetail(record)}>{t('permission.detail')}</Button> },
               ]}
             />
-            {page.cursor && <Button disabled={working} onClick={() => void load(page.cursor)}>
-              {t('governance.next')}
-            </Button>}
+            <Space>
+              {history.length > 1 && <Button disabled={working} onClick={() => void load(history.slice(0, -1))}>
+                {t('workspaceAuthorization.previous')}
+              </Button>}
+              {page.cursor && <Button disabled={working} onClick={() => void load([...history, page.cursor])}>
+                {t('governance.next')}
+              </Button>}
+            </Space>
+            <Drawer title={t('governance.decisions')} open={!!detail} onClose={() => setDetail(undefined)}>
+              {detail && <Descriptions bordered column={1} items={Object.entries({
+                time: dateTime(detail.created_at), correlation: detail.correlation_id, type: detail.resource_type,
+                action: detail.action, result: detail.decision, reason: detail.reason_code, policy: detail.policy_version,
+              }).map(([key, value]) => ({key, label: t('governance.' + key), children: value || '—'}))} />}
+            </Drawer>
           </>}
         </section>}
-        {capabilities.preview && <section>
+        {!decisionsOnly && capabilities.preview && <section>
           <h2>{t('governance.batch')}</h2>
           <Space orientation="vertical" style={{ width: '100%' }}>
             <Select disabled={working} aria-label={t('governance.store')} value={store}
