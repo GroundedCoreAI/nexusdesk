@@ -3,7 +3,7 @@ import { test, expect } from '@playwright/test';
 test('notification button sits beside the account menu and exposes an empty inbox', async ({ page }) => {
   await page.route('**/api/v1/**', async route => {
     const path = new URL(route.request().url()).pathname.replace('/api/v1', '');
-    if (path === '/me') return route.fulfill({ json: { role: 'admin', tenant: 'test', actor: 'staff:test' } });
+    if (path === '/me') return route.fulfill({ json: { role: 'admin', can_operate: true, permissions: ['role.manage'], tenant: 'test', actor: 'staff:test' } });
     if (path === '/modules' || path === '/extensions/ui') return route.fulfill({ json: [] });
     return route.fulfill({ json: {} });
   });

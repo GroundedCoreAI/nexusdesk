@@ -12,10 +12,13 @@ from agent_platform.core_platform.agent_execution.credentials.repository import 
 from agent_platform.core_platform.agent_execution.credentials.vault import (
     ExecutionCredentialKeyError,
 )
-from agent_platform.core_platform.platform_services.identity.access import Reader, require
+from agent_platform.core_platform.platform_services.identity.access import (
+    require_permission,
+)
+from agent_platform.core_platform.platform_services.identity.guards import CredentialRead
 
 
-def authorize(user: Reader):
+def authorize(user: CredentialRead):
     return user.tenant
 
 
@@ -57,7 +60,7 @@ def _stable_error(exc: Exception) -> HTTPException:
 @router.post(
     "/execution-credentials",
     status_code=201,
-    dependencies=[Depends(require("admin"))],
+    dependencies=[Depends(require_permission("credential.manage"))],
 )
 async def create_credential(
     body: CredentialCreateRequest,
@@ -80,7 +83,9 @@ async def create_credential(
     return record.public_metadata()
 
 
-@router.get("/execution-credentials", dependencies=[Depends(require("admin"))])
+@router.get(
+    "/execution-credentials", dependencies=[Depends(require_permission("credential.manage"))]
+)
 async def list_credentials(
     request: Request,
     tenant: Annotated[str, Depends(authorize)],
@@ -92,7 +97,7 @@ async def list_credentials(
 
 @router.get(
     "/execution-credentials/{credential_ref}",
-    dependencies=[Depends(require("admin"))],
+    dependencies=[Depends(require_permission("credential.manage"))],
 )
 async def get_credential(
     credential_ref: UUID,
@@ -107,7 +112,7 @@ async def get_credential(
 
 @router.post(
     "/execution-credentials/{credential_ref}/rotate",
-    dependencies=[Depends(require("admin"))],
+    dependencies=[Depends(require_permission("credential.manage"))],
 )
 async def rotate_credential(
     credential_ref: UUID,
@@ -132,7 +137,7 @@ async def rotate_credential(
 
 @router.post(
     "/execution-credentials/{credential_ref}/revoke",
-    dependencies=[Depends(require("admin"))],
+    dependencies=[Depends(require_permission("credential.manage"))],
 )
 async def revoke_credential(
     credential_ref: UUID,

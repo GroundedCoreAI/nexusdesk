@@ -178,7 +178,7 @@ async function mock(page: Page, options: Options): Promise<Harness> {
     const path = url.pathname.replace('/api/v1', '');
     const call = `${method} ${path}${url.search}`;
     harness.calls.push(call);
-    if (path === '/me') return route.fulfill({ json: { role: options.role ?? 'admin', tenant: '测试企业' } });
+    if (path === '/me') return route.fulfill({ json: { role: options.role ?? 'admin', can_operate: options.role !== 'viewer', permissions: (options.role ?? 'admin') === 'admin' ? ['role.manage'] : [], tenant: '测试企业' } });
     if (path.startsWith(GOV_PREFIX)) {
       const key = path.slice(GOV_PREFIX.length) as GovKey;
       if (options.govStatus) return route.fulfill({ status: options.govStatus, json: { detail: options.govError ?? 'insufficient_role' } });

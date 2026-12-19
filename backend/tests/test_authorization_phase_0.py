@@ -163,7 +163,7 @@ async def test_postgres_admission_worker_restart_and_retry(migration_database):
     engine = _engine(migration_database, pool_size=1, max_overflow=0, pool_timeout=2)
     try:
         hooks = BusinessRuntimePersistenceHooks()
-        owner = _identity()
+        owner = await _authorized_identity(engine)
         config = {"fingerprint": "phase-zero"}
         repo = RunRepository(engine, hooks)
         row = await _submit(repo, owner, config)
@@ -267,21 +267,41 @@ async def test_postgres_admission_worker_restart_and_retry(migration_database):
         await engine.dispose()
 
 
+async def _seed_workspace(
+    connection, tenant_id, business_id="customer-service", workspace_id="default"
+):
+    params = {"tenant": tenant_id, "business": business_id, "workspace": workspace_id}
+    await connection.execute(
+        text("""INSERT INTO tenant_businesses(tenant_id,business_id,name,route_prefix)
+                VALUES (:tenant,:business,'Fixture','/') ON CONFLICT DO NOTHING"""),
+        params,
+    )
+    await connection.execute(
+        text("""INSERT INTO tenant_workspaces(tenant_id,business_id,workspace_id,name)
+                VALUES (:tenant,:business,:workspace,'Fixture') ON CONFLICT DO NOTHING"""),
+        params,
+    )
+
+
 async def _authorized_identity(engine, role="operator", **scope):
     from agent_platform.applications.customer_service.grant_routes import reviewed_grant_inputs
     from agent_platform.core_platform.authorization.repository import GrantRepository
 
     identity = _identity(str(uuid4()), role, **scope)
     async with engine.begin() as connection:
+        await _seed_workspace(connection, **_scope(identity).model_dump())
         await connection.execute(
-            text("""INSERT INTO enterprise_users(id, tenant_id, name, role)
-                    VALUES (:id, :tenant, :id_text, :role)"""),
+            text("""INSERT INTO enterprise_users(id, tenant_id, name)
+                    VALUES (:id, :tenant, :id_text)"""),
             {
                 "id": UUID(identity.principal_id),
                 "tenant": identity.tenant_id,
                 "id_text": identity.principal_id,
-                "role": role,
             },
+        )
+        await connection.execute(
+            text("SELECT assign_builtin_role(:id,:role,:business_id,:workspace_id)"),
+            {"id": UUID(identity.principal_id), "role": role, **_scope(identity).model_dump()},
         )
     grant = reviewed_grant_inputs()[0].model_copy(update={"subject_id": role})
     await GrantRepository(engine).provision_reviewed(_scope(identity), (grant,))
@@ -350,11 +370,15 @@ async def test_query_policy_and_prehandler_ledger(migration_database):
             )
             read = write.model_copy(update={"name": "test_read", "method": "GET", "effect": "read"})
             tools = _query_tools(engine, row, "enforce", handler, spec=(write, read))
-            assert (await tools.execute("ticket_lookup", args))["data"] == {"status": "open"}
+            response = await tools.execute("ticket_lookup", args)
+            if role == "viewer":
+                assert response["error"] == "IAM_DENY"
+            else:
+                assert response["data"] == {"status": "open"}
             for name in ("propose_ticket", "test_write"):
                 assert (await tools.execute(name, {}))["error"] == "RESOURCE_NOT_QUERY_ONLY"
             assert (await tools.execute("test_read", {}))["error"] == "RESOURCE_UNAVAILABLE"
-            handler.assert_awaited_once()
+            assert handler.await_count == int(role != "viewer")
 
         for mode in ("enforce",):
             row = _row(await _authorized_identity(engine))
@@ -525,6 +549,7 @@ async def test_http_authenticated_binding_and_spoof_rejection(platform):
     _, alice_headers = await activate(client, "phase-zero-alice", alice["temporary_password"])
     bob = await invite(client, "phase-zero-bob", "operator")
     _, bob_headers = await activate(client, "phase-zero-bob", bob["temporary_password"])
+    alice_headers["X-Workspace-ID"] = bob_headers["X-Workspace-ID"] = "default"
     body = {"conversation_id": "protected-authorization", "message": "synthetic request"}
 
     spoofed = await client.post(
@@ -660,6 +685,7 @@ async def test_persisted_ticket_scope(platform):
     client, services, settings = platform
     invited = await invite(client, "phase-zero-ticket-owner", "operator")
     _, headers = await activate(client, "phase-zero-ticket-owner", invited["temporary_password"])
+    headers["X-Workspace-ID"] = "default"
     agent, _ = await create_agent(client, ["ticket_lookup"])
     key = "authorization-ticket-" + uuid4().hex
     conversation = await client.post(
@@ -785,6 +811,16 @@ async def test_flag_rollback_and_database_ledger_failure(migration_database):
 @pytest.mark.postgres
 def test_backfill_uses_only_unambiguous_playground_creation_audit(migration_database):
     migrate(migration_database, "0082_knowledge_draft_index")
+    query(
+        migration_database,
+        """INSERT INTO tenant_businesses(tenant_id,business_id,name,route_prefix)
+        VALUES ('authorization-test','customer-service','Fixture','/')""",
+    )
+    query(
+        migration_database,
+        """INSERT INTO tenant_workspaces(tenant_id,business_id,workspace_id,name)
+        VALUES ('authorization-test','customer-service','default','Fixture')""",
+    )
     owner, other, verified, conflicting, unresolved = (uuid4() for _ in range(5))
     query(
         migration_database,

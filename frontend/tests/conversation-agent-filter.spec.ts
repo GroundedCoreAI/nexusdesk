@@ -25,7 +25,7 @@ test('conversation workbench: filter sessions by agent in all view', async ({ pa
   await page.route('**/api/v1/**', async route => {
     const url = new URL(route.request().url());
     const path = url.pathname;
-    if (path.endsWith('/me')) return route.fulfill({ json: { role: 'admin', tenant: '测试企业' } });
+    if (path.endsWith('/me')) return route.fulfill({ json: { role: 'admin', can_operate: true, permissions: ['role.manage'], tenant: '测试企业' } });
     if (path.endsWith('/agents/counts')) return route.fulfill({ json: counts });
     if (path.endsWith('/agents')) return route.fulfill({ json: agents });
     if (path.endsWith('/conversations')) {

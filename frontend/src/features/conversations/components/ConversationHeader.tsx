@@ -11,6 +11,7 @@ interface Props {
   agent: Agent | null;
   active: Run | null;
   operator: boolean;
+  canHandoff?: boolean;
   actionBusy: boolean;
   onRefresh: () => void;
   onTrace: (runId: string) => void;
@@ -23,6 +24,7 @@ export function ConversationHeader({
   agent,
   active,
   operator,
+  canHandoff = operator,
   actionBusy,
   onRefresh,
   onTrace,
@@ -74,8 +76,8 @@ export function ConversationHeader({
           <Tooltip title={t('刷新')}>
             <Button icon={<ReloadOutlined aria-hidden />} disabled={actionBusy} onClick={onRefresh} />
           </Tooltip>
-          {operator && detail.mode !== 'closed' && detail.mode !== 'human' && (
-            <Button size="small" icon={<CustomerServiceOutlined aria-hidden />} disabled={disabled || !!active} onClick={onHandoff}>
+          {canHandoff && detail.mode !== 'closed' && detail.mode !== 'human' && (
+            <Button size="small" icon={<CustomerServiceOutlined aria-hidden />} disabled={actionBusy || !!active} onClick={onHandoff}>
               {t('转人工')}
             </Button>
           )}

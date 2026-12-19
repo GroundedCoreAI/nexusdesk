@@ -98,8 +98,8 @@ function ReviseButton({team,task,disabled,revise}:{
   return <button className="primary" disabled={disabled} onClick={revise}>{c.revise}</button>;
 }
 
-export function Review({task,team,operator,changed}: {
-  task: WorkTask; team: string; operator: boolean; changed:()=>void;
+export function Review({task,team,canControl,canReview,changed}: {
+  task: WorkTask; team: string; canControl: boolean; canReview: boolean; changed:()=>void;
 }) {
   const state = task.delivery || 'pending';
   const [note,setNote] = useState('');
@@ -118,7 +118,7 @@ export function Review({task,team,operator,changed}: {
         <p className="ws-text">{entry.note}</p>
       </div>
     </div>)}
-    {operator && (state === 'pending' || state === 'approved') && <>
+    {canReview && (state === 'pending' || state === 'approved') && <>
       <p>{c.reviewHint}</p>
       <textarea className="ws-note" aria-label={c.note} placeholder={c.note} maxLength={500}
         value={note} onChange={e=>setNote(e.target.value)} disabled={busy}/>
@@ -129,7 +129,7 @@ export function Review({task,team,operator,changed}: {
         <button disabled={busy || !note.trim()} onClick={()=>decide('return')}>{c.decision.return}</button>
       </div>
     </>}
-    {operator && state === 'returned' && <>
+    {canControl && state === 'returned' && <>
       <label>{c.revision}<textarea className="ws-note" disabled={busy} value={revision}
         onChange={e=>setRevision(e.target.value)}/></label>
       {used > limit && <p role="alert">{c.tooLong}</p>}

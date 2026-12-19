@@ -7,7 +7,7 @@ test('unconfigured model guides setup, allows draft saving and blocks publishing
     const request = route.request();
     const path = new URL(request.url()).pathname.replace('/api/v1', '');
     if (request.method() !== 'GET') mutations.push(path);
-    if (path === '/me') return route.fulfill({ json: { role: 'admin', tenant: 'test' } });
+    if (path === '/me') return route.fulfill({ json: { role: 'admin', can_operate: true, permissions: ['role.manage'], tenant: 'test' } });
     if (path === '/agents/catalog') return route.fulfill({ json: { items: [agent], total: 1, page: 1, page_size: 12 } });
     if (path === '/agents/agent-1' && request.method() === 'PUT') return route.fulfill({ json: { ...agent, name: request.postDataJSON().name, draft_revision: 2 } });
     if (path === '/agents/agent-1') return route.fulfill({ json: agent });
@@ -57,7 +57,7 @@ test('a Codex engine agent publishes without a platform Chat model profile', asy
     const request = route.request();
     const path = new URL(request.url()).pathname.replace('/api/v1', '');
     if (request.method() !== 'GET') mutations.push(`${request.method()} ${path}`);
-    if (path === '/me') return route.fulfill({ json: { role: 'admin', tenant: 'test' } });
+    if (path === '/me') return route.fulfill({ json: { role: 'admin', can_operate: true, permissions: ['role.manage'], tenant: 'test' } });
     if (path === '/agents/execution-config-flags') return route.fulfill({ json: { execution_phase3_enabled: true, execution_orchestrator_enabled: true } });
     if (path === '/agents/memory-config-caps') return route.fulfill({ json: { summary_enabled: true, memory_inject_enabled: true, memory_extract_enabled: true, memory_inject_max_items: 20, memory_search_limit: 5, memory_blacklist_auto_handoff: false } });
     if (path === '/agents/agent-1/publish' && request.method() === 'POST') return route.fulfill({ json: { ...agent, published_version: 1 } });

@@ -17,6 +17,7 @@ from agent_platform.core_platform.platform_services.persistence.store import (
     many,
     one,
     required,
+    transaction,
 )
 from agent_platform.core_platform.platform_services.tenant_isolation.service import (
     resource_scope_clause,
@@ -51,10 +52,11 @@ class PublishingMixin:
         aid,
         revision,
         *,
+        connection=None,
         persistent_cli_unavailable_reason: str | None = "persistent_session_disabled",
     ):
         scope_sql, scope_params = resource_scope_clause()
-        async with self.engine.begin() as c:
+        async with transaction(self.engine, connection) as c:
             agent = required(
                 await one(
                     c,

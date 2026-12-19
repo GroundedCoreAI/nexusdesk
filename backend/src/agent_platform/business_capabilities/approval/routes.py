@@ -6,7 +6,11 @@ from uuid import UUID
 from fastapi import APIRouter, Query, Request
 from pydantic import BaseModel, ConfigDict, Field
 
-from agent_platform.core_platform.platform_services.identity.access import Operator, Reader
+from agent_platform.core_platform.platform_services.identity.guards import (
+    ApprovalProcess,
+    ApprovalRead,
+    ApprovalSubmit,
+)
 from agent_platform.core_platform.platform_services.persistence.store import DomainError
 
 router = APIRouter(prefix="/approvals", tags=["approval"])
@@ -41,7 +45,7 @@ class ApprovalCancelInput(BaseModel):
 @router.get("")
 async def list_approvals(
     request: Request,
-    user: Reader,
+    user: ApprovalRead,
     status: Literal["all", "draft", "pending", "approved", "rejected", "cancelled"] = "all",
     page: Annotated[int, Query(ge=1)] = 1,
     page_size: Annotated[int, Query(ge=1, le=100)] = 20,
@@ -57,7 +61,7 @@ async def list_approvals(
 
 
 @router.get("/{approval_id}")
-async def approval_detail(approval_id: UUID, request: Request, user: Reader):
+async def approval_detail(approval_id: UUID, request: Request, user: ApprovalRead):
     _require_enabled(request)
     return await request.app.state.runtime.groups.business.approval.get(
         user.tenant,
@@ -70,7 +74,7 @@ async def approval_detail(approval_id: UUID, request: Request, user: Reader):
 async def approval_audit(
     approval_id: UUID,
     request: Request,
-    user: Reader,
+    user: ApprovalRead,
     limit: Annotated[int, Query(ge=1, le=100)] = 100,
 ):
     _require_enabled(request)
@@ -83,7 +87,7 @@ async def approval_audit(
 
 
 @router.post("", status_code=201)
-async def create_approval(body: ApprovalInput, request: Request, user: Operator):
+async def create_approval(body: ApprovalInput, request: Request, user: ApprovalSubmit):
     _require_enabled(request)
     return await request.app.state.runtime.groups.business.approval.create(
         user.tenant,
@@ -100,7 +104,7 @@ async def decide_approval(
     approval_id: UUID,
     body: ApprovalDecisionInput,
     request: Request,
-    user: Operator,
+    user: ApprovalProcess,
 ):
     _require_enabled(request)
     return await request.app.state.runtime.groups.business.approval.decide(
@@ -118,7 +122,7 @@ async def cancel_approval(
     approval_id: UUID,
     body: ApprovalCancelInput,
     request: Request,
-    user: Operator,
+    user: ApprovalProcess,
 ):
     _require_enabled(request)
     return await request.app.state.runtime.groups.business.approval.cancel(

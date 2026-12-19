@@ -1,0 +1,111 @@
+.console-layout.permission-shell {
+  --console-frame-gutter: clamp(14px, 1.35vw, 24px);
+  --authz-line:#dce5f3;
+  --authz-blue:#135df1;
+  --authz-ink:#14233f;
+  --authz-muted:#536486;
+}
+.console-layout.permission-shell .console-body > .console-header.console-frame-header {
+  min-height:56px;height:56px;
+  border-bottom:1px solid var(--authz-line);
+}
+.permission-shell .console-frame-leading {flex:1}
+.authz-crumb {display:flex;gap:12px;align-items:center;color:var(--authz-muted);white-space:nowrap}
+.authz-crumb strong {color:var(--authz-ink)}
+.permission-shell .console-frame-search {margin-left:auto}
+.console-layout.permission-shell .console-body > .console-content.console-frame-content {
+  background:radial-gradient(ellipse at 78% 0,#e9f1ff88,transparent 52%),#f5f8fe;
+  padding-top:18px;
+}
+.permission-shell .module-workspace-authorization {max-width:1920px;margin-inline:auto;min-width:0}
+.authz-console {color:var(--authz-ink);min-width:0;container:authz / inline-size;}
+.authz-heading {display:flex;align-items:center;gap:14px;margin:0 4px 18px}
+.authz-console .authz-heading h1 {font-size:25px;letter-spacing:.035em;line-height:1.25;margin:0;color:#0a1831;font-weight:700}
+.authz-console .authz-heading p {margin:4px 0 0;color:var(--authz-muted);font-size:14px}
+.authz-emblem {display:grid;place-items:center;flex:none;width:50px;height:50px;font-size:28px;color:white;border-radius:14px;
+  background:linear-gradient(145deg,#448bff,#176bff 65%,#45b6ff);box-shadow:inset 0 0 0 1px #ffffff44,0 4px 8px #216aff15}
+.authz-tools {margin-left:auto}
+.authz-tools .authorization-picker {color:var(--authz-muted)}
+.authz-console .authz-tabs > .ant-tabs-nav {margin-bottom:16px}
+.authz-console .authz-tabs > .ant-tabs-nav:before {border-color:#cedaef}
+.authz-console .authz-tabs .ant-tabs-tab {padding:10px 24px;font-size:16px;line-height:24px;letter-spacing:.025em;font-weight:550;border-radius:10px 10px 0 0;color:#354565}
+.authz-console .authz-tabs .ant-tabs-tab + .ant-tabs-tab {margin-left:6px}
+.authz-console .authz-tabs .ant-tabs-tab-icon {font-size:18px}
+.authz-console .authz-tabs .ant-tabs-tab-active {background:linear-gradient(#e1ecff,#e9f1ff77)}
+.authz-console .authz-tabs .ant-tabs-ink-bar {height:3px;background:var(--authz-blue)}
+.authz-console .authz-tabs .ant-tabs-content-holder {display:none}
+.authz-console .ant-btn-primary:not(:disabled):not(.ant-btn-dangerous) {background:linear-gradient(115deg,#0663f4,#2865ff);box-shadow:0 2px 4px #246aff1a}
+.authz-console .ant-btn-primary:not(:disabled):hover {filter:brightness(1.08)}
+.authz-console .ant-table-wrapper .ant-table-thead > tr > th {background:#f1f5fb;color:#1a2b4a;font-weight:600}
+.authz-console .ant-table-wrapper .ant-table-tbody > tr > td {color:#223150;border-bottom-color:#e6ecf6}
+.authz-console .ant-table-wrapper .ant-table-tbody > tr.ant-table-row-selected > td {background:#e6efff}
+.authz-secondary,.audit-metrics button,.audit-filter,.audit-events {
+  background:white;border:1px solid var(--authz-line);border-radius:12px;box-shadow:0 3px 10px #36538e08;
+}
+.authz-secondary {padding:16px}
+.authz-audit {display:grid;gap:16px;grid-template-columns:minmax(0,1fr)}
+.audit-switch {display:flex;align-items:center;gap:12px}
+.audit-metrics {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px}
+.audit-metrics button {font:inherit;cursor:pointer;padding:18px;display:flex;gap:16px;text-align:left;color:#304369;align-items:flex-start}
+.audit-metrics button[aria-pressed=true],.audit-metrics button:hover {border-color:#91b6ff}
+.audit-metrics strong,.audit-metrics small {display:block;font-variant-numeric:tabular-nums}
+.audit-metrics strong {font-size:26px;line-height:1.45;color:#0d1930}
+.audit-metrics small {color:var(--authz-muted)}
+.audit-symbol {flex:none;display:grid;place-items:center;width:50px;height:50px;background:#ebf3ff;color:#1264ff;font-size:26px;border-radius:12px}
+.audit-metrics button:nth-child(3) .audit-symbol {background:#e5fbef;color:#00a554}
+.audit-metrics button:nth-child(4) .audit-symbol {background:#efedff;color:#6356ff}
+.audit-filter {display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:15px}
+.audit-filter .ant-select,.audit-filter .ant-input-affix-wrapper {flex:1 1 140px;min-width:0}
+.audit-filter .ant-picker {flex:1.4 1 250px}
+.audit-events {padding:6px 8px;overflow:hidden}
+.audit-events .ant-table-row {cursor:pointer}
+.audit-events .ant-avatar {background:linear-gradient(145deg,#9dafff,#5674ed)}
+.audit-events .ant-pagination-total-text {margin-right:auto}
+@container authz (max-width:1060px) {
+  .authz-heading {flex-wrap:wrap;gap:10px}
+  .authz-tools {margin-left:0}
+  .audit-metrics {grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+}
+@container authz (max-width:660px) {
+  .authz-console .authz-tabs .ant-tabs-tab {font-size:14px;padding:8px}
+  .authz-heading p,.authz-emblem,.audit-symbol {display:none}
+  .authz-console .authz-heading h1 {font-size:21px}
+  .audit-metrics button {padding:12px}
+  .audit-filter {gap:8px;padding:10px}
+  .authz-tools .authorization-picker>div:first-child {display:none}
+  .authz-console .authz-tabs .ant-tabs-tab-icon {display:none}
+}
+@media (max-width:960px) { .authz-crumb {display:none} }
+
+/* Keep page-wide element defaults out of the permission workspace. */
+.permission-shell .authz-console > .authz-heading {padding:0;border:0;min-height:0;margin-bottom:14px}
+.authz-console :is(.rc-heading,.mc-between,.rc-row) small {display:inline-block;margin:0 0 0 4px;line-height:1.4}
+.authz-console .rc-layout .rc-row {min-height:58px;padding-block:7px}
+.authz-console .rc-layout .rc-column {min-height:34px;padding-block:5px;grid-template-columns:46% 54%;font-size:14px}
+.authz-console .rc-column .ant-checkbox-wrapper-disabled .ant-checkbox-label {color:#213351}
+.authz-console .rc-column .ant-checkbox-checked.ant-checkbox-disabled {background:#286af3;border-color:#286af3}
+.authz-console .rc-column .ant-checkbox-checked.ant-checkbox-disabled:after {border-color:white}
+.authz-console .rc-actions .rc-group {padding:6px 10px}
+.authz-console .rc-column .ant-checkbox-wrapper {padding-left:34px}
+.authz-console .rc-actions .rc-column > span {font-size:13px;color:#506282}
+.authz-console .rc-layout .rc-group button {font-size:14px}
+.authz-console .rc-heading {margin-bottom:10px}
+.authz-console .rc-tabs .ant-tabs-nav {margin-bottom:12px}
+.authz-console .rc-layout .rc-actions {max-height:max(350px,calc(100dvh - 458px));margin-top:10px}
+.authz-console .rc-layout .rc-main {padding-inline:16px}
+.authz-console .rc-index .rc-heading {gap:4px}
+.authz-console .rc-index .rc-heading button {padding-inline:10px}
+.authz-console .rc-index .rc-facets {gap:4px}
+.authz-console .rc-index .rc-facets button {padding-inline:6px}
+.authz-console .audit-events .ant-table-tbody .ant-table-cell {padding-block:9px}
+.authz-console .audit-events .ant-table-tbody .ant-table-cell:first-child {font-variant-numeric:tabular-nums;font-size:13px}
+.authz-console .audit-events .ant-avatar {margin-right:4px}
+.authz-console .audit-switch {justify-content:end}
+@container authz (min-width:1240px) {
+  .authz-console :is(.org-grid,.rc-layout) {grid-template-columns:minmax(272px,22%) minmax(0,1fr) minmax(264px,20%)}
+}
+@container authz (max-width:879px) {
+  .authz-console .rc-layout .rc-column {grid-template-columns:1fr}
+  .authz-console .rc-column .ant-checkbox-wrapper {padding-left:0}
+  .authz-console .rc-column > strong+strong {display:none}
+}

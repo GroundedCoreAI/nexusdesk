@@ -10,7 +10,7 @@ import {
   type ApprovalRequest,
   type ApprovalStatus,
 } from '../../shared/api/client';
-import { Alert, Empty, Field, Panel, time, useAccess, useAction, useResource } from '../../shared/components/ui';
+import { Alert, Empty, Field, Panel, time, useAction, useResource } from '../../shared/components/ui';
 import { t } from '../../i18n/index';
 import './approval.css';
 
@@ -44,8 +44,9 @@ function auditActionLabel(action: string) {
 }
 
 export function ApprovalPage() {
-  const { operator } = useAccess();
-  const actor = useResource<{ actor: string }>('/me');
+  const actor = useResource<{ actor: string; permissions: string[] }>('/me');
+  const operator = actor.data?.permissions?.includes('approval.process');
+  const canSubmit = operator || actor.data?.permissions?.includes('approval.submit');
   const [status, setStatus] = useState<ApprovalStatus | 'all'>('all');
   const [page, setPage] = useState(1);
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -117,7 +118,7 @@ export function ApprovalPage() {
 
   return <div className="approval-workspace">
     <Alert error={action.error || rows.error || detail.error || audit.error || actor.error} />
-    {operator && <Panel title={t('创建审批申请')}>
+    {canSubmit && <Panel title={t('创建审批申请')}>
       <div className="approval-create-form">
         <Field label={t('审批标题')}>
           <input value={title} maxLength={200} onChange={event => setTitle(event.target.value)} placeholder={t('请输入审批标题')} />
@@ -217,7 +218,7 @@ export function ApprovalPage() {
           {canDecide && <><Button type="primary" loading={action.busy} onClick={() => decide('approve')}>{t('批准')}</Button><Button danger loading={action.busy} onClick={() => decide('reject')}>{t('驳回')}</Button></>}
           {canCancel && <Button loading={action.busy} onClick={cancel}>{t('取消申请')}</Button>}
         </Space>}
-        {!operator && <p className="hint">{t('当前角色为只读，只能查看审批记录。')}</p>}
+        {!canSubmit && <p className="hint">{t('当前角色为只读，只能查看审批记录。')}</p>}
         {selected.status === 'pending' && selected.requested_by === currentActor && <p className="hint">{t('申请人不能审批自己的申请。')}</p>}
       </div>}
     </Drawer>

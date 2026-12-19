@@ -2070,6 +2070,14 @@ async def test_reviewed_skill_worker_requires_both_live_grants(
 
         subject = {"subject_type": "ROLE", "subject_id": "operator"}
         resource_roles = "/api/v1/authorization/workspace/roles"
+
+        async def renewed_session():
+            from test_access_control import login
+
+            assert (await client.get("/api/v1/me", headers=operator)).status_code == 401
+            _, refreshed = await login(client, "skill-grant-operator")
+            return {**refreshed, "X-Workspace-ID": "default"}
+
         if business_role:
             response = await client.post(resource_roles, headers=admin, json={"name": "Ticket QA"})
             assert response.status_code == 201, response.text
@@ -2077,6 +2085,7 @@ async def test_reviewed_skill_worker_requires_both_live_grants(
             member = await client.get("/api/v1/me", headers=operator)
             assignment = f"{resource_roles}/{role_id}/members/{member.json()['user_id']}"
             assert (await client.put(assignment, headers=admin)).status_code == 204
+            operator = await renewed_session()
             subject = {"subject_type": "BUSINESS_ROLE", "subject_id": role_id}
         grant = {
             **subject,
@@ -2139,13 +2148,15 @@ async def test_reviewed_skill_worker_requires_both_live_grants(
         assert (await client.delete(f"{GRANTS}/{revocations[0]}", headers=admin)).status_code == 204
 
         if business_role:
+            directory = (await client.get(resource_roles, headers=admin)).json()["items"]
+            operator_id = next(item["id"] for item in directory if item["code"] == "operator")
             all_rules = await client.get("/api/v1/authorization/workspace/grants", headers=admin)
             existing = next(
                 row["id"]
                 for row in all_rules.json()["items"]
                 if row["resource_id"] == "tool:customer.ticket.lookup"
                 and row["subject_type"] == "ROLE"
-                and row["subject_id"] == "operator"
+                and row["subject_id"] == operator_id
                 and row["status"] == "ACTIVE"
             )
             assert (await client.delete(f"{GRANTS}/{existing}", headers=admin)).status_code == 204
@@ -2223,13 +2234,15 @@ async def test_reviewed_skill_worker_requires_both_live_grants(
             member_params = {"member_id": member.json()["user_id"]}
             membership = await client.get(membership_url, params=member_params, headers=admin)
             assert membership.status_code == 200, membership.text
-            assert membership.json()["items"] == [
-                {"member_id": member_params["member_id"], "id": role_id, "name": "Ticket QA"}
-            ]
+            assert {row["id"] for row in membership.json()["items"]} == {operator_id, role_id}
+            assert all(
+                row["member_id"] == member_params["member_id"] for row in membership.json()["items"]
+            )
             foreign_membership = await client.get(
                 membership_url, params=member_params, headers=other_workspace
             )
             assert foreign_membership.status_code == 200
+            # The new workspace did not exist when the operator was assigned.
             assert foreign_membership.json()["items"] == []
             assert (
                 await client.get(membership_url, params=member_params, headers=operator)
@@ -2377,9 +2390,11 @@ async def test_reviewed_skill_worker_requires_both_live_grants(
 
         if business_role:
             assert (await client.delete(assignment, headers=admin)).status_code == 204
+            operator = await renewed_session()
             assert (await execute_run())["error_code"] == "SKILL_GRANT_DENY"
             assert handler.await_count == 4
             assert (await client.put(assignment, headers=admin)).status_code == 204
+            operator = await renewed_session()
 
         pending = await submit()
         assert pending.status_code == 202

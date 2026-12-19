@@ -1,6 +1,10 @@
 # Phase 7 · Unified roles — Test plan
 
-> Planned, unexecuted · 2026-12-15 · [Requirements](02-requirements.md) FR-1–6 · [Design](03-technical-design.md) R1–R4
+> 2026-12-18 · Run test_role_migration, test_role_console, test_unified_identity, test_local_departments and test_authorization_changes on disposable PostgreSQL. Include two workspaces sharing a role, expired directory evidence, recovery after bootstrap, simultaneous local and SSO edits and replay with the original idempotency key. See [results](06-test-report.md).
+
+> Test plan · 2026-12-15 · [Requirements](02-requirements.md) FR-1–12 · [Design](03-technical-design.md) R1–R4
+
+> Revised 2026-12-16 · [Console](10-console-design.md) cases use a synchronized parent and child, two A holders and a verifier with no roster or export rights.
 
 ## 1. Test strategy
 
@@ -25,6 +29,10 @@ Run each case against resettable synthetic fixtures. Verify the response, persis
 | P7-UT-04 | Evaluate A and B in both orders before and at deny expiry. | X denied until expiry, Y unaffected. Results independent of order. | FR-4 |
 | P7-UT-05 | Add nondelegable actions, remove a deny or grant a wider scope. | Reject any unprovable expansion. An authorized subset succeeds. | FR-5 |
 | P7-UT-06 | Map same-name roles and repeat UUID conversion. | Distinct source IDs stay distinct. Retry yields identical references. | FR-6 |
+| P7-UT-07 | Duplicate users, expired rows and two nodes with matching names | Count direct distinct IDs per namespace and node. Hide unavailable counts. | FR-7 |
+| P7-UT-08 | Filter selected actions, toggle and restore full tree | Hidden keys and flags survive. Protected and incomplete sets cannot be replaced. | FR-9 |
+| P7-UT-09 | Two equal timestamps, end boundary and one batch | Stable ID order, exclusive end, batch counts once. Three categories sum to total on complete data. | FR-10 |
+| P7-UT-10 | Reparent to a descendant, duplicate a normalized sibling, remove the active lead | Reject each change. Identical names across sources stay distinct. | FR-12 |
 
 ## 4. Integration cases
 
@@ -43,6 +51,14 @@ Run each case against resettable synthetic fixtures. Verify the response, persis
 | P7-IT-11 | Rehearse both upgrade paths with active, disabled, scheduled and expired rules. Compare 0107 task actions separately. | One migration head, traceable UUIDs, no lost denies or new custom task grants. | AC-5 |
 | P7-IT-12 | Compare configured token and staff profiles, disable a credential, then change a human role. | Machine outcomes unchanged by human updates. Disabled credential denied. No machine membership. | AC-5 |
 | P7-IT-13 | Inject orphan references and ambiguous pending accounts. Reverse a clean copy, then try downgrade after mixed assignments. | Invalid input halts activation. Clean reverse matches baseline. Lossy downgrade blocked without discarding writes. | AC-5 |
+| P7-IT-14 | Expand parent, open child, select two people, then quarantine or expire source before submit. | No inherited role or batch write. Independent member search works. A later joiner receives no batch role. | AC-6 |
+| P7-IT-15 | Stage B for two A holders across pages. Omit confirmation, change one revision, then preview and confirm again. Retry after lost response and reuse key with changed body. | First attempts write nothing. Valid retry yields one event and receipt. Changed body fails. X denied, Y allowed. | AC-7 |
+| P7-IT-16 | Compare built-in and custom editing, hidden keys, menu deny and X/Y checks with identical scope and time. | Built-in PUT fails. Custom edit preserves unrelated keys. Scope is read-only. A hidden menu cannot change object authorization. | AC-8 |
+| P7-IT-17 | Filter by affected user across two pages. Read a decision, request restricted export, foreign event and scoped summary with incomplete history. | No actor confusion, cursor leak, raw details or inferred causality. Restricted requests fail. Suppress incomplete totals. | AC-9 |
+| P7-IT-18 | Replay /members, /roles, platform, section=resources and /authorization-check as admin and verifier. Delay W1 until W2 loads. | Resolve authorized context only. No stale W1, no default widening. Resource-only user retains checks. | AC-10 |
+| P7-IT-19 | Without sync create, rename, assign a lead, reparent and transfer. Add a synced namesake. Retire the empty local source. | Direct counts, path and audit agree. Roles, effective X/Y access and synced data unchanged. | AC-11 |
+| P7-IT-20 | Race a transfer against a local batch preview. Try synced writes, nonempty retirement, foreign IDs and rollback with local data. | Stale commit rejected. No partial links, unauthorized events or lossy downgrade. | AC-6/7/11 |
+| P7-IT-21 | Switch sidebar and tabs, reload, use Back and cancel leaving a draft as admin and restricted user. | Both navigators agree with the URL. One history entry per change. Only permitted destinations visible. | AC-10 |
 
 ## 5. Common checks
 
@@ -51,6 +67,8 @@ Run each case against resettable synthetic fixtures. Verify the response, persis
 | P7-CM-01 | Scan route guards, UI strings and live authorization reads. | No split selector, fixed role-name checks or legacy account role read in human decisions. | FR-1/2/4 |
 | P7-CM-02 | Force transaction failure during retirement. Inspect audit and revisions. | No partial state, unredacted credentials or stale access after successful retry. | FR-3/4/5 |
 | P7-CM-03 | Join before/after exports by principal, scope, target, operation, version and time. | All references accounted for, no unexplained deltas. | FR-6 |
+| P7-CM-04 | Check 1440, 1024 and 390 px content widths, 200% zoom, both locales, keyboard, reduced motion and failed fetch. | Reach all actions, restore focus and retry without lost drafts or stale details. | FR-7–12 |
+| P7-CM-05 | Exercise invite, password reset, disable, directory absence and legacy governance batches. | Existing restrictions, session invalidation, one-time display and independent batch contracts remain intact. | FR-8/11 |
 
 ## 6. Regression and exit
 

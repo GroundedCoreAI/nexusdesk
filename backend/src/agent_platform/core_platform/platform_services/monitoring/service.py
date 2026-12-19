@@ -441,9 +441,9 @@ class MonitoringService:
         rows = await many(
             conn,
             """SELECT * FROM notifications
-            WHERE tenant_id = :t AND status = 'active' AND severity IN ('P0', 'P1')
+            WHERE tenant_id = :t AND kind = 'opened' AND status = 'active' AND severity IN ('P0', 'P1')
               AND COALESCE(reminder_sent_at, created_at)
-                  < now() - make_interval(mins => :minutes)""",
+                  < now() - make_interval(mins => :minutes) FOR UPDATE SKIP LOCKED""",
             t=tenant,
             minutes=effective(self.settings).monitor_reminder_minutes,
         )

@@ -1,17 +1,18 @@
+import { useCustomerActions } from '../authorization-governance/useCustomerActions';
 import { SearchField } from '../../shared/components/SearchField';
 import { StatusLabel } from '../../shared/components/StatusLabel';
 import { t, errorText } from '../../i18n/index';
 import { useState } from 'react';
 import { Alert, Button, Card, Checkbox, Descriptions, Drawer, Empty, Form, Input, Tabs, Space, Table, Typography, App } from 'antd';
 import { ReloadOutlined, FileTextOutlined, ClockCircleOutlined, CheckCircleOutlined } from '@ant-design/icons';
-import { api, patch, type Ticket } from '../../shared/api/client';
-import { time, useAccess, useResource } from '../../shared/components/ui';
+import { api, type Ticket } from '../../shared/api/client';
+import { time, useResource } from '../../shared/components/ui';
 const labels = (): Record<string, string> => ({ open: t("待处理"), in_progress: t("处理中"), waiting_customer: t("待客户补充"), resolved: t("已解决"), closed: t("已关闭") });
 const transitions: Record<string, string[]> = { open: ['in_progress', 'closed'], in_progress: ['waiting_customer', 'resolved', 'closed'], waiting_customer: ['in_progress', 'closed'], resolved: ['in_progress', 'closed'], closed: [] };
 const verbs = (): Record<string, string> => ({ in_progress: t("开始处理"), waiting_customer: t("等待客户补充"), resolved: t("解决工单"), closed: t("关闭工单") });
 export function TicketsPage() {
     const rows = useResource<Ticket[]>('/tickets');
-    const { operator } = useAccess();
+    const { canManageTicket: operator, mutate } = useCustomerActions();
     const { message } = App.useApp();
     const [selected, setSelected] = useState<Ticket | null>(null);
     const [query, setQuery] = useState('');
@@ -65,7 +66,7 @@ export function TicketsPage() {
         setBusy(true);
         setError('');
         try {
-            const saved = await patch<Ticket>(`/tickets/${selected.id}`, { status, note: note.trim(), revision: selected.revision, is_commitment: isCommitment && Boolean(note.trim()) });
+            const saved = await mutate<Ticket>(`/tickets/${selected.id}`, { status, note: note.trim(), revision: selected.revision, is_commitment: isCommitment && Boolean(note.trim()) }, 'PATCH');
             setSelected(saved);
             setNote('');
             setIsCommitment(false);

@@ -111,7 +111,7 @@ test.beforeEach(async ({ page }) => {
       { id: 'model-embed', name: '知识向量模型', enabled: false, revision: 1, published_version: null, spec: { name: '知识向量模型', model_name: 'embed-v1', connection_id: 'connection-1', operations: ['embed'] } },
     ];
     let data: unknown = [];
-    if (path.endsWith('/me')) data = { role: 'admin', tenant: '测试工作区' };
+    if (path.endsWith('/me')) data = { role: 'admin', can_operate: true, permissions: ['role.manage'], tenant: '测试工作区' };
     if (path.endsWith('/connections')) data = [{ id: 'connection-1', name: '演示服务', enabled: true, revision: 1, published_version: null, credential_configured: false, spec: { name: '演示服务', protocol: 'demo', concurrency: 8 } }];
     if (path.endsWith('/models')) data = resources;
     if (path.includes('/catalog/')) {

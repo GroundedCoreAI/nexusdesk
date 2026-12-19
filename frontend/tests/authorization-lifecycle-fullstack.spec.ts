@@ -20,6 +20,33 @@ async function signIn(page: Page, path: string, username: string, password: stri
   await expect(page).toHaveURL(url => url.hash === '#/' + path);
 }
 
+async function createAndAssign(page: Page, role: string, member: string) {
+  await page.goto('/#/workspace-authorization?section=roles');
+  await page.getByRole('button', { name: '新建角色' }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByRole('textbox', { name: '角色名称' }).fill(role);
+  await dialog.getByRole('button', { name: '新建角色' }).click();
+  await expect(page.locator('.rc-row[aria-pressed=true]')).toContainText(role);
+  await changeRole(page, role, member, true);
+}
+
+async function changeRole(page: Page, role: string, member: string, assign: boolean) {
+  await page.goto('/#/workspace-authorization?section=members');
+  await page.locator('.mc-filters input').first().fill(member);
+  const row = page.locator('.mc-grid tr').filter({ hasText: member });
+  await row.locator('.mc-name').click();
+  await page.locator('.mc-details').getByRole('button', { name: '分配角色' }).click();
+  const editor = page.locator('.ant-modal');
+  await editor.getByRole('checkbox', { name: role, exact: true }).setChecked(assign);
+  await editor.getByRole('button', { name: '预览变更' }).click();
+  if (!assign) await editor.getByRole('checkbox', { name: /可能失去/ }).check();
+  await editor.getByRole('button', { name: '确认变更' }).click();
+  await expect(editor).toBeHidden();
+  if (assign) await expect(row).toContainText(role);
+  else await expect(row).not.toContainText(role);
+  if (await page.locator('.ant-drawer .mc-details').isVisible()) await page.keyboard.press('Escape');
+}
+
 test('Quickstart configures and withdraws business-role access through the browser', async ({ page, browser, baseURL }) => {
   test.skip(!enabled, 'Run against a Quickstart with the protected Knowledge demo enabled');
   test.setTimeout(150000);
@@ -42,7 +69,7 @@ test('Quickstart configures and withdraws business-role access through the brows
     const response = await received;
     expect(response.status()).toBe(201);
     const data = await response.json() as { temporary_password: string };
-    await expect(page.getByText(name, { exact: true }).last()).toBeVisible();
+    await expect(page.locator('.access-credential')).toContainText(name);
     return data.temporary_password;
   }
 
@@ -50,16 +77,13 @@ test('Quickstart configures and withdraws business-role access through the brows
   const usernameB = 'qa-second-' + suffix;
   const passA = await invite(nameA, usernameA);
   const passB = await invite(nameB, usernameB);
-  await page.goto('/#/roles?tab=business');
-  await page.getByRole('button', { name: '创建业务角色' }).click();
-  await page.getByRole('dialog').getByRole('textbox', { name: '角色名称' }).fill(role);
-  await page.getByRole('dialog').getByRole('button', { name: '创建业务角色' }).click();
-  const roleRow = page.getByRole('row').filter({ hasText: role });
-  await roleRow.getByRole('button', { name: '管理角色' }).click();
-  await select(page, page.getByRole('combobox', { name: '成员', exact: true }), nameA);
-  await page.getByRole('button', { name: '分配成员' }).click();
-  await expect(page.getByRole('row').filter({ hasText: nameA })).toBeVisible();
-  await expect(page.getByRole('row').filter({ hasText: nameB })).toHaveCount(0);
+  await changeRole(page, '操作员', nameA, true);
+  await changeRole(page, '操作员', nameB, true);
+  await createAndAssign(page, role, nameA);
+  await page.locator('.mc-filters input').first().fill(nameB);
+  const other = page.locator('.mc-grid tr').filter({ hasText: nameB });
+  await expect(other).toBeVisible();
+  await expect(other).not.toContainText(role);
 
   await page.goto('/#/knowledge/manage/create');
   await page.getByLabel('知识库名称').fill(libraryName);
@@ -101,7 +125,7 @@ test('Quickstart configures and withdraws business-role access through the brows
   await page.getByRole('tooltip').getByRole('button', { name: /确\s*定/ }).click();
   expect((await enrolled).status()).toBe(204);
 
-  await page.goto('/#/workspace-authorization');
+  await page.goto('/#/workspace-authorization?section=resources');
   await page.getByRole('tab', { name: '知识库', exact: true }).click();
   const libraryPicker = page.getByRole('combobox', { name: '选择知识库' });
   await libraryPicker.fill(libraryName);
@@ -156,13 +180,17 @@ test('Quickstart configures and withdraws business-role access through the brows
     await expect(memberA.getByText('returns marker permitted 15 days', { exact: false })).toBeVisible();
     await expect(memberA.getByText('returns marker restricted 90 days', { exact: false })).toHaveCount(0);
 
-    await page.goto('/#/roles?tab=business');
-    await roleRow.getByRole('button', { name: '管理角色' }).click();
-    await page.getByRole('row').filter({ hasText: nameA }).getByRole('button', { name: /移\s*除/ }).click();
-    await page.getByRole('tooltip').getByRole('button', { name: /确\s*定/ }).click();
-    await expect(page.getByRole('row').filter({ hasText: nameA })).toHaveCount(0);
-    expect(await search(memberA)).toEqual([]);
-    await expect(memberA.getByText('returns marker permitted 15 days', { exact: false })).toHaveCount(0);
+    await changeRole(page, role, nameA, false);
+    // Removal invalidates the old session. Verify the old token and the new sign-in separately.
+    const token = await memberA.evaluate(() => sessionStorage.getItem('agent-platform-token'));
+    const stale = await memberA.request.get('/api/v1/me', { headers: { Authorization: 'Bearer ' + token } });
+    expect(stale.status()).toBe(401);
+    const fresh = await contextA.newPage();
+    await signIn(fresh, 'workspace-authorization', usernameA, passA);
+    await libraryMenu(fresh).fill(libraryName);
+    await expect(fresh.locator('.ant-select-dropdown:not(.ant-select-dropdown-hidden)')
+      .getByText(libraryName, { exact: true })).toHaveCount(0);
+    await expect(fresh.getByText('returns marker permitted 15 days', { exact: false })).toHaveCount(0);
   } finally {
     await contextA.close();
     await contextB.close();
@@ -266,21 +294,14 @@ test('published Skill and exact Tool grants control a real browser run', async (
     username: login, name: memberName, role: 'operator',
   }, 201);
 
-  await page.getByRole('tab', { name: '业务角色', exact: true }).click();
-  await page.getByRole('button', { name: '创建业务角色' }).click();
-  await page.getByRole('dialog').getByRole('textbox', { name: '角色名称' }).fill(name);
-  await page.getByRole('dialog').getByRole('button', { name: '创建业务角色' }).click();
-  await page.getByRole('row').filter({ hasText: name }).getByRole('button', { name: '管理角色' }).click();
-  await select(page, page.getByRole('combobox', { name: '成员', exact: true }), memberName);
-  await page.getByRole('button', { name: '分配成员' }).click();
-  await expect(page.getByRole('row').filter({ hasText: memberName })).toBeVisible();
+  await createAndAssign(page, name, memberName);
 
   const existingSkill = await page.request.get('/api/v1/skills/ticket-lookup-query', { headers });
   if (existingSkill.ok()) {
     expect((await existingSkill.json()).published_version).toBe(1);
   } else {
     expect(existingSkill.status()).toBe(404);
-    await page.getByRole('dialog').getByRole('button', { name: '配置资源权限' }).click();
+    await page.goto('/#/workspace-authorization?section=resources');
     await page.getByRole('tab', { name: 'Skill', exact: true }).click();
     await page.getByRole('button', { name: '创建已审核查询 Skill 草稿' }).click();
     await expect(page).toHaveURL(/#\/skills\/ticket-lookup-query\/edit$/);
@@ -335,7 +356,7 @@ test('published Skill and exact Tool grants control a real browser run', async (
     }
     expect((await checkRun()).error_code).toBe('SKILL_GRANT_DENY');
 
-    await page.goto('/#/workspace-authorization');
+    await page.goto('/#/workspace-authorization?section=resources');
     await page.getByRole('tab', { name: 'Skill', exact: true }).click();
     const form = page.getByRole('dialog').locator('form');
     for (const [tab, key] of [['Skill', 'Ticket lookup query'], ['连接器', '客服工单查询']]) {

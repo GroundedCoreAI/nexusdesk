@@ -23,7 +23,10 @@ function Mark() {
 
 function App({user, signOut}: {user: Me; signOut: () => Promise<void>}) {
   const currentUserName = user.name || user.actor;
-  const operator = user.role === 'operator' || user.role === 'admin';
+  const canChat = user.permissions.includes('runtime.run');
+  const canDispatch = user.permissions.includes('team.task.submit');
+  const canControl = user.permissions.includes('team.task.control');
+  const canReview = user.permissions.includes('team.task.review');
   const [signingOut, setSigningOut] = useState(false);
   const [signOutError, setSignOutError] = useState(false);
   async function handleSignOut() {
@@ -74,7 +77,7 @@ function App({user, signOut}: {user: Me; signOut: () => Promise<void>}) {
     if (!route || route === 'login') return <section className="start">
       <div className="hero-mark"><Mark/></div><h1>{c.home}</h1><p>{c.subtitle}</p>
       <form className="composer" onSubmit={e => {e.preventDefault(); open('directory');}}>
-        <textarea aria-label={c.prompt} placeholder={c.prompt} maxLength={8000} disabled={!operator}
+        <textarea aria-label={c.prompt} placeholder={c.prompt} maxLength={8000} disabled={!canChat}
           value={draft} onChange={e => {
             const value=e.target.value;
             if (!reading && /(^|\s)@$/.test(value)) {
@@ -82,12 +85,12 @@ function App({user, signOut}: {user: Me; signOut: () => Promise<void>}) {
               open('directory');
             } else setDraft(value);
           }}/>
-        {operator && <Materials files={files} change={setFiles} reading={reading} setReading={setReading}/>}
+        {canChat && <Materials files={files} change={setFiles} reading={reading} setReading={setReading}/>}
         <small>{used} / 8000</small>
         {used > 8000 && <p role="alert">{c.tooLong}</p>}
-        <Match key={draft} draft={draft} chat={chat} open={open} disabled={!operator || reading || used > 8000}/>
+        <Match key={draft} draft={draft} chat={chat} open={open} disabled={!canChat || reading || used > 8000}/>
       </form>
-      {operator && <div className="suggestions">{c.quick.map(([name,prompt]) =>
+      {canChat && <div className="suggestions">{c.quick.map(([name,prompt]) =>
         <button key={name} onClick={() => setDraft(prompt)}>{name}</button>)}</div>}
     </section>;
     if (route === 'directory') return <section className="page">
@@ -97,15 +100,15 @@ function App({user, signOut}: {user: Me; signOut: () => Promise<void>}) {
         <button className={!id ? 'active' : ''} onClick={() => open('directory')}><UserOutlined aria-hidden="true"/> {c.employees}</button>
         <button className={id === 'teams' ? 'active' : ''} onClick={() => open('directory/teams')}><TeamOutlined aria-hidden="true"/> {c.teams}</button>
       </div>
-      {id === 'teams' ? <Teams/> : <EmployeeDirectory onSelect={chat} readOnly={!operator}/>}
+      {id === 'teams' ? <Teams/> : <EmployeeDirectory onSelect={chat} readOnly={!canChat}/>}
     </section>;
-    if (route === 'employee-chat' && validId(id) && operator) return <EmployeeChat key={id} agentId={id}
+    if (route === 'employee-chat' && validId(id) && canChat) return <EmployeeChat key={id} agentId={id}
       agent={chatAgent?.id === id ? chatAgent : undefined} initialFiles={chatAgent?.id === id ? files : []} initialDraft={chatAgent?.id === id ? draft : ''}
       onConsumed={resetDraft} onBack={() => open('directory')}/>;
-    if (route === 'teams' && validId(id)) return <Dispatch key={id} id={id} operator={operator}
+    if (route === 'teams' && validId(id)) return <Dispatch key={id} id={id} operator={canDispatch}
       initialFiles={files} draft={draft} changeDraft={setDraft} onCreated={() => {resetDraft(); changed();}}/>;
-    if (route === 'work' && validId(id) && validId(task)) return <Task key={path} team={id} id={task} operator={operator} changed={changed}/>;
-    if (route === 'history') return <History operator={operator}/>;
+    if (route === 'work' && validId(id) && validId(task)) return <Task key={path} team={id} id={task} canControl={canControl} canReview={canReview} changed={changed}/>;
+    if (route === 'history') return <History operator={canChat}/>;
     if (route === 'inbox' || route === 'results') return <Inbox key={route} results={route === 'results'}/>;
     return <section className="page"><p>{c.missing}</p><a href="#/">{c.newWork}</a></section>;
   }
@@ -139,7 +142,7 @@ function App({user, signOut}: {user: Me; signOut: () => Promise<void>}) {
       <div className="utility">
         <button className="mobile-menu" aria-expanded={menu} aria-label={c.nav} onClick={()=>setMenu(!menu)}><MenuOutlined/></button>
         <button onClick={() => setActivity(!activity)} aria-expanded={activity}><BellOutlined aria-hidden="true"/> {c.activity}{unread && <span className="ws-dot" aria-label={c.newActivity} role="status"/>}</button></div>
-      {!operator && <p className="ws-readonly">{c.readonly}</p>}
+      {!canChat && <p className="ws-readonly">{c.readonly}</p>}
       {page()}
     </main>
     {activity && <aside className="activity panel">

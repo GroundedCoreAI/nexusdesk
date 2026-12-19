@@ -60,7 +60,7 @@ async def require_operator(
         raise DomainError(unavailable, 404) from None
     scoped_user = await one(
         conn,
-        """SELECT u.role FROM enterprise_users u
+        """SELECT projected_role(u.id,:business_id,:workspace_id) AS role FROM enterprise_users u
             JOIN tenant_workspaces w ON w.tenant_id=u.tenant_id
                 AND w.business_id=:business_id AND w.workspace_id=:workspace_id
             JOIN tenant_businesses b ON b.tenant_id=w.tenant_id AND b.business_id=w.business_id
@@ -69,7 +69,7 @@ async def require_operator(
         **scope.model_dump(),
         user=user,
     )
-    if scoped_user is None:
+    if scoped_user is None or not scoped_user["role"]:
         raise DomainError(unavailable, 404)
     if scoped_user["role"] != "admin":
         if admin_only:

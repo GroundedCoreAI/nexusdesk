@@ -14,7 +14,7 @@ test('creates a team from the employee catalog and shows its dispatched task', a
     if (path === '/system/settings/preferences') return route.fulfill({ json: {
       version: 1, values: { name: 'NexusDesk', language: 'zh-CN', timezone: 'Asia/Shanghai', compactDates: false },
     } });
-    if (path === '/me') return route.fulfill({ json: { role: 'admin', tenant: 'test' } });
+    if (path === '/me') return route.fulfill({ json: { role: 'admin', can_operate: true, permissions: ['role.manage', 'team.task.submit', 'team.task.control'], tenant: 'test' } });
     if (path === '/ai-teams/options') return route.fulfill({ json: {
       owners: [],
       agents: [{ id: agentId, name, description: '客户咨询', job_title: '客服', job_description: null,
@@ -78,7 +78,7 @@ test('keeps legacy teams readable and blocks non-CLI submission', async ({ page 
     if (path === '/system/settings/preferences') return route.fulfill({ json: {
       version: 1, values: { name: 'NexusDesk', language: 'zh-CN', timezone: 'Asia/Shanghai', compactDates: false },
     } });
-    if (path === '/me') return route.fulfill({ json: { role: 'operator', tenant: 'test' } });
+    if (path === '/me') return route.fulfill({ json: { role: 'operator', can_operate: true, permissions: ['team.task.submit', 'team.task.control'], tenant: 'test' } });
     if (path === '/ai-teams') return route.fulfill({ json: [team] });
     if (path === '/ai-teams/' + id) return route.fulfill({ json: team });
     if (path.endsWith('/tasks')) {
@@ -115,7 +115,7 @@ test('retains assignments on a stale revision and displays ordered collaboration
     if (path === '/system/settings/preferences') return route.fulfill({ json: {
       version: 1, values: { name: 'NexusDesk', language: 'zh-CN', timezone: 'Asia/Shanghai', compactDates: false },
     } });
-    if (path === '/me') return route.fulfill({ json: { role: 'operator', tenant: 'test' } });
+    if (path === '/me') return route.fulfill({ json: { role: 'operator', can_operate: true, permissions: ['team.task.submit', 'team.task.control'], tenant: 'test' } });
     if (path === '/ai-teams/' + id) return route.fulfill({ json: team });
     if (path === '/ai-teams/' + id + '/tasks') {
       if (request.method() === 'GET') return route.fulfill({ json: tasks });
@@ -167,7 +167,7 @@ test('task center filters, opens execution evidence and cancels an active task',
     if (path === '/system/settings/preferences') return route.fulfill({ json: {
       version: 1, values: { name: 'NexusDesk', language: 'zh-CN', timezone: 'Asia/Shanghai', compactDates: false },
     } });
-    if (path === '/me') return route.fulfill({ json: { role: 'operator', tenant: 'test' } });
+    if (path === '/me') return route.fulfill({ json: { role: 'operator', can_operate: true, permissions: ['team.task.submit', 'team.task.control'], tenant: 'test' } });
     if (path === '/ai-teams') return route.fulfill({ json: [{ id: team, name: task.team_name }] });
     if (path === '/team-tasks') {
       expect(url.searchParams.get('team')).toBe(team);

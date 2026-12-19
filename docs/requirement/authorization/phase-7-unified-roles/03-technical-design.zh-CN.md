@@ -1,7 +1,25 @@
 # 第 7 阶段 · 统一角色管理技术设计
 
-> 设计定稿 · 创建于 2026-12-15 · [需求](02-requirements.zh-CN.md) FR-1–6 · integration `9a424f2` · 尚未执行数据库变更。
+> 角色模型已定稿 · 创建于 2026-12-15 · [需求](02-requirements.zh-CN.md) FR-1–12 · integration `9a424f2`。
 > 已按[评审回复](09-design-review-response.zh-CN.md)与[定案结论](08-design-review.md)同步五项决策 A / B / A / B / A。
+
+> 修订于 2026-12-16 · [四页交互稿](10-console-design.zh-CN.md)已定稿。5.1–5.4 补充接口与 0108 设计。
+
+## 当前实现 · 0111_scoped_assignments · 2026-12-18
+
+`roles` 以 UUID 标识租户内可复用的角色。内置代码只读，`builtin` 由代码派生。活动自定义名称在租户内忽略大小写去重。角色定义不存工作区。账号表删除 role，旧接口按需读取 projected_role。授权读取有效的分配与动作，策略引用 ROLE UUID。
+
+| 对象 | 执行规则 |
+|---|---|
+| role_memberships | 角色、成员、业务和工作区联合唯一。仅 admin 使用双星号范围。viewer、operator 与自定义角色必须指定真实工作区。 |
+| role_actions | 角色、动作、业务和工作区联合唯一。内置能力由版本化代码提供。可编辑动作与可转授动作分别由注册表控制。 |
+| workspace_roles / effective_role_memberships | 前者展示租户目录，后者只返回当前范围生效的分配。目录可见性不产生访问权。 |
+| 预览与提交 | 校验目录来源和有效期、修订号、成员、动作、匹配规则、五分钟摘要及幂等键。对变更重新鉴权，撤销受影响会话。同步目录证明仅用于明确选人和真实策略。 |
+| 可恢复性 | 账号编辑、分配和恢复共享租户事务锁。移除初始管理员需要另一名可登录管理员。完全失锁后使用离线 recover_local_admin。 |
+
+升级把历史 viewer 和 operator 展开到其租户当时已有的工作区，自定义角色只保留原范围。新增工作区不继承这些历史分配。无工作区的旧成员或自定义名称冲突会中止升级，须先核对。role_cutover_scopes 只供回退核对。遇到跨范围新绑定或无法表达的角色，回退会中止。以下保留原目标和拟议 SQL，实际结构以 0111 迁移为准。见[验收记录](07-acceptance-report.md)。
+
+三类配置令牌和两类员工凭据通过 machine_profiles 中的独立清单解析。凭据类别不写入人员分配，未知类别没有权限。人员角色变更不自动修改机器清单。服务端继续校验要求真实人员会话的操作。工作台从 /me 的 permissions 分别读取 runtime.run 和 team.task.manage，控制聊天和派单。
 
 ## 1. 核心模型
 
@@ -116,6 +134,58 @@ CREATE TABLE role_actions (
 | POST /roles/preview | 无写入预览变更，返回失权/增权明细与服务端预览摘要；存在失权时须明确确认，确认绑定操作者、拟变更内容与预览结果。保存时按最新状态重新校验，结果不同返回 409 并要求重新预览。 |
 
 401 会话无效，403 无权变更，404 对象不可见，409 版本冲突或最后管理者保护，422 范围或输入非法。租户归属由服务端确定。审计记录操作者、受影响主体、范围、差异和结果，不含凭据。
+
+### 5.1 导航与兼容 · FR-11
+
+89105d1 基线的 AuthorizationManagement.tsx 为管理员提供三个页签，其他人直接进入 WorkspaceAuthorization。App.tsx 还在 /access 挂载 GovernancePanel。保留该路径和其他控制项，在原位置与审计页复用判定浏览器。通用授权与知识治理批次沿用各自预览及提交契约。
+
+调整 frontend/src/app/{App.tsx,ConsoleSidebar.tsx,hashRouter.ts} 和 features/authorization-governance/AuthorizationManagement.tsx。保留 #/workspace-authorization 根路径。先解析服务端能力。默认优先成员页，否则按展示顺序进入首个获准页。范围选择区分租户与业务下的工作区。同步目录绑定、资源规则、访问判定均要求精确工作区。
+
+| 输入 | 解析结果 |
+|---|---|
+| section=organization / members / roles / audit | 分别使用节点与命名空间、成员 UUID、角色 UUID 或审计类型。旧 /members、/roles 保留查询上下文。tab=platform、tab=business 均进入统一目录。 |
+| section=resources、/authorization-check 或 view=verify | 使用 WorkspaceAuthorization、WorkspaceRulePanel 与 AuthorizationCheck 进入通栏二级页。保留资源、成员或角色条件，校验优先于编辑。即使无目录权限，有权用户仍可从页头直达。 |
+| platform=code | 经租户迁移映射解析后打开该 UUID 的菜单规则。冲突、歧义或越权标识均拒绝，禁止解析失败后展开全部。 |
+
+按身份和范围在内存保留筛选、游标栈、滚动和焦点。个人信息、草稿、预览令牌不入 URL。脏表单离开前确认，取消旧请求并按范围及请求代次丢弃迟到响应。切换范围或会话清空关联状态。越权深链提供安全返回，不写入或回落默认工作区。仅资源权限者直达二级页，无能力则拒绝。
+
+### 5.2 拟增 /authorization 控制台查询 · FR-7–10
+
+扩展 applications/customer_service/authorization_console_routes.py 与 frontend/src/shared/api/workspaceAuthorization.ts。服务端从可信上下文解析租户与业务，验证请求范围，逐操作鉴权。仅返回可见字段，无权计数即使为零也省略。游标绑定范围、已应用条件与快照。快照失效时提示并重新查询。
+
+| GET | 契约 |
+|---|---|
+| /console/capabilities | 返回当前范围可用页与操作。查看人员要求名单读取权，仅同步目录要求已授权绑定。角色分配要求范围内委派权。变更审计须明确审计读取权。判定查看和导出分别依赖治理能力。 |
+| /directory/nodes | 返回来源状态、观测时间、版本及授权节点的命名空间、ID、父 ID、安全标签与直属人数。经 identity/directory.py 使用 0086 的目录源、节点、成员关系。无名称时用获准外部编号或脱敏标识。 |
+| /console/members 与 /console/members/{id} | 按关键词、命名空间与节点、角色 UUID、账号启用和分配状态筛选。返回身份、分配版本、范围内角色及获准详情链接。仅关联有效直属成员，排除已移除或过期关系。保留待授权成员的首次分配入口。 |
+| /roles/{id} | 包含范围内功能注册表、保护项、版本、摘要和成员过滤条件。PUT 前必须取得完整可编辑集合，保留隐藏动作及两个标记。具体成员校验复用 simulation.py。 |
+| /audit/changes 与 /audit/changes/{id} | 按 UTC 左闭右开时间、类别、操作人、目标或受影响成员过滤。按 created_at、id 倒序。返回列表、下一游标及同一授权快照的可选聚合。详情独立重验。 |
+
+经 persistence/store.py 使用 audit_records（0002、0050）与动作白名单。新写入在 details 保存已验证的范围类型及 ID、唯一类别、受影响 ID、脱敏差异、结果与可用关联标识。租户事件不能依赖辅助函数的默认工作区。排除范围不可证的历史事件，标注覆盖不完整，隐藏误导性总数。禁止暴露原始详情、IP 或凭据。authorizationGovernance.ts 独立访问 /authorization/governance/decisions 及其导出。复用审计存储，本地部门存储见 5.4。
+
+### 5.3 原子分配 · FR-8
+
+1. POST /roles/preview 接收一个核验范围、排序去重的成员 ID 及各自预期版本、互斥的增删 UUID 集合、可选目录来源/节点/版本。逐人核验并检查目录时效。返回增权、失权、未变化项、过期时间与绑定操作者的摘要。空变更不能提交。
+2. POST /members/roles/batch 带原输入、摘要、失权确认与 Idempotency-Key。按 knowledge/acl_directory.py 的目录源 → 租户版本顺序加锁，再按 UUID 顺序锁相关角色与成员。重验直属关系、时效、委派、自提权、最后管理员和实际差异。冲突整批回滚。409 重新预览，403 清除无权详情。
+3. 明确增删、版本递增、会话失效、单条审计事件和重试回执同事务提交。拟在 0108 增加 role_change_receipts，以租户、范围、操作者、请求键为联合键，保存载荷摘要及事件 ID。重试先验权再返回原回执。同键异载荷拒绝。超时仅用原键重试。回滚窗口内保留回执历史。
+
+### 5.4 本地部门与导航联动 · D1–D5
+
+**路由。** 在 frontend/src/app 维护一份按能力过滤的页面注册表，生成侧栏子项和页签。ConsoleSidebar.tsx 与 AuthorizationManagement.tsx 共用当前路由和带离开保护的导航方法。保留 workspace-authorization 菜单前提。资源二级页延续有权访问的来源页高亮，直接进入时仅高亮父级。仅可校验且无可用页签时父级直达校验。避免双份选中状态与重复历史记录。
+
+**存储。** 拟在 0108_role_directory 增加 local_departments（tenant_id、id、parent_id、name、normalized_name、lead_user_id、revision、retired_at）和 local_department_members（tenant_id、department_id、user_id）。主外键均带租户，用户关联 enterprise_users。名称去首尾空格、折叠大小写后，在同级有效部门中唯一，含顶层。负责人以可延迟复合外键引用直属关系。不从 0086 复制本地记录。存在本地记录时须证明可无损恢复，否则禁止降级。
+
+**接口。** 在 core_platform/platform_services/identity/directory.py 同级新增 local_departments.py，经 authorization_console_routes.py 挂载到 /authorization。GET /directory/nodes 按来源类型、命名空间和 UUID 区分本地与同步结果。本地数据归租户，工作区仅返回获准名单投影。管理须有租户分配和拟为租户管理员配置的 directory.local.manage 功能。部门负责人和受委派工作区管理者不因身份自动获得此能力。
+
+| 拟增接口 | 契约 |
+|---|---|
+| POST /local-departments | 校验名称与可选有效上级，创建空部门，返回 ID 和版本。 |
+| PATCH /local-departments/{id} | 修改名称、上级、可清空的负责人，或停用空节点。拒绝成环、无效上级、无效负责人和仍有有效子部门、成员或负责人的停用。 |
+| POST /local-departments/{id}/members | 对明确租户用户 ID 执行添加、移除、调动。调动须有有效目标及原归属，保留其他归属，拒绝目标重复关系。 |
+
+**事务。** 同载荷带 preview=true 先预览。提交携带绑定操作者的摘要、预期租户目录版本及幂等键。以租户授权版本行串行化修改，复核目录图、来源和全部用户 ID，关系、版本、审计与回执原子更新。跨租户或不可见返回 404，同步源禁止写入返回 403，版本冲突或依赖阻断返回 409，输入非法返回 422。返回脱敏前后路径和影响数量。记一条租户级组织及成员变更事件，不提供审计回放写接口。
+
+**授权边界。** 本地归属和负责人仅作为组织信息。本地 ID 不进入 0086 同步、汇报关系或知识 ACL 证明。本地调岗保持显式角色与对象决策不变。上游同步关系变化仍可能经原证明路径影响既有 ACL。来自本地的批量分配在租户锁下核对本地版本与直属关系，无需同步游标。同步来源沿用 5.3 的锁顺序及时效检查。两类来源都不向未来加入者自动授角。数据范围仅用于解释。
 
 ## 6. 改造范围
 

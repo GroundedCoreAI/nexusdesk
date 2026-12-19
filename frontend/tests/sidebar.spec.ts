@@ -1,7 +1,7 @@
 async function openShell(page: Page, extensionManifests: object[] = []) {
   await page.route('**/api/v1/**', async route => {
     const path = new URL(route.request().url()).pathname.replace('/api/v1', '');
-    if (path === '/me') return route.fulfill({ json: { role: 'admin', tenant: '测试企业', permissions: [] } });
+    if (path === '/me') return route.fulfill({ json: { role: 'admin', can_operate: true, permissions: ['role.manage'], tenant: '测试企业' } });
     if (path === '/extensions/ui') return route.fulfill({ json: extensionManifests });
     if (path === '/modules' || path === '/tickets') return route.fulfill({ json: [] });
     if (path === '/agents/catalog') return route.fulfill({ json: { items: [], total: 0, page: 1, page_size: 12 } });

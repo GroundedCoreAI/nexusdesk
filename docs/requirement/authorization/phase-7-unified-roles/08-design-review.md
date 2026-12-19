@@ -1,5 +1,40 @@
+# Phase 7 · Unified role directory and console review
+
+> 2026-12-18 · The implementation review separates global definition changes from local grants. The former require a tenant administrator. The latter use the selected business and workspace. The original deliberations below are retained for traceability.
+
+> Created 2026-12-15 · Revised 2026-12-16 · [Technical design](03-technical-design.md) · [Response](09-design-review-response.md) · [Console](10-console-design.md)
+
+The owner adopted the role model and selected the four-view integration. The detailed console design is finalized. This record grants no deployment approval. The original Chinese review below preserves the alternatives considered before each decision.
+
+| Decision | Adopted constraint | Console consequence |
+|---|---|---|
+| P1 · A | Product-versioned built-ins remain fixed. Combinations may add capabilities. | Attribute each extra action to its contributor. |
+| P2 · B | Only allowlisted metadata can inherit. Delegation is independent. | A visible workspace does not confer access to its roster. |
+| P3 · A | A matching deny prevails. Adding a role may reduce access. | Require confirmation of the current loss preview and recheck before commit. |
+| P4 · B | Tenant administration grants no implicit business data access. | Verify READ against a governed library with local rights and policy. |
+| P5 · A | Retain eligible creator review for existing tasks. | Keep review distinct from dispatch and control. |
+
+The design retains tenant UUID validation, independent machine profiles, safe first assignment, last-admin protection, single-use recovery and both migration rehearsals. Check privilege gains even when removing a deny. Retire roles atomically and defer 0110 until the rollback window closes.
+
+## Final console decisions · 2026-12-16
+
+| ID | Adopted scope | 定案范围 |
+|---|---|---|
+| D1-B | Maintain local departments alongside read-only synchronized branches. | 本地部门可建、改、停用、设上级和负责人、增删调动成员，同步部门只读。 |
+| D2-A | Assign roles to explicit current members only. | 批量只授予明确选中的当前成员，无自动继承。 |
+| D3-A | Explain actual scope without adding row-level policies. | 仅解释真实范围，不新建行级权限策略。 |
+| D4-B | Synchronize four sidebar children with the four tabs. | 组织与权限下四个子菜单与顶部页签同步。 |
+| D5-A | Inspect changes and decisions without one-click rollback. | 变更与判定分开追溯，不提供一键回滚。 |
+
+## Console review · 2026-12-16
+
+Local organization edits change only explicit local links. Synced departments remain read-only. Batch assignment affects explicit IDs only. Scope is an explanation of existing policy. Change history and decision metadata require separate permissions. The review must cover stale directory data, incomplete audit history and verification-only bookmarks through AC-6–11. See the [test plan](04-test-plan.md) and [acceptance plan](05-acceptance-plan.md).
+
+---
+
 # 第 7 阶段 · 设计评审：统一角色目录方案
 
+> 修订于 2026-12-16 · 以下保留原评审推演，各项以定案段为准。
 > 评审日期 2026-12-15 · 基线 `integration@9a424f2` · 状态：五项业务决策已采纳（A / B / A / B / A），设计可定稿
 > 关联：[业务目标](01-business-goals.zh-CN.md) · [需求](02-requirements.zh-CN.md) · [技术设计](03-technical-design.zh-CN.md) · [测试方案](04-test-plan.zh-CN.md) · [验收方案](05-acceptance-plan.zh-CN.md) · [评审回复](09-design-review-response.zh-CN.md)
 
@@ -110,6 +145,6 @@
 4. **恢复会话的边界**：§3.4 规定恢复会话只能重建租户 Admin 分配、立即撤销并要求正常登录。实现时须确保恢复会话不能调用任何其他接口。
 5. **0110 清理的触发条件**：§7.6 说回滚窗口结束后清理旧存储，但未定义触发事件。定案处理：对账完成、回滚演练通过、备份核验成功、旧读路径与后台任务全部退出后，由发布负责人记录关闭回滚窗口；此后在独立版本交付 0110，首版迁移图不得提前包含它（Quickstart 会自动升级到 head）。
 
-## 4. 定案后的工作
+## 4. 四页整合复核 · 2026-12-16
 
-五项决策已采纳为 A / B / A / B / A，开发需将其写入 `03-technical-design.zh-CN.md` 的 R1–R4：P1/P2/P4 涉及数据模型与鉴权流程；P3 涉及保存契约与预览；P5 涉及迁移映射。第 1 节表结构需增加 `inheritable`/`delegable` 双标记与两个新功能码（`workspace.metadata.read`、`authorization.catalog.read`）。第 3 节五项观察处理意见同步落入实现约束。本评审不涉及测试用例或验收证据的增补——那部分在执行阶段按 `04-test-plan.zh-CN.md` 与 `05-acceptance-plan.zh-CN.md` 处理。
+五项决策和观察已写入技术设计。项目方确认保留权限语义，按[四页交互设计](10-console-design.zh-CN.md)整合。组织检索不改变成员关系，批量仅针对明确 ID，数据范围解释已有策略，变更历史与判定元数据分别鉴权。详细设计已定稿，按 AC-6–11 核对目录过期、历史不完整和仅校验权限的书签等情况。此记录不代表实施或验收完成。

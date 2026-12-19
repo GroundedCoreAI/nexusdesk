@@ -11,7 +11,7 @@ const team = {id, name:'业务组',owner_name:'负责人甲',executor_name:'甲'
   members:[{agent_id:a,name:'甲',...allowed},{agent_id:b,name:'乙',...allowed},{agent_id:randomUUID(),name:'丙',...blocked}]};
 const tid = randomUUID();
 
-async function setup(page: Page, role = 'operator', disabled = false) {
+async function setup(page: Page, role = 'operator', disabled = false, actions?: string[]) {
   const calls: Record<string,unknown>[] = [];
   const current = disabled ? {...team,...blocked} : team;
   const state = {status:'running',fail:false,output:'',requests:0,mode:'single',delivery:'pending',
@@ -22,7 +22,7 @@ async function setup(page: Page, role = 'operator', disabled = false) {
     const req = route.request();
     const path = new URL(req.url()).pathname.slice('/api/v1'.length);
     const send = (json: unknown) => route.fulfill({json});
-    if (path === '/me') return send({role,actor:'tester',workspace_id:'test-workspace',tenant:'demo'});
+    if (path === '/me') return send({role,permissions:actions ?? (role === 'viewer' ? [] : ['runtime.run','team.task.submit','team.task.control','team.task.review']),actor:'tester',workspace_id:'test-workspace',tenant:'demo'});
     expect(req.headers()['x-workspace-id']).toBe('test-workspace');
     if (path === '/ai-teams') return send([current]);
     if (path === '/ai-teams/' + id) return send(current);
@@ -276,3 +276,21 @@ test('return requires a reason and resubmission is explicit',async ({page})=>{
   expect(calls[1].content).toContain('补充依据');
   await expect(page).toHaveURL(new RegExp(String(calls[1].id)+'$'));
 });
+
+for (const permission of ['submit','control','review']) {
+  test('custom role limited to team task ' + permission, async ({page}) => {
+    const {state,calls} = await setup(page,'custom',false,[
+      'team.read','team.task.read','team.task.' + permission,
+    ]);
+    state.status='completed';
+    state.output='成果';
+    await page.goto('./#/teams/'+id);
+    const draft=page.locator('fieldset textarea').first();
+    await expect(draft).toBeEnabled({enabled:permission==='submit'});
+    await page.goto('./#/work/'+id+'/'+tid);
+    await expect(page.getByText('成果',{exact:true})).toBeVisible();
+    await expect(page.getByRole('button',{name:'审核通过'})).toHaveCount(permission==='review' ? 1 : 0);
+    await expect(page.getByRole('button',{name:'重新执行',exact:true})).toHaveCount(permission==='control' ? 1 : 0);
+    expect(calls).toHaveLength(0);
+  });
+}

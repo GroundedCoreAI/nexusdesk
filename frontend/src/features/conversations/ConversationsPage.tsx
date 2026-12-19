@@ -1,3 +1,4 @@
+import { useCustomerActions } from '../authorization-governance/useCustomerActions';
 import { useEffect, useMemo, useState } from 'react';
 import { Button } from 'antd';
 import { StopOutlined } from '@ant-design/icons';
@@ -77,6 +78,7 @@ function ConversationWorkbench({ agentId, focus, onBack }: {
     : null;
   const action = useAction();
   const { operator } = useAccess();
+  const {canWrite, canHandoff, mutate} = useCustomerActions();
 
   const [selected, setSelected] = useState('');
   const [traceRun, setTraceRun] = useState('');
@@ -127,7 +129,7 @@ function ConversationWorkbench({ agentId, focus, onBack }: {
 
   function createConversation(agentId: string | null): Promise<void> {
     return action.run(async () => {
-      const row = await post<Conversation>('/conversations', {
+      const row = await mutate<Conversation>('/conversations', {
         external_id: `console-${crypto.randomUUID()}`,
         agent_id: agentId || null,
         source: 'business',
@@ -142,7 +144,7 @@ function ConversationWorkbench({ agentId, focus, onBack }: {
       return;
     const current = detail.data;
     void action.run(async () => {
-      await post(`/conversations/${selected}/transition`, {
+      await mutate(`/conversations/${selected}/transition`, {
         operation: current.mode === 'closed' ? 'reopen' : 'close',
         revision: current.revision,
       });
@@ -155,7 +157,7 @@ function ConversationWorkbench({ agentId, focus, onBack }: {
     if (!selected)
       return;
     void action.run(async () => {
-      await post(`/conversations/${selected}/handoffs`, { reason: t('工作台转人工') });
+      await mutate(`/conversations/${selected}/handoffs`, { reason: t('工作台转人工') });
       detail.refresh();
       conversations.refresh();
     }, t('已进入人工队列'));
@@ -187,7 +189,7 @@ function ConversationWorkbench({ agentId, focus, onBack }: {
     try {
       const isHumanReply = detail.data?.mode === 'human' && !asCustomerValue;
       const path = isHumanReply ? `/conversations/${selected}/human-replies` : `/conversations/${selected}/messages`;
-      const response = await post<SendResponse>(path, { content: content.trim() });
+      const response = await mutate<SendResponse>(path, { content: content.trim() });
       if (response.run?.id) {
         setPendingRun({
           id: response.run.id,
@@ -215,7 +217,7 @@ function ConversationWorkbench({ agentId, focus, onBack }: {
         <ConversationSidebar
           conversations={conversations.data?.items || null}
           selected={selected}
-          operator={operator}
+          operator={canWrite}
           agents={agents.data}
           busy={action.busy}
           total={conversations.data?.total || 0}
@@ -237,11 +239,12 @@ function ConversationWorkbench({ agentId, focus, onBack }: {
             detail={detail.data}
             agent={detailAgent}
             active={active}
-            operator={operator}
+            operator={canWrite}
             actionBusy={action.busy}
             onRefresh={detail.refresh}
             onTrace={setTraceRun}
             onTransition={transitionConversation}
+            canHandoff={canHandoff}
             onHandoff={handoffConversation}
           />
           {active && (
@@ -272,7 +275,7 @@ function ConversationWorkbench({ agentId, focus, onBack }: {
           <MessageComposer
             detail={detail.data}
             active={active}
-            operator={operator}
+            operator={canWrite}
             actionBusy={action.busy}
             onSend={sendMessage}
           />

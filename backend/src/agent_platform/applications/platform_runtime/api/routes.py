@@ -100,12 +100,35 @@ from agent_platform.core_platform.platform_services.codex_version_catalogue impo
     get_catalogue,
 )
 from agent_platform.core_platform.platform_services.identity.access import (
-    Admin,
+    Authenticated,
     ExtensionAdmin,
-    Operator,
     Principal,
-    Reader,
 )
+from agent_platform.core_platform.platform_services.identity.guards import (
+    AgentManage,
+    AgentPublish,
+    AgentRead,
+    AuditRead,
+    ChannelManage,
+    ChannelRead,
+    EvaluationManage,
+    EvaluationRead,
+    EvaluationRun,
+    ExecutionAudit,
+    ExecutionManage,
+    ExtensionManage,
+    KnowledgeBrowse,
+    KnowledgeManage,
+    ObservabilityRead,
+    PlatformRead,
+    TeamManage,
+    TeamRead,
+    TeamTaskRead,
+    TeamTaskSubmit,
+    ToolManage,
+    ToolRead,
+)
+from agent_platform.core_platform.platform_services.identity.memberships import eligible_workspaces
 from agent_platform.core_platform.platform_services.persistence.store import (
     DomainError,
     execute,
@@ -252,11 +275,22 @@ async def _run_extension_lifecycle_action(
 
 
 @router.get("/me")
-async def me(request: Request, user: Reader) -> dict:
+async def me(request: Request, user: Authenticated) -> dict:
+    human = user.auth_source in {"local", "sso"} and user.user_id
+    workspaces = []
+    if human:
+        async with request.app.state.runtime.identity.engine.connect() as conn:
+            workspaces = await eligible_workspaces(conn, user.tenant, UUID(user.user_id))
     return {
-        "menu_access": await request.app.state.console_menu_access(request, user),
+        "eligible_workspaces": workspaces,
+        "menu_access": (
+            {"items": []}
+            if human and not user.workspace_id and not user.can("platform.admin")
+            else await request.app.state.console_menu_access(request, user)
+        ),
         "tenant": user.tenant,
         "role": user.role,
+        "can_operate": user.can("platform.operate"),
         "actor": user.actor,
         "name": user.display_name,
         "user_id": user.user_id,
@@ -269,7 +303,7 @@ async def me(request: Request, user: Reader) -> dict:
 
 
 @router.get("/extensions/ui")
-async def ui_extension_manifests(request: Request, user: Reader):
+async def ui_extension_manifests(request: Request, user: Authenticated):
     """Return UI contributions without exposing extension implementations."""
 
     return [
@@ -288,7 +322,7 @@ async def ui_extension_manifests(request: Request, user: Reader):
 
 
 @router.get("/extensions/capabilities")
-async def capability_status(request: Request, user: Reader):
+async def capability_status(request: Request, user: PlatformRead):
     """Return capability lifecycle and durable event-delivery health."""
 
     runtime_services = request.app.state.runtime
@@ -517,7 +551,7 @@ async def rollback_capability_config(
 @router.get("/extensions/events")
 async def extension_events(
     request: Request,
-    user: Admin,
+    user: ExtensionManage,
     status: Literal["pending", "running", "done", "failed"] | None = None,
     page: Annotated[int, Query(ge=1)] = 1,
     page_size: Annotated[int, Query(ge=1, le=100)] = 20,
@@ -529,7 +563,7 @@ async def extension_events(
 
 
 @router.post("/extensions/events/{event_id}/retry")
-async def retry_extension_event(event_id: UUID, request: Request, user: Admin):
+async def retry_extension_event(event_id: UUID, request: Request, user: ExtensionManage):
     events = request.app.state.runtime.events
     if not hasattr(events, "retry_task"):
         raise DomainError("event_not_retryable", 409)
@@ -539,7 +573,7 @@ async def retry_extension_event(event_id: UUID, request: Request, user: Admin):
 @router.get("/agents")
 async def agents(
     request: Request,
-    user: Reader,
+    user: AgentRead,
     q: str = Query(default="", max_length=100),
     include_archived: bool = False,
 ):
@@ -547,7 +581,7 @@ async def agents(
 
 
 @router.get("/agents/counts")
-async def agent_counts(request: Request, user: Reader):
+async def agent_counts(request: Request, user: AgentRead):
     return await business(request).conversations.counts_by_agent(
         user.tenant, scope=request.state.business_scope
     )
@@ -556,7 +590,7 @@ async def agent_counts(request: Request, user: Reader):
 @router.get("/agents/catalog")
 async def agent_catalog(
     request: Request,
-    user: Reader,
+    user: AgentRead,
     q: str = Query(default="", max_length=100),
     include_archived: bool = False,
     status: Literal["all", "published", "unpublished"] = "all",
@@ -588,7 +622,7 @@ async def agent_catalog(
 
 
 @router.get("/agents/catalog/filters")
-async def agent_catalog_filters(request: Request, user: Reader) -> dict:
+async def agent_catalog_filters(request: Request, user: AgentRead) -> dict:
     scope = persisted_scope(user.tenant, request.state.business_scope)
     async with business(request).agents.engine.connect() as connection:
         departments = await many(
@@ -609,7 +643,7 @@ async def agent_catalog_filters(request: Request, user: Reader) -> dict:
 
 
 @router.get("/agents/execution-workers")
-async def execution_workers(request: Request, user: Admin):
+async def execution_workers(request: Request, user: ExecutionManage):
     return await runtime_worker_probes(runtime(request).engine, user.tenant)
 
 
@@ -633,7 +667,7 @@ async def _codex_worker_verified(
 
 
 @router.get("/agents/execution-adapters")
-async def execution_adapters(request: Request, user: Admin):
+async def execution_adapters(request: Request, user: ExecutionManage):
     registry = business(request).agents.adapter_registry
     settings = runtime(request).settings
     descriptors = list(registry.descriptors())
@@ -677,7 +711,7 @@ async def execution_adapters(request: Request, user: Admin):
 
 
 @router.get("/agents/config-schema")
-async def agent_config_schema(request: Request, user: Reader):
+async def agent_config_schema(request: Request, user: AgentRead):
     """Field catalog for the agent config form.
 
     The console used to restate every label, default and bound locally; those
@@ -712,7 +746,7 @@ async def agent_config_schema(request: Request, user: Reader):
 
 
 @router.get("/agents/tool-catalog")
-async def agent_tool_catalog(request: Request, user: Reader):
+async def agent_tool_catalog(request: Request, user: AgentRead):
     """Connector-shaped view of every capability an Agent can bind.
 
     The console's picker consumed ``/tools``, which is a flat name list: it could
@@ -726,7 +760,7 @@ async def agent_tool_catalog(request: Request, user: Reader):
 
 
 @router.get("/agents/memory-config-caps")
-async def agent_memory_config_caps(request: Request, user: Reader):
+async def agent_memory_config_caps(request: Request, user: AgentRead):
     """Platform-side memory capability caps for the agent config form (C-6).
 
     Returns the platform ceilings the form uses to warn about numeric
@@ -748,7 +782,7 @@ async def agent_memory_config_caps(request: Request, user: Reader):
 
 
 @router.get("/agents/execution-config-flags", response_model=ExecutionConfigFlagsOutput)
-async def agent_execution_config_flags(request: Request, user: Reader):
+async def agent_execution_config_flags(request: Request, user: AgentRead):
     """Non-secret execution metadata for the agent config form (issue #162).
 
     The allowlist is projected verbatim (empty still means deny-all); the
@@ -822,7 +856,7 @@ def _preview_config_field_specs(
 
 
 @router.post("/agents/execution-preview", response_model=ExecutionPreviewOutput)
-async def agent_execution_preview(request: Request, body: ExecutionPreviewInput, user: Reader):
+async def agent_execution_preview(request: Request, body: ExecutionPreviewInput, user: AgentRead):
     """Read-only Effective preview for a draft or saved Agent (03 §7.1-§7.3).
 
     Contract summary, all of it enforced below:
@@ -926,7 +960,7 @@ async def agent_execution_preview(request: Request, body: ExecutionPreviewInput,
 
 
 @router.get("/ai-teams")
-async def list_ai_teams(request: Request, user: Reader) -> list[dict]:
+async def list_ai_teams(request: Request, user: TeamRead) -> list[dict]:
     scope = persisted_scope(user.tenant, request.state.business_scope)
     async with business(request).agents.engine.connect() as connection:
         rows = await teams.list_teams(connection, scope)
@@ -940,21 +974,21 @@ async def list_ai_teams(request: Request, user: Reader) -> list[dict]:
 
 
 @router.get("/ai-teams/options")
-async def ai_team_options(request: Request, user: Admin) -> dict:
+async def ai_team_options(request: Request, user: TeamManage) -> dict:
     scope = persisted_scope(user.tenant, request.state.business_scope)
     async with business(request).agents.engine.connect() as connection:
         return await teams.team_options(connection, scope)
 
 
 @router.post("/ai-teams", status_code=201)
-async def create_ai_team(body: teams.TeamDraft, request: Request, user: Admin) -> dict:
+async def create_ai_team(body: teams.TeamDraft, request: Request, user: TeamManage) -> dict:
     scope = persisted_scope(user.tenant, request.state.business_scope)
     async with business(request).agents.engine.begin() as connection:
         return await teams.save_team(connection, scope, user.actor, body)
 
 
 @router.get("/ai-teams/{team_id}")
-async def get_ai_team(team_id: UUID, request: Request, user: Reader) -> dict:
+async def get_ai_team(team_id: UUID, request: Request, user: TeamRead) -> dict:
     scope = persisted_scope(user.tenant, request.state.business_scope)
     async with business(request).agents.engine.connect() as connection:
         detail = await teams.team_detail(connection, scope, team_id)
@@ -966,7 +1000,7 @@ async def get_ai_team(team_id: UUID, request: Request, user: Reader) -> dict:
 
 @router.put("/ai-teams/{team_id}")
 async def save_ai_team(
-    team_id: UUID, body: teams.TeamUpdate, request: Request, user: Admin
+    team_id: UUID, body: teams.TeamUpdate, request: Request, user: TeamManage
 ) -> dict:
     scope = persisted_scope(user.tenant, request.state.business_scope)
     async with business(request).agents.engine.begin() as connection:
@@ -974,7 +1008,7 @@ async def save_ai_team(
 
 
 @router.get("/ai-teams/{team_id}/tasks")
-async def list_ai_team_tasks(team_id: UUID, request: Request, user: Reader) -> list[dict]:
+async def list_ai_team_tasks(team_id: UUID, request: Request, user: TeamTaskRead) -> list[dict]:
     scope = persisted_scope(user.tenant, request.state.business_scope)
     async with business(request).agents.engine.connect() as connection:
         await teams.get_team(connection, scope, team_id)
@@ -983,7 +1017,7 @@ async def list_ai_team_tasks(team_id: UUID, request: Request, user: Reader) -> l
 
 @router.post("/ai-teams/{team_id}/tasks", status_code=202)
 async def submit_ai_team_task(
-    team_id: UUID, body: teams.TeamTaskInput, request: Request, user: Operator
+    team_id: UUID, body: teams.TeamTaskInput, request: Request, user: TeamTaskSubmit
 ) -> dict:
     scope = persisted_scope(user.tenant, request.state.business_scope)
     identity = runtime_identity(request, user)
@@ -1000,7 +1034,7 @@ async def submit_ai_team_task(
 @router.get("/team-tasks")
 async def team_task_page(
     request: Request,
-    user: Reader,
+    user: TeamTaskRead,
     team: UUID | None = None,
     employee: str = Query("", max_length=128),
     status: str = Query("", max_length=32),
@@ -1033,7 +1067,9 @@ async def team_task_page(
 
 
 @router.get("/ai-teams/{team_id}/tasks/{task_id}")
-async def team_task_detail(team_id: UUID, task_id: UUID, request: Request, user: Reader) -> dict:
+async def team_task_detail(
+    team_id: UUID, task_id: UUID, request: Request, user: TeamTaskRead
+) -> dict:
     scope = persisted_scope(user.tenant, request.state.business_scope)
     async with business(request).agents.engine.connect() as c:
         return await teams.task_detail(c, scope, team_id, task_id, user.actor)
@@ -1048,8 +1084,11 @@ class TeamControl(teams.TeamInput):
 
 @router.post("/ai-teams/{team_id}/tasks/{task_id}/control")
 async def control_team_task(
-    team_id: UUID, task_id: UUID, body: TeamControl, request: Request, user: Operator
+    team_id: UUID, task_id: UUID, body: TeamControl, request: Request, user: Authenticated
 ) -> dict:
+    review = body.action in ("approve", "accept", "return")
+    if not user.can("team.task.review" if review else "team.task.control"):
+        raise HTTPException(403, "insufficient_permission")
     scope = persisted_scope(user.tenant, request.state.business_scope)
     services = business(request)
     async with services.agents.engine.begin() as c:
@@ -1058,7 +1097,7 @@ async def control_team_task(
         previous = await teams.get_task(c, team_id, task_id, user.actor)
         if not previous:
             raise DomainError("ai_team_task_not_found", 404)
-        if body.action in ("approve", "accept", "return"):
+        if review:
             return await teams.record_decision(
                 c, team_id, user.actor, previous, body.action, body.id, body.note
             )
@@ -1115,7 +1154,7 @@ async def control_team_task(
 
 
 @router.get("/agents/{aid}")
-async def agent_detail(aid: UUID, request: Request, user: Reader):
+async def agent_detail(aid: UUID, request: Request, user: AgentRead):
     return await business(request).agents.get(user.tenant, aid)
 
 
@@ -1231,7 +1270,7 @@ def _activity_trend(rows: list[dict], window_start: datetime, window_end: dateti
 async def agent_activity(
     aid: UUID,
     request: Request,
-    user: Reader,
+    user: AgentRead,
     days: int = Query(default=7, ge=1, le=ACTIVITY_MAX_DAYS),
     start: str | None = None,
     end: str | None = None,
@@ -1354,13 +1393,13 @@ async def agent_activity(
 
 
 @router.get("/agents/profile/options")
-async def new_agent_profile_options(request: Request, user: Admin) -> dict[str, object]:
+async def new_agent_profile_options(request: Request, user: AgentManage) -> dict[str, object]:
     return await business(request).agents.profile_options(user.tenant)
 
 
 @router.post("/agents/suggest-profile")
 async def suggest_agent_profile(
-    body: AgentProfileSuggest, request: Request, user: Admin
+    body: AgentProfileSuggest, request: Request, user: AgentManage
 ) -> dict[str, str]:
     """Draft a whole employee profile from the operator's one-line brief.
 
@@ -1376,14 +1415,14 @@ async def suggest_agent_profile(
 
 @router.patch("/agents/{aid}/profile")
 async def update_agent_profile(
-    aid: UUID, body: AgentProfilePatch, request: Request, user: Admin
+    aid: UUID, body: AgentProfilePatch, request: Request, user: AgentManage
 ) -> dict[str, object]:
     return await business(request).agents.update_profile(user.tenant, user.actor, aid, body)
 
 
 @router.patch("/agents/{aid}/work-status")
 async def update_agent_work_status(
-    aid: UUID, body: EnabledInput, request: Request, user: Admin
+    aid: UUID, body: EnabledInput, request: Request, user: AgentManage
 ) -> dict[str, bool]:
     return await business(request).agents.set_work_enabled(
         user.tenant, user.actor, aid, body.enabled
@@ -1391,7 +1430,7 @@ async def update_agent_work_status(
 
 
 @router.get("/agents/{aid}/conversations/counts")
-async def agent_conversation_counts(aid: UUID, request: Request, user: Reader):
+async def agent_conversation_counts(aid: UUID, request: Request, user: AgentRead):
     return await business(request).conversations.agent_counts(
         user.tenant, str(aid), scope=request.state.business_scope
     )
@@ -1401,7 +1440,7 @@ async def agent_conversation_counts(aid: UUID, request: Request, user: Reader):
 async def agent_conversations(
     aid: UUID,
     request: Request,
-    user: Reader,
+    user: AgentRead,
     source: Literal["all", "business", "playground"] = "all",
     q: str = Query(default="", max_length=128),
     page: int = Query(default=1, ge=1),
@@ -1422,39 +1461,39 @@ async def agent_conversations(
 
 
 @router.delete("/agents/{aid}")
-async def delete_agent(aid: UUID, request: Request, user: Admin, revision: int = Query(ge=1)):
+async def delete_agent(aid: UUID, request: Request, user: AgentManage, revision: int = Query(ge=1)):
     return await business(request).agents.delete(user.tenant, user.actor, aid, revision)
 
 
 @router.patch("/agents/{aid}/archive")
-async def archive_agent(aid: UUID, body: ArchiveInput, request: Request, user: Admin):
+async def archive_agent(aid: UUID, body: ArchiveInput, request: Request, user: AgentPublish):
     return await business(request).agents.archive(
         user.tenant, user.actor, aid, body.archived, body.revision
     )
 
 
 @router.get("/agents/{aid}/diff")
-async def agent_diff(aid: UUID, request: Request, user: Reader, version: int = Query(ge=1)):
+async def agent_diff(aid: UUID, request: Request, user: AgentRead, version: int = Query(ge=1)):
     return await business(request).agents.diff(user.tenant, aid, version)
 
 
 @router.post("/agents", status_code=201)
-async def create_agent(body: AgentDraft, request: Request, user: Admin):
+async def create_agent(body: AgentDraft, request: Request, user: AgentManage):
     return await business(request).agents.create(user.tenant, user.actor, body)
 
 
 @router.put("/agents/{aid}")
-async def update_agent(aid: UUID, body: DraftUpdate, request: Request, user: Admin):
+async def update_agent(aid: UUID, body: DraftUpdate, request: Request, user: AgentManage):
     return await business(request).agents.update(user.tenant, user.actor, aid, body, body.revision)
 
 
 @router.get("/agents/{aid}/versions")
-async def versions(aid: UUID, request: Request, user: Reader):
+async def versions(aid: UUID, request: Request, user: AgentRead):
     return await business(request).agents.versions(user.tenant, aid)
 
 
 @router.post("/agents/{aid}/publish")
-async def publish(aid: UUID, body: RevisionInput, request: Request, user: Admin):
+async def publish(aid: UUID, body: RevisionInput, request: Request, user: AgentPublish):
     settings = runtime(request).settings
     reason = None if user.tenant in settings.codex_trusted_tenants else "tenant_not_allowed"
     return await business(request).agents.publish(
@@ -1467,27 +1506,27 @@ async def publish(aid: UUID, body: RevisionInput, request: Request, user: Admin)
 
 
 @router.post("/agents/{aid}/rollback")
-async def rollback(aid: UUID, body: VersionInput, request: Request, user: Admin):
+async def rollback(aid: UUID, body: VersionInput, request: Request, user: AgentPublish):
     return await business(request).agents.rollback(user.tenant, user.actor, aid, body.version)
 
 
 @router.get("/tools")
-async def tools(request: Request, user: Reader):
+async def tools(request: Request, user: ToolRead):
     return await tool_services(request).tools.list(user.tenant)
 
 
 @router.post("/tools", status_code=201)
-async def create_tool(body: ToolInput, request: Request, user: Admin):
+async def create_tool(body: ToolInput, request: Request, user: ToolManage):
     return await tool_services(request).tools.create(user.tenant, user.actor, body)
 
 
 @router.patch("/tools/{tid}")
-async def enable_tool(tid: UUID, body: EnabledInput, request: Request, user: Admin):
+async def enable_tool(tid: UUID, body: EnabledInput, request: Request, user: ToolManage):
     return await tool_services(request).tools.toggle(user.tenant, user.actor, tid, body.enabled)
 
 
 @router.put("/tools/{tid}")
-async def update_tool(tid: UUID, body: ToolDraftInput, request: Request, user: Admin):
+async def update_tool(tid: UUID, body: ToolDraftInput, request: Request, user: ToolManage):
     spec = ToolInput.model_validate(body.model_dump(exclude={"revision"}))
     return await tool_services(request).tools.update(
         user.tenant, user.actor, tid, spec, body.revision
@@ -1495,17 +1534,17 @@ async def update_tool(tid: UUID, body: ToolDraftInput, request: Request, user: A
 
 
 @router.get("/tools/{tid}/versions")
-async def tool_versions(tid: UUID, request: Request, user: Reader):
+async def tool_versions(tid: UUID, request: Request, user: ToolRead):
     return await tool_services(request).tools.versions(user.tenant, tid)
 
 
 @router.post("/tools/{tid}/publish")
-async def publish_tool(tid: UUID, body: RevisionInput, request: Request, user: Admin):
+async def publish_tool(tid: UUID, body: RevisionInput, request: Request, user: ToolManage):
     return await tool_services(request).tools.publish(user.tenant, user.actor, tid, body.revision)
 
 
 @router.post("/tool-simulations")
-async def simulate_tool(body: ToolSimulation, user: Admin):
+async def simulate_tool(body: ToolSimulation, user: ToolManage):
     if not Draft202012Validator(body.definition.parameters).is_valid(body.arguments):
         raise DomainError("invalid_arguments")
     if body.definition.response_schema is not None and not Draft202012Validator(
@@ -1522,7 +1561,7 @@ async def simulate_tool(body: ToolSimulation, user: Admin):
 
 
 @router.get("/tool-calls")
-async def tool_calls(request: Request, user: Reader, before: UUID | None = None):
+async def tool_calls(request: Request, user: ToolRead, before: UUID | None = None):
     async with runtime(request).engine.connect() as c:
         return await many(
             c,
@@ -1533,12 +1572,12 @@ async def tool_calls(request: Request, user: Reader, before: UUID | None = None)
 
 
 @router.get("/knowledge-bases")
-async def bases(request: Request, user: Reader):
+async def bases(request: Request, user: KnowledgeBrowse):
     return await business(request).knowledge.bases(user.tenant)
 
 
 @router.post("/knowledge-bases", status_code=201)
-async def create_base(body: KnowledgeBaseCreateInput, request: Request, user: Admin):
+async def create_base(body: KnowledgeBaseCreateInput, request: Request, user: KnowledgeManage):
     if (body.mode != "keyword") != (body.embedding is not None):
         raise DomainError("embedding_profile_required", 422)
     if body.embedding:
@@ -1558,18 +1597,21 @@ async def create_base(body: KnowledgeBaseCreateInput, request: Request, user: Ad
 
 
 @router.get("/knowledge-bases/{kid}/documents")
-async def documents(kid: UUID, request: Request, user: Reader):
+async def documents(kid: UUID, request: Request, user: KnowledgeBrowse):
     return await business(request).knowledge.documents(user.tenant, kid)
 
 
 @router.post("/knowledge/chunk-preview")
-async def chunk_preview(body: ChunkPreview, user: Admin):
+async def chunk_preview(body: ChunkPreview, user: KnowledgeManage):
     return {"chunks": chunk_document(body.content, body.policy), "policy": body.policy.model_dump()}
 
 
 @router.post("/knowledge-bases/{kid}/uploads", status_code=202)
 async def knowledge_upload(
-    kid: UUID, request: Request, user: Admin, filename: str = Query(min_length=1, max_length=255)
+    kid: UUID,
+    request: Request,
+    user: KnowledgeManage,
+    filename: str = Query(min_length=1, max_length=255),
 ):
     content = bytearray()
     async for chunk in request.stream():
@@ -1582,27 +1624,27 @@ async def knowledge_upload(
 
 
 @router.get("/knowledge-bases/{kid}/jobs")
-async def knowledge_jobs(kid: UUID, request: Request, user: Reader):
+async def knowledge_jobs(kid: UUID, request: Request, user: KnowledgeBrowse):
     return await business(request).ingestion.list(user.tenant, kid)
 
 
 @router.post("/knowledge-jobs/{jid}/cancel")
-async def cancel_knowledge(jid: UUID, request: Request, user: Admin):
+async def cancel_knowledge(jid: UUID, request: Request, user: KnowledgeManage):
     return await business(request).ingestion.cancel(user.tenant, user.actor, jid)
 
 
 @router.post("/knowledge-jobs/{jid}/retry")
-async def retry_knowledge(jid: UUID, request: Request, user: Admin):
+async def retry_knowledge(jid: UUID, request: Request, user: KnowledgeManage):
     return await business(request).ingestion.retry(user.tenant, user.actor, jid)
 
 
 @router.get("/knowledge-jobs/{jid}/pages")
-async def knowledge_pages(jid: UUID, request: Request, user: Reader):
+async def knowledge_pages(jid: UUID, request: Request, user: KnowledgeBrowse):
     return await business(request).ingestion.pages(user.tenant, jid)
 
 
 @router.post("/knowledge-bases/{kid}/vector-index")
-async def build_vector_index(kid: UUID, body: ProfileRef, request: Request, user: Admin):
+async def build_vector_index(kid: UUID, body: ProfileRef, request: Request, user: KnowledgeManage):
     groups = business(request)
     async with groups.knowledge_workspace.engine.connect() as connection:
         base = await groups.knowledge_workspace.base(connection, user.tenant, kid)
@@ -1613,13 +1655,13 @@ async def build_vector_index(kid: UUID, body: ProfileRef, request: Request, user
 
 @router.get("/knowledge-bases/{kid}/vector-search")
 async def vector_search(
-    kid: UUID, request: Request, user: Reader, q: str = Query(min_length=1, max_length=500)
+    kid: UUID, request: Request, user: KnowledgeBrowse, q: str = Query(min_length=1, max_length=500)
 ):
     return await business(request).vector_index.search(user.tenant, kid, q)
 
 
 @router.post("/knowledge-bases/{kid}/documents", status_code=201)
-async def create_document(kid: UUID, body: DocumentInput, request: Request, user: Admin):
+async def create_document(kid: UUID, body: DocumentInput, request: Request, user: KnowledgeManage):
     return await business(request).knowledge.save_document(user.tenant, user.actor, kid, body)
 
 
@@ -1629,7 +1671,7 @@ async def update_document(
     did: UUID,
     body: DocumentInput,
     request: Request,
-    user: Admin,
+    user: KnowledgeManage,
     version: Annotated[int, Query(ge=1)],
 ):
     return await business(request).knowledge.save_document(
@@ -1638,14 +1680,14 @@ async def update_document(
 
 
 @router.patch("/documents/{did}")
-async def enable_document(did: UUID, body: EnabledInput, request: Request, user: Admin):
+async def enable_document(did: UUID, body: EnabledInput, request: Request, user: KnowledgeManage):
     return await business(request).knowledge.toggle(user.tenant, user.actor, did, body.enabled)
 
 
 @router.get("/knowledge/search")
 async def search(
     request: Request,
-    user: Reader,
+    user: KnowledgeBrowse,
     q: Annotated[str, Query(min_length=1, max_length=500)],
     kb: UUID | None = None,
 ):
@@ -1653,17 +1695,17 @@ async def search(
 
 
 @router.get("/channels")
-async def channels(request: Request, user: Reader):
+async def channels(request: Request, user: ChannelRead):
     return await business(request).channels.list(user.tenant)
 
 
 @router.get("/channels/providers")
-async def channel_providers(request: Request, user: Reader):
+async def channel_providers(request: Request, user: ChannelRead):
     return business(request).channels.providers()
 
 
 @router.post("/channels", status_code=201)
-async def channel(body: ChannelInput, request: Request, user: Admin):
+async def channel(body: ChannelInput, request: Request, user: ChannelManage):
     return await business(request).channels.create(
         user.tenant,
         user.actor,
@@ -1682,7 +1724,7 @@ async def switch_channel_application_version(
     cid: UUID,
     body: ChannelApplicationVersionInput,
     request: Request,
-    user: Admin,
+    user: ChannelManage,
 ):
     return await business(request).channels.switch_application_version(
         user.tenant,
@@ -1693,7 +1735,9 @@ async def switch_channel_application_version(
 
 
 @router.post("/channels/{cid}/config")
-async def configure_channel(cid: UUID, body: ChannelUpdateInput, request: Request, user: Admin):
+async def configure_channel(
+    cid: UUID, body: ChannelUpdateInput, request: Request, user: ChannelManage
+):
     return await business(request).channels.update(
         user.tenant,
         user.actor,
@@ -1704,17 +1748,17 @@ async def configure_channel(cid: UUID, body: ChannelUpdateInput, request: Reques
 
 
 @router.patch("/channels/{cid}")
-async def toggle_channel(cid: UUID, body: EnabledInput, request: Request, user: Admin):
+async def toggle_channel(cid: UUID, body: EnabledInput, request: Request, user: ChannelManage):
     return await business(request).channels.toggle(user.tenant, user.actor, cid, body.enabled)
 
 
 @router.delete("/channels/{cid}", status_code=204)
-async def delete_channel(cid: UUID, request: Request, user: Admin):
+async def delete_channel(cid: UUID, request: Request, user: ChannelManage):
     await business(request).channels.delete(user.tenant, user.actor, cid)
 
 
 @router.post("/channels/{cid}/rotate-token")
-async def rotate_channel(cid: UUID, request: Request, user: Admin):
+async def rotate_channel(cid: UUID, request: Request, user: ChannelManage):
     return await business(request).channels.rotate(user.tenant, user.actor, cid)
 
 
@@ -1722,14 +1766,14 @@ async def rotate_channel(cid: UUID, request: Request, user: Admin):
 async def channel_deliveries(
     cid: UUID,
     request: Request,
-    user: Reader,
+    user: ChannelRead,
     page: int = Query(default=1, ge=1),
 ):
     return await business(request).channels.deliveries(user.tenant, cid, page)
 
 
 @router.post("/channels/{cid}/deliveries/{did}/retry")
-async def retry_channel_delivery(cid: UUID, did: UUID, request: Request, user: Admin):
+async def retry_channel_delivery(cid: UUID, did: UUID, request: Request, user: ChannelManage):
     return await business(request).channels.retry_delivery(user.tenant, user.actor, cid, did)
 
 
@@ -1788,21 +1832,21 @@ async def channel_webhook(cid: UUID, provider: str, request: Request):
 
 
 @router.get("/observability/summary")
-async def summary(request: Request, user: Reader):
+async def summary(request: Request, user: ObservabilityRead):
     return await application(request).observability.summary(
         user.tenant, scope=request.state.business_scope
     )
 
 
 @router.get("/observability/gateways")
-async def gateway_metrics(request: Request, user: Reader):
+async def gateway_metrics(request: Request, user: ObservabilityRead):
     return await application(request).observability.gateways(user.tenant)
 
 
 @router.get("/observability/memory")
 async def memory_metrics(
     request: Request,
-    user: Reader,
+    user: ObservabilityRead,
     window_hours: Annotated[int, Query(ge=1, le=168)] = 24,
 ):
     # Phase 4 (FR-7): extraction volume, injection hit rate, pending backlog,
@@ -1816,7 +1860,7 @@ async def memory_metrics(
 @router.get("/observability/memory/alerts")
 async def memory_alerts(
     request: Request,
-    user: Reader,
+    user: ObservabilityRead,
     window_hours: Annotated[int, Query(ge=1, le=168)] = 24,
 ):
     # Phase 7 Task 3: recent memory.alert.* firings (Task 2 audit rows),
@@ -1825,7 +1869,7 @@ async def memory_alerts(
 
 
 @router.get("/observability/runs/{rid}/trace")
-async def unified_trace(rid: UUID, request: Request, user: Reader):
+async def unified_trace(rid: UUID, request: Request, user: ObservabilityRead):
     repository = request.app.state.runtime.repository
     run = await repository.get(rid, user.tenant, request.state.business_scope)
     if run is None:
@@ -1840,7 +1884,7 @@ async def unified_trace(rid: UUID, request: Request, user: Reader):
 @router.get("/observability/runs")
 async def runs(
     request: Request,
-    user: Reader,
+    user: ObservabilityRead,
     page: Annotated[int, Query(ge=1)] = 1,
     page_size: Annotated[int, Query(ge=1, le=100)] = 10,
 ):
@@ -1856,7 +1900,7 @@ async def runs(
 @router.get("/audit")
 async def audit(
     request: Request,
-    user: Admin,
+    user: AuditRead,
     page: Annotated[int, Query(ge=1)] = 1,
     page_size: Annotated[int, Query(ge=1, le=100)] = 10,
     action_type: Annotated[str | None, Query(max_length=160)] = None,
@@ -1871,17 +1915,17 @@ async def audit(
 
 
 @router.get("/agents/{aid}/evaluation-cases")
-async def cases(aid: UUID, request: Request, user: Reader):
+async def cases(aid: UUID, request: Request, user: EvaluationRead):
     return await application(request).evaluation.cases(user.tenant, aid)
 
 
 @router.post("/agents/{aid}/evaluation-cases", status_code=201)
-async def create_case(aid: UUID, body: EvaluationCase, request: Request, user: Admin):
+async def create_case(aid: UUID, body: EvaluationCase, request: Request, user: EvaluationManage):
     return await application(request).evaluation.create(user.tenant, user.actor, aid, body)
 
 
 @router.get("/agents/{aid}/evaluation-cases/template")
-async def evaluation_case_template(aid: UUID, request: Request, user: Reader):
+async def evaluation_case_template(aid: UUID, request: Request, user: EvaluationRead):
     content, filename = await application(request).evaluation.template(user.tenant, aid)
     return StreamingResponse(
         io.BytesIO(content),
@@ -1895,7 +1939,7 @@ async def evaluation_case_template(aid: UUID, request: Request, user: Reader):
 
 @router.post("/agents/{aid}/evaluation-cases/import")
 async def import_evaluation_cases(
-    aid: UUID, request: Request, user: Admin, filename: str = Query("", max_length=255)
+    aid: UUID, request: Request, user: EvaluationManage, filename: str = Query("", max_length=255)
 ):
     content = bytearray()
     async for chunk in request.stream():
@@ -1908,12 +1952,14 @@ async def import_evaluation_cases(
 
 
 @router.patch("/agents/{aid}/evaluation-cases/{cid}")
-async def update_case(aid: UUID, cid: UUID, body: EvaluationCase, request: Request, user: Admin):
+async def update_case(
+    aid: UUID, cid: UUID, body: EvaluationCase, request: Request, user: EvaluationManage
+):
     return await application(request).evaluation.update(user.tenant, user.actor, aid, cid, body)
 
 
 @router.delete("/agents/{aid}/evaluation-cases/{cid}")
-async def delete_case(aid: UUID, cid: UUID, request: Request, user: Admin):
+async def delete_case(aid: UUID, cid: UUID, request: Request, user: EvaluationManage):
     return await application(request).evaluation.delete(user.tenant, user.actor, aid, cid)
 
 
@@ -1922,7 +1968,7 @@ async def run_case(
     aid: UUID,
     cid: UUID,
     request: Request,
-    user: Admin,
+    user: EvaluationRun,
     body: ScoringOptions | None = None,
 ):
     return await application(request).evaluation.run_case(user.tenant, user.actor, aid, cid, body)
@@ -1932,7 +1978,7 @@ async def run_case(
 async def reports(
     aid: UUID,
     request: Request,
-    user: Reader,
+    user: EvaluationRead,
     page: Annotated[int, Query(ge=1)] = 1,
     page_size: Annotated[int, Query(ge=1, le=100)] = 10,
     agent_version: int | None = None,
@@ -1946,21 +1992,23 @@ async def reports(
 async def evaluation_trend(
     aid: UUID,
     request: Request,
-    user: Reader,
+    user: EvaluationRead,
     limit: Annotated[int, Query(ge=1, le=100)] = 20,
 ):
     return await application(request).evaluation.trend(user.tenant, aid, limit)
 
 
 @router.post("/agents/{aid}/evaluate")
-async def evaluate(aid: UUID, request: Request, user: Admin, body: ScoringOptions | None = None):
+async def evaluate(
+    aid: UUID, request: Request, user: EvaluationRun, body: ScoringOptions | None = None
+):
     return await application(request).evaluation.run(user.tenant, user.actor, aid, body)
 
 
 @router.get("/evaluation/overview")
 async def evaluation_overview(
     request: Request,
-    user: Reader,
+    user: EvaluationRead,
     report_limit: Annotated[int, Query(ge=1, le=1000)] = 500,
 ):
     """Cross-agent quality board; replaces the per-agent picker that duplicated
@@ -1971,7 +2019,7 @@ async def evaluation_overview(
 @router.get("/evaluation/reviews")
 async def evaluation_reviews(
     request: Request,
-    user: Reader,
+    user: EvaluationRead,
     status: Literal["needs_review", "error", "failed", "passed", "all"] = "needs_review",
     page: Annotated[int, Query(ge=1)] = 1,
     page_size: Annotated[int, Query(ge=1, le=100)] = 20,
@@ -1982,7 +2030,7 @@ async def evaluation_reviews(
 @router.get("/evaluation/regressions")
 async def evaluation_regressions(
     request: Request,
-    user: Reader,
+    user: EvaluationRead,
     page: Annotated[int, Query(ge=1)] = 1,
     page_size: Annotated[int, Query(ge=1, le=100)] = 20,
 ):
@@ -1990,7 +2038,7 @@ async def evaluation_regressions(
 
 
 @router.get("/policy")
-async def effective_policy(request: Request, user: Reader):
+async def effective_policy(request: Request, user: ObservabilityRead):
     settings = request.app.state.settings
     return {
         key: getattr(settings, key)
@@ -2106,7 +2154,7 @@ def _gov_db_error(exc: Exception) -> HTTPException:
 @router.get("/observability/execution/fencing-denials")
 async def governance_fencing_denials(
     request: Request,
-    user: Admin,
+    user: ExecutionAudit,
     from_: Annotated[str | None, Query(alias="from", max_length=64)] = None,
     to: Annotated[str | None, Query(max_length=64)] = None,
     reason: Annotated[str | None, Query(max_length=64)] = None,
@@ -2191,7 +2239,7 @@ async def governance_fencing_denials(
 @router.get("/observability/execution/cleanup-failures")
 async def governance_cleanup_failures(
     request: Request,
-    user: Admin,
+    user: ExecutionAudit,
     category: Annotated[str | None, Query(max_length=64)] = None,
     from_: Annotated[str | None, Query(alias="from", max_length=64)] = None,
     to: Annotated[str | None, Query(max_length=64)] = None,
@@ -2284,7 +2332,7 @@ async def governance_cleanup_failures(
 @router.get("/observability/execution/outbox")
 async def governance_outbox(
     request: Request,
-    user: Admin,
+    user: ExecutionAudit,
     tenant_id: Annotated[str | None, Query(max_length=128)] = None,
     business_scope: Annotated[str | None, Query(max_length=128)] = None,
     workspace: Annotated[str | None, Query(max_length=128)] = None,
@@ -2388,7 +2436,7 @@ async def governance_outbox(
 @router.get("/observability/execution/usage-conflicts")
 async def governance_usage_conflicts(
     request: Request,
-    user: Admin,
+    user: ExecutionAudit,
     from_: Annotated[str | None, Query(alias="from", max_length=64)] = None,
     to: Annotated[str | None, Query(max_length=64)] = None,
     run_id: Annotated[str | None, Query(max_length=64)] = None,
@@ -2481,7 +2529,7 @@ async def governance_usage_conflicts(
 @router.get("/observability/execution/replay-gaps")
 async def governance_replay_gaps(
     request: Request,
-    user: Admin,
+    user: ExecutionAudit,
     from_: Annotated[str | None, Query(alias="from", max_length=64)] = None,
     to: Annotated[str | None, Query(max_length=64)] = None,
     run_id: Annotated[str | None, Query(max_length=64)] = None,
@@ -2559,7 +2607,7 @@ async def governance_replay_gaps(
 @router.get("/observability/execution/parser-diagnostics")
 async def governance_parser_diagnostics(
     request: Request,
-    user: Admin,
+    user: ExecutionAudit,
     from_: Annotated[str | None, Query(alias="from", max_length=64)] = None,
     to: Annotated[str | None, Query(max_length=64)] = None,
     category: Annotated[str | None, Query(max_length=64)] = None,
@@ -2641,7 +2689,7 @@ async def governance_parser_diagnostics(
 @router.get("/observability/execution/credential-audit")
 async def governance_credential_audit(
     request: Request,
-    user: Admin,
+    user: ExecutionAudit,
     action: Annotated[str | None, Query(max_length=64)] = None,
     from_: Annotated[str | None, Query(alias="from", max_length=64)] = None,
     to: Annotated[str | None, Query(max_length=64)] = None,

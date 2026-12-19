@@ -30,7 +30,7 @@ def test_builtin_menu_parity_and_precedence() -> None:
     sidebar = Path(__file__).resolve().parents[2] / "frontend/src/app/ConsoleSidebar.tsx"
     leaves = {leaf.id: leaf for leaf in BUILTINS}
     assert len(BUILTINS) == len(leaves)
-    assert set(leaves) == set(re.findall(r"""leaf\(['"]([\w-]+)['"]""", sidebar.read_text()))
+    assert set(leaves) == set(re.findall(r"""leaf\(['"]([\w-]+)['"]\s*[,)]""", sidebar.read_text()))
     assert leaves["tools"].decide(VIEWER, []) == (True, ["DEFAULT"])
     assert leaves["extensions"].decide(VIEWER, []) == (False, ["DEFAULT"])
     assert leaves["extensions"].decide(ADMIN, []) == (True, ["DEFAULT"])
@@ -80,21 +80,36 @@ def test_extension_namespace_and_mandatory_requirements() -> None:
 async def test_scoped_menu_grant_lifecycle(platform: tuple) -> None:
     client, runtime, settings = platform
 
+    passwords = {}
+
+    async def relogin(old):
+        assert (await client.get("/api/v1/me", headers=old)).status_code == 401
+        result = await client.post(
+            "/api/v1/auth/local/login",
+            json={"username": "menu-viewer", "password": passwords["viewer"]},
+        )
+        assert result.status_code == 200
+        return {
+            "Authorization": "Bearer " + result.json()["access_token"],
+            "X-Workspace-ID": "default",
+        }
+
     async def member(role: str) -> tuple[str, dict]:
         name = "menu-" + role
         created = await invite(client, name, role)
-        _, headers = await activate(client, name, created["temporary_password"], uuid4().hex)
+        passwords[role] = uuid4().hex
+        _, headers = await activate(client, name, created["temporary_password"], passwords[role])
         return created["member"]["id"], headers
 
     _, admin = await member("admin")
     user_id, viewer = await member("viewer")
-    admin["X-Workspace-ID"] = "default"
+    admin["X-Workspace-ID"] = viewer["X-Workspace-ID"] = "default"
     outsider = str(uuid4())
     async with runtime.repository.engine.begin() as conn:
         await execute(
             conn,
-            """INSERT INTO enterprise_users(id,tenant_id,name,role)
-               VALUES (:id,'other-tenant','External member','viewer')""",
+            """INSERT INTO enterprise_users(id,tenant_id,name)
+               VALUES (:id,'other-tenant','External member')""",
             id=UUID(outsider),
         )
         await execute(
@@ -118,6 +133,7 @@ async def test_scoped_menu_grant_lifecycle(platform: tuple) -> None:
     role = await client.post(ROOT + "/roles", headers=admin, json={"name": "Menu operators"})
     role_path = ROOT + "/roles/" + role.json()["id"]
     assert (await client.put(role_path + "/members/" + user_id, headers=admin)).status_code == 204
+    viewer = await relogin(viewer)
     now = datetime.now(UTC)
     grant = {
         "resource_type": "MENU",
@@ -154,7 +170,9 @@ async def test_scoped_menu_grant_lifecycle(platform: tuple) -> None:
     assert await decision(viewer) == (False, ["DEFAULT"])
     platform_id = await create()
     assert await decision(viewer) == (True, ["ROLE"])
-    assert await decision(viewer | {"X-Workspace-ID": "other"}) == (False, ["DEFAULT"])
+    assert (
+        await client.get(ROOT + "/menu-access", headers=viewer | {"X-Workspace-ID": "other"})
+    ).status_code == 403
     assert (
         await client.post(ROOT + "/roles", headers=viewer, json={"name": "forbidden"})
     ).status_code == 403
@@ -183,10 +201,16 @@ async def test_scoped_menu_grant_lifecycle(platform: tuple) -> None:
         me.json()["menu_access"] == (await client.get(ROOT + "/menu-access", headers=viewer)).json()
     )
     assert (await client.delete(GRANTS + "/" + user_deny, headers=admin)).status_code == 204
-    assert await decision(viewer) == (True, ["BUSINESS_ROLE", "ROLE"])
+    assert await decision(viewer) == (True, ["ROLE"])
     assert (await client.delete(GRANTS + "/" + platform_id, headers=admin)).status_code == 204
-    assert await decision(viewer) == (True, ["BUSINESS_ROLE"])
-    assert (await client.delete(role_path, headers=admin)).status_code == 204
+    assert await decision(viewer) == (True, ["ROLE"])
+    revision = (await client.get("/api/v1/authorization/console/roles", headers=admin)).json()[
+        "revision"
+    ]
+    assert (
+        await client.delete(role_path, headers=admin, params={"expected_revision": revision})
+    ).status_code == 204
+    viewer = await relogin(viewer)
     assert await decision(viewer) == (False, ["DEFAULT"])
     retired = await client.post(GRANTS, headers=admin, json=grant | business_subject)
     assert retired.status_code == 400 and retired.json()["detail"] == "INVALID_GRANT_SUBJECT"

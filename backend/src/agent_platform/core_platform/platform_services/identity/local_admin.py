@@ -15,6 +15,8 @@ from agent_platform.core_platform.platform_services.persistence.store import (
     one,
 )
 
+from .memberships import live_access, lock_memberships
+
 ITERATIONS = 600_000
 
 
@@ -106,14 +108,16 @@ class LocalAdmin:
                 c, "SELECT user_id FROM local_admin_credentials WHERE tenant_id=:t", t=self.tenant
             ):
                 raise DomainError("local_admin_already_initialized", 409)
+            await lock_memberships(c, self.tenant)
             uid = uuid4()
             await execute(
                 c,
-                "INSERT INTO enterprise_users(id,tenant_id,name,role) VALUES(:u,:t,:n,'admin')",
+                "INSERT INTO enterprise_users(id,tenant_id,name) VALUES(:u,:t,:n)",
                 u=uid,
                 t=self.tenant,
                 n=name,
             )
+            await execute(c, "SELECT assign_builtin_role(:u,'admin')", u=uid)
             await execute(
                 c,
                 """INSERT INTO local_admin_credentials(
@@ -152,8 +156,8 @@ class LocalAdmin:
         async with self.engine.connect() as c:
             row = await one(
                 c,
-                """SELECT a.*,u.enabled,u.role,u.name FROM local_admin_credentials a
-                JOIN enterprise_users u ON u.id=a.user_id WHERE a.tenant_id=:t AND a.username=:n""",
+                """SELECT a.*,u.enabled,u.name FROM local_admin_credentials a
+                JOIN enterprise_users u ON u.id=a.user_id AND u.tenant_id=a.tenant_id WHERE a.tenant_id=:t AND a.username=:n""",
                 t=self.tenant,
                 n=login,
             )
@@ -164,8 +168,8 @@ class LocalAdmin:
             # Recheck the hash under lock: a concurrent password change must invalidate this login.
             current = await one(
                 c,
-                """SELECT a.*,u.enabled,u.role,u.name FROM local_admin_credentials a
-                JOIN enterprise_users u ON u.id=a.user_id WHERE a.tenant_id=:t AND a.username=:n FOR UPDATE OF a,u""",
+                """SELECT a.*,u.enabled,u.name FROM local_admin_credentials a
+                JOIN enterprise_users u ON u.id=a.user_id AND u.tenant_id=a.tenant_id WHERE a.tenant_id=:t AND a.username=:n FOR UPDATE OF a,u""",
                 t=self.tenant,
                 n=login,
             )
@@ -173,9 +177,11 @@ class LocalAdmin:
                 valid
                 and current
                 and current["enabled"]
-                and current["role"] in ("admin", "operator", "viewer")
                 and current["password_hash"] == row["password_hash"]
             )
+            if valid:
+                current["role"], _ = await live_access(c, self.tenant, current["user_id"])
+                valid = current["role"] is not None
             if not valid:
                 await audit(c, self.tenant, "anonymous", "local_admin.login_failed", "login")
             else:
@@ -223,19 +229,22 @@ class LocalAdmin:
             },
         }
 
-    async def session(self, c, token):
+    async def session(self, c, token, *, scope=None):
         row = await one(
             c,
-            """SELECT s.id AS session_id,s.user_id,u.name,u.role,a.must_change_password
+            """SELECT s.id AS session_id,s.user_id,u.name,a.must_change_password
             FROM local_admin_sessions s
             JOIN enterprise_users u ON u.id=s.user_id JOIN local_admin_credentials a ON a.user_id=u.id
             WHERE s.tenant_id=:t AND a.tenant_id=:t AND u.tenant_id=:t AND s.token_hash=:h
-            AND s.expires_at>now() AND u.enabled AND u.role IS NOT NULL""",
+            AND s.expires_at>now() AND u.enabled""",
             t=self.tenant,
             h=digest(token),
         )
         if not row:
             raise DomainError("invalid_local_session", 401)
+        row["role"], row["permissions"] = await live_access(c, self.tenant, row["user_id"], scope)
+        if not row["role"]:
+            raise DomainError("workbench_access_pending", 403)
         return row
 
     async def logout(self, token):

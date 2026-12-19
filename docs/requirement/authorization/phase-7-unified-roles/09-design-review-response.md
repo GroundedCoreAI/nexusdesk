@@ -1,10 +1,12 @@
 # Phase 7 · Response to the unified role design review
 
-> 2026-12-15 · integration `9a424f2` · Response to [08](08-design-review.md) and [design](03-technical-design.md). Recommendations pending owner decision. No approval or implementation is implied.
+> 2026-12-18 · The new revision removes the stored account role and the two compatibility views. A compatibility label is computed for API clients. Authorization uses live membership rows. A clean rollback requires the original custom scopes and representable built-in coverage.
+
+> Created 2026-12-15 · Revised 2026-12-16 · [Adopted decisions](08-design-review.md) · [Technical design](03-technical-design.md) · Baseline `9a424f2`.
 
 ## 1. Recommendation
 
-Retain the three built-ins and one UUID directory. Fix each built-in's action set by product version, limit inheritance to named operations and treat workspace data access as a separate decision. P1, P2 and P4 should be decided together. They define what a role contributes, where it applies and which objects a member may access.
+Retain the three built-ins and one UUID directory. Fix each built-in's action set by product version, limit inheritance to named operations and treat workspace data access as a separate decision. P1, P2 and P4 were adopted together. They define what a role contributes, where it applies and which objects a member may access.
 
 | Item | Choice | Consequence | Design impact |
 |---|---|---|---|
@@ -68,6 +70,18 @@ If independent review is mandatory now, adopt B instead as a workflow change. Ad
 | 4 | Limit recovery sessions to one restoration operation. Reject all ordinary routes, revoke after use and require normal sign-in. |
 | 5 | The release owner records closure of the rollback window after reconciliation, completed rollback rehearsal, verified backup and retirement of all old readers and workers. Only then ship 0110 in a separate release. Keep it out of the first release migration graph because Quickstart automatically upgrades to head. |
 
-## 4. Decision status
+## 4. Decision status and console response
 
-Proposed package **A / B / A / B / A**. P1, P2 and P4 still block design freeze. P3 requires confirmation of the loss warning. P5 depends on whether independent review is required in this release. After the decision, update R1–R4, the schema and save contract, and the upgrade mappings together. No test execution or acceptance is claimed.
+The adopted package **A / B / A / B / A** is reflected in R1–R4 and the migration mapping. The owner selected four integrated views preserving these semantics on 2026-12-16. The [interaction design](10-console-design.md) is finalized. No execution or acceptance is claimed.
+
+| Reference | Design response | Evidence planned |
+|---|---|---|
+| 1 · Roles | Protect built-ins, preserve hidden actions and expose menu prerequisites inside Resources. | A8 |
+| 2 · Members | Replace inline deletion with staged changes and show losses per person. | A7 |
+| 3 · Audit | Separate committed changes from recorded requests. Suppress incomplete aggregates. | A9 |
+| 4 · Organization | Manage local departments and keep synced records read-only, distinguish direct membership from ACL proof and label overlapping roles. | A6, A11 |
+| Shared navigation | Synchronize sidebar and tabs. Keep existing resource and verification links available under capability checks. | A10 |
+
+## 5. Final console decisions · 2026-12-16
+
+D1-B local maintenance, D2-A explicit batches, D3-A explanatory scope, D4-B linked navigation and D5-A read-only history. These decisions supersede the initial read-only organization and single-entry proposals. See [implementation contracts](03-technical-design.md) section 5.4.

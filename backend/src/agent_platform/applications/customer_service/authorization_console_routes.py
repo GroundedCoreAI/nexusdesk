@@ -15,16 +15,31 @@ from agent_platform.business_capabilities.knowledge.acl_repository import AclRep
 from agent_platform.business_capabilities.skill_library.query_authorization import (
     SkillQueryAuthorization,
 )
-from agent_platform.core_platform.authorization.business_roles import SCOPE, invalidate_membership
+from agent_platform.core_platform.authorization.business_roles import (
+    SCOPE,
+    catalog,
+    has_workspace_action,
+    invalidate_membership,
+)
 from agent_platform.core_platform.authorization.resources import (
     CONNECTOR_VERSION,
     QUERY_RESOURCES,
     reviewed_connectors,
 )
-from agent_platform.core_platform.platform_services.identity.access import Admin
+from agent_platform.core_platform.platform_services.identity.access import Principal
+from agent_platform.core_platform.platform_services.identity.guards import (
+    KnowledgeAclManage,
+    RoleManage,
+    RoleRead,
+)
+from agent_platform.core_platform.platform_services.identity.memberships import (
+    invalidate_account_access,
+    lock_memberships,
+)
 from agent_platform.core_platform.platform_services.persistence.store import (
     DomainError,
     audit,
+    execute,
     many,
     one,
 )
@@ -40,7 +55,7 @@ class RoleInput(BaseModel):
 
 @asynccontextmanager
 async def workspace_admin(
-    request: Request, user: Admin
+    request: Request, user: Principal
 ) -> AsyncIterator[tuple[AsyncConnection, BusinessScope]]:
     scope = request.state.business_scope
     if scope.business_id is None or scope.workspace_id is None:
@@ -52,7 +67,7 @@ async def workspace_admin(
 
 
 @router.get("/workspaces")
-async def workspaces(request: Request, user: Admin) -> dict:
+async def workspaces(request: Request, user: RoleRead) -> dict:
     scope = request.state.business_scope
     if scope.business_id is None:
         raise DomainError("AUTHORIZATION_WORKSPACE_REQUIRED", 400)
@@ -67,31 +82,26 @@ async def workspaces(request: Request, user: Admin) -> dict:
 
 
 @router.get("/roles")
-async def roles(request: Request, user: Admin) -> dict:
+async def roles(request: Request, user: RoleRead) -> dict:
     async with workspace_admin(request, user) as (conn, scope):
-        return {
-            "items": await many(
-                conn,
-                f"""SELECT id,name,retired_at FROM business_roles WHERE {SCOPE}
-                    ORDER BY retired_at NULLS FIRST,lower(name),id""",
-                **scope.model_dump(),
-            )
-        }
+        return {"items": await catalog(conn, scope)}
 
 
 @router.post("/roles", status_code=201)
-async def create_role(body: RoleInput, request: Request, user: Admin) -> dict:
+async def create_role(body: RoleInput, request: Request, user: RoleManage) -> dict:
     try:
         async with workspace_admin(request, user) as (conn, scope):
+            await lock_write(request, conn, scope, user)
             role = await one(
                 conn,
-                """INSERT INTO business_roles(id,tenant_id,business_id,workspace_id,name)
-                   VALUES (:id,:tenant_id,:business_id,:workspace_id,:name)
+                """INSERT INTO roles(id,tenant_id,name)
+                   VALUES (:id,:tenant_id,:name)
                    RETURNING id,name,retired_at""",
                 id=uuid4(),
                 name=body.name,
                 **scope.model_dump(),
             )
+            await invalidate_membership(conn, scope)
             await audit(conn, user.tenant, user.actor, "authorization.role.create", role["id"])
             return role
     except IntegrityError:
@@ -99,12 +109,21 @@ async def create_role(body: RoleInput, request: Request, user: Admin) -> dict:
 
 
 @router.patch("/roles/{role_id}")
-async def rename_role(role_id: UUID, body: RoleInput, request: Request, user: Admin) -> dict:
+async def rename_role(
+    role_id: UUID,
+    body: RoleInput,
+    request: Request,
+    user: RoleManage,
+    expected_revision: int | None = None,
+) -> dict:
     try:
         async with workspace_admin(request, user) as (conn, scope):
+            revision = await lock_write(request, conn, scope, user)
+            if expected_revision is not None and revision != expected_revision:
+                raise DomainError("ROLE_PREVIEW_STALE", 409)
             role = await one(
                 conn,
-                f"""UPDATE business_roles SET name=:name WHERE {SCOPE}
+                """UPDATE roles SET name=:name WHERE tenant_id=:tenant_id AND NOT builtin
                     AND id=:id AND retired_at IS NULL RETURNING id,name,retired_at""",
                 id=role_id,
                 name=body.name,
@@ -112,26 +131,112 @@ async def rename_role(role_id: UUID, body: RoleInput, request: Request, user: Ad
             )
             if role is None:
                 raise DomainError("BUSINESS_ROLE_UNAVAILABLE", 404)
+            await invalidate_membership(conn, scope)
             await audit(conn, user.tenant, user.actor, "authorization.role.rename", role_id)
             return role
     except IntegrityError:
         raise DomainError("BUSINESS_ROLE_NAME_UNAVAILABLE", 409) from None
 
 
+async def require_assignment_authority(
+    request: Request, conn: AsyncConnection, scope: BusinessScope, user: Principal
+) -> None:
+    if not scope.business_id or not scope.workspace_id:
+        raise DomainError("AUTHORIZATION_WORKSPACE_REQUIRED", 400)
+    if user.can("platform.admin"):
+        await grant_repository(request)._require_admin(conn, scope, user)
+        return
+    if (
+        user.user_id
+        and user.auth_source in {"local", "sso"}
+        and user.tenant == scope.tenant_id
+        and user.business_id == scope.business_id
+        and user.workspace_id == scope.workspace_id
+        and await has_workspace_action(conn, scope, UUID(user.user_id), "role.assign")
+    ):
+        return
+    raise DomainError("ROLE_DELEGATION_DENIED", 403)
+
+
+async def lock_write(
+    request: Request,
+    conn: AsyncConnection,
+    scope: BusinessScope,
+    user: Principal,
+    *,
+    assignment: bool = False,
+) -> int:
+    repository = grant_repository(request)
+    await lock_memberships(conn, scope.tenant_id)
+    revision = await repository.lock_revision(conn, scope)
+    await AclRepository._lock_revision(conn, scope)
+    await many(
+        conn,
+        "SELECT id FROM roles WHERE tenant_id=:tenant_id AND retired_at IS NULL ORDER BY id FOR UPDATE",
+        **scope.model_dump(),
+    )
+    if assignment:
+        await require_assignment_authority(request, conn, scope, user)
+    else:
+        await repository._require_admin(conn, scope, user)
+    return revision
+
+
+async def invalidate(
+    conn: AsyncConnection, scope: BusinessScope, ids: list[UUID], *, tenant_wide: bool = False
+) -> None:
+    if tenant_wide:
+        await invalidate_account_access(conn, scope.tenant_id)
+    else:
+        await invalidate_membership(conn, scope)
+    if not ids:
+        return
+    for statement, column in (
+        ("UPDATE enterprise_users SET revision=revision+1,auth_version=auth_version+1", "id"),
+        ("UPDATE enterprise_sessions SET revoked=true", "user_id"),
+        ("DELETE FROM local_admin_sessions", "user_id"),
+    ):
+        await execute(
+            conn,
+            statement + f" WHERE tenant_id=:tenant AND {column}=ANY(CAST(:ids AS uuid[]))",
+            tenant=scope.tenant_id,
+            ids=ids,
+        )
+
+
 @router.delete("/roles/{role_id}", status_code=204)
-async def retire_role(role_id: UUID, request: Request, user: Admin) -> None:
+async def retire_role(
+    role_id: UUID,
+    request: Request,
+    user: RoleManage,
+    expected_revision: Annotated[int | None, Query(ge=0)] = None,
+) -> None:
     async with workspace_admin(request, user) as (conn, scope):
+        revision = await lock_write(request, conn, scope, user)
+        await require_role(conn, scope, role_id)
+        rows = await many(
+            conn,
+            "SELECT DISTINCT user_id FROM role_memberships WHERE role_id=:id ORDER BY user_id",
+            id=role_id,
+        )
+        affected = [row["user_id"] for row in rows]
+        if str(user.user_id) in {str(mid) for mid in affected}:
+            raise DomainError("ROLE_SELF_EXPANSION", 403)
+        if (affected or expected_revision is not None) and expected_revision != revision:
+            raise DomainError("ROLE_PREVIEW_STALE", 409)
         retired = await one(
             conn,
-            f"""UPDATE business_roles SET retired_at=now() WHERE {SCOPE}
+            """UPDATE roles SET retired_at=now() WHERE tenant_id=:tenant_id AND NOT builtin
                 AND id=:id AND retired_at IS NULL RETURNING id""",
             id=role_id,
             **scope.model_dump(),
         )
         if retired is None:
             raise DomainError("BUSINESS_ROLE_UNAVAILABLE", 404)
-        await invalidate_membership(conn, scope)
-        await audit(conn, user.tenant, user.actor, "authorization.role.retire", role_id)
+        await invalidate(conn, scope, affected, tenant_wide=True)
+        await audit(
+            conn, user.tenant, user.actor, "authorization.role.retire", role_id, member_ids=affected
+        )
 
 
 async def require_role(
@@ -140,7 +245,7 @@ async def require_role(
     lock = " FOR UPDATE" if changing else ""
     if not await one(
         conn,
-        f"SELECT id FROM business_roles WHERE {SCOPE} AND id=:id AND retired_at IS NULL{lock}",
+        f"SELECT id FROM roles WHERE tenant_id=:tenant_id AND NOT builtin AND id=:id AND retired_at IS NULL{lock}",
         id=role_id,
         **scope.model_dump(),
     ):
@@ -148,41 +253,75 @@ async def require_role(
 
 
 @router.get("/roles/{role_id}/members")
-async def members(role_id: UUID, request: Request, user: Admin) -> dict:
+async def members(role_id: UUID, request: Request, user: RoleRead) -> dict:
     async with workspace_admin(request, user) as (conn, scope):
-        await require_role(conn, scope, role_id)
+        if not await one(
+            conn,
+            """SELECT id FROM roles WHERE tenant_id=:tenant_id AND id=:id AND retired_at IS NULL""",
+            id=role_id,
+            **scope.model_dump(),
+        ):
+            raise DomainError("BUSINESS_ROLE_UNAVAILABLE", 404)
         return {
             "items": await many(
                 conn,
-                """SELECT u.id,u.name,u.role,u.enabled FROM business_role_members m
+                """SELECT u.id,u.name,projected_role(u.id,:business_id,:workspace_id) AS role,u.enabled FROM effective_role_memberships m
                    JOIN enterprise_users u ON u.id=m.user_id
-                   WHERE m.role_id=:role_id AND u.tenant_id=:tenant_id ORDER BY lower(u.name),u.id""",
+                   WHERE m.business_id=:business_id AND m.workspace_id=:workspace_id AND m.role_id=:role_id AND u.tenant_id=:tenant_id ORDER BY lower(u.name),u.id""",
                 role_id=role_id,
-                tenant_id=scope.tenant_id,
+                **scope.model_dump(),
             )
         }
 
 
+async def check_legacy_assignment(
+    request: Request,
+    conn: AsyncConnection,
+    scope: BusinessScope,
+    user: Principal,
+    role_id: UUID,
+    member_id: UUID,
+) -> None:
+    """Keep legacy resource-only assignments. Require preview for actions or deny rules."""
+    if str(member_id) == user.user_id:
+        raise DomainError("ROLE_SELF_EXPANSION", 403)
+    await lock_write(request, conn, scope, user)
+    await require_role(conn, scope, role_id)
+    if await one(
+        conn,
+        f"""SELECT 1 FROM role_actions WHERE role_id=:id AND business_id=:business_id AND workspace_id=:workspace_id
+        UNION ALL SELECT 1 FROM resource_grants WHERE {SCOPE} AND subject_type='ROLE'
+        AND subject_id=:subject AND effect='DENY' AND status='ACTIVE'
+        UNION ALL SELECT 1 FROM knowledge_acl_bindings WHERE {SCOPE} AND subject_type='ROLE'
+        AND subject_id=:subject AND effect='DENY' AND status='ACTIVE' LIMIT 1""",
+        id=role_id,
+        subject=str(role_id),
+        **scope.model_dump(),
+    ):
+        raise DomainError("ROLE_PREVIEW_REQUIRED", 409)
+
+
 @router.put("/roles/{role_id}/members/{member_id}", status_code=204)
-async def assign_member(role_id: UUID, member_id: UUID, request: Request, user: Admin) -> None:
+async def assign_member(role_id: UUID, member_id: UUID, request: Request, user: RoleManage) -> None:
     async with workspace_admin(request, user) as (conn, scope):
-        await require_role(conn, scope, role_id, changing=True)
+        await check_legacy_assignment(request, conn, scope, user, role_id, member_id)
         if not await one(
             conn,
             """SELECT id FROM enterprise_users WHERE id=:id AND tenant_id=:tenant_id
-               AND enabled AND role IS NOT NULL FOR SHARE""",
+               AND enabled AND projected_role(id,:business_id,:workspace_id) IS NOT NULL FOR SHARE""",
             id=member_id,
-            tenant_id=scope.tenant_id,
+            **scope.model_dump(),
         ):
             raise DomainError("BUSINESS_ROLE_MEMBER_UNAVAILABLE", 404)
         if await one(
             conn,
-            """INSERT INTO business_role_members(role_id,user_id) VALUES (:role_id,:member_id)
+            """INSERT INTO role_memberships(role_id,user_id,business_id,workspace_id) VALUES (:role_id,:member_id,:business_id,:workspace_id)
                ON CONFLICT DO NOTHING RETURNING role_id""",
             role_id=role_id,
+            **scope.model_dump(),
             member_id=member_id,
         ):
-            await invalidate_membership(conn, scope)
+            await invalidate(conn, scope, [member_id])
             await audit(
                 conn,
                 user.tenant,
@@ -194,17 +333,18 @@ async def assign_member(role_id: UUID, member_id: UUID, request: Request, user: 
 
 
 @router.delete("/roles/{role_id}/members/{member_id}", status_code=204)
-async def remove_member(role_id: UUID, member_id: UUID, request: Request, user: Admin) -> None:
+async def remove_member(role_id: UUID, member_id: UUID, request: Request, user: RoleManage) -> None:
     async with workspace_admin(request, user) as (conn, scope):
-        await require_role(conn, scope, role_id, changing=True)
+        await check_legacy_assignment(request, conn, scope, user, role_id, member_id)
         if await one(
             conn,
-            """DELETE FROM business_role_members WHERE role_id=:role_id AND user_id=:member_id
+            """DELETE FROM role_memberships WHERE role_id=:role_id AND user_id=:member_id AND business_id=:business_id AND workspace_id=:workspace_id
                RETURNING role_id""",
             role_id=role_id,
+            **scope.model_dump(),
             member_id=member_id,
         ):
-            await invalidate_membership(conn, scope)
+            await invalidate(conn, scope, [member_id])
             await audit(
                 conn,
                 user.tenant,
@@ -218,17 +358,16 @@ async def remove_member(role_id: UUID, member_id: UUID, request: Request, user: 
 @router.get("/member-roles")
 async def member_roles(
     request: Request,
-    user: Admin,
+    user: RoleRead,
     member_id: Annotated[list[UUID], Query(min_length=1, max_length=100)],
 ) -> dict:
     async with workspace_admin(request, user) as (conn, scope):
         rows = await many(
             conn,
             """SELECT m.user_id AS member_id,r.id,r.name
-               FROM business_role_members m JOIN business_roles r ON r.id=m.role_id
+               FROM effective_role_memberships m JOIN roles r ON r.id=m.role_id
                JOIN enterprise_users u ON u.id=m.user_id AND u.tenant_id=r.tenant_id
-               WHERE r.tenant_id=:tenant_id AND r.business_id=:business_id
-                 AND r.workspace_id=:workspace_id AND r.retired_at IS NULL
+               WHERE r.tenant_id=:tenant_id AND m.business_id=:business_id AND m.workspace_id=:workspace_id AND r.retired_at IS NULL
                  AND m.user_id=ANY(CAST(:member_ids AS uuid[]))
                ORDER BY lower(r.name),r.id""",
             member_ids=member_id,
@@ -250,7 +389,7 @@ _ACL_STATE = """CASE WHEN b.status = 'ACTIVE' AND b.expires_at <= now()
 @router.get("/grants")
 async def grants(
     request: Request,
-    user: Admin,
+    user: RoleRead,
     offset: Annotated[int, Query(ge=0)] = 0,
     resource_type: Literal["TOOL", "SKILL", "CONNECTOR", "MENU"] | None = None,
     include_tools: bool = False,
@@ -282,7 +421,7 @@ async def grants(
                          AND (CAST(:resource_version AS text) IS NULL OR resource_version=:resource_version))
                          OR (resource_type='TOOL' AND resource_id=ANY(CAST(:children AS text[]))))
                     AND (CAST(:role_id AS text) IS NULL
-                      OR (subject_type='BUSINESS_ROLE' AND subject_id=CAST(:role_id AS text)))
+                      OR (subject_type='ROLE' AND subject_id=CAST(:role_id AS text)))
                     AND (CAST(:subject_type AS text) IS NULL OR subject_type=:subject_type)
                     AND (CAST(:subject_id AS text) IS NULL OR subject_id=:subject_id)
                     AND (CAST(:rule_state AS text) IS NULL OR ({_GRANT_STATE})=:rule_state)
@@ -313,7 +452,7 @@ async def grants(
             resource_id=resource_id,
             resource_version=resource_version,
             role_id=str(role_id) if role_id else None,
-            subject_type=subject_type,
+            subject_type="ROLE" if subject_type == "BUSINESS_ROLE" else subject_type,
             subject_id=subject_id,
             rule_state=rule_state,
             **scope.model_dump(),
@@ -327,7 +466,7 @@ async def grants(
 
 
 @router.get("/resources")
-async def resources(request: Request, user: Admin) -> dict:
+async def resources(request: Request, user: RoleRead) -> dict:
     async with workspace_admin(request, user) as (conn, scope):
         settings = request.app.state.settings
         protected_knowledge = (
@@ -383,7 +522,7 @@ async def resources(request: Request, user: Admin) -> dict:
 
 
 @router.get("/libraries")
-async def libraries(request: Request, user: Admin) -> dict:
+async def libraries(request: Request, user: RoleRead) -> dict:
     async with workspace_admin(request, user) as (conn, scope):
         rows = await many(
             conn,
@@ -402,7 +541,7 @@ async def libraries(request: Request, user: Admin) -> dict:
 @router.get("/knowledge-rules")
 async def knowledge_rules(
     request: Request,
-    user: Admin,
+    user: RoleRead,
     offset: Annotated[int, Query(ge=0)] = 0,
     role_id: UUID | None = None,
     library_id: UUID | None = None,
@@ -433,7 +572,7 @@ async def knowledge_rules(
                WHERE b.tenant_id=:tenant_id AND b.business_id=:business_id
                  AND b.workspace_id=:workspace_id
                  AND (CAST(:role_id AS text) IS NULL
-                   OR (b.subject_type='BUSINESS_ROLE' AND b.subject_id=CAST(:role_id AS text)))
+                   OR (b.subject_type='ROLE' AND b.subject_id=CAST(:role_id AS text)))
                  AND (CAST(:library_id AS uuid) IS NULL OR k.id=:library_id)
                  AND (CAST(:subject_type AS text) IS NULL OR b.subject_type=:subject_type)
                  AND (CAST(:subject_id AS text) IS NULL OR b.subject_id=:subject_id)
@@ -441,7 +580,7 @@ async def knowledge_rules(
                ORDER BY b.created_at DESC,b.id,k.id LIMIT 51 OFFSET :offset""",
             offset=offset,
             library_id=library_id,
-            subject_type=subject_type,
+            subject_type="ROLE" if subject_type == "BUSINESS_ROLE" else subject_type,
             subject_id=subject_id,
             rule_state=rule_state,
             role_id=str(role_id) if role_id else None,
@@ -454,7 +593,7 @@ async def knowledge_rules(
 async def library_acl(
     library_id: UUID,
     request: Request,
-    user: Admin,
+    user: RoleRead,
     offset: Annotated[int, Query(ge=0)] = 0,
     role_id: UUID | None = None,
 ) -> dict:
@@ -482,7 +621,7 @@ async def library_acl(
                 WHERE b.tenant_id=:tenant_id AND b.business_id=:business_id
                   AND b.workspace_id=:workspace_id
                   AND (CAST(:role_id AS text) IS NULL
-                    OR (b.subject_type='BUSINESS_ROLE' AND b.subject_id=CAST(:role_id AS text)))
+                    OR (b.subject_type='ROLE' AND b.subject_id=CAST(:role_id AS text)))
                   AND ((b.target_kind='KB' AND b.target_id=:id)
                     OR (b.target_kind='DOCUMENT' AND EXISTS (
                         SELECT 1 FROM knowledge_links l
@@ -513,7 +652,7 @@ async def library_acl(
 
 
 @router.put("/libraries/{library_id}/enrollment", status_code=204)
-async def protect_library(library_id: UUID, request: Request, user: Admin) -> None:
+async def protect_library(library_id: UUID, request: Request, user: KnowledgeAclManage) -> None:
     async with workspace_admin(request, user) as (conn, scope):
         settings = request.app.state.settings
         directory = settings.knowledge_directory_scope

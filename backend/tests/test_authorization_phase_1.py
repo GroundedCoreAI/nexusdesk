@@ -37,7 +37,7 @@ async def test_scoped_grant_lifecycle(migration_database):
     from uuid import uuid4
 
     from sqlalchemy import text
-    from test_authorization_phase_0 import _engine, _identity, _row
+    from test_authorization_phase_0 import _engine, _identity, _row, _seed_workspace
     from test_ticket_migrations import migrate
 
     from agent_platform.core_platform.authorization.bindings import restore_binding
@@ -53,12 +53,14 @@ async def test_scoped_grant_lifecycle(migration_database):
             tenant_id="phase-one", business_id="customer-service", workspace_id="default"
         )
         async with engine.begin() as connection:
+            await _seed_workspace(connection, **scope.model_dump())
             for uid, role in ((user, "viewer"), (admin, "admin")):
                 await connection.execute(
-                    text(
-                        "INSERT INTO enterprise_users(id,tenant_id,name,role) VALUES(:u,:t,:r,:r)"
-                    ),
+                    text("INSERT INTO enterprise_users(id,tenant_id,name) VALUES(:u,:t,:r)"),
                     {"u": uid, "t": scope.tenant_id, "r": role},
+                )
+                await connection.execute(
+                    text("SELECT assign_builtin_role(:u,:r)"), {"u": uid, "r": role}
                 )
         actor = Principal(
             scope.tenant_id, "admin", "admin", user_id=str(admin), auth_source="local"
@@ -151,16 +153,16 @@ async def test_authenticated_seed_and_live_shadow(platform):
     admin_name = "phase-one-admin"
     member = await invite(client, admin_name, "admin")
     _, admin_headers = await activate(client, admin_name, member["temporary_password"])
-    member = await invite(client, "phase-one-viewer", "viewer")
-    _, viewer_headers = await activate(client, "phase-one-viewer", member["temporary_password"])
+    member = await invite(client, "phase-one-operator", "operator")
+    _, operator_headers = await activate(client, "phase-one-operator", member["temporary_password"])
     url = "/api/v1/authorization/grants/seed"
-    for headers in ({"Authorization": ""}, viewer_headers):
+    for headers in ({"Authorization": ""}, operator_headers):
         response = await client.post(url, headers=headers)
         assert response.status_code == 403, response.text
         assert response.json()["detail"] == "ADMIN_REQUIRED"
 
     engine = services.repository.engine
-    row = _row(_identity(member["member"]["id"], role="viewer", tenant_id=settings.tenant_id))
+    row = _row(_identity(member["member"]["id"], role="operator", tenant_id=settings.tenant_id))
     handler = AsyncMock(return_value={"status": "open"})
     tools = _query_tools(engine, row, "shadow", handler)
 
@@ -206,7 +208,7 @@ async def test_authenticated_seed_and_live_shadow(platform):
     seeded = await compare("MATCH")
     assert seeded["authorization_revision"] == before["authorization_revision"]
     assert seeded["matched_grant_ids"] == before["matched_grant_ids"]
-    viewer_grant = seeded["matched_grant_ids"][0]
+    operator_grant = seeded["matched_grant_ids"][0]
     resource_url = "/api/v1/authorization/grants/ticket-query"
     disabled = await client.put(resource_url, headers=admin_headers, json={"enabled": False})
     assert disabled.status_code == 204, disabled.text
@@ -230,7 +232,7 @@ async def test_authenticated_seed_and_live_shadow(platform):
         crossed = _row(
             _identity(
                 member["member"]["id"],
-                role="viewer",
+                role="operator",
                 **{"tenant_id": settings.tenant_id, scope_key: "phase-one-other"},
             )
         )
@@ -238,7 +240,7 @@ async def test_authenticated_seed_and_live_shadow(platform):
         scoped = _query_tools(engine, crossed, "off", forbidden_handler)
         scoped.authorization_ledger.mode = "enforce"
         response = await scoped.execute("ticket_lookup", {"ticket_id": str(uuid4())})
-        assert response["error"] == ("IAM_DENY" if scope_key == "tenant_id" else "GRANT_DENY")
+        assert response["error"] == "IAM_DENY"
         forbidden_handler.assert_not_called()
         async with engine.connect() as connection:
             decision = await connection.scalar(
@@ -253,24 +255,43 @@ async def test_authenticated_seed_and_live_shadow(platform):
         assert not {"arguments", "prompt", "token"} & decision.keys()
     async with engine.begin() as connection:
         await connection.execute(
-            text("UPDATE enterprise_users SET role='operator' WHERE id=:id"),
+            text("DELETE FROM role_memberships WHERE user_id=:id"),
             {"id": member["member"]["id"]},
         )
+        await connection.execute(
+            text("SELECT assign_builtin_role(:id,'viewer')"), {"id": member["member"]["id"]}
+        )
+        await connection.execute(
+            text(
+                "UPDATE tenant_authorization_revisions SET revision=revision+1 WHERE tenant_id=:tenant"
+            ),
+            {"tenant": settings.tenant_id},
+        )
     tools.authorization_ledger.mode = "shadow"
-    changed = await compare("MATCH")
+    changed = await compare("EXPLAINABLE_EXTRA_DENY")
+    assert changed["candidate_reason"] == "IAM_DENY"
     assert changed["authorization_revision"] > seeded["authorization_revision"]
     async with engine.begin() as connection:
         await connection.execute(
-            text("UPDATE enterprise_users SET role='viewer' WHERE id=:id"),
+            text("DELETE FROM role_memberships WHERE user_id=:id"),
             {"id": member["member"]["id"]},
+        )
+        await connection.execute(
+            text("SELECT assign_builtin_role(:id,'operator')"), {"id": member["member"]["id"]}
+        )
+        await connection.execute(
+            text(
+                "UPDATE tenant_authorization_revisions SET revision=revision+1 WHERE tenant_id=:tenant"
+            ),
+            {"tenant": settings.tenant_id},
         )
 
     forbidden = await client.delete(
-        f"/api/v1/authorization/grants/{viewer_grant}", headers=viewer_headers
+        f"/api/v1/authorization/grants/{operator_grant}", headers=operator_headers
     )
     assert forbidden.status_code == 403
     response = await client.delete(
-        f"/api/v1/authorization/grants/{viewer_grant}", headers=admin_headers
+        f"/api/v1/authorization/grants/{operator_grant}", headers=admin_headers
     )
     assert response.status_code == 204, response.text
     revoked = await compare("EXPLAINABLE_EXTRA_DENY")
@@ -284,7 +305,7 @@ async def test_authenticated_seed_and_live_shadow(platform):
     async with engine.connect() as connection:
         retained = await connection.scalar(
             text("SELECT status FROM resource_grants WHERE id=:id"),
-            {"id": viewer_grant},
+            {"id": operator_grant},
         )
         assert retained == "REVOKED"
         assert (
@@ -414,11 +435,9 @@ def test_phase_one_clean_downgrade_and_reupgrade(migration_database):
 @pytest.mark.postgres
 @pytest.mark.asyncio
 async def test_seeded_grant_is_enough_to_serve_the_query(platform):
-    """A seeded role grant is the whole prerequisite for the protected query.
+    """A seeded operator can run the protected query.
 
-    Authorization is always enforced, and the grant set is the only thing that
-    decides it: there is no signature reference a deployment must also prepare
-    before a correct grant can serve a call."""
+    No additional signature reference is required for an authorized run."""
     from dataclasses import replace
     from unittest.mock import AsyncMock
     from uuid import uuid4
@@ -430,7 +449,7 @@ async def test_seeded_grant_is_enough_to_serve_the_query(platform):
     from agent_platform.core_platform.platform_services.platform_settings.settings import Settings
 
     client, _, settings = platform
-    viewer = await invite(client, "grant-viewer", "viewer")
+    operator = await invite(client, "grant-operator", "operator")
     member = await invite(client, "grant-admin", "admin")
     _, headers = await activate(client, "grant-admin", member["temporary_password"])
     url = "/api/v1/authorization/grants"
@@ -442,13 +461,14 @@ async def test_seeded_grant_is_enough_to_serve_the_query(platform):
     async with app.router.lifespan_context(app):
         assert app.state.runtime.repository.authorization_ledger.mode == "enforce"
         engine = app.state.runtime.repository.engine
-        row = _row(_identity(viewer["member"]["id"], role="viewer", tenant_id=settings.tenant_id))
+        row = _row(
+            _identity(operator["member"]["id"], role="operator", tenant_id=settings.tenant_id)
+        )
         handler = AsyncMock(return_value={"status": "open"})
         tools = _query_tools(engine, row, "off", handler)
         tools.bindings = replace(tools.bindings, settings=enforce_settings)
         tools.authorization_ledger = app.state.runtime.repository.authorization_ledger
         assert (await tools.execute("ticket_lookup", {"ticket_id": str(uuid4())}))["ok"]
-
 
 
 @pytest.mark.asyncio
@@ -666,6 +686,8 @@ async def test_open_and_concurrent_first_messages_capture_independent_baselines(
     owner = await invite(client, "snapshot-owner", "operator")
     _, headers = await activate(client, "snapshot-owner", owner["temporary_password"])
     engine = services.repository.engine
+
+    headers["X-Workspace-ID"] = "default"
 
     async def open_conversation():
         response = await client.post(

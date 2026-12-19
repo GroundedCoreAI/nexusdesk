@@ -32,13 +32,13 @@ class MenuLeaf:
     def decide(self, user: Principal, matches: list[tuple[str, str]]) -> tuple[bool, list[str]]:
         if not self.enabled or not all(user.can(code) for code in self.permissions):
             return False, ["UNAVAILABLE"]
-        if self.recovery and user.role == "admin":
+        if self.recovery and user.can("platform.admin"):
             return True, ["RECOVERY"]
         for effect in ("DENY", "ALLOW"):
             sources = {subject for value, subject in matches if value == effect}
             if sources:
                 return effect == "ALLOW", sorted(sources)
-        return user.role == "admin" or not self.admin_only_default, ["DEFAULT"]
+        return user.can("platform.admin") or not self.admin_only_default, ["DEFAULT"]
 
 
 async def menu_decisions(
@@ -58,17 +58,20 @@ async def menu_decisions(
             AND g.resource_type='MENU' AND g.action='ACCESS' AND g.resource_version=:version
             AND g.status='ACTIVE' AND g.effective_at<=now()
             AND (g.expires_at IS NULL OR g.expires_at>now())
-            AND ((g.subject_type='ROLE' AND g.subject_id=v.role)
-              OR (g.subject_type='USER' AND g.subject_id=CAST(v.id AS text))
-              OR (g.subject_type='BUSINESS_ROLE' AND EXISTS (
-                  SELECT 1 FROM business_roles b JOIN business_role_members m ON m.role_id=b.id
-                  WHERE b.tenant_id=g.tenant_id AND b.business_id=g.business_id
-                    AND b.workspace_id=g.workspace_id AND b.retired_at IS NULL
-                    AND CAST(b.id AS text)=g.subject_id AND m.user_id=v.id
+            AND ((g.subject_type='USER' AND g.subject_id=CAST(v.id AS text))
+              OR (g.subject_type='ROLE' AND EXISTS (
+                  SELECT 1 FROM roles b
+                  WHERE b.tenant_id=g.tenant_id AND b.retired_at IS NULL
+                    AND CAST(b.id AS text)=g.subject_id
+                    AND ((v.id IS NULL AND b.builtin AND b.code=v.role) OR EXISTS (
+                        SELECT 1 FROM effective_role_memberships m
+                        WHERE m.role_id=b.id AND m.user_id=v.id AND m.tenant_id=g.tenant_id
+                          AND m.business_id=g.business_id AND m.workspace_id=g.workspace_id
+                    ))
               )))
         WHERE v.id IS NULL OR EXISTS (
             SELECT 1 FROM enterprise_users u WHERE u.tenant_id=:tenant_id
-                AND u.id=v.id AND u.enabled AND u.role=v.role
+                AND u.id=v.id AND u.enabled AND projected_role(u.id,:business_id,:workspace_id)=v.role
         )""",
         **scope.model_dump(),
         principal=UUID(user.user_id) if user.user_id else None,

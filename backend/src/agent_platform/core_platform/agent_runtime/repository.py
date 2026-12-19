@@ -47,6 +47,7 @@ from agent_platform.core_platform.authorization.bindings import (
     RunIdentity,
     assistant_version,
     check_owner,
+    has_live_action,
     restore_binding,
 )
 from agent_platform.core_platform.authorization.ledger import DecisionLedger
@@ -939,6 +940,28 @@ class RunRepository:
                         cleanup_status = "failed"
                 else:
                     cleanup_status = "completed" if cleanup_confirmed else "failed"
+                # The submitter may lose access while the model is running.
+                # Fence the output, history, business hooks and persistent session
+                # in the same transaction as the terminal transition.
+                if status == "completed" and row.get("authorization_binding") is not None:
+                    try:
+                        binding = restore_binding(row)
+                        if not await has_live_action(conn, binding, binding.required_action):
+                            raise DomainError("IAM_DENY", 403)
+                    except DomainError as exc:
+                        status, output, error = "failed", None, exc.code
+                        authorization_denied = True
+                        await self.authorization_ledger.record(
+                            principal_id=row["authorization_owner_id"],
+                            tenant_id=row["tenant_id"],
+                            business_id=row["business_id"],
+                            workspace_id=row["workspace_id"],
+                            resource="runtime:run",
+                            action="COMPLETE",
+                            correlation_id=run_id,
+                            reason_code=error,
+                            connection=conn,
+                        )
                 if status == "completed" and session_mode == "persistent":
                     persisted = await conn.scalar(
                         text("""UPDATE runtime_engine_sessions

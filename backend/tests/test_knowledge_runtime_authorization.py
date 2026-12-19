@@ -70,7 +70,7 @@ async def test_protected_tool_replay_uses_live_document_and_tool_grants(platform
     async with engine.begin() as conn:
         await conn.execute(
             text("""INSERT INTO knowledge_acl_revisions
-            (tenant_id,business_id,workspace_id) VALUES (:tenant,'customer-service','default')"""),
+            (tenant_id,business_id,workspace_id) VALUES (:tenant,'customer-service','default') ON CONFLICT DO NOTHING"""),
             params,
         )
         await conn.execute(
@@ -134,7 +134,8 @@ async def test_protected_tool_replay_uses_live_document_and_tool_grants(platform
             assert overview.status_code == 200, overview.text
             rules = {row["target_id"]: row for row in overview.json()["items"]}
             assert rules[kb]["library_name"] == "Runtime pilot"
-            assert rules[kb]["subject_id"] == "operator"
+            assert rules[kb]["subject_type"] == "ROLE"
+            assert str(UUID(rules[kb]["subject_id"])) == rules[kb]["subject_id"]
             assert rules[denied_doc.json()["id"]]["document_title"] == "Denied synthetic policy"
             worker = app.state.runtime.worker
             repository = app.state.runtime.repository

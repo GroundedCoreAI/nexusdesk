@@ -20,6 +20,7 @@ from agent_platform.core_platform.authorization.bindings import (
 )
 from agent_platform.core_platform.authorization.ledger import DecisionLedger
 from agent_platform.core_platform.platform_services.identity.access import Principal
+from agent_platform.core_platform.platform_services.identity.permissions import permissions_for
 from agent_platform.core_platform.platform_services.persistence.store import DomainError, many, one
 from agent_platform.core_platform.platform_services.platform_settings.settings import Settings
 from agent_platform.core_platform.tool_gateway.registry import PUBLISHED_DATABASE_TOOLS
@@ -48,7 +49,6 @@ _PUBLISHED_PROFILES = f"""
           )
       )
 """
-_RUN_ROLES = frozenset({"admin", "operator"})
 _STORE_FAILURES = (SQLAlchemyError, PostgresError, OSError, TimeoutError)
 
 
@@ -67,7 +67,7 @@ class AssistantProfiles:
         if not self._in_scope(scope):
             raise DomainError("PROFILE_DENY", 404)
         identity = identity_for(principal, scope) if principal is not None and scope else None
-        if identity is None or identity.role not in _RUN_ROLES:
+        if identity is None or principal is None or not principal.can("runtime.run"):
             raise DomainError("PROFILE_DENY", 404)
         return identity
 
@@ -78,7 +78,7 @@ class AssistantProfiles:
             raise DomainError("PROFILE_DENY", 404) from None
         user = await one(
             connection,
-            """SELECT u.role FROM enterprise_users u
+            """SELECT projected_role(u.id,:business,:workspace) AS role FROM enterprise_users u
                JOIN tenant_businesses b ON b.tenant_id=u.tenant_id AND b.business_id=:business
                JOIN tenant_workspaces w ON w.tenant_id=b.tenant_id
                    AND w.business_id=b.business_id AND w.workspace_id=:workspace
@@ -89,7 +89,11 @@ class AssistantProfiles:
             workspace=identity.workspace_id,
             user_id=user_id,
         )
-        if not user or user["role"] != identity.role or identity.role not in _RUN_ROLES:
+        if (
+            not user
+            or user["role"] != identity.role
+            or "runtime.run" not in permissions_for(user["role"])
+        ):
             raise DomainError("PROFILE_DENY", 404)
 
     async def _live_revision(self, connection: AsyncConnection, tenant: str) -> int:
@@ -256,10 +260,7 @@ class AssistantProfiles:
             business_id=row["business_id"],
             workspace_id=row["workspace_id"],
         )
-        if (
-            binding is None
-            or not self._in_scope(scope)
-        ):
+        if binding is None or not self._in_scope(scope):
             raise DomainError("PROFILE_DENY", 404)
         try:
             agent = config["agent"]

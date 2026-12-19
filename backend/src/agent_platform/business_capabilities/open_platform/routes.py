@@ -27,7 +27,10 @@ from agent_platform.core_platform.agent_runtime.schemas import (
     CapacityError,
     RunView,
 )
-from agent_platform.core_platform.platform_services.identity.access import Admin, Reader
+from agent_platform.core_platform.platform_services.identity.guards import (
+    OpenPlatformManage,
+    OpenPlatformRead,
+)
 from agent_platform.core_platform.platform_services.persistence.store import (
     DomainError,
     execute,
@@ -126,7 +129,7 @@ class KeyInput(BaseModel):
 @management.get("/applications")
 async def applications(
     request: Request,
-    user: Reader,
+    user: OpenPlatformRead,
     q: str = Query(default="", max_length=100),
     page: int = Query(default=1, ge=1),
     enabled: bool | None = None,
@@ -174,7 +177,7 @@ async def applications(
 
 
 @management.get("/agents")
-async def eligible_agents(request: Request, user: Reader):
+async def eligible_agents(request: Request, user: OpenPlatformRead):
     async with engine(request).connect() as c:
         return await many(
             c,
@@ -184,12 +187,12 @@ async def eligible_agents(request: Request, user: Reader):
 
 
 @management.post("/applications", status_code=201)
-async def create_application(body: ApplicationInput, request: Request, user: Admin):
+async def create_application(body: ApplicationInput, request: Request, user: OpenPlatformManage):
     return await service(request).save(user.tenant, user.actor, body)
 
 
 @management.get("/applications/{app_id}")
-async def application(app_id: UUID, request: Request, user: Reader):
+async def application(app_id: UUID, request: Request, user: OpenPlatformRead):
     async with engine(request).connect() as c:
         row = await service(request).application(c, user.tenant, app_id)
         if row["archived"]:
@@ -198,7 +201,7 @@ async def application(app_id: UUID, request: Request, user: Reader):
 
 
 @management.get("/service-applications")
-async def eligible_service_applications(request: Request, user: Reader):
+async def eligible_service_applications(request: Request, user: OpenPlatformRead):
     """Published Service Applications that can be bound as a delivery subject."""
 
     async with engine(request).connect() as c:
@@ -214,7 +217,9 @@ async def eligible_service_applications(request: Request, user: Reader):
 
 
 @management.get("/service-applications/{application_id}/versions")
-async def service_application_releases(application_id: UUID, request: Request, user: Reader):
+async def service_application_releases(
+    application_id: UUID, request: Request, user: OpenPlatformRead
+):
     async with engine(request).connect() as c:
         return await many(
             c,
@@ -230,7 +235,9 @@ async def service_application_releases(application_id: UUID, request: Request, u
 
 
 @management.put("/applications/{app_id}")
-async def update_application(app_id: UUID, body: ApplicationUpdate, request: Request, user: Admin):
+async def update_application(
+    app_id: UUID, body: ApplicationUpdate, request: Request, user: OpenPlatformManage
+):
     return await service(request).save(user.tenant, user.actor, body, app_id)
 
 
@@ -238,7 +245,7 @@ async def update_application(app_id: UUID, body: ApplicationUpdate, request: Req
 async def delete_application(
     app_id: UUID,
     request: Request,
-    user: Admin,
+    user: OpenPlatformManage,
     confirm: bool = Query(default=False),
     purge: bool = Query(default=False),
 ):
@@ -266,24 +273,24 @@ async def delete_application(
 
 
 @management.post("/applications/{app_id}/restore", status_code=200)
-async def restore_application(app_id: UUID, request: Request, user: Admin):
+async def restore_application(app_id: UUID, request: Request, user: OpenPlatformManage):
     return await service(request).restore(user.tenant, user.actor, app_id)
 
 
 @management.get("/applications/{app_id}/keys")
-async def keys(app_id: UUID, request: Request, user: Reader):
+async def keys(app_id: UUID, request: Request, user: OpenPlatformRead):
     return await service(request).keys(user.tenant, app_id)
 
 
 @management.post("/applications/{app_id}/keys", status_code=201)
-async def issue_key(app_id: UUID, body: KeyInput, request: Request, user: Admin):
+async def issue_key(app_id: UUID, body: KeyInput, request: Request, user: OpenPlatformManage):
     return await service(request).issue_key(
         user.tenant, user.actor, app_id, body.expires_at, body.replace_id, body.grace_minutes
     )
 
 
 @management.post("/applications/{app_id}/keys/{key_id}/revoke")
-async def revoke_key(app_id: UUID, key_id: UUID, request: Request, user: Admin):
+async def revoke_key(app_id: UUID, key_id: UUID, request: Request, user: OpenPlatformManage):
     return await service(request).revoke(user.tenant, user.actor, app_id, key_id)
 
 
@@ -291,7 +298,7 @@ async def revoke_key(app_id: UUID, key_id: UUID, request: Request, user: Admin):
 async def logs(
     app_id: UUID,
     request: Request,
-    user: Reader,
+    user: OpenPlatformRead,
     page: int = Query(default=1, ge=1),
     errors_only: bool = False,
     request_id: UUID | None = None,
@@ -576,7 +583,7 @@ from agent_platform.business_capabilities.open_platform.webhooks import WebhookI
 
 
 @management.get("/knowledge-bases")
-async def eligible_knowledge(request: Request, user: Reader):
+async def eligible_knowledge(request: Request, user: OpenPlatformRead):
     async with engine(request).connect() as c:
         return await many(
             c,
@@ -588,7 +595,7 @@ async def eligible_knowledge(request: Request, user: Reader):
 
 
 @management.get("/agents/{agent_id}/versions")
-async def available_versions(agent_id: UUID, request: Request, user: Reader):
+async def available_versions(agent_id: UUID, request: Request, user: OpenPlatformRead):
     async with engine(request).connect() as c:
         return await many(
             c,
@@ -599,24 +606,26 @@ async def available_versions(agent_id: UUID, request: Request, user: Reader):
 
 
 @management.get("/applications/{app_id}/webhook")
-async def webhook_config(app_id: UUID, request: Request, user: Reader):
+async def webhook_config(app_id: UUID, request: Request, user: OpenPlatformRead):
     return await service(request).webhooks.config(user.tenant, app_id)
 
 
 @management.put("/applications/{app_id}/webhook")
-async def configure_webhook(app_id: UUID, body: WebhookInput, request: Request, user: Admin):
+async def configure_webhook(
+    app_id: UUID, body: WebhookInput, request: Request, user: OpenPlatformManage
+):
     return await service(request).webhooks.save(user.tenant, user.actor, app_id, body)
 
 
 @management.get("/applications/{app_id}/deliveries")
 async def deliveries(
-    app_id: UUID, request: Request, user: Reader, page: int = Query(default=1, ge=1)
+    app_id: UUID, request: Request, user: OpenPlatformRead, page: int = Query(default=1, ge=1)
 ):
     return await service(request).webhooks.deliveries(user.tenant, app_id, page)
 
 
 @management.post("/applications/{app_id}/deliveries/{event_id}/retry")
-async def retry_delivery(app_id: UUID, event_id: UUID, request: Request, user: Admin):
+async def retry_delivery(app_id: UUID, event_id: UUID, request: Request, user: OpenPlatformManage):
     return await service(request).webhooks.retry(user.tenant, user.actor, app_id, event_id)
 
 

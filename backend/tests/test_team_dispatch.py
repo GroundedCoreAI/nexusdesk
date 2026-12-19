@@ -79,3 +79,30 @@ async def test_publication_status_is_required(monkeypatch):
         status = await teams.executors(None, BusinessScope(tenant_id="test"), [agent_id])
         assert not status[agent_id]["executor_eligible"]
         row[key] = original
+
+
+def test_task_cutover_preserves_operator_baseline_without_custom_defaults() -> None:
+    from agent_platform.core_platform.platform_services.identity.machine_profiles import (
+        MACHINE_PROFILES,
+    )
+    from agent_platform.core_platform.platform_services.identity.permissions import (
+        ACTION_REGISTRY,
+        permissions_for,
+    )
+
+    split = {"team.task.submit", "team.task.control", "team.task.review"}
+    assert all(
+        ACTION_REGISTRY[action].assignable and not ACTION_REGISTRY[action].delegable
+        for action in split
+    )
+    assert not ACTION_REGISTRY["team.task.manage"].assignable
+    baseline = split | {"team.task.manage"}
+    for role in ("operator", "admin"):
+        assert baseline <= permissions_for(role)
+    for role in ("viewer", "custom"):
+        assert baseline.isdisjoint(permissions_for(role))
+    for (_, profile), actions in MACHINE_PROFILES.items():
+        if profile == "viewer":
+            assert baseline.isdisjoint(actions)
+        else:
+            assert baseline <= actions

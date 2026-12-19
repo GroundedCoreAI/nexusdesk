@@ -161,9 +161,7 @@ async def decisions(
     query: Annotated[ExplorerQuery, Query()],
     authorization: Authorization = None,
 ) -> DecisionPage:
-    scope, actor, engine = await governance_context(
-        request, authorization, "AUDIT_NOT_AVAILABLE"
-    )
+    scope, actor, engine = await governance_context(request, authorization, "AUDIT_NOT_AVAILABLE")
     response.headers["Cache-Control"] = "no-store"
     return await DecisionExplorer(engine).page(scope, actor, query)
 
@@ -174,9 +172,7 @@ async def export_decisions(
     query: Annotated[ExportQuery, Query()],
     authorization: Authorization = None,
 ) -> Response:
-    scope, actor, engine = await governance_context(
-        request, authorization, "AUDIT_NOT_AVAILABLE"
-    )
+    scope, actor, engine = await governance_context(request, authorization, "AUDIT_NOT_AVAILABLE")
     output = query.output
     body = await DecisionExplorer(engine).export(scope, actor, query, output)
     return Response(
@@ -195,9 +191,7 @@ async def preview_grants(
     batch: GrantBatchInput,
     authorization: Authorization = None,
 ) -> BatchPreview:
-    scope, actor, engine = await governance_context(
-        request, authorization, "BATCH_NOT_AVAILABLE"
-    )
+    scope, actor, engine = await governance_context(request, authorization, "BATCH_NOT_AVAILABLE")
     store = GrantBatchStore(grant_repository(request))
     return await BulkGovernance(engine, store).preview(
         scope,
@@ -215,9 +209,7 @@ async def commit_grants(
     replay_key: ReplayKey,
     authorization: Authorization = None,
 ) -> BatchResult:
-    scope, actor, engine = await governance_context(
-        request, authorization, "BATCH_NOT_AVAILABLE"
-    )
+    scope, actor, engine = await governance_context(request, authorization, "BATCH_NOT_AVAILABLE")
     store = GrantBatchStore(grant_repository(request))
     return await BulkGovernance(engine, store).commit(scope, actor, batch, preview_id, replay_key)
 
@@ -228,9 +220,7 @@ async def preview_knowledge(
     batch: KnowledgeBatchInput,
     authorization: Authorization = None,
 ) -> BatchPreview:
-    scope, actor, engine = await governance_context(
-        request, authorization, "BATCH_NOT_AVAILABLE"
-    )
+    scope, actor, engine = await governance_context(request, authorization, "BATCH_NOT_AVAILABLE")
     store = KnowledgeBatchStore(AclRepository(engine, acl_directory(request)))
     return await BulkGovernance(engine, store).preview(
         scope,
@@ -248,9 +238,7 @@ async def commit_knowledge(
     replay_key: ReplayKey,
     authorization: Authorization = None,
 ) -> BatchResult:
-    scope, actor, engine = await governance_context(
-        request, authorization, "BATCH_NOT_AVAILABLE"
-    )
+    scope, actor, engine = await governance_context(request, authorization, "BATCH_NOT_AVAILABLE")
     store = KnowledgeBatchStore(AclRepository(engine, acl_directory(request)))
     return await BulkGovernance(engine, store).commit(scope, actor, batch, preview_id, replay_key)
 
@@ -291,9 +279,7 @@ async def governance_alerts(
     response: Response,
     authorization: Authorization = None,
 ) -> list[GovernanceAlert]:
-    scope, actor, engine = await governance_context(
-        request, authorization, "AUDIT_NOT_AVAILABLE"
-    )
+    scope, actor, engine = await governance_context(request, authorization, "AUDIT_NOT_AVAILABLE")
     response.headers["Cache-Control"] = "no-store"
     return await GovernanceAlerts(engine).list(scope, actor)
 
@@ -344,7 +330,7 @@ async def _write_delegation(
                     (tenant_id,business_id,workspace_id,user_id,operation,expires_at)
                     SELECT :tenant_id,:business_id,:workspace_id,id,:operation,:expiry
                     FROM enterprise_users WHERE tenant_id=:tenant_id AND id=:delegate AND enabled
-                        AND role<>'admin' AND CAST(:expiry AS timestamptz)>clock_timestamp()
+                        AND projected_role(id,:business_id,:workspace_id)<>'admin' AND CAST(:expiry AS timestamptz)>clock_timestamp()
                     ON CONFLICT (tenant_id,business_id,workspace_id,user_id,operation)
                     DO UPDATE SET expires_at=EXCLUDED.expires_at,revoked_at=NULL
                     RETURNING user_id""",

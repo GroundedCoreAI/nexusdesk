@@ -9,7 +9,12 @@ from fastapi.encoders import jsonable_encoder
 from fastapi.responses import HTMLResponse, RedirectResponse
 from pydantic import BaseModel, ConfigDict, Field
 
-from agent_platform.core_platform.platform_services.identity.access import Admin
+from agent_platform.core_platform.platform_services.identity.guards import (
+    IdentityManage,
+    MemberManage,
+    MemberRead,
+    OpenPlatformManage,
+)
 from agent_platform.core_platform.platform_services.persistence.audit_context import client_ip
 from agent_platform.core_platform.platform_services.persistence.store import (
     DomainError,
@@ -42,7 +47,7 @@ def ent(request):
 
 
 @management.get("/identity/providers")
-async def providers(request: Request, user: Admin):
+async def providers(request: Request, user: IdentityManage):
     async with ent(request).engine.connect() as c:
         return [
             ent(request).public_provider(p)
@@ -55,26 +60,26 @@ async def providers(request: Request, user: Admin):
 
 
 @management.post("/identity/providers", status_code=201)
-async def create_provider(body: ProviderInput, request: Request, user: Admin):
+async def create_provider(body: ProviderInput, request: Request, user: IdentityManage):
     return await ent(request).save_provider(user.actor, body)
 
 
 @management.put("/identity/providers/{pid}")
-async def update_provider(pid: UUID, body: ProviderInput, request: Request, user: Admin):
+async def update_provider(pid: UUID, body: ProviderInput, request: Request, user: IdentityManage):
     return await ent(request).save_provider(user.actor, body, pid)
 
 
 @management.get("/identity/users")
 async def users(
     request: Request,
-    user: Admin,
+    user: MemberRead,
     q: str = Query(default="", max_length=100),
     page: int = Query(default=1, ge=1),
 ):
     async with ent(request).engine.connect() as c:
         rows = await many(
             c,
-            """SELECT u.*,COALESCE((SELECT jsonb_agg(jsonb_build_object('id',i.id,'source',i.source,'subject',i.subject))
+            """SELECT u.*,projected_role(u.id) AS role,COALESCE((SELECT jsonb_agg(jsonb_build_object('id',i.id,'source',i.source,'subject',i.subject))
             FROM enterprise_identities i WHERE i.user_id=u.id),'[]') AS identities FROM enterprise_users u
             WHERE u.tenant_id=:t AND (u.name ILIKE :q OR u.id::text ILIKE :q) ORDER BY u.created_at DESC,u.id LIMIT 20 OFFSET :off""",
             t=user.tenant,
@@ -91,7 +96,7 @@ async def users(
 
 
 @management.put("/identity/users/{uid}")
-async def update_user(uid: UUID, body: UserInput, request: Request, user: Admin):
+async def update_user(uid: UUID, body: UserInput, request: Request, user: MemberManage):
     return await ent(request).update_user(user.actor, uid, body)
 
 
@@ -100,24 +105,24 @@ class LinkInput(BaseModel):
 
 
 @management.post("/identity/identities/{iid}/link")
-async def link_identity(iid: UUID, body: LinkInput, request: Request, user: Admin):
+async def link_identity(iid: UUID, body: LinkInput, request: Request, user: MemberManage):
     return await ent(request).link_identity(user.actor, iid, body.user_id)
 
 
 @management.get("/applications/{app_id}/embed")
-async def embed_config(app_id: UUID, request: Request, user: Admin):
+async def embed_config(app_id: UUID, request: Request, user: OpenPlatformManage):
     async with ent(request).engine.connect() as c:
         await service(request).application(c, user.tenant, app_id)
         return await one(c, "SELECT * FROM open_embed_configs WHERE app_id=:a", a=app_id)
 
 
 @management.put("/applications/{app_id}/embed")
-async def save_embed(app_id: UUID, body: EmbedInput, request: Request, user: Admin):
+async def save_embed(app_id: UUID, body: EmbedInput, request: Request, user: OpenPlatformManage):
     return await ent(request).save_embed(user.actor, app_id, body)
 
 
 @management.post("/applications/{app_id}/embed/hosted-key")
-async def rotate_hosted_key(app_id: UUID, request: Request, user: Admin):
+async def rotate_hosted_key(app_id: UUID, request: Request, user: OpenPlatformManage):
     """Regenerate the public link of a hosted page and revoke open sessions."""
 
     return await ent(request).rotate_hosted_key(user.actor, app_id)

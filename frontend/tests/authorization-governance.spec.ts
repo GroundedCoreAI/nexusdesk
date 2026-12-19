@@ -9,7 +9,7 @@ test('scoped governance uses server preview and preserves the replay key on retr
   await page.route('**/api/v1/**', async route => {
     const request = route.request();
     const path = new URL(request.url()).pathname.replace('/api/v1', '');
-    if (path === '/me') return route.fulfill({ json: { role: 'operator', tenant: 'test', permissions: [] } });
+    if (path === '/me') return route.fulfill({ json: { role: 'operator', can_operate: true, tenant: 'test', permissions: [] } });
     if (path === '/deployment') return route.fulfill({ json: { quickstart: false } });
     if (path === '/policy') return route.fulfill({ json: { tool_allowed_hosts: [] } });
     if (path === root + '/capabilities') {
@@ -66,7 +66,7 @@ test('scoped governance uses server preview and preserves the replay key on retr
 test('governance stays hidden when no lane is available', async ({ page }) => {
   await page.route('**/api/v1/**', async route => {
     const path = new URL(route.request().url()).pathname.replace('/api/v1', '');
-    if (path === '/me') return route.fulfill({ json: { role: 'admin', tenant: 'test', permissions: [] } });
+    if (path === '/me') return route.fulfill({ json: { role: 'admin', can_operate: true, permissions: ['role.manage'], tenant: 'test' } });
     if (path === '/policy') return route.fulfill({ json: { tool_allowed_hosts: [] } });
     if (path === root + '/capabilities') {
       return route.fulfill({ status: 404, json: { detail: 'GOVERNANCE_NOT_AVAILABLE' } });

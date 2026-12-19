@@ -4,12 +4,21 @@ from typing import Annotated, Literal
 from urllib.parse import quote
 from uuid import UUID
 
-from fastapi import APIRouter, Header, Query, Request
+from fastapi import APIRouter, Depends, Header, Query, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import Response
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, model_validator
 
-from agent_platform.core_platform.platform_services.identity.access import Admin, Reader
+from agent_platform.core_platform.platform_services.identity.access import (
+    Principal,
+    require_permission,
+)
+from agent_platform.core_platform.platform_services.identity.guards import (
+    KnowledgeAclManage,
+    KnowledgeBrowse,
+    KnowledgeManage,
+    KnowledgePublish,
+)
 from agent_platform.core_platform.platform_services.persistence.store import (
     DomainError,
     audit,
@@ -25,6 +34,8 @@ from .chunking import ChunkingPolicy
 from .parsers import allowed_formats
 from .retrieval import LibrarySettings, SearchInput
 from .workspace import DraftInput
+
+KnowledgeRead = Annotated[Principal, Depends(require_permission("knowledge.read"))]
 
 router = APIRouter(prefix="/knowledge-workspace", tags=["knowledge-workspace"])
 
@@ -62,7 +73,7 @@ class AclCreateInput(AclBindingKey):
 async def create_acl_binding(
     body: AclCreateInput,
     request: Request,
-    user: Admin,
+    user: KnowledgeAclManage,
     operation: Annotated[UUID, Header(alias="Idempotency-Key")],
 ) -> dict[str, UUID]:
     key = AclBindingKey.model_validate(body.model_dump(exclude={"expires_at"}))
@@ -82,7 +93,7 @@ async def create_acl_binding(
 
 
 @router.delete("/acl/bindings/{binding_id}", status_code=204)
-async def revoke_acl_binding(binding_id: UUID, request: Request, user: Admin) -> None:
+async def revoke_acl_binding(binding_id: UUID, request: Request, user: KnowledgeAclManage) -> None:
     await AclRepository(services(request).knowledge_workspace.engine).revoke(user, binding_id)
 
 
@@ -120,12 +131,12 @@ class MoveInput(BaseModel):
 
 
 @router.get("/search-library-choices")
-async def search_library_choices(request: Request, user: Reader) -> dict:
+async def search_library_choices(request: Request, user: KnowledgeRead) -> dict:
     return {"items": await acl_reads(request).search_library_choices(user)}
 
 
 @router.get("/capabilities")
-async def capabilities(request: Request, user: Reader):
+async def capabilities(request: Request, user: KnowledgeBrowse):
     s = settings(request)
     backend = services(request).vector_index.backend
     return {
@@ -147,33 +158,33 @@ async def capabilities(request: Request, user: Reader):
 
 
 @router.get("/folders")
-async def folders(request: Request, user: Reader):
+async def folders(request: Request, user: KnowledgeBrowse):
     return await services(request).knowledge_workspace.folders(user.tenant)
 
 
 @router.post("/folders", status_code=201)
-async def create_folder(body: FolderInput, request: Request, user: Admin):
+async def create_folder(body: FolderInput, request: Request, user: KnowledgeManage):
     return await services(request).knowledge_workspace.create_folder(
         user.tenant, user.actor, body.name, body.parent_id
     )
 
 
 @router.patch("/folders/{fid}")
-async def rename_folder(fid: UUID, body: FolderNameInput, request: Request, user: Admin):
+async def rename_folder(fid: UUID, body: FolderNameInput, request: Request, user: KnowledgeManage):
     return await services(request).knowledge_workspace.rename_folder(
         user.tenant, user.actor, fid, body.name
     )
 
 
 @router.delete("/folders/{fid}", status_code=204)
-async def delete_folder(fid: UUID, request: Request, user: Admin):
+async def delete_folder(fid: UUID, request: Request, user: KnowledgeManage):
     await services(request).knowledge_workspace.delete_folder(user.tenant, user.actor, fid)
 
 
 @router.get("/documents")
 async def documents(
     request: Request,
-    user: Reader,
+    user: KnowledgeBrowse,
     q: str = "",
     folder: UUID | None = None,
     offset: int = Query(default=0, ge=0),
@@ -199,7 +210,7 @@ async def documents(
 @router.post("/uploads", status_code=202)
 async def upload(
     request: Request,
-    user: Admin,
+    user: KnowledgeManage,
     filename: str = Query(min_length=1, max_length=200),
     folder: UUID | None = None,
     mode: Literal["manual", "automatic"] = "manual",
@@ -244,7 +255,7 @@ async def upload(
 async def detail(
     did: UUID,
     request: Request,
-    user: Reader,
+    user: KnowledgeRead,
     offset: int = Query(0, ge=0),
     limit: int = Query(20, ge=1, le=100),
     revision: int | None = Query(None, ge=1),
@@ -262,7 +273,7 @@ async def detail(
 async def source(
     did: UUID,
     request: Request,
-    user: Reader,
+    user: KnowledgeRead,
     offset: int = Query(0, ge=0),
     revision: int | None = Query(None, ge=1),
     kb: UUID | None = None,
@@ -277,7 +288,10 @@ async def source(
 
 @router.post("/documents/{did}/replace", status_code=202)
 async def replace_file(
-    did: UUID, request: Request, user: Admin, filename: str = Query(min_length=1, max_length=200)
+    did: UUID,
+    request: Request,
+    user: KnowledgeManage,
+    filename: str = Query(min_length=1, max_length=200),
 ):
     content = bytearray()
     async for block in request.stream():
@@ -290,7 +304,7 @@ async def replace_file(
 
 
 @router.get("/documents/{did}/download")
-async def download(did: UUID, request: Request, user: Reader, kb: UUID | None = None):
+async def download(did: UUID, request: Request, user: KnowledgeRead, kb: UUID | None = None):
     reads = acl_reads(request)
     permit = await reads.require_document(user, did, kb)
     w = services(request).knowledge_workspace
@@ -310,7 +324,7 @@ async def preview(
     did: UUID,
     body: ChunkingPolicy,
     request: Request,
-    user: Reader,
+    user: KnowledgeBrowse,
     offset: int = Query(0, ge=0),
     limit: int = Query(20, ge=1, le=100),
     revision: int | None = Query(None, ge=1),
@@ -318,7 +332,7 @@ async def preview(
 ):
     reads = acl_reads(request)
     permit = await reads.require_document(user, did, kb)
-    if body.strategy == "semantic" and user.role != "admin":
+    if body.strategy == "semantic" and not user.can("knowledge.manage"):
         raise DomainError("insufficient_role", 403)
     async with reads.disclosure(permit) as connection:
         return await services(request).knowledge_workspace.preview(
@@ -327,28 +341,30 @@ async def preview(
 
 
 @router.put("/documents/{did}/draft")
-async def save_draft(did: UUID, body: DraftInput, request: Request, user: Admin):
+async def save_draft(did: UUID, body: DraftInput, request: Request, user: KnowledgeManage):
     return await services(request).knowledge_workspace.save_draft(
         user.tenant, user.actor, did, body
     )
 
 
 @router.patch("/documents/{did}")
-async def move(did: UUID, body: MoveInput, request: Request, user: Admin):
+async def move(did: UUID, body: MoveInput, request: Request, user: KnowledgeManage):
     return await services(request).knowledge_workspace.mutate_document(
         user.tenant, user.actor, did, body.folder_id, body.enabled
     )
 
 
 @router.delete("/documents/{did}")
-async def delete(did: UUID, request: Request, user: Admin, only_unreferenced: bool = False):
+async def delete(
+    did: UUID, request: Request, user: KnowledgeManage, only_unreferenced: bool = False
+):
     return await services(request).knowledge_workspace.mutate_document(
         user.tenant, user.actor, did, delete=True, only_unreferenced=only_unreferenced
     )
 
 
 @router.get("/libraries/{kid}")
-async def library(kid: UUID, request: Request, user: Reader):
+async def library(kid: UUID, request: Request, user: KnowledgeBrowse):
     return await services(request).knowledge_workspace.library(user.tenant, kid)
 
 
@@ -357,7 +373,9 @@ class CopyLibraryInput(BaseModel):
 
 
 @router.post("/libraries/{kid}/copy", status_code=201)
-async def copy_library(kid: UUID, body: CopyLibraryInput, request: Request, user: Admin) -> dict:
+async def copy_library(
+    kid: UUID, body: CopyLibraryInput, request: Request, user: KnowledgeManage
+) -> dict:
     name = body.name.strip()
     if not name:
         raise DomainError("knowledge_library_name_required", 422)
@@ -367,12 +385,12 @@ async def copy_library(kid: UUID, body: CopyLibraryInput, request: Request, user
 
 
 @router.get("/libraries/{kid}/delete-check")
-async def library_delete_checks(kid: UUID, request: Request, user: Admin) -> dict:
+async def library_delete_checks(kid: UUID, request: Request, user: KnowledgeManage) -> dict:
     return await services(request).knowledge_workspace.library_delete_checks(user.tenant, kid)
 
 
 @router.delete("/libraries/{kid}", status_code=204)
-async def delete_library(kid: UUID, request: Request, user: Admin) -> None:
+async def delete_library(kid: UUID, request: Request, user: KnowledgeManage) -> None:
     await services(request).knowledge_workspace.delete_library(user.tenant, user.actor, kid)
 
 
@@ -383,7 +401,7 @@ class DocumentReprocess(BaseModel):
 
 @router.post("/libraries/{kid}/documents/{did}/reprocess", status_code=202)
 async def reprocess_library_document(
-    kid: UUID, did: UUID, body: DocumentReprocess, request: Request, user: Admin
+    kid: UUID, did: UUID, body: DocumentReprocess, request: Request, user: KnowledgeManage
 ):
     return await services(request).knowledge_workspace.start_reprocess(
         user.tenant, user.actor, kid, did, body.policy
@@ -392,7 +410,7 @@ async def reprocess_library_document(
 
 @router.get("/libraries/{kid}/documents/{did}/markdown")
 async def library_document_markdown(
-    kid: UUID, did: UUID, request: Request, user: Reader, attachment: bool = False
+    kid: UUID, did: UUID, request: Request, user: KnowledgeRead, attachment: bool = False
 ):
     reads = acl_reads(request)
     permit = await reads.require_document(user, did, kid)
@@ -418,7 +436,7 @@ class ChunkEdit(BaseModel):
 
 @router.patch("/libraries/{kid}/chunks/{chunk_id}")
 async def edit_library_chunk(
-    kid: UUID, chunk_id: UUID, body: ChunkEdit, request: Request, user: Admin
+    kid: UUID, chunk_id: UUID, body: ChunkEdit, request: Request, user: KnowledgeManage
 ):
     if not body.content.strip():
         raise DomainError("document_has_no_text", 422)
@@ -431,7 +449,7 @@ async def edit_library_chunk(
 async def library_chunks(
     kid: UUID,
     request: Request,
-    user: Reader,
+    user: KnowledgeBrowse,
     view: Literal["working", "published"] = "working",
     document_id: UUID | None = None,
     q: str = Query(default="", max_length=200),
@@ -444,24 +462,24 @@ async def library_chunks(
 
 
 @router.get("/libraries/{kid}/versions")
-async def library_versions(kid: UUID, request: Request, user: Reader):
+async def library_versions(kid: UUID, request: Request, user: KnowledgeBrowse):
     return await services(request).knowledge_workspace.library_versions(user.tenant, kid)
 
 
 @router.get("/libraries/{kid}/audit")
-async def library_audit(kid: UUID, request: Request, user: Reader):
+async def library_audit(kid: UUID, request: Request, user: KnowledgeBrowse):
     return await services(request).knowledge_workspace.library_audit(user.tenant, kid)
 
 
 @router.post("/libraries/{kid}/documents")
-async def link(kid: UUID, body: LinkInput, request: Request, user: Admin):
+async def link(kid: UUID, body: LinkInput, request: Request, user: KnowledgeManage):
     return await services(request).knowledge_workspace.link(
         user.tenant, user.actor, kid, body.document_ids
     )
 
 
 @router.delete("/libraries/{kid}/documents/{did}")
-async def unlink(kid: UUID, did: UUID, request: Request, user: Admin):
+async def unlink(kid: UUID, did: UUID, request: Request, user: KnowledgeManage):
     w = services(request).knowledge_workspace
     async with w.engine.begin() as c:
         await require_legacy_libraries(c, user.tenant, [kid])
@@ -476,7 +494,7 @@ async def unlink(kid: UUID, did: UUID, request: Request, user: Admin):
 
 
 @router.put("/libraries/{kid}/settings")
-async def save_settings(kid: UUID, body: SettingsInput, request: Request, user: Admin):
+async def save_settings(kid: UUID, body: SettingsInput, request: Request, user: KnowledgeManage):
     w = services(request).knowledge_workspace
     chunking = body.settings.chunking
     if chunking.strategy == "semantic":
@@ -512,25 +530,29 @@ async def save_settings(kid: UUID, body: SettingsInput, request: Request, user: 
 
 
 @router.post("/libraries/{kid}/publish", status_code=202)
-async def publish(kid: UUID, request: Request, user: Admin):
+async def publish(kid: UUID, request: Request, user: KnowledgePublish):
     return await services(request).knowledge_workspace.publish(user.tenant, user.actor, kid)
 
 
 @router.post("/search")
-async def search(body: SearchInput, request: Request, user: Reader):
+async def search(body: SearchInput, request: Request, user: KnowledgeRead):
     retrieval = services(request).retrieval
     if settings(request).knowledge_directory_scope is None:
+        if not user.can("knowledge.browse"):
+            raise DomainError("knowledge_base_not_found", 404)
         return await retrieval.search(user.tenant, body)
     return await retrieval.search_for_principal(user, body, acl_reads(request))
 
 
 @router.get("/tasks")
-async def tasks(request: Request, user: Reader, kb: UUID | None = None):
+async def tasks(request: Request, user: KnowledgeBrowse, kb: UUID | None = None):
     return await services(request).knowledge_workspace.tasks(user.tenant, library_id=kb)
 
 
 @router.post("/tasks/{tid}/{action}")
-async def task_action(tid: UUID, action: Literal["retry", "cancel"], request: Request, user: Admin):
+async def task_action(
+    tid: UUID, action: Literal["retry", "cancel"], request: Request, user: KnowledgeManage
+):
     return await services(request).knowledge_workspace.task_action(
         user.tenant, user.actor, tid, action
     )
@@ -538,7 +560,11 @@ async def task_action(tid: UUID, action: Literal["retry", "cancel"], request: Re
 
 @router.post("/documents/{did}/preview-tasks")
 async def start_preview_task(
-    did: UUID, body: ChunkingPolicy, request: Request, user: Admin, revision: int = Query(..., ge=1)
+    did: UUID,
+    body: ChunkingPolicy,
+    request: Request,
+    user: KnowledgeManage,
+    revision: int = Query(..., ge=1),
 ):
     return await services(request).knowledge_workspace.start_preview(
         user.tenant, user.actor, did, body, revision
@@ -546,7 +572,7 @@ async def start_preview_task(
 
 
 @router.get("/documents/{did}/tasks")
-async def document_tasks(did: UUID, request: Request, user: Reader):
+async def document_tasks(did: UUID, request: Request, user: KnowledgeBrowse):
     return await services(request).knowledge_workspace.tasks(user.tenant, did)
 
 
@@ -554,7 +580,7 @@ async def document_tasks(did: UUID, request: Request, user: Reader):
 async def preview_task_result(
     tid: UUID,
     request: Request,
-    user: Reader,
+    user: KnowledgeBrowse,
     offset: int = Query(0, ge=0),
     limit: int = Query(20, ge=1, le=100),
     kb: UUID | None = None,
@@ -588,65 +614,67 @@ def _center(request):
 
 
 @router.get("/applications")
-async def list_applications(request: Request, user: Reader):
+async def list_applications(request: Request, user: KnowledgeBrowse):
     return await _center(request).applications(user.tenant)
 
 
 @router.post("/applications", status_code=201)
-async def create_application(body: ApplicationInput, request: Request, user: Admin):
+async def create_application(body: ApplicationInput, request: Request, user: KnowledgeManage):
     return await _center(request).create_application(user.tenant, user.actor, body)
 
 
 @router.get("/applications/{app_id}")
-async def get_application(app_id: UUID, request: Request, user: Reader):
+async def get_application(app_id: UUID, request: Request, user: KnowledgeBrowse):
     return await _center(request).application(user.tenant, app_id)
 
 
 @router.put("/applications/{app_id}")
 async def update_application(
-    app_id: UUID, body: ApplicationUpdateInput, request: Request, user: Admin
+    app_id: UUID, body: ApplicationUpdateInput, request: Request, user: KnowledgeManage
 ):
     return await _center(request).update_application(user.tenant, user.actor, app_id, body)
 
 
 @router.delete("/applications/{app_id}", status_code=204)
-async def delete_application(app_id: UUID, request: Request, user: Admin):
+async def delete_application(app_id: UUID, request: Request, user: KnowledgeManage):
     await _center(request).delete_application(user.tenant, user.actor, app_id)
 
 
 @router.post("/applications/{app_id}/test")
 async def test_application(
-    app_id: UUID, body: ApplicationTestInput, request: Request, user: Reader
+    app_id: UUID, body: ApplicationTestInput, request: Request, user: KnowledgeBrowse
 ):
     return await _center(request).test(user.tenant, app_id, body, services(request).retrieval)
 
 
 @router.get("/reviews")
-async def list_reviews(request: Request, user: Reader, status: str | None = None):
+async def list_reviews(request: Request, user: KnowledgeBrowse, status: str | None = None):
     return await _center(request).reviews(user.tenant, status)
 
 
 @router.post("/libraries/{kid}/documents/{did}/review")
-async def submit_review(kid: UUID, did: UUID, request: Request, user: Admin):
+async def submit_review(kid: UUID, did: UUID, request: Request, user: KnowledgeManage):
     return await services(request).knowledge_workspace.submit_review(
         user.tenant, user.actor, kid, did
     )
 
 
 @router.post("/reviews/{review_id}/decision")
-async def decide_review(review_id: UUID, body: DecisionInput, request: Request, user: Admin):
+async def decide_review(
+    review_id: UUID, body: DecisionInput, request: Request, user: KnowledgePublish
+):
     return await _center(request).decide(user.tenant, user.actor, review_id, body)
 
 
 @router.get("/reviews/{review_id}/diff")
-async def review_diff(review_id: UUID, request: Request, user: Reader):
+async def review_diff(review_id: UUID, request: Request, user: KnowledgeBrowse):
     return await _center(request).diff(user.tenant, review_id)
 
 
 @router.get("/analytics/overview")
 async def analytics_overview(
     request: Request,
-    user: Reader,
+    user: KnowledgeBrowse,
     start: date | None = None,
     end: date | None = None,
     kb: UUID | None = None,
