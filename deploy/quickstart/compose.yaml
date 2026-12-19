@@ -40,8 +40,7 @@ services:
       AGENT_DATABASE_URL: postgresql+asyncpg://nexusdesk:nexusdesk_local_only@postgres:5432/nexusdesk
       AGENT_ENVIRONMENT: production
       AGENT_QUICKSTART_MODE: "true"
-      AGENT_MODEL_BACKEND: demo
-      AGENT_SEED_EXECUTION_GOVERNANCE_DEMO: "true"
+      AGENT_SEED_EXECUTION_GOVERNANCE_DEMO: "${AGENT_SEED_EXECUTION_GOVERNANCE_DEMO:-true}"
       # Pin the bundled resource catalog path (uv non-editable installs place
       # the package under .venv, breaking catalog.py's __file__-relative default).
       NEXUSDESK_RESOURCES_ROOT: ${NEXUSDESK_RESOURCES_ROOT:-/app/examples/resources}
@@ -63,7 +62,6 @@ services:
       # reaching the demo over a LAN address gets a name match. Comma-separated,
       # for example NEXUSDESK_TLS_HOSTS=192.168.1.50,nexusdesk.test
       AGENT_TLS_HOSTS: ${NEXUSDESK_TLS_HOSTS:-}
-      AGENT_EMBEDDED_WORKER: "true"
       # This demo image ships the Codex CLI, so a Codex engine is selectable on
       # first login. The execution platform itself is unconditional now: there is
       # no Phase 2/3 rollout switch to opt into.

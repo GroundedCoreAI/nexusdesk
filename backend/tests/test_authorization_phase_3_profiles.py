@@ -42,6 +42,8 @@ async def test_off_mode_does_not_enable_explicit_profile(platform):  # noqa: F81
     member = await invite(client, "profile-off-operator", "operator")
     _, headers = await activate(client, "profile-off-operator", member["temporary_password"])
 
+    headers["X-Workspace-ID"] = "default"
+
     async def submit(**kwargs):
         return await client.post(
             "/api/v1/runs",
@@ -224,7 +226,7 @@ async def test_published_profiles_and_runtime_tool_boundary(platform, monkeypatc
             assert result.status_code == 404, result.text
             assert result.json() == {"detail": "PROFILE_DENY"}
         missing_scope = {k: value for k, value in operator.items() if k != "X-Workspace-ID"}
-        assert (await _submit(client, missing_scope, agent["id"], 1)).status_code == 404
+        assert (await _submit(client, missing_scope, agent["id"], 1)).status_code == 403
 
         assert (
             await base.delete(f"{GRANTS}/{grants.json()['ids'][1]}", headers=admin)

@@ -19,15 +19,19 @@ OTHER = SCOPE.model_copy(update={"workspace_id": "b"})
 NOW = datetime(2026, 12, 8, 12, tzinfo=UTC)
 
 
-async def seed_scope(engine: AsyncEngine) -> Principal:
+async def seed_scope(engine: AsyncEngine, *, legacy: bool = False) -> Principal:
     user = uuid4()
     async with engine.begin() as conn:
         await execute(
             conn,
-            "INSERT INTO enterprise_users(id,tenant_id,name,role) VALUES(:u,:t,'Fixture','admin')",
+            "INSERT INTO enterprise_users(id,tenant_id,name) VALUES(:u,:t,'Fixture')",
             u=user,
             t=SCOPE.tenant_id,
         )
+        if legacy:
+            await execute(conn, "UPDATE enterprise_users SET role='admin' WHERE id=:uid", uid=user)
+        else:
+            await execute(conn, "SELECT assign_builtin_role(:u,'admin')", u=user)
         await execute(
             conn,
             """INSERT INTO tenant_businesses(tenant_id,business_id,name,route_prefix)

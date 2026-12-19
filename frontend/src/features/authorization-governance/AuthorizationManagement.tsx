@@ -1,22 +1,36 @@
-import { Grid, Input, Space, Tabs } from 'antd';
+import { currentWorkspace } from '../../shared/api/consoleScope';
+import { DelegatedAssignments } from './DelegatedAssignments';
+import { useEffect, useState } from 'react';
+import { Button, Input, Space, Tabs } from 'antd';
 import { useTranslation } from 'react-i18next';
-import { MembersPage, RolesPage } from '../access-control/AccessControlPages';
+import { SafetyCertificateOutlined, ControlOutlined } from '@ant-design/icons';
+import type { DepartmentSelection } from '../../shared/api/rolesConsole';
+import { MembersConsole } from './MembersConsole';
+import { OrganizationPage } from './OrganizationPage';
+import { RolesConsole } from './RolesConsole';
+import { AuditConsole } from './AuditConsole';
+import { authorizationSections, authorizationSelection } from './sections';
+import './permission-console.css';
 import { useAccess } from '../../shared/components/ui';
 import { WorkspaceAuthorization, WorkspacePicker } from './WorkspaceAuthorization';
 
 export interface AuthorizationManagementProps {
   route: string;
+  onGuardChange?: (guard: (() => boolean) | null) => void;
   navigate: (path: string) => void;
 }
 
-export function AuthorizationManagement({ route, navigate }: AuthorizationManagementProps) {
+export function AuthorizationManagement({ route, navigate, onGuardChange }: AuthorizationManagementProps) {
   const { t } = useTranslation();
-  const narrow = !Grid.useBreakpoint().md;
+  const [batch, setBatch] = useState<DepartmentSelection & {workspace: string}>();
   const { admin } = useAccess();
   const params = new URLSearchParams(route.split('?')[1]);
   const section = params.get('section');
-  const active = admin && (section === 'members' || section === 'roles') ? section : 'resources';
-  const workspace = params.get('workspace') || 'default';
+  const active = authorizationSelection(route);
+  const workspace = params.get('workspace') || currentWorkspace() || 'default';
+  useEffect(() => {
+    if (active !== 'members' || section === 'resources') setBatch(undefined);
+  }, [active, section, workspace]);
   const role = params.get('role') || undefined;
   const member = params.get('member') || undefined;
   const platform = params.get('platform') || undefined;
@@ -36,29 +50,53 @@ export function AuthorizationManagement({ route, navigate }: AuthorizationManage
   const picker = <Space className="authorization-picker" wrap>
       <span>{t('workspaceAuthorization.workspaceName')}</span>
       {admin ? <WorkspacePicker workspace={workspace} onChange={value => {
-        if (value !== workspace) open({ section: active, workspace: value });
+        if (value !== workspace) open({ section: section === 'resources' ? 'resources' : active, workspace: value });
       }} /> : <Input.Search key={workspace} enterButton={t('workspaceAuthorization.openWorkspace')}
         aria-label={t('workspaceAuthorization.workspaceName')} defaultValue={workspace}
         onSearch={value => {
           if (value.trim() && value.trim() !== workspace) open({ workspace: value.trim() });
         }} />}
     </Space>;
-  return <div className="access-control-page authorization-management">
-    {admin && narrow && picker}
-    {admin ? <Tabs tabBarExtraContent={narrow ? undefined : picker} activeKey={active} destroyOnHidden onChange={section => open({ section })}
-      items={[
-        { key: 'members', label: t('成员管理'), children:
-          <MembersPage key={workspace} workspace={workspace} memberId={member}
-            onMemberChange={id => open(id ? { section: 'members', member: id } : { section: 'members' })}
-            onResourceOpen={id => open({ section: 'resources', member: id })}
-            onRoleOpen={id => open({ section: 'roles', role: id })} /> },
-        { key: 'roles', label: t('角色与权限'), children:
-          <RolesPage key={workspace} initialTab={params.get('tab') || undefined} workspace={workspace} roleId={role}
-            onRoleChange={id => open(id ? { section: 'roles', role: id } : { section: 'roles' })}
-            onMemberOpen={id => open({ section: 'members', member: id })}
-            onPlatformOpen={id => open({ section: 'resources', platform: id, resource: 'menu' })}
-            onResourceOpen={id => open({ section: 'resources', role: id })} /> },
-        { key: 'resources', label: t('workspaceAuthorization.title'), children: resources },
-      ]} /> : <>{picker}{resources}</>}
+  if (!admin) return <div className="access-control-page authorization-management">{picker}<DelegatedAssignments key={workspace} workspace={workspace}/>{resources}</div>;
+  const showRules = section === 'resources' || verification || (!section && !!(resource || platform));
+  const memberLink = (id?: string) => open(id ? { section: 'members', member: id } : { section: 'members' });
+  const roleLink = (id: string) => open({section: 'roles', role: id});
+  return <div className="authz-console">
+    <header className="authz-heading">
+      <span className="authz-emblem"><SafetyCertificateOutlined /></span>
+      <div><h1>{t('permission.title')}</h1><p>{t('permission.description')}</p></div>
+      <Space wrap className="authz-tools">
+        {picker}
+        <Button icon={<ControlOutlined />} onClick={() => open({ section:'resources' })}>
+          {t('workspaceAuthorization.title')}
+        </Button>
+      </Space>
+    </header>
+    <Tabs className="authz-tabs" activeKey={active} items={authorizationSections()}
+      onTabClick={key => { if (key !== active || showRules) open({ section:key }); }} />
+    {showRules ? <div className="access-control-page authorization-management authz-secondary">
+      <Button type="link" onClick={() => member ? memberLink(member) : open({section:'roles', ...(role ? {role} : {})})}>
+        {t('permission.back')}
+      </Button>{resources}
+    </div> : active === 'organization' ?
+      <OrganizationPage key={workspace} workspace={workspace} onMemberOpen={memberLink}
+        nodeId={params.get('node') ?? undefined} namespace={params.get('namespace') ?? undefined}
+        onNodeChange={(node,namespace) => open({section:'organization',node,namespace})}
+        onBrowseMembers={() => memberLink()}
+        onGuardChange={onGuardChange}
+        onBatch={selection => { open({section:'members'}); setBatch({...selection, workspace}); }} /> :
+      active === 'roles' ?
+      <RolesConsole key={workspace} workspace={workspace} roleId={role} onRoleChange={roleLink}
+        onMemberOpen={memberLink}
+        onMembers={filterRole => open({section:'members',filterRole})}
+        onGuardChange={onGuardChange}
+        onResourceOpen={id => open({section:'resources', role:id})}/> :
+      active === 'audit' ? <AuditConsole key={workspace + member} workspace={workspace} member={member}
+        onClearMember={() => open({section:'audit'})} onMemberOpen={memberLink} /> :
+      <MembersConsole key={workspace} workspace={workspace} memberId={member}
+        filterRole={params.get('filterRole') ?? undefined} batch={batch?.workspace === workspace ? batch : undefined} onGuardChange={onGuardChange}
+        onMemberChange={memberLink} onRoleOpen={roleLink}
+        onHistory={id => open({section:'audit',member:id})}
+        onResourceOpen={id => open({section:'resources', member:id, view:'verify'})} />}
   </div>;
 }

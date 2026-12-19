@@ -141,7 +141,7 @@ function RunAgain({team, task, busy, actions, control}: {
   return <>{actions.map(a => <button key={a} disabled={busy} onClick={() => control(a)}>{c.actions[a]}</button>)}</>;
 }
 
-export function Task({team, id, operator, changed}: {team: string; id: string; operator: boolean; changed: () => void}) {
+export function Task({team, id, canControl, canReview, changed}: {team: string; id: string; canControl: boolean; canReview: boolean; changed: () => void}) {
   const {data: task, notice, refresh} = useResource<WorkTask>('/ai-teams/' + team + '/tasks/' + id, active);
   return <section className="page">
     <div className="actions"><h1>{c.detail}</h1><button onClick={refresh}>{c.refresh}</button></div>
@@ -150,7 +150,7 @@ export function Task({team, id, operator, changed}: {team: string; id: string; o
       <div className="actions">
         <State value={task.status}/>{task.agent_name} · {c.modes[task.mode]} · {date(task.created_at)}
         {task.previous_id && <a className="ws-link" href={taskUrl(team,task.previous_id)}>{c.previousRun}</a>}
-        {operator && <Controls task={task} team={team} changed={() => {refresh(); changed();}}/>}
+        {canControl && <Controls task={task} team={team} changed={() => {refresh(); changed();}}/>}
       </div>
       <p>{task.id} {task.deadline_at && ' · ' + c.deadline + ' ' + date(task.deadline_at)}</p>
       <div className="ws-box ws-text">{task.content}</div>
@@ -170,7 +170,7 @@ export function Task({team, id, operator, changed}: {team: string; id: string; o
         </details>)}
       </div>}
       {task.status==='completed' && task.output &&
-        <Review key={task.delivery} team={team} task={task} operator={operator} changed={()=>{refresh();changed();}}/>}
+        <Review key={task.delivery} team={team} task={task} canReview={canReview} canControl={canControl} changed={()=>{refresh();changed();}}/>}
     </>}
   </section>;
 }

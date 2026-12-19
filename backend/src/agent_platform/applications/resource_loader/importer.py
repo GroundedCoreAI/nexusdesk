@@ -75,14 +75,11 @@ DEFAULT_EXAMPLE_MOCK_BASE_URL = "http://127.0.0.1:8010"
 
 def _mock_base_url() -> str:
     return (
-        os.environ.get("AGENT_EXAMPLE_MOCK_BASE_URL", "").strip()
-        or DEFAULT_EXAMPLE_MOCK_BASE_URL
+        os.environ.get("AGENT_EXAMPLE_MOCK_BASE_URL", "").strip() or DEFAULT_EXAMPLE_MOCK_BASE_URL
     )
 
 
-async def _require_react_employee(
-    connection, tenant: str, scope, employee_id, label: str
-) -> dict:
+async def _require_react_employee(connection, tenant: str, scope, employee_id, label: str) -> dict:
     """Resolve one employee in scope and require an active published ReAct version."""
 
     from agent_platform.business_capabilities.agent_config import teams
@@ -163,6 +160,8 @@ async def ensure_demo_profiles(catalog, tenant: str, actor: str) -> dict[str, di
             "connections",
             Connection(name=DEMO_CONNECTION_NAME, protocol="demo", base_url=""),
         )
+    if connection["spec"]["protocol"] != "demo":
+        raise RuntimeError("Official resources require a demo connection")
     connection_id = connection["id"]
 
     async def ensure_model(name: str, operations: list[str], **extra):
@@ -180,10 +179,14 @@ async def ensure_demo_profiles(catalog, tenant: str, actor: str) -> dict[str, di
                     **extra,
                 ),
             )
+        if str(row["spec"]["connection_id"]) != str(connection_id):
+            raise RuntimeError("Official model is bound to another connection")
         return row
 
     async def ensure_profile(name: str, operation: str, model_id: UUID, **extra) -> dict:
         row = await find("profiles", name)
+        if row is not None and not row.get("published_version"):
+            raise RuntimeError("Existing unpublished profile is reserved for its owner")
         if row is None:
             row = await catalog.save(
                 tenant,
@@ -191,14 +194,17 @@ async def ensure_demo_profiles(catalog, tenant: str, actor: str) -> dict[str, di
                 "profiles",
                 Profile(name=name, operation=operation, model_id=model_id, **extra),
             )
+        if str(row["spec"]["model_id"]) != str(model_id):
+            raise RuntimeError("Official profile is bound to another model")
         version = row.get("published_version")
         if version is None:
-            version = (
-                await catalog.publish(tenant, actor, row["id"], row["revision"])
-            )["version"]
+            version = (await catalog.publish(tenant, actor, row["id"], row["revision"]))["version"]
         return {"id": row["id"], "version": int(version)}
 
-    chat_model = await ensure_model(DEMO_CHAT_MODEL_NAME, ["chat"], tool_calling=True)
+    # The bundled skill-creator instructions exceed the default 32k characters.
+    chat_model = await ensure_model(
+        DEMO_CHAT_MODEL_NAME, ["chat"], tool_calling=True, max_input_chars=64000
+    )
     chat_profile = await ensure_profile(DEMO_CHAT_PROFILE_NAME, "chat", chat_model["id"])
 
     embed_model = await ensure_model(
@@ -271,7 +277,7 @@ async def import_skills(
                     w=scope.workspace_id,
                     k=key,
                 )
-            if existing and existing[0].get("published_version"):
+            if existing:
                 result["preserved"].append(
                     {"key": key, "version": existing[0]["published_version"]}
                 )
@@ -281,13 +287,10 @@ async def import_skills(
             if skipped:
                 result["notes"].append({"key": key, "skipped_nested_archives": skipped})
 
-            if existing:
-                record = await service.get(tenant, key, scope=scope)
-            else:
-                record = await service.import_package(
-                    tenant, actor, f"{key}.zip", package_bytes, scope=scope
-                )
-                result["imported"].append(key)
+            record = await service.import_package(
+                tenant, actor, f"{key}.zip", package_bytes, scope=scope
+            )
+            result["imported"].append(key)
 
             definition = dict(record["definition"])
             dependencies = dict(definition.get("dependencies") or {})
@@ -383,9 +386,10 @@ async def import_employees(
                     w=scope.workspace_id,
                     actor=actor,
                 )
-            if rows and rows[0].get("published_version"):
+            if rows:
                 result["preserved"].append(key)
-                result["ids"][key] = rows[0]["id"]
+                if rows[0].get("published_version") and not rows[0]["archived"]:
+                    result["ids"][key] = rows[0]["id"]
                 continue
 
             config = AgentConfig(
@@ -425,9 +429,7 @@ async def import_employees(
                     work_status="idle",
                 ),
             )
-            published = await agents.publish(
-                tenant, actor, saved["id"], saved["draft_revision"]
-            )
+            published = await agents.publish(tenant, actor, saved["id"], saved["draft_revision"])
             result["created"].append({"key": key, "version": published.get("version")})
             result["ids"][key] = saved["id"]
         except Exception as exc:  # noqa: BLE001
@@ -437,12 +439,9 @@ async def import_employees(
 
 async def import_teams(engine, tenant: str, scope, groups: list[dict], ids: dict) -> dict:
     from agent_platform.business_capabilities.agent_config import teams
-    from agent_platform.core_platform.platform_services.persistence.store import (
-        DomainError,
-        many,
-    )
+    from agent_platform.core_platform.platform_services.persistence.store import many
 
-    result = {"created": [], "preserved": [], "failed": [], "engine_gate_bypassed": [], "ids": {}}
+    result = {"created": [], "preserved": [], "upgraded": [], "failed": [], "ids": {}}
     for team in groups:
         key = team["key"]
         actor = f"{ACTOR_PREFIX}:{key}"
@@ -450,17 +449,22 @@ async def import_teams(engine, tenant: str, scope, groups: list[dict], ids: dict
             async with engine.connect() as c:
                 rows = await many(
                     c,
-                    "SELECT id FROM ai_teams WHERE tenant_id=:t AND business_id=:b AND workspace_id=:w AND (created_by=:actor OR identifier=:key)",
+                    "SELECT * FROM ai_teams WHERE tenant_id=:t AND business_id=:b AND workspace_id=:w AND (created_by=:actor OR identifier=:key)",
                     t=tenant,
                     b=scope.business_id,
                     w=scope.workspace_id,
                     actor=actor,
                     key=key,
                 )
-            if rows:
-                result["preserved"].append(key)
-                result["ids"][key] = str(rows[0]["id"])
-                continue
+            current = rows[0] if rows else None
+            if current:
+                if len(rows) != 1 or current["created_by"] != actor:
+                    result["preserved"].append(key)
+                    continue
+                result["ids"][key] = str(current["id"])
+                if current["revision"] != 1 or current["settings"].get("realtime"):
+                    result["preserved"].append(key)
+                    continue
             missing = [
                 member
                 for member in {team["leader"], *[m["key"] for m in team["members"]]}
@@ -475,7 +479,7 @@ async def import_teams(engine, tenant: str, scope, groups: list[dict], ids: dict
                 owner_agent_id=ids[team["leader"]],
                 default_agent_id=ids[team["leader"]],
                 settings=teams.TeamSettings(
-                    duties=[team["output"]], scope="按任务选择成员；核验结果后交付"
+                    realtime=True, duties=[team["output"]], scope="按任务选择成员；核验结果后交付"
                 ),
                 members=[
                     teams.TeamMemberInput(
@@ -486,21 +490,28 @@ async def import_teams(engine, tenant: str, scope, groups: list[dict], ids: dict
                     for member in team["members"]
                 ],
             )
-            try:
-                async with engine.begin() as c:
+            async with engine.begin() as c:
+                if current:
+                    # Only upgrade a byte-for-byte matching legacy draft. save_team
+                    # locks and rechecks its revision before changing anything.
+                    previous = body.model_dump()
+                    previous["settings"]["realtime"] = False
+                    members = await many(
+                        c,
+                        """SELECT agent_id,role,responsibility FROM ai_team_members
+                           WHERE tenant_id=:tenant AND team_id=:id ORDER BY position""",
+                        tenant=tenant,
+                        id=current["id"],
+                    )
+                    current["members"] = members
+                    if any(current[field] != value for field, value in previous.items()):
+                        result["preserved"].append(key)
+                        continue
+                    update = teams.TeamUpdate(**body.model_dump(), revision=1)
+                    saved = await teams.save_team(c, scope, actor, update, current["id"])
+                else:
                     saved = await teams.save_team(c, scope, actor, body)
-            except DomainError as exc:
-                if exc.code != "ai_team_codex_cli_required":
-                    raise
-                # The official pack's teams use ReAct employees while the
-                # product currently admits only Codex CLI as a team executor.
-                # The service validates and persists in two steps, so persist
-                # the already validated draft directly instead of editing
-                # business rules; the read model still reports the block.
-                async with engine.begin() as c:
-                    saved = await teams.persist_team(c, scope, actor, body)
-                result["engine_gate_bypassed"].append(key)
-            result["created"].append(key)
+            result["upgraded" if current else "created"].append(key)
             result["ids"][key] = str(saved["id"])
         except Exception as exc:  # noqa: BLE001
             result["failed"].append({"key": key, **_failure(exc)})
@@ -542,25 +553,33 @@ async def _ensure_library(
     async with engine.connect() as c:
         existing = await one(
             c,
-            "SELECT * FROM knowledge_bases WHERE tenant_id=:t AND business_id=:b AND workspace_id=:w AND name=:n AND enabled",
+            """SELECT k.*, EXISTS (
+                SELECT 1 FROM audit_records a WHERE a.tenant_id=k.tenant_id
+                AND a.business_id=k.business_id AND a.workspace_id=k.workspace_id
+                AND a.resource=k.id::text AND a.action='knowledge_base.created' AND a.actor=:actor
+            ) AS seeded FROM knowledge_bases k WHERE tenant_id=:t AND business_id=:b
+              AND workspace_id=:w AND name=:n ORDER BY enabled DESC LIMIT 1""",
+            actor=actor,
             t=tenant,
             b=scope.business_id,
             w=scope.workspace_id,
             n=name,
         )
     if existing:
+        # Reuse only the original seeded library. Never append to a user library
+        # or publish a pending revision during restart.
+        if not existing["enabled"] or not existing["seeded"]:
+            return {"status": "preserved"}
         kid = existing["id"]
         state = await workspace.library(tenant, kid)
-        if (
-            state.get("vector_ready")
-            and state.get("published_document_count") == len(documents)
-        ):
+        if state.get("vector_ready") and state.get("published_document_count") == len(documents):
             return {
                 "id": str(kid),
                 "status": "preserved",
                 "published_document_count": state["published_document_count"],
                 "vector_ready": True,
             }
+        return {"status": "preserved"}
     else:
         base = await knowledge.create_base(
             tenant,
@@ -637,10 +656,8 @@ async def import_knowledge(
                 manifest["name"],
                 documents,
                 embed_profile,
-                )
-            result["libraries"].append(
-                {"key": entry["key"], "name": manifest["name"], **outcome}
             )
+            result["libraries"].append({"key": entry["key"], "name": manifest["name"], **outcome})
         except Exception as exc:  # noqa: BLE001
             result["failed"].append({"key": entry["key"], **_failure(exc)})
     return result
@@ -739,7 +756,9 @@ async def _import_connector_template(
                 "key": name,
                 "type": "action" if write else "query",
                 "name": description[:100],
-                "description": f"{connector_name}：{description}（禁用模板技能，启用前请核对地址与审批）"[:1000],
+                "description": f"{connector_name}：{description}（禁用模板技能，启用前请核对地址与审批）"[
+                    :1000
+                ],
                 "enabled": False,
                 "connection_key": connection_key,
                 "parameters": input_schema,
@@ -815,7 +834,9 @@ async def import_examples(
             quality_team = None
             library_keys: list[str] = []
             async with engine.connect() as c:
-                agent = await _require_react_employee(c, tenant, scope, ids[employee_ref], employee_ref)
+                agent = await _require_react_employee(
+                    c, tenant, scope, ids[employee_ref], employee_ref
+                )
                 team_ref = app_spec.get("team_ref")
                 service_team = None
                 members = {}
@@ -1019,7 +1040,9 @@ WHERE id=:id AND tenant_id=:t AND business_id=:b AND workspace_id=:w AND enabled
 # ---------------------------------------------------------------------------
 
 
-async def import_all(settings, scope, *, root: Path | None = None, include_examples: bool = True) -> dict:
+async def import_all(
+    settings, scope, *, root: Path | None = None, include_examples: bool = True, once: bool = False
+) -> dict:
     from sqlalchemy import text
 
     from agent_platform.applications.platform_runtime.runtime_composition import (
@@ -1033,9 +1056,12 @@ async def import_all(settings, scope, *, root: Path | None = None, include_examp
     root = root or ROOT
     tenant = settings.tenant_id
     actor = f"{ACTOR_PREFIX}:bootstrap"
+    installation = f"{ACTOR_PREFIX}:realtime-v1"
     people, team_specs = load(root)
     report: dict = {}
-    lock_key = f"official-resources-import:{scope.tenant_id}:{scope.business_id}:{scope.workspace_id}"
+    lock_key = (
+        f"official-resources-import:{scope.tenant_id}:{scope.business_id}:{scope.workspace_id}"
+    )
     async with runtime_services(settings) as runtime:
         groups_ = runtime.groups
         engine = groups_.runtime.engine
@@ -1048,6 +1074,15 @@ async def import_all(settings, scope, *, root: Path | None = None, include_examp
                 text("SELECT pg_advisory_lock(hashtext(:key))"), {"key": lock_key}
             )
             token = bind_scope(scope)
+            # Recheck under the same lock as import, including concurrent app starts.
+            # A completed catalog version must not resurrect removed demo records.
+            if once and await lock_connection.scalar(
+                text("""SELECT 1 FROM audit_records WHERE tenant_id=:tenant_id
+                AND business_id=:business_id AND workspace_id=:workspace_id
+                AND actor=:actor AND resource=:installation AND action='demo.catalog_installed' LIMIT 1"""),
+                {**scope.model_dump(), "actor": actor, "installation": installation},
+            ):
+                return {"catalog": {"preserved": True}}
             report["profiles"] = profiles = await ensure_demo_profiles(
                 groups_.runtime.gateway.catalog, tenant, actor
             )
@@ -1088,6 +1123,13 @@ async def import_all(settings, scope, *, root: Path | None = None, include_examp
                     library_ids,
                     root,
                 )
+            if once and not any(
+                group.get("failed") or group.get("drafts") for group in report.values()
+            ):
+                from agent_platform.core_platform.platform_services.persistence.store import audit
+
+                await audit(lock_connection, tenant, actor, "demo.catalog_installed", installation)
+                await lock_connection.commit()
         finally:
             if token is not None:
                 reset_scope(token)

@@ -43,7 +43,7 @@ export interface TeamTaskControlProps {
 }
 
 export function TeamTaskControls({teamId, task, refresh, open}: TeamTaskControlProps) {
-  const { operator } = useAccess();
+  const permitted = useAccess().permissions.includes('team.task.control');
   const action = useAction();
   const request = useRef<{key: string; id: string} | null>(null);
   function control(kind: string) {
@@ -67,7 +67,7 @@ export function TeamTaskControls({teamId, task, refresh, open}: TeamTaskControlP
     ['failed','timed_out','cancelled'].includes(task.status ?? '') ? (task.executor_id ? ['retry','rerun'] : ['rerun']) : [];
   return <>
     <Space wrap>
-      {operator && actions.map(kind => <Popconfirm key={kind} title={t('teamOps.' + kind + 'Confirm')}
+      {permitted && actions.map(kind => <Popconfirm key={kind} title={t('teamOps.' + kind + 'Confirm')}
         onConfirm={() => control(kind)} disabled={action.busy}>
         <Button danger={kind === 'cancel'} disabled={action.busy}>{t('teamOps.' + kind)}</Button>
       </Popconfirm>)}

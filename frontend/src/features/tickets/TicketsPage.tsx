@@ -1,3 +1,4 @@
+import { useCustomerActions } from '../authorization-governance/useCustomerActions';
 import { SearchField } from '../../shared/components/SearchField';
 import { StatusLabel } from '../../shared/components/StatusLabel';
 import { t, errorText } from '../../i18n/index';
@@ -5,8 +6,8 @@ import { MenuVisibility } from '../../app/menuAccess';
 import { useContext, useEffect, useRef, useState } from 'react';
 import { Alert, Button, Card, Select, Timeline, Tag, Checkbox, Descriptions, Drawer, Empty, Form, Input, Tabs, Space, Table, Typography, App } from 'antd';
 import { ReloadOutlined, FileTextOutlined, ClockCircleOutlined, CheckCircleOutlined } from '@ant-design/icons';
-import { api, patch, type Ticket } from '../../shared/api/client';
-import { time, useAccess, useResource } from '../../shared/components/ui';
+import { api, type Ticket } from '../../shared/api/client';
+import { useAccess, time, useResource } from '../../shared/components/ui';
 const labels = (): Record<string, string> => ({ open: t("待处理"), in_progress: t("处理中"), waiting_customer: t("待客户补充"), resolved: t("已解决"), closed: t("已关闭") });
 const transitions: Record<string, string[]> = { open: ['in_progress', 'closed'], in_progress: ['waiting_customer', 'resolved', 'closed'], waiting_customer: ['in_progress', 'closed'], resolved: ['in_progress', 'closed'], closed: [] };
 const verbs = (): Record<string, string> => ({ in_progress: t("开始处理"), waiting_customer: t("等待客户补充"), resolved: t("解决工单"), closed: t("关闭工单") });
@@ -19,7 +20,8 @@ export function TicketsPage() {
     const [filter, setFilter] = useState<string | undefined>(params.get('status') === 'open' ? 'open' : undefined);
     const rows = useResource<Ticket[]>(tid ? `/tickets?tid=${encodeURIComponent(tid)}`
       : cid ? `/tickets?cid=${encodeURIComponent(cid)}` : params.get('status') === 'open' && filter === 'open' ? '/tickets?open_only=true' : '/tickets');
-    const { operator, admin } = useAccess();
+    const { canManageTicket: operator, mutate } = useCustomerActions();
+    const admin = useAccess().permissions.includes('platform.admin');
     const { message } = App.useApp();
     const [selected, setSelected] = useState<Ticket | null>(null);
     useEffect(() => {
@@ -85,11 +87,11 @@ export function TicketsPage() {
         setBusy(true);
         setError('');
         try {
-            const saved = await patch<Ticket>(`/tickets/${selected.id}`, { status, revision: selected.revision,
+            const saved = await mutate<Ticket>(`/tickets/${selected.id}`, { status, revision: selected.revision,
               ...(scheduling ? {assignee_id: assignee, due_at: deadline === undefined ? undefined :
                   deadline ? new Date(deadline).toISOString() : null} :
                 {note: note.trim(), is_commitment: isCommitment && Boolean(note.trim())})
-            });
+            }, 'PATCH');
             setSelected({ ...selected, ...saved });
             if (scheduling) {
                 setAssignee(undefined);

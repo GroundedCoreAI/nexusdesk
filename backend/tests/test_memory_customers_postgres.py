@@ -493,6 +493,7 @@ async def test_p2_it_04_playground_and_example_agents_stay_out_of_memory(platfor
 
     member = await invite(client, "playground-owner", "operator")
     _, owner_headers = await activate(client, "playground-owner", member["temporary_password"])
+    owner_headers["X-Workspace-ID"] = "default"
 
     engine, tenant = services.repository.engine, settings.tenant_id
     agent, _ = await create_agent(client)

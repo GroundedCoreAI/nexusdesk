@@ -44,9 +44,16 @@ async def test_p4_it04_emergency_approval_use_review_expiry_revocation_and_immut
             for identity in identities:
                 await execute(
                     conn,
-                    "INSERT INTO enterprise_users(id,tenant_id,name,role) VALUES(:u,:t,'Other','admin')",
+                    "INSERT INTO enterprise_users(id,tenant_id,name) VALUES(:u,:t,'Other')",
                     u=identity,
                     t=SCOPE.tenant_id,
+                )
+                await execute(
+                    conn,
+                    "SELECT assign_builtin_role(:u,'admin',:business,:workspace)",
+                    u=identity,
+                    business=SCOPE.business_id,
+                    workspace=SCOPE.workspace_id,
                 )
         approver, reviewer = [
             replace(requester, user_id=str(identity), session_id=str(uuid4()))

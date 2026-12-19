@@ -84,9 +84,10 @@ class KnowledgeService:
         chunking: ChunkingPolicy | None = None,
         embedding: dict | None = None,
         mode: str = "keyword",
+        connection=None,
     ):
         scope_values = resource_scope_values()
-        async with self.engine.begin() as c:
+        async with transaction(self.engine, connection) as c:
             row = await one(
                 c,
                 """INSERT INTO knowledge_bases(id,tenant_id,business_id,workspace_id,name,spec,settings)

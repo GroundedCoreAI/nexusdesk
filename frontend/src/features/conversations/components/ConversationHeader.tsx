@@ -13,6 +13,7 @@ interface Props {
   agent: Agent | null;
   active: Run | null;
   operator: boolean;
+  canHandoff?: boolean;
   actionBusy: boolean;
   onRefresh: () => void;
   onTrace: (runId: string) => void;
@@ -25,6 +26,7 @@ export function ConversationHeader({
   agent,
   active,
   operator,
+  canHandoff = operator,
   actionBusy,
   onRefresh,
   onTrace,
@@ -32,7 +34,7 @@ export function ConversationHeader({
   onHandoff,
 }: Props) {
   const visible = useContext(MenuVisibility);
-  const { admin } = useAccess();
+  const admin = useAccess().permissions.includes('handoff.override');
   const action = useAction();
   const queue = visible('handoff') && (detail?.mode === 'waiting' || detail?.mode === 'human');
   const rows = useResource<Handoff[]>(queue ? `/handoffs?cid=${detail?.id}` : null, 5000);
@@ -105,14 +107,14 @@ export function ConversationHeader({
               <Rate value={rating} onChange={setRating}/>
             </Space>
           </Modal>
-          {detail.customer_id && (
+          {visible('memory') && detail.customer_id && (
             <Tooltip title={t('客户画像与偏好')}>
               <Button icon={<IdcardOutlined aria-hidden />} onClick={() => setMemoryOpen(true)}>
                 {t('客户画像')}
               </Button>
             </Tooltip>
           )}
-          {detail.runs[0]?.id && (
+          {visible('observability') && detail.runs[0]?.id && (
             <Tooltip title={t('查看运行轨迹')}>
               <Button icon={<ToolOutlined aria-hidden />} disabled={actionBusy} onClick={() => onTrace(detail.runs[0].id)} />
             </Tooltip>
@@ -122,13 +124,13 @@ export function ConversationHeader({
           </Tooltip>
           {visible('tickets') && <Button size="small" href={`#/tickets?cid=${detail.id}`}>{t('关联工单')}</Button>}
           {visible('handoff') && <Button size="small" href="#/handoff">{t('人工协同')}</Button>}
-          {operator && handoff && (handoff.status === 'waiting' || admin ||
+          {canHandoff && handoff && (handoff.status === 'waiting' || admin ||
             (me.data?.actor && me.data.actor === handoff.assignee)) &&
             <Button size="small" disabled={actionBusy || action.busy} onClick={handleHandoff}>
               {handoff.status === 'waiting' ? t('接管') : t('结束并恢复 Agent')}
             </Button>}
-          {operator && detail.mode === 'bot' && (
-            <Button size="small" icon={<CustomerServiceOutlined aria-hidden />} disabled={disabled || !!active} onClick={onHandoff}>
+          {canHandoff && detail.mode === 'bot' && (
+            <Button size="small" icon={<CustomerServiceOutlined aria-hidden />} disabled={actionBusy || !!active} onClick={onHandoff}>
               {t('转人工')}
             </Button>
           )}
@@ -155,7 +157,7 @@ export function ConversationHeader({
       {detail.deleted_agent && (
         <p className="hint">「{detail.deleted_agent.name}」{t('已永久删除。历史对话与运行记录保留，此会话为只读。')}</p>
       )}
-      {detail.customer_id && (
+      {visible('memory') && detail.customer_id && (
         <CustomerMemoryDrawer customerId={detail.customer_id} open={memoryOpen} onClose={() => setMemoryOpen(false)} runs={detail.runs} />
       )}
     </div>

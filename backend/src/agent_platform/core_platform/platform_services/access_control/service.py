@@ -11,6 +11,11 @@ from agent_platform.core_platform.platform_services.identity.local_admin import 
 from agent_platform.core_platform.platform_services.identity.local_admin import (
     username as normalize_username,
 )
+from agent_platform.core_platform.platform_services.identity.memberships import (
+    active_admin_exists,
+    invalidate_account_access,
+    lock_memberships,
+)
 from agent_platform.core_platform.platform_services.persistence.store import (
     DomainError,
     audit,
@@ -21,7 +26,7 @@ from agent_platform.core_platform.platform_services.persistence.store import (
 )
 
 _MEMBER_SELECT = """
-SELECT u.*,
+SELECT u.*,projected_role(u.id, :business, :workspace) AS role,
     COALESCE((
         SELECT jsonb_agg(
             jsonb_build_object(
@@ -46,20 +51,22 @@ class MemberDirectory:
     def __init__(self, engine):
         self.engine = engine
 
-    async def _get(self, c, tenant, member_id):
+    async def _get(self, c, tenant, member_id, *, business=None, workspace=None):
         return required(
             await one(
                 c,
                 _MEMBER_SELECT + " WHERE u.tenant_id=:t AND u.id=:id",
                 t=tenant,
                 id=member_id,
+                business=business,
+                workspace=workspace,
             ),
             "member_not_found",
         )
 
-    async def get(self, tenant, member_id):
+    async def get(self, tenant, member_id, *, business=None, workspace=None):
         async with self.engine.connect() as c:
-            return await self._get(c, tenant, member_id)
+            return await self._get(c, tenant, member_id, business=business, workspace=workspace)
 
     async def list(
         self,
@@ -69,9 +76,12 @@ class MemberDirectory:
         status="all",
         page=1,
         page_size=10,
+        *,
+        business=None,
+        workspace=None,
     ):
         where = "u.tenant_id=:t"
-        params = {"t": tenant}
+        params = {"t": tenant, "business": business, "workspace": workspace}
         if q:
             where += """ AND (
                 u.name ILIKE :pattern
@@ -85,16 +95,22 @@ class MemberDirectory:
             )"""
             params["pattern"] = "%" + q + "%"
         if role == "unassigned":
-            where += " AND u.role IS NULL"
+            where += " AND projected_role(u.id, :business, :workspace) IS NULL"
         elif role:
-            where += " AND u.role=:role"
-            params["role"] = role
+            where += """ AND EXISTS (
+                SELECT FROM role_memberships m JOIN roles r ON r.id=m.role_id
+                WHERE m.user_id=u.id AND r.tenant_id=u.tenant_id AND r.retired_at IS NULL
+                AND (r.code=:role OR r.id::text=:role)
+                AND (CAST(:workspace AS text) IS NULL OR m.business_id='*'
+                     OR (m.business_id=:business AND m.workspace_id=:workspace))
+            )"""
+            params["role"] = str(role)
         if status == "enabled":
             where += " AND u.enabled"
         elif status == "disabled":
             where += " AND NOT u.enabled"
         elif status == "pending":
-            where += " AND u.role IS NULL"
+            where += " AND projected_role(u.id, :business, :workspace) IS NULL"
 
         async with self.engine.connect() as c:
             items = await many(
@@ -118,9 +134,11 @@ class MemberDirectory:
                 """SELECT count(*)::int AS total,
                 count(*) FILTER (WHERE enabled)::int AS enabled,
                 count(*) FILTER (WHERE NOT enabled)::int AS disabled,
-                count(*) FILTER (WHERE role IS NULL)::int AS pending
+                count(*) FILTER (WHERE projected_role(id, :business, :workspace) IS NULL)::int AS pending
                 FROM enterprise_users WHERE tenant_id=:t""",
                 t=tenant,
+                business=business,
+                workspace=workspace,
             )
         return {
             "items": items,
@@ -148,15 +166,17 @@ class MemberDirectory:
                 n=login,
             ):
                 raise DomainError("local_username_exists", 409)
+            await lock_memberships(c, tenant, actor=actor, permission="member.manage")
             await execute(
                 c,
-                """INSERT INTO enterprise_users(id,tenant_id,name,role)
-                VALUES(:id,:t,:name,:role)""",
+                "INSERT INTO enterprise_users(id,tenant_id,name) VALUES(:id,:t,:name)",
                 id=member_id,
                 t=tenant,
                 name=name,
-                role=role,
             )
+            if role:
+                await execute(c, "SELECT assign_builtin_role(:id,:role)", id=member_id, role=role)
+                await invalidate_account_access(c, tenant)
             await execute(
                 c,
                 """INSERT INTO local_admin_credentials(
@@ -190,52 +210,78 @@ class MemberDirectory:
         role,
         enabled,
         revision,
+        *,
+        preserve_role: bool = False,
+        enterprise: bool = False,
     ):
         async with self.engine.begin() as c:
+            await lock_memberships(c, tenant, actor=actor, permission="member.manage")
             await protect_local_admin(c, tenant, member_id)
-            await execute(
-                c,
-                "SELECT pg_advisory_xact_lock(hashtextextended(:key,0))",
-                key=tenant + ":member-role-change",
-            )
             current = required(
                 await one(
                     c,
-                    """SELECT * FROM enterprise_users
+                    """SELECT u.*,projected_role(u.id) AS role FROM enterprise_users u
                     WHERE tenant_id=:t AND id=:id FOR UPDATE""",
                     t=tenant,
                     id=member_id,
                 ),
                 "member_not_found",
             )
+            if preserve_role:
+                role = current["role"]
+            if current["revision"] != revision and enterprise:
+                raise DomainError("identity_revision_conflict", 409)
             if current["revision"] != revision:
                 raise DomainError("member_revision_conflict", 409)
             access_changed = current["role"] != role or current["enabled"] != enabled
             if principal_user_id == str(member_id) and access_changed:
                 raise DomainError("cannot_modify_self", 409)
-            losing_admin = current["role"] == "admin" and current["enabled"] and (
-                role != "admin" or not enabled
-            )
-            if losing_admin:
-                active_admins = await one(
+            had_manager = access_changed and await active_admin_exists(c, tenant)
+            if current["role"] != role:
+                # A single legacy value can describe one tenant admin or one
+                # built-in present in every workspace. Never replace a subset.
+                assigned = await many(
                     c,
-                    """SELECT count(*) AS n FROM enterprise_users
-                    WHERE tenant_id=:t AND enabled AND role='admin'""",
+                    """SELECT r.code, count(*) AS assignments,
+                        (SELECT count(*) FROM tenant_workspaces WHERE tenant_id=:t) AS scopes
+                       FROM roles r JOIN role_memberships m ON m.role_id=r.id
+                       WHERE r.tenant_id=:t AND m.user_id=:id AND r.retired_at IS NULL
+                       GROUP BY r.id, r.code""",
                     t=tenant,
+                    id=member_id,
                 )
-                if active_admins["n"] <= 1:
-                    raise DomainError("last_admin_protected", 409)
+                if (
+                    role == "custom"
+                    or len(assigned) > 1
+                    or any(
+                        item["code"] is None
+                        or (item["code"] != "admin" and item["assignments"] != item["scopes"])
+                        for item in assigned
+                    )
+                    or (role is not None and (not current["enabled"] or not enabled))
+                ):
+                    raise DomainError("ROLE_PREVIEW_REQUIRED", 409)
+                await execute(
+                    c,
+                    """DELETE FROM role_memberships m USING roles r
+                       WHERE r.id=m.role_id AND r.tenant_id=:t AND r.builtin AND m.user_id=:id""",
+                    t=tenant,
+                    id=member_id,
+                )
+                if role:
+                    await execute(
+                        c, "SELECT assign_builtin_role(:id,:role)", id=member_id, role=role
+                    )
             row = await one(
                 c,
                 """UPDATE enterprise_users SET
-                name=:name,role=:role,enabled=:enabled,
+                name=:name,enabled=:enabled,
                 disabled_reason=:reason,
                 auth_version=auth_version+CASE WHEN :access_changed THEN 1 ELSE 0 END,
                 revision=revision+1
                 WHERE tenant_id=:t AND id=:id AND revision=:revision
-                RETURNING *""",
+                RETURNING *,projected_role(id) AS role""",
                 name=name,
-                role=role,
                 enabled=enabled,
                 reason=None if enabled else "disabled_by_admin",
                 access_changed=access_changed,
@@ -245,7 +291,11 @@ class MemberDirectory:
             )
             if not row:
                 raise DomainError("member_revision_conflict", 409)
+            if had_manager and not await active_admin_exists(c, tenant):
+                raise DomainError("last_admin_protected", 409)
             if access_changed:
+                await invalidate_account_access(c, tenant)
+            if access_changed or enterprise:
                 await execute(
                     c,
                     "UPDATE enterprise_sessions SET revoked=true WHERE user_id=:u",
@@ -261,7 +311,7 @@ class MemberDirectory:
                 c,
                 tenant,
                 actor,
-                "member.updated",
+                "enterprise_user.updated" if enterprise else "member.updated",
                 member_id,
                 before={
                     "name": current["name"],
@@ -269,9 +319,9 @@ class MemberDirectory:
                     "enabled": current["enabled"],
                 },
                 after={"name": name, "role": role, "enabled": enabled},
-                sessions_revoked=access_changed,
+                sessions_revoked=access_changed or enterprise,
             )
-            member = await self._get(c, tenant, member_id)
+            member = row if enterprise else await self._get(c, tenant, member_id)
         return member
 
     async def set_enabled(
@@ -290,9 +340,10 @@ class MemberDirectory:
             principal_user_id,
             member_id,
             current["name"],
-            current["role"],
+            None,
             enabled,
             revision,
+            preserve_role=True,
         )
 
     async def reset_password(
@@ -303,6 +354,7 @@ class MemberDirectory:
         member_id,
     ):
         async with self.engine.begin() as c:
+            await lock_memberships(c, tenant, actor=actor, permission="member.manage")
             await protect_local_admin(c, tenant, member_id)
             if principal_user_id == str(member_id):
                 raise DomainError("cannot_reset_own_password", 409)

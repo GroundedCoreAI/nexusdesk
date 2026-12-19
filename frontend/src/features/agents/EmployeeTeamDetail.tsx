@@ -9,7 +9,7 @@ import { TeamTaskControls, readinessText } from './TeamTaskCenter';
 import './employee-team-detail.css';
 
 function TeamTasks({ team, refresh }: { team: TeamDetail; refresh: () => Promise<void> }) {
-  const { operator } = useAccess();
+  const permitted = useAccess().permissions.includes('team.task.submit');
   const action = useAction();
   const tasks = useResource<TeamTask[]>('/ai-teams/' + team.id + '/tasks', 3000);
   const [timeout, setTimeoutMinutes] = useState(60);
@@ -28,7 +28,7 @@ function TeamTasks({ team, refresh }: { team: TeamDetail; refresh: () => Promise
 
   function submit() {
     const message = content.trim();
-    if (!message || !available || !operator) return;
+    if (!message || !available || !permitted) return;
     const body = { content: message, timeout_minutes: timeout, mode, assignments, team_revision: team.revision };
     const signature = JSON.stringify(body);
     if (request.current?.signature !== signature) {
@@ -55,7 +55,7 @@ function TeamTasks({ team, refresh }: { team: TeamDetail; refresh: () => Promise
 
   return <article className="etd-panel">
     <Alert error={action.error || tasks.error}/>
-    {operator && <Form layout="vertical" onFinish={submit} disabled={action.busy}>
+    {permitted && <Form layout="vertical" onFinish={submit} disabled={action.busy}>
       <Form.Item label={t('aiTeams.mode')}>
         <Radio.Group value={mode} onChange={event => setMode(event.target.value)}
           options={['single', 'serial', 'parallel'].map(value => ({ value, label: t('aiTeams.' + value) }))}/>

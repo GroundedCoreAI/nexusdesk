@@ -6,16 +6,19 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, Query, Request
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from agent_platform.core_platform.authorization.business_roles import catalog
 from agent_platform.core_platform.platform_services.identity.access import (
+    Authenticated,
     Principal,
-    Reader,
     require_permission,
 )
 from agent_platform.core_platform.platform_services.identity.permissions import (
     PERMISSIONS,
-    role_catalog,
 )
 from agent_platform.core_platform.platform_services.persistence.store import DomainError
+from agent_platform.core_platform.platform_services.tenant_isolation.service import (
+    DEFAULT_BUSINESS_ID,
+)
 
 router = APIRouter(tags=["access-control"])
 MemberReader = Annotated[Principal, Depends(require_permission("member.read"))]
@@ -34,12 +37,12 @@ class StrictInput(BaseModel):
 class InviteInput(StrictInput):
     username: str = Field(min_length=3, max_length=64)
     name: str = Field(min_length=1, max_length=100)
-    role: Literal["admin", "operator", "viewer"]
+    role: Literal["admin", "operator", "viewer"] | None = None
 
 
 class MemberUpdateInput(StrictInput):
     name: str = Field(min_length=1, max_length=100)
-    role: Literal["admin", "operator", "viewer"] | None
+    role: Literal["admin", "operator", "viewer", "custom"] | None = None
     enabled: bool
     revision: int = Field(ge=1)
 
@@ -65,7 +68,7 @@ async def members(
     request: Request,
     user: MemberReader,
     q: str = Query(default="", max_length=100),
-    role: Literal["admin", "operator", "viewer", "unassigned"] | None = None,
+    role: Literal["admin", "operator", "viewer", "unassigned"] | UUID | None = None,
     status: Literal["all", "enabled", "disabled", "pending"] = "all",
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=10, ge=1, le=100),
@@ -77,6 +80,8 @@ async def members(
         status=status,
         page=page,
         page_size=page_size,
+        business=(user.business_id or DEFAULT_BUSINESS_ID) if user.workspace_id else None,
+        workspace=user.workspace_id,
     )
 
 
@@ -93,7 +98,12 @@ async def invite_member(body: InviteInput, request: Request, user: MemberManager
 
 @router.get("/members/{member_id}")
 async def member_detail(member_id: UUID, request: Request, user: MemberReader):
-    return await service(request).get(user.tenant, member_id)
+    return await service(request).get(
+        user.tenant,
+        member_id,
+        business=(user.business_id or DEFAULT_BUSINESS_ID) if user.workspace_id else None,
+        workspace=user.workspace_id,
+    )
 
 
 @router.patch("/members/{member_id}")
@@ -112,6 +122,7 @@ async def update_member(
         body.role,
         body.enabled,
         body.revision,
+        preserve_role="role" not in body.model_fields_set,
     )
 
 
@@ -147,7 +158,7 @@ async def reset_member_password(
 
 
 @router.get("/members/{member_id}/sessions")
-async def member_sessions(member_id: UUID, request: Request, user: Reader):
+async def member_sessions(member_id: UUID, request: Request, user: Authenticated):
     if user.user_id != str(member_id) and not user.can("member.read"):
         raise DomainError("insufficient_permission", 403)
     return await service(request).sessions(
@@ -162,7 +173,7 @@ async def revoke_member_sessions(
     member_id: UUID,
     body: RevokeInput,
     request: Request,
-    user: Reader,
+    user: Authenticated,
 ):
     if user.user_id != str(member_id) and not user.can("member.manage"):
         raise DomainError("insufficient_permission", 403)
@@ -176,7 +187,7 @@ async def revoke_member_sessions(
 
 
 @router.get("/sessions")
-async def current_sessions(request: Request, user: Reader):
+async def current_sessions(request: Request, user: Authenticated):
     if not user.user_id:
         return {"items": []}
     return await service(request).sessions(
@@ -187,7 +198,7 @@ async def current_sessions(request: Request, user: Reader):
 
 
 @router.post("/sessions/revoke")
-async def revoke_current_sessions(body: RevokeInput, request: Request, user: Reader):
+async def revoke_current_sessions(body: RevokeInput, request: Request, user: Authenticated):
     if not user.user_id:
         raise DomainError("identity_session_required", 409)
     return await service(request).revoke_sessions(
@@ -200,8 +211,17 @@ async def revoke_current_sessions(body: RevokeInput, request: Request, user: Rea
 
 
 @router.get("/roles")
-async def roles(user: RoleReader):
-    return {"items": role_catalog()}
+async def roles(request: Request, user: RoleReader):
+    scope = request.state.business_scope
+    if (
+        not user.user_id
+        or user.auth_source not in {"local", "sso"}
+        or scope.tenant_id != user.tenant
+    ):
+        raise DomainError("ADMIN_REQUIRED", 403)
+    async with service(request).engine.connect() as conn:
+        items = await catalog(conn, scope)
+    return {"items": [{**item, "permissions": item["actions"]} for item in items]}
 
 
 @router.get("/permissions")

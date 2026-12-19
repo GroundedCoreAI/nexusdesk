@@ -5,7 +5,7 @@ test('connection JSON explains Codex field fallbacks and hides it for other reso
   await page.route('**/api/v1/**', async route => {
     const path = new URL(route.request().url()).pathname;
     let data: unknown = [];
-    if (path.endsWith('/me')) data = { role: 'admin', tenant: '验证工作区' };
+    if (path.endsWith('/me')) data = { role: 'admin', can_operate: true, permissions: ['role.manage'], tenant: '验证工作区' };
     if (path.includes('/catalog/connections')) data = { items: [], total: 0, page: 1, page_size: 12 };
     if (path.includes('/catalog/models')) data = { items: [], total: 0, page: 1, page_size: 12 };
     if (path.includes('/catalog/profiles')) data = { items: [], total: 0, page: 1, page_size: 12 };

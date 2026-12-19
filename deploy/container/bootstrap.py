@@ -330,7 +330,7 @@ async def initialize_official_resources(settings: Settings) -> dict | None:
         business_id=DEFAULT_BUSINESS_ID,
         workspace_id=DEFAULT_WORKSPACE_ID,
     )
-    return await import_all(settings, scope)
+    return await import_all(settings, scope, once=settings.quickstart_mode)
 
 
 def report_official_resources(report: dict | None) -> bool:
@@ -342,13 +342,13 @@ def report_official_resources(report: dict | None) -> bool:
     for section, result in report.items():
         if not isinstance(result, dict):
             continue
-        failed = result.get("failed") or []
+        failed = [*result.get("failed", []), *result.get("drafts", [])]
         if failed:
             ok = False
             for item in failed:
                 print(
                     f"Official resource import failed [{section}] {item.get('key')}: "
-                    f"{item.get('error')} {item.get('detail', '')}".rstrip(),
+                    f"{item.get('error') or item.get('reason')} {item.get('detail', '')}".rstrip(),
                     file=sys.stderr,
                     flush=True,
                 )

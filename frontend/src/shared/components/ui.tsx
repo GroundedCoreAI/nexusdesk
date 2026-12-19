@@ -1,10 +1,11 @@
+import { scopedHeaders } from '../api/consoleScope';
 import { RunOverview } from './RunOverview';
 import { StatusLabel } from './StatusLabel';
 import { t, dateTime, errorText } from '../../i18n/index';
 import { message } from 'antd';
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { api, token } from '../api/client';
-export const Role = createContext('viewer');
+export const AccessContext = createContext({ admin: false, operator: false, permissions: [] as readonly string[] });
 
 // Toasts are raised through one holder mounted at the app root, so callers that
 // are not React components (useAction's run, for example) can raise them too.
@@ -21,7 +22,7 @@ export const toast = {
     success: (text: string) => { toastApi?.success(text); },
     error: (text: string) => { toastApi?.error(text); },
 };
-export function useAccess() { const role = useContext(Role); return { admin: role === 'admin', operator: role !== 'viewer', role }; }
+export function useAccess() { return useContext(AccessContext); }
 export function useResource<T>(path: string | null, interval = 0) {
     const [data, setData] = useState<T | null>(null);
     const [error, setError] = useState('');
@@ -235,10 +236,10 @@ export function useRunStream(runId: string | null, workspace?: string) {
         async function connect() {
             try {
                 const response = await fetch(`/api/v1/runs/${runId}/events?after=${cursor}`, { signal: controller.signal,
-                    headers: {
+                    headers: scopedHeaders({
                         ...(token() ? { Authorization: `Bearer ${token()}` } : {}),
                         ...(workspace ? { 'X-Workspace-ID': workspace } : {}),
-                    } });
+                    }) });
                 if (!response.ok || !response.body)
                     throw new Error(t("事件流连接失败：{{v0}}", { v0: response.status }));
                 setError('');

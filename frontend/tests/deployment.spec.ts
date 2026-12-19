@@ -3,7 +3,7 @@ import { test, expect } from '@playwright/test';
 test('model gateway guides configuration without requiring a default model', async ({ page }) => {
   await page.route('**/api/v1/**', async route => {
     const path = new URL(route.request().url()).pathname;
-    if (path.endsWith('/me')) return route.fulfill({ json: { role: 'admin', tenant: 'validation' } });
+    if (path.endsWith('/me')) return route.fulfill({ json: { role: 'admin', can_operate: true, permissions: ['role.manage'], tenant: 'validation' } });
     if (path.endsWith('/deployment')) return route.fulfill({ json: { quickstart: false } });
     return route.fulfill({ json: { items: [], total: 0 } });
   });
@@ -19,7 +19,7 @@ for (const quickstart of [true, false]) {
     await page.route('**/api/v1/**', async route => {
       const path = new URL(route.request().url()).pathname;
       if (path.endsWith('/deployment')) return route.fulfill({ json: { quickstart } });
-      if (path.endsWith('/me')) return route.fulfill({ json: { role: 'admin', tenant: 'demo' } });
+      if (path.endsWith('/me')) return route.fulfill({ json: { role: 'admin', can_operate: true, permissions: ['role.manage'], tenant: 'demo' } });
       if (path.endsWith('/policy')) return route.fulfill({ json: { tool_allowed_hosts: [], model_backend: 'demo' } });
       return route.fulfill({ json: [] });
     });

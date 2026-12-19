@@ -45,7 +45,23 @@ def test_workspace_authorization_and_engine_sessions_share_one_head(
     versions = query(migration_database, "SELECT version_num FROM alembic_version")
     assert len(versions) == 1
     assert versions[0][0] != "base"
+    # A workspace creates the tenant's built-in role directory on the unified schema.
+    query(
+        migration_database,
+        """INSERT INTO tenant_businesses(tenant_id,business_id,name,route_prefix)
+        VALUES ('fixture','customer-service','Fixture','/')""",
+    )
+    query(
+        migration_database,
+        """INSERT INTO tenant_workspaces(tenant_id,business_id,workspace_id,name)
+        VALUES ('fixture','customer-service','default','Fixture')""",
+    )
     query(migration_database, _INSERT_GRANT, "MENU", "menu:tools", "ACCESS")
+    assert query(
+        migration_database,
+        """SELECT g.subject_id=r.id::text FROM resource_grants g JOIN roles r
+        ON r.tenant_id=g.tenant_id AND r.code='operator' WHERE g.resource_id='menu:tools'""",
+    )[0][0]
     assert query(
         migration_database,
         "SELECT to_regclass('runtime_engine_sessions') IS NOT NULL",

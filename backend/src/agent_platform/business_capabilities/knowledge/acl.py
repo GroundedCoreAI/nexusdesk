@@ -27,10 +27,8 @@ class AclBindingKey(BaseModel):
 
     @model_validator(mode="after")
     def validate_subject(self) -> Self:
-        if self.subject_type != "ROLE":
+        if self.subject_type != "ROLE" or self.subject_id not in ROLE_NAMES:
             object.__setattr__(self, "subject_id", str(UUID(self.subject_id)))
-        elif self.subject_id not in ROLE_NAMES:
-            raise ValueError("Unknown Knowledge ACL role")
         return self
 
 
@@ -82,6 +80,7 @@ def evaluate_acl(
 
     targets = {("KB", kb_id), ("DOCUMENT", document_id)}
     subjects = {("USER", str(user_id)), ("ROLE", role)}
+    subjects.update(("ROLE", str(identifier)) for identifier in business_roles)
     subjects.update(("BUSINESS_ROLE", str(identifier)) for identifier in business_roles)
     if organization_subjects is not None:
         subjects.update((kind, str(identifier)) for kind, identifier in organization_subjects)

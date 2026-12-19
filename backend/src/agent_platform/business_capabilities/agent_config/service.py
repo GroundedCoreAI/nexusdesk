@@ -30,6 +30,7 @@ from agent_platform.core_platform.platform_services.persistence.store import (
     many,
     one,
     required,
+    transaction,
 )
 from agent_platform.core_platform.platform_services.tenant_isolation.service import (
     resource_scope_clause,
@@ -368,10 +369,10 @@ class AgentService(ValidationMixin, PublishingMixin, SuggestionMixin):
             )
             return {"items": items, "total": total["total"], "page": page, "page_size": page_size}
 
-    async def create(self, tenant, actor, body):
+    async def create(self, tenant, actor, body, *, connection=None):
         self.validate_execution(body.config)
         scope_values = resource_scope_values()
-        async with self.engine.begin() as c:
+        async with transaction(self.engine, connection) as c:
             row = await one(
                 c,
                 """INSERT INTO agents(

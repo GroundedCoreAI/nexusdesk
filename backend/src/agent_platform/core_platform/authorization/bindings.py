@@ -5,8 +5,10 @@ from typing import Literal
 from uuid import UUID
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, ValidationError
+from sqlalchemy.ext.asyncio import AsyncConnection
 
 from agent_platform.core_platform.platform_services.identity.access import Principal
+from agent_platform.core_platform.platform_services.identity.memberships import live_access
 from agent_platform.core_platform.platform_services.persistence.store import DomainError
 from agent_platform.extension_contracts import BusinessScope
 
@@ -15,10 +17,32 @@ class RunIdentity(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     principal_id: str = Field(min_length=1)
-    role: Literal["viewer", "operator", "admin"]
+    role: Literal["viewer", "operator", "admin", "custom"]
+    required_action: Literal[
+        "runtime.run",
+        "conversation.write",
+        "team.task.manage",
+        "team.task.submit",
+        "team.task.control",
+    ] = "runtime.run"
     tenant_id: str = Field(min_length=1)
     business_id: str = Field(min_length=1)
     workspace_id: str = Field(min_length=1)
+
+
+async def has_live_action(connection: AsyncConnection, identity: RunIdentity, action: str) -> bool:
+    """Revalidate human work against the persisted scope before dispatch or resume."""
+    try:
+        uid = UUID(identity.principal_id)
+    except ValueError:
+        return False
+    scope = BusinessScope(
+        tenant_id=identity.tenant_id,
+        business_id=identity.business_id,
+        workspace_id=identity.workspace_id,
+    )
+    _, actions = await live_access(connection, identity.tenant_id, uid, scope)
+    return action in actions
 
 
 class RunBinding(RunIdentity):

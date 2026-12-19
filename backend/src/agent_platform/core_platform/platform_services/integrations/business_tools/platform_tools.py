@@ -222,9 +222,11 @@ class PlatformTools:
             ):
                 raise DomainError("RESOURCE_UNAVAILABLE", 403)
             resolve_query_resource(resource.resource_id, resource.version)
-            if not (definition.required_permissions | {resource.permission}).issubset(
-                permissions_for(binding.role)
-            ):
+            # A custom binding has no fixed baseline. Only enforcement mode can
+            # verify its current scoped actions and exact resource rules below.
+            if not (binding.role == "custom" and mode == "enforce") and not (
+                definition.required_permissions | {resource.permission}
+            ).issubset(permissions_for(binding.role)):
                 raise DomainError("MISSING_PERMISSION", 403)
             context = self._execution_context(binding)
             decision = await self._query_policy(context, name, separate_profile=mode == "enforce")
@@ -268,8 +270,8 @@ class PlatformTools:
                     or datetime.now(UTC) >= binding.authorized_at + timedelta(seconds=ttl)
                 )
                 has_live_permission = (
-                    definition.required_permissions | {resource.permission}
-                ).issubset(permissions_for(grant.role))
+                    definition.required_permissions | {resource.permission, binding.required_action}
+                ).issubset(grant.permissions)
                 if context_expired:
                     grant_reason = "AUTHORIZATION_CONTEXT_EXPIRED"
                 elif not has_live_permission:

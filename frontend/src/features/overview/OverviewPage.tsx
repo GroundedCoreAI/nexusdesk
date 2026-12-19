@@ -14,7 +14,7 @@ import {
 } from '@ant-design/icons';
 import { useTranslation } from 'react-i18next';
 import type { AgentCounts } from '../conversations/AgentStatsPage';
-import { useResource } from '../../shared/components/ui';
+import { useAccess, useResource } from '../../shared/components/ui';
 import './overview.css';
 
 interface Overview {
@@ -26,7 +26,10 @@ interface Overview {
 export function OverviewPage({ onAskAssistant }: { onAskAssistant: (text?: string) => void }) {
   const { t } = useTranslation();
   const visible = useContext(MenuVisibility);
-  const agents = useResource<AgentCounts>('/agents/counts?customer_only=true', 30000);
+  const { permissions } = useAccess();
+  const canReadAgents = permissions.includes('agent.read');
+  const canReadTickets = permissions.includes('ticket.read');
+  const agents = useResource<AgentCounts>(canReadAgents ? '/agents/counts?customer_only=true' : null, 30000);
   const [range, setRange] = useState('week');
   const [draft, setDraft] = useState('');
 
@@ -35,11 +38,11 @@ export function OverviewPage({ onAskAssistant }: { onAskAssistant: (text?: strin
     `/conversations/overview?days=${days}&offset=${-new Date().getTimezoneOffset()}`, 15000);
   const data = summary.data;
   const trend = data?.trend ?? [];
-  const maximum = Math.max(1, ...trend.flatMap(row => [row.chats, row.tickets]));
+  const maximum = Math.max(1, ...trend.flatMap(row => [row.chats, row.tickets ?? 0]));
   const step = Math.ceil(maximum / 4);
   const series = [
     { key: 'chats', label: t('overview.legend.conversations'), color: '#3276ff' },
-    { key: 'tickets', label: t('overview.legend.tickets'), color: '#11b99c' },
+    ...(canReadTickets ? [{ key: 'tickets', label: t('overview.legend.tickets'), color: '#11b99c' }] as const : []),
   ] as const;
   const x = (i: number) => i * 560 / Math.max(1, trend.length - 1);
   const y = (value: number) => 160 - value * 40 / step;
@@ -49,7 +52,7 @@ export function OverviewPage({ onAskAssistant }: { onAskAssistant: (text?: strin
     [t('自动服务'), data?.bot, <RobotFilled />],
     [t('人工服务'), data?.human, <CustomerServiceFilled />],
     [t('等待接管'), data?.waiting, <ClockCircleOutlined />],
-    [t('待处理工单'), data?.pending, <FileTextFilled />],
+    ...(canReadTickets ? [[t('待处理工单'), data?.pending, <FileTextFilled />]] as const : []),
   ] as const;
   const agentRows = (agents.data?.items ?? []).filter(row => row.agent_id && row.name).slice(0, 3);
   const states = [
@@ -132,7 +135,7 @@ export function OverviewPage({ onAskAssistant }: { onAskAssistant: (text?: strin
           </div>)}</div>
         </div>
       </section>
-      <section className="ov-box ov-agents">
+      {canReadAgents && <section className="ov-box ov-agents">
         <h2><RobotFilled />{t('overview.agents.title')}</h2>
         {!agentRows.length && <div className="ov-empty"><RobotFilled />{agents.error ? t('加载失败') : t('暂无数据')}</div>}
         {agentRows.map(agent => <div className="ov-person" key={agent.agent_id}>
@@ -140,7 +143,7 @@ export function OverviewPage({ onAskAssistant }: { onAskAssistant: (text?: strin
           <div><b>{agent.name}</b><small>{t('自动服务')} {agent.bot} · {t('人工服务')} {agent.human}</small></div>
           {visible('conversations') && <a href={'#/conversations/'+agent.agent_id} aria-label={t('查看会话')}><ArrowRightOutlined /></a>}
         </div>)}
-      </section>
+      </section>}
       <section className="ov-box ov-todo">
         <h2><CheckCircleFilled />{t('overview.todo.title')}<sup>{data ? pending : '—'}</sup></h2>
         {!pending && <div className="ov-empty"><CheckCircleFilled />{summary.error ? t('加载失败') : t('暂无数据')}</div>}

@@ -57,7 +57,7 @@ async def test_protected_pgvector_filters_before_ranking_and_reranking(platform,
     async with engine.begin() as conn:
         await conn.execute(
             text("""INSERT INTO knowledge_acl_revisions
-            (tenant_id,business_id,workspace_id) VALUES (:tenant,'customer-service','default')"""),
+            (tenant_id,business_id,workspace_id) VALUES (:tenant,'customer-service','default') ON CONFLICT DO NOTHING"""),
             scope,
         )
         await conn.execute(
@@ -205,7 +205,7 @@ async def test_acl_http_path_precedence_revoke_and_metadata_only_ledger(platform
     async with db.begin() as connection:
         await connection.execute(
             text("""INSERT INTO knowledge_acl_revisions(tenant_id,business_id,workspace_id)
-                VALUES (:t,'customer-service','default')"""),
+                VALUES (:t,'customer-service','default') ON CONFLICT DO NOTHING"""),
             {"t": settings.tenant_id},
         )
         await connection.execute(
@@ -297,7 +297,7 @@ async def test_acl_http_path_precedence_revoke_and_metadata_only_ledger(platform
     )
     reader_revoke = await client.delete(f"{ROOT}/acl/bindings/{uuid4()}", headers=viewer_headers)
     for response in (reader_create, reader_revoke):
-        assert (response.status_code, response.json()["detail"]) == (403, "insufficient_role")
+        assert (response.status_code, response.json()["detail"]) == (403, "insufficient_permission")
     async with db.connect() as connection:
         assert (
             await connection.scalar(
@@ -545,7 +545,7 @@ async def test_open_platform_and_skill_consumers_withhold_enrolled_library(platf
     async with runtime.repository.engine.begin() as connection:
         await connection.execute(
             text("""INSERT INTO knowledge_acl_revisions(tenant_id,business_id,workspace_id)
-                VALUES (:t,'customer-service','default')"""),
+                VALUES (:t,'customer-service','default') ON CONFLICT DO NOTHING"""),
             {"t": settings.tenant_id},
         )
         await connection.execute(
@@ -625,7 +625,7 @@ async def test_directory_acl_disclosure_rechecks_membership_and_policy(platform,
     async with db.begin() as connection:
         await connection.execute(
             text("""INSERT INTO knowledge_acl_revisions(tenant_id,business_id,workspace_id)
-                    VALUES (:tenant,'customer-service','default')"""),
+                    VALUES (:tenant,'customer-service','default') ON CONFLICT DO NOTHING"""),
             {"tenant": settings.tenant_id},
         )
         await connection.execute(

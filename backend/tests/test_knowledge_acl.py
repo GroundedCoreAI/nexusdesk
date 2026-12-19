@@ -147,3 +147,37 @@ def test_organization_rules_require_enabled_fresh_membership_before_matching():
         organization_subjects=frozenset({("DEPARTMENT", USER)}),
     )
     assert active.allowed and active.matched_ids == (org.id,)
+
+
+def test_uuid_roles_deny_across_memberships_without_implicit_viewer() -> None:
+    allow, deny = uuid4(), uuid4()
+    rules = [
+        binding(
+            LIBRARY_A,
+            effect=effect,
+            key_overrides={
+                "subject_type": "ROLE",
+                "subject_id": str(subject).upper() if isinstance(subject, UUID) else subject,
+            },
+        )
+        for effect, subject in [("ALLOW", allow), ("DENY", deny), ("ALLOW", "viewer")]
+    ]
+
+    def check(*ids: UUID) -> bool:
+        return evaluate_acl(
+            rules,
+            scope=SCOPE,
+            kb_id=LIBRARY_A,
+            document_id=DOCUMENT,
+            linked=True,
+            user_id=USER,
+            role="custom",
+            action="READ",
+            now=NOW,
+            business_roles=frozenset(ids),
+        ).allowed
+
+    assert not check()
+    assert check(allow)
+    assert not check(allow, deny)
+    assert not check(uuid4())

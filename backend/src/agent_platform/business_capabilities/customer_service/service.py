@@ -873,9 +873,11 @@ class CustomerService:
         due_at=UNSET,
         assignee_id=UNSET,
         scope: BusinessScope | None = None,
+        *,
+        run_identity: RunIdentity | None,
     ):
         resolved = resolve_scope(tenant, scope)
-        scope_sql, scope_params = scope_predicate(resolved)
+        scope_sql, scope_params = scope_predicate(resolved, alias="t")
         transitions = {
             "open": {"in_progress", "closed"},
             "in_progress": {"waiting_customer", "resolved", "closed"},
@@ -888,9 +890,16 @@ class CustomerService:
             row = required(
                 await one(
                     c,
-                    "SELECT * FROM tickets WHERE id=:id AND tenant_id=:t AND "
+                    """SELECT t.* FROM tickets t
+                    JOIN runtime_conversations v ON (v.id,v.tenant_id,v.business_id,v.workspace_id)
+                        =(t.conversation_id,t.tenant_id,t.business_id,t.workspace_id)
+                    WHERE t.id=:id AND t.tenant_id=:t AND """
                     + scope_sql
-                    + " FOR UPDATE",
+                    + " AND "
+                    + customer_scope("v")
+                    + " FOR UPDATE OF t FOR SHARE OF v",
+                    bound_owner=run_identity.principal_id if run_identity else None,
+                    bound_workspace=run_identity.workspace_id if run_identity else None,
                     id=tid,
                     t=tenant,
                     **scope_params,

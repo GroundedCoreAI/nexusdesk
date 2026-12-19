@@ -14,12 +14,21 @@ from pydantic import ValidationError
 from sqlalchemy.exc import SQLAlchemyError
 
 from agent_platform.applications.business_registry import BusinessRegistry
+from agent_platform.applications.customer_service.authorization_audit_routes import (
+    router as authorization_audit_router,
+)
 from agent_platform.applications.customer_service.authorization_console_routes import (
     router as authorization_console_router,
 )
 from agent_platform.applications.customer_service.menu_registry import valid_menu_identity
 from agent_platform.applications.customer_service.menu_routes import menu_access
 from agent_platform.applications.customer_service.menu_routes import router as menu_router
+from agent_platform.applications.customer_service.organization_routes import (
+    router as organization_router,
+)
+from agent_platform.applications.customer_service.role_console_routes import (
+    router as role_console_router,
+)
 from agent_platform.applications.platform_runtime import team_dispatch
 from agent_platform.applications.platform_runtime.api.execution_credentials import (
     router as execution_credential_router,
@@ -35,6 +44,7 @@ from agent_platform.applications.platform_runtime.worker_probe import (
     local_codex_defaults,
     serve_runtime_worker,
 )
+from agent_platform.applications.quickstart_assistants import provision_assistants
 from agent_platform.applications.security_audit import (
     CATEGORY_FORGED_OR_INVALID_BODY,
     is_audited_path,
@@ -243,6 +253,8 @@ def create_app(
             for registered in business_registry.all():
                 if registered.provision_baseline is not None:
                     await registered.provision_baseline(services.repository.engine, settings)
+            if any(item.business_id == "customer-service" for item in business_registry.all()):
+                await provision_assistants(services, settings)
             application = services.groups.application
             business = services.groups.business
             task = (
@@ -419,6 +431,9 @@ def create_app(
     app.state.console_menu_access = menu_access
     app.state.valid_console_menu_identity = valid_menu_identity
     app.include_router(menu_router, prefix="/api/v1")
+    app.include_router(authorization_audit_router, prefix="/api/v1")
+    app.include_router(organization_router, prefix="/api/v1")
+    app.include_router(role_console_router, prefix="/api/v1")
     app.include_router(authorization_console_router, prefix="/api/v1")
     app.include_router(gateway_management_router, prefix="/api/v1")
     app.include_router(model_router, prefix="/api/v1")

@@ -23,10 +23,13 @@ from agent_platform.core_platform.agent_runtime.schemas import (
     RunRequest,
     RunView,
 )
-from agent_platform.core_platform.platform_services.identity.access import Reader, require
+from agent_platform.core_platform.platform_services.identity.access import (
+    require_permission,
+)
+from agent_platform.core_platform.platform_services.identity.guards import RuntimeRead
 
 
-def authorize(user: Reader):
+def authorize(user: RuntimeRead):
     return user.tenant
 
 
@@ -81,7 +84,7 @@ async def ready(request: Request):
 @router.get("/assistant-profiles")
 async def assistant_profiles(
     request: Request,
-    user: Reader,
+    user: RuntimeRead,
     response: Response,
     page: int = Query(default=1, ge=1, le=100_000),
     page_size: int = Query(default=20, ge=1, le=100),
@@ -96,7 +99,7 @@ async def assistant_profiles(
     "/runs",
     response_model=RunView,
     status_code=202,
-    dependencies=[Depends(require("admin", "operator"))],
+    dependencies=[Depends(require_permission("runtime.run"))],
 )
 async def start_run(body: RunRequest, request: Request, tenant: Annotated[str, Depends(authorize)]):
     services = request.app.state.runtime
@@ -127,7 +130,7 @@ async def get_run(run_id: UUID, request: Request, tenant: Annotated[str, Depends
 @router.post(
     "/runs/{run_id}/cancel",
     response_model=RunView,
-    dependencies=[Depends(require("admin", "operator"))],
+    dependencies=[Depends(require_permission("runtime.run"))],
 )
 async def cancel_run(run_id: UUID, request: Request, tenant: Annotated[str, Depends(authorize)]):
     repository = request.app.state.runtime.repository

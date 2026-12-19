@@ -515,6 +515,35 @@ async def test_ticket_proposal_confirm_is_idempotent(platform):
     report = (await client.get("/api/v1/conversations/analytics")).json()
     assert report["overdue"] == 1 and report["tickets"] == 1
 
+    from agent_platform.core_platform.platform_services.persistence.store import DomainError
+    from agent_platform.extension_contracts import BusinessScope
+
+    other = BusinessScope(
+        tenant_id=settings.tenant_id, business_id="customer-service", workspace_id="other"
+    )
+    assert await services.groups.business.customer.tickets(settings.tenant_id, scope=other) == []
+    with pytest.raises(DomainError, match="not_found"):
+        await services.groups.business.customer.update_ticket(
+            settings.tenant_id, "operator", UUID(ticket["id"]), "in_progress", "",
+            saved["revision"], scope=other, run_identity=None,
+        )
+
+    # The owner filter must apply before revision checks and updates too.
+    async with services.repository.engine.begin() as conn:
+        await conn.execute(
+            text("UPDATE runtime_conversations SET authorization_owner_id=:owner WHERE id=:cid"),
+            {"owner": str(uuid4()), "cid": UUID(conv["id"])},
+        )
+    assert (await client.get("/api/v1/tickets", params={"tid": ticket["id"]})).json() == []
+    assert (await client.patch(target, json=changes)).status_code == 404
+    changes["revision"] = saved["revision"]
+    assert (await client.patch(target, json=changes)).status_code == 404
+    async with services.repository.engine.connect() as conn:
+        assert await conn.scalar(
+            text("SELECT revision FROM tickets WHERE id=:tid"), {"tid": UUID(ticket["id"])}
+        ) == saved["revision"]
+
+
 
 async def test_customer_overview_isolates_internal_traffic(platform):
     client, _, _ = platform

@@ -5,7 +5,7 @@ from uuid import UUID
 from fastapi import APIRouter, Header, Query, Request
 from pydantic import BaseModel, ConfigDict, Field
 
-from agent_platform.core_platform.platform_services.identity.access import Admin, Reader
+from agent_platform.core_platform.platform_services.identity.guards import ModelManage, ModelRead
 from agent_platform.core_platform.platform_services.persistence.store import (
     DomainError,
     audit,
@@ -47,7 +47,7 @@ class AllowedHostInput(BaseModel):
 
 
 @router.get("/allowed-hosts")
-async def allowed_hosts(request: Request, user: Admin):
+async def allowed_hosts(request: Request, user: ModelManage):
     gateway = gateway_service(request)
     return {
         "enabled": gateway.hosts.enabled(),
@@ -57,12 +57,12 @@ async def allowed_hosts(request: Request, user: Admin):
 
 
 @router.post("/allowed-hosts", status_code=201)
-async def add_allowed_host(body: AllowedHostInput, request: Request, user: Admin):
+async def add_allowed_host(body: AllowedHostInput, request: Request, user: ModelManage):
     return await gateway_service(request).hosts.add(user.tenant, user.actor, body.host)
 
 
 @router.delete("/allowed-hosts/{host}")
-async def remove_allowed_host(host: str, request: Request, user: Admin):
+async def remove_allowed_host(host: str, request: Request, user: ModelManage):
     await gateway_service(request).hosts.remove(user.tenant, user.actor, host)
     return {"removed": host}
 
@@ -71,7 +71,7 @@ async def remove_allowed_host(host: str, request: Request, user: Admin):
 async def catalog_page(
     kind: Literal["connections", "models", "profiles"],
     request: Request,
-    user: Reader,
+    user: ModelRead,
     page: int = Query(1, ge=1),
     page_size: int = Query(20, ge=1, le=200),
     q: str = Query("", max_length=200),
@@ -88,7 +88,7 @@ async def catalog_page(
 async def managed_page(
     kind: Managed,
     request: Request,
-    user: Admin,
+    user: ModelManage,
     page: int = Query(1, ge=1),
     page_size: int = Query(20, ge=1, le=200),
     q: str = Query("", max_length=200),
@@ -117,7 +117,7 @@ def parse(kind, body):
 
 
 @router.post("/manage/{kind}", status_code=201)
-async def managed_create(kind: Managed, body: dict, request: Request, user: Admin):
+async def managed_create(kind: Managed, body: dict, request: Request, user: ModelManage):
     return await service(request).save(user.tenant, user.actor, kind, parse(kind, body))
 
 
@@ -127,7 +127,7 @@ async def managed_update(
     identifier: UUID,
     body: dict,
     request: Request,
-    user: Admin,
+    user: ModelManage,
     revision: int = Query(ge=1),
 ):
     return await service(request).save(
@@ -137,7 +137,7 @@ async def managed_update(
 
 @router.patch("/manage/{kind}/{identifier}")
 async def managed_toggle(
-    kind: Managed, identifier: UUID, body: Toggle, request: Request, user: Admin
+    kind: Managed, identifier: UUID, body: Toggle, request: Request, user: ModelManage
 ):
     return await service(request).toggle(
         user.tenant, user.actor, kind, identifier, body.revision, body.enabled
@@ -146,23 +146,27 @@ async def managed_toggle(
 
 @router.delete("/resources/{kind}/{identifier}")
 async def archive(
-    kind: Resource, identifier: UUID, request: Request, user: Admin, revision: int = Query(ge=1)
+    kind: Resource,
+    identifier: UUID,
+    request: Request,
+    user: ModelManage,
+    revision: int = Query(ge=1),
 ):
     return await service(request).archive(user.tenant, user.actor, kind, identifier, revision)
 
 
 @router.post("/keys/{identifier}/rotate")
-async def rotate(identifier: UUID, body: Revision, request: Request, user: Admin):
+async def rotate(identifier: UUID, body: Revision, request: Request, user: ModelManage):
     return await service(request).rotate(user.tenant, user.actor, identifier, body.revision)
 
 
 @router.post("/words/import")
-async def import_words(body: WordImport, request: Request, user: Admin):
+async def import_words(body: WordImport, request: Request, user: ModelManage):
     return await service(request).import_words(user.tenant, user.actor, body.words)
 
 
 @router.post("/words/test")
-async def test_words(body: ReviewTest, request: Request, user: Admin):
+async def test_words(body: ReviewTest, request: Request, user: ModelManage):
     matches = await service(request).review(user.tenant, body.text)
     return {
         "blocked": bool(matches),
@@ -172,31 +176,31 @@ async def test_words(body: ReviewTest, request: Request, user: Admin):
 
 
 @router.get("/models/{identifier}/settings")
-async def model_settings(identifier: UUID, request: Request, user: Reader):
+async def model_settings(identifier: UUID, request: Request, user: ModelRead):
     return await service(request).model_settings(user.tenant, identifier)
 
 
 @router.put("/models/{identifier}/settings")
 async def save_model_settings(
-    identifier: UUID, body: ModelSettingsUpdate, request: Request, user: Admin
+    identifier: UUID, body: ModelSettingsUpdate, request: Request, user: ModelManage
 ):
     return await service(request).settings_save(user.tenant, user.actor, body, identifier)
 
 
 @router.get("/quota")
-async def quota(request: Request, user: Reader):
+async def quota(request: Request, user: ModelRead):
     return await service(request).quota(user.tenant)
 
 
 @router.put("/quota")
-async def save_quota(body: QuotaUpdate, request: Request, user: Admin):
+async def save_quota(body: QuotaUpdate, request: Request, user: ModelManage):
     return await service(request).settings_save(user.tenant, user.actor, body)
 
 
 @router.get("/call-records")
 async def records(
     request: Request,
-    user: Reader,
+    user: ModelRead,
     page: int = Query(1, ge=1),
     page_size: int = Query(20, ge=1, le=200),
     q: str = Query("", max_length=200),
@@ -224,7 +228,7 @@ async def records(
 
 @router.get("/statistics")
 async def stats(
-    request: Request, user: Reader, since: datetime | None = None, until: datetime | None = None
+    request: Request, user: ModelRead, since: datetime | None = None, until: datetime | None = None
 ):
     return await statistics(
         request.app.state.runtime.groups.runtime.engine, user.tenant, since, until
@@ -234,7 +238,7 @@ async def stats(
 @router.get("/alert-events")
 async def events(
     request: Request,
-    user: Reader,
+    user: ModelRead,
     page: int = Query(1, ge=1),
     page_size: int = Query(20, ge=1, le=200),
     acknowledged: bool | None = None,
@@ -257,7 +261,7 @@ async def events(
 
 
 @router.post("/alert-events/{identifier}/acknowledge")
-async def acknowledge(identifier: UUID, request: Request, user: Admin):
+async def acknowledge(identifier: UUID, request: Request, user: ModelManage):
     async with request.app.state.runtime.groups.runtime.engine.begin() as c:
         row = required(
             await one(

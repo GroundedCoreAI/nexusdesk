@@ -6,7 +6,7 @@ from fastapi.routing import APIRoute
 from jsonschema import Draft202012Validator
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from agent_platform.core_platform.platform_services.identity.access import Admin, Reader
+from agent_platform.core_platform.platform_services.identity.guards import ToolManage, ToolRead
 from agent_platform.core_platform.platform_services.persistence.store import (
     DomainError,
     many,
@@ -70,7 +70,7 @@ class TestInput(BaseModel):
 @router.get("/collections")
 async def catalog(
     request: Request,
-    user: Reader,
+    user: ToolRead,
     q: str = "",
     archived: bool = False,
     page: int = Query(1, ge=1),
@@ -80,12 +80,12 @@ async def catalog(
 
 
 @router.post("/collections", status_code=201)
-async def create(body: CollectionInput, request: Request, user: Admin):
+async def create(body: CollectionInput, request: Request, user: ToolManage):
     return await workspace(request).save_group(user.tenant, user.actor, body)
 
 
 @router.put("/collections/{gid}")
-async def update(gid: UUID, body: CollectionInput, request: Request, user: Admin):
+async def update(gid: UUID, body: CollectionInput, request: Request, user: ToolManage):
     return await workspace(request).save_group(user.tenant, user.actor, body, gid)
 
 
@@ -93,7 +93,7 @@ async def update(gid: UUID, body: CollectionInput, request: Request, user: Admin
 async def detail(
     gid: UUID,
     request: Request,
-    user: Reader,
+    user: ToolRead,
     q: str = "",
     page: int = Query(1, ge=1),
     page_size: int = Query(20, ge=1, le=100),
@@ -103,22 +103,22 @@ async def detail(
 
 
 @router.patch("/collections/{gid}")
-async def state(gid: UUID, body: StateInput, request: Request, user: Admin):
+async def state(gid: UUID, body: StateInput, request: Request, user: ToolManage):
     return await workspace(request).state(user.tenant, user.actor, gid, body)
 
 
 @router.delete("/collections/{gid}")
-async def delete(gid: UUID, request: Request, user: Admin, revision: int = Query(ge=1)):
+async def delete(gid: UUID, request: Request, user: ToolManage, revision: int = Query(ge=1)):
     return await workspace(request).delete(user.tenant, user.actor, gid, revision)
 
 
 @router.post("/collections/{gid}/copy", status_code=201)
-async def copy(gid: UUID, body: CopyInput, request: Request, user: Admin):
+async def copy(gid: UUID, body: CopyInput, request: Request, user: ToolManage):
     return await workspace(request).copy(user.tenant, user.actor, gid, body.name)
 
 
 @router.get("/collections/{gid}/references")
-async def references(gid: UUID, request: Request, user: Reader, tool: UUID | None = None):
+async def references(gid: UUID, request: Request, user: ToolRead, tool: UUID | None = None):
     w = workspace(request)
     async with w.engine.connect() as c:
         await w.group(c, user.tenant, gid)
@@ -126,34 +126,34 @@ async def references(gid: UUID, request: Request, user: Reader, tool: UUID | Non
 
 
 @router.post("/collections/{gid}/apis", status_code=201)
-async def add_api(gid: UUID, body: ApiInput, request: Request, user: Admin):
+async def add_api(gid: UUID, body: ApiInput, request: Request, user: ToolManage):
     return await workspace(request).save_api(user.tenant, user.actor, gid, body)
 
 
 @router.put("/collections/{gid}/apis/{tid}")
-async def edit_api(gid: UUID, tid: UUID, body: ApiInput, request: Request, user: Admin):
+async def edit_api(gid: UUID, tid: UUID, body: ApiInput, request: Request, user: ToolManage):
     return await workspace(request).save_api(user.tenant, user.actor, gid, body, tid)
 
 
 @router.patch("/collections/{gid}/apis/{tid}")
-async def api_state(gid: UUID, tid: UUID, body: StateInput, request: Request, user: Admin):
+async def api_state(gid: UUID, tid: UUID, body: StateInput, request: Request, user: ToolManage):
     return await workspace(request).state(user.tenant, user.actor, gid, body, tid)
 
 
 @router.delete("/collections/{gid}/apis/{tid}")
 async def delete_api(
-    gid: UUID, tid: UUID, request: Request, user: Admin, revision: int = Query(ge=1)
+    gid: UUID, tid: UUID, request: Request, user: ToolManage, revision: int = Query(ge=1)
 ):
     return await workspace(request).delete(user.tenant, user.actor, gid, revision, tid)
 
 
 @router.get("/apis/{tid}/preview")
-async def publish_preview(tid: UUID, request: Request, user: Reader):
+async def publish_preview(tid: UUID, request: Request, user: ToolRead):
     return await workspace(request).preview(user.tenant, tid)
 
 
 @router.post("/apis/{tid}/publish")
-async def publish(tid: UUID, body: PublishInput, request: Request, user: Admin):
+async def publish(tid: UUID, body: PublishInput, request: Request, user: ToolManage):
     return await workspace(request).publish(
         user.tenant, user.actor, tid, body.revision, body.collection_revision
     )
@@ -163,7 +163,7 @@ async def publish(tid: UUID, body: PublishInput, request: Request, user: Admin):
 async def history(
     gid: UUID,
     request: Request,
-    user: Reader,
+    user: ToolRead,
     tool: UUID | None = None,
     page: int = Query(1, ge=1),
     page_size: int = Query(20, ge=1, le=100),
@@ -175,7 +175,7 @@ async def history(
 async def calls(
     gid: UUID,
     request: Request,
-    user: Reader,
+    user: ToolRead,
     name: str = "",
     status: str = "",
     since: datetime | None = None,
@@ -189,12 +189,12 @@ async def calls(
 
 
 @router.post("/import/preview")
-async def import_preview(body: ImportPreview, user: Admin):
+async def import_preview(body: ImportPreview, user: ToolManage):
     return preview(body.content)
 
 
 @router.post("/import", status_code=201)
-async def import_apis(body: ImportInput, request: Request, user: Admin):
+async def import_apis(body: ImportInput, request: Request, user: ToolManage):
     w = workspace(request)
     if bool(body.collection) == bool(body.collection_id):
         raise DomainError("select_import_collection", 422)
@@ -210,7 +210,7 @@ async def import_apis(body: ImportInput, request: Request, user: Admin):
 
 
 @router.get("/collections/{gid}/export")
-async def export(gid: UUID, request: Request, user: Admin):
+async def export(gid: UUID, request: Request, user: ToolManage):
     w = workspace(request)
     async with w.engine.connect() as c:
         group = await w.group(c, user.tenant, gid)
@@ -224,7 +224,7 @@ async def export(gid: UUID, request: Request, user: Admin):
 
 
 @router.post("/apis/{tid}/test")
-async def test(tid: UUID, body: TestInput, request: Request, user: Admin):
+async def test(tid: UUID, body: TestInput, request: Request, user: ToolManage):
     w = workspace(request)
     async with w.engine.begin() as c:
         row = required(

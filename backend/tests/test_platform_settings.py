@@ -91,6 +91,28 @@ def test_retired_switches_are_not_settings_fields():
         assert field not in Settings.model_fields, key
 
 
+def test_quickstart_enables_scoped_authorization_defaults_without_scope_env():
+    settings = Settings(_env_file=None, quickstart_mode=True, tenant_id="local")
+    scope = settings.authorization_governance_scope
+    assert scope is not None
+    assert scope.model_dump() == {
+        "tenant_id": "local",
+        "business_id": "customer-service",
+        "workspace_id": "default",
+    }
+    assert settings.assistant_profile_scope == scope
+    assert settings.skill_query_contract_scope == scope
+    assert settings.knowledge_directory_scope is not None
+    assert settings.knowledge_directory_scope.scope == scope
+
+
+def test_non_quickstart_keeps_scopes_explicit():
+    settings = Settings(_env_file=None, quickstart_mode=False, tenant_id="local")
+    assert settings.authorization_governance_scope is None
+    assert settings.skill_query_contract_scope is None
+    assert settings.knowledge_directory_scope is None
+
+
 def test_deployment_templates_do_not_advertise_retired_switches():
     for template in DEPLOYMENT_TEMPLATES:
         text = template.read_text(encoding="utf-8")

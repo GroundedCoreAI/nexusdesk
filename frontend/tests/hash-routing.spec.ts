@@ -1,3 +1,4 @@
+import { defaultSettings } from '../src/features/system-settings/settings';
 import { test, expect } from '@playwright/test';
 
 test.beforeEach(async ({ page }) => {
@@ -5,7 +6,11 @@ test.beforeEach(async ({ page }) => {
   await page.route('**/api/v1/**', async route => {
     const request = route.request();
     const path = new URL(request.url()).pathname.replace('/api/v1', '');
-    if (path === '/me') return route.fulfill({ json: { role: 'admin', tenant: 'test' } });
+    if (path === '/system/settings/preferences') return route.fulfill({ json: { version: 1, values: defaultSettings } });
+    if (path === '/me') return route.fulfill({ json: { role: 'admin', can_operate: true, permissions: ['role.manage'], tenant: 'test' } });
+    if (path === '/agents/config-schema') return route.fulfill({ json: { fields: [] } });
+    if (path === '/agents/tool-catalog') return route.fulfill({ json: { connectors: [] } });
+    if (path === '/skills/options/agent-bindings') return route.fulfill({ json: [] });
     if (path === '/agents/catalog') return route.fulfill({ json: { items: [agent], total: 1, page: 1, page_size: 12 } });
     if (path === '/agents' && request.method() === 'POST') {
       const body = request.postDataJSON();
@@ -67,6 +72,7 @@ test('agent deep links and dirty Back cancellation preserve history and form', a
   await expect(page.getByLabel('会话来源')).toBeVisible();
   await page.goBack();
   await page.goBack();
+  await page.getByRole('button', { name: '修改名称' }).click();
   await page.getByLabel('AI 员工名称').fill('未保存修改');
   await expect(page).toHaveURL(/#\/employees\/agent-1\/overview$/);
   page.once('dialog', dialog => dialog.dismiss());
@@ -77,7 +83,7 @@ test('agent deep links and dirty Back cancellation preserve history and form', a
   await expect(page).toHaveURL(/#\/employees$/);
   await page.goForward();
   await expect(page).toHaveURL(/#\/employees\/agent-1\/overview$/);
-  await expect(page.getByLabel('AI 员工名称')).toHaveValue('路由助手');
+  await expect(page.locator('.agent-topbar strong').first()).toHaveText('路由助手');
   await page.goForward();
   await page.goForward();
   await expect(page.getByLabel('会话来源')).toBeVisible();
@@ -90,7 +96,7 @@ test('new draft gets a permanent URL; missing agent and invalid paths recover', 
   await expect(page).toHaveURL(/#\/employees\/agent-1\/config$/);
   await page.reload();
   await page.getByRole('button', { name: '员工概览', exact: true }).click();
-  await expect(page.getByLabel('AI 员工名称')).toHaveValue('新路由助手');
+  await expect(page.locator('.agent-topbar strong').first()).toHaveText('新路由助手');
   await page.goto('/#/agents/missing/config');
   await expect(page.getByRole('alert')).toContainText('无法打开 AI 员工');
   await page.getByRole('button', { name: '返回列表', exact: true }).click();
@@ -102,12 +108,12 @@ test('new draft gets a permanent URL; missing agent and invalid paths recover', 
 });
 
 test('work intake edits preserve unsaved configuration', async ({ page }) => {
-  await page.goto('/#/employees/agent-1/overview');
-  await page.getByLabel('AI 员工名称').fill('未保存的配置名称');
+  await page.goto('/#/employees/agent-1/config');
+  await page.getByLabel('行为指令').fill('未保存的行为指令');
   await page.getByRole('button', { name: '停用接单', exact: true }).click();
   await page.getByRole('dialog').getByRole('button', { name: /^确\s*认$/ }).click();
   await expect(page.getByRole('button', { name: '启用接单', exact: true })).toBeVisible();
-  await expect(page.getByLabel('AI 员工名称')).toHaveValue('未保存的配置名称');
+  await expect(page.getByLabel('行为指令')).toHaveValue('未保存的行为指令');
 });
 
 test('employee creation saves the draft and the profile before opening the overview', async ({ page }) => {
