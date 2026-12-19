@@ -17,11 +17,19 @@ x-backend: &backend
     network: ${NEXUSDESK_BUILD_NETWORK:-default}
     args:
       PYTHON_IMAGE: ${PYTHON_IMAGE:-python:3.12-slim-bookworm}
+      CODEX_BUILD_IMAGE: ${CODEX_BUILD_IMAGE:-node:22-slim-bookworm}
+      PIP_INDEX_URL: ${PIP_INDEX_URL:-https://pypi.org/simple}
+      UV_INDEX_URL: ${UV_INDEX_URL:-}
   env_file: ${NEXUSDESK_RUNTIME_ENV:-.env}
   environment:
     AGENT_ENVIRONMENT: production
     AGENT_QUICKSTART_MODE: "false"
     AGENT_EMBEDDED_WORKER: "false"
+    # The startup importer resolves the bundled catalog from this root. uv's
+    # non-editable install puts the package under .venv/site-packages, where
+    # catalog.py's __file__-relative default points at the wrong directory, so
+    # pin the image path explicitly for every backend role.
+    NEXUSDESK_RESOURCES_ROOT: ${NEXUSDESK_RESOURCES_ROOT:-/app/examples/resources}
     AGENT_MODEL_CREDENTIAL_KEY_FILE: /data/credentials/master.key
     # Where the prewired example applications reach the demo upstream from
     # inside the api container. Must stay consistent with AGENT_TOOL_ALLOWED_HOSTS.

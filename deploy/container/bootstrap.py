@@ -9,17 +9,20 @@ import tempfile
 import traceback
 from pathlib import Path
 
-from sqlalchemy import text
-
 from agent_platform.applications.local_tls import ensure_certificate
 from agent_platform.core_platform.platform_services.identity.local_admin import (
     hash_password,
     seed_default_admin,
     verify_password,
 )
-from agent_platform.core_platform.platform_services.persistence.database import create_engine
+from agent_platform.core_platform.platform_services.persistence.database import (
+    create_engine,
+)
+from agent_platform.core_platform.platform_services.platform_settings.settings import (
+    Settings,
+)
 from agent_platform.core_platform.platform_services.secrets.vault import CredentialVault
-from agent_platform.core_platform.platform_services.platform_settings.settings import Settings
+from sqlalchemy import text
 
 
 def local_token(path):
@@ -305,6 +308,62 @@ async def initialize_base(settings: Settings, mode: str) -> None:
         await check_storage(settings)
 
 
+async def initialize_official_resources(settings: Settings) -> dict | None:
+    """Import the bundled demo catalog when the seed switch is enabled.
+
+    Applies to every deployment shape (quickstart, demo and production migrate).
+    The importer is idempotent and serialized by a database advisory lock, so a
+    restart preserves user edits and concurrent startups do not duplicate rows.
+    """
+
+    if not settings.seed_execution_governance_demo:
+        return None
+    from agent_platform.applications.resource_loader.importer import import_all
+    from agent_platform.core_platform.platform_services.tenant_isolation.service import (
+        DEFAULT_BUSINESS_ID,
+        DEFAULT_WORKSPACE_ID,
+    )
+    from agent_platform.extension_contracts import BusinessScope
+
+    scope = BusinessScope(
+        tenant_id=settings.tenant_id,
+        business_id=DEFAULT_BUSINESS_ID,
+        workspace_id=DEFAULT_WORKSPACE_ID,
+    )
+    return await import_all(settings, scope)
+
+
+def report_official_resources(report: dict | None) -> bool:
+    """Print a concise import summary; return False when any group failed."""
+
+    if not report:
+        return True
+    ok = True
+    for section, result in report.items():
+        if not isinstance(result, dict):
+            continue
+        failed = result.get("failed") or []
+        if failed:
+            ok = False
+            for item in failed:
+                print(
+                    f"Official resource import failed [{section}] {item.get('key')}: "
+                    f"{item.get('error')} {item.get('detail', '')}".rstrip(),
+                    file=sys.stderr,
+                    flush=True,
+                )
+    examples = report.get("examples") or {}
+    created_employees = len((report.get("employees") or {}).get("created") or [])
+    created_applications = len(examples.get("applications") or [])
+    print(
+        ("Official resources ready: " if ok else "Official resources imported with warnings: ")
+        + f"{created_employees} new employees, "
+        + f"{created_applications} new example applications.",
+        flush=True,
+    )
+    return ok
+
+
 def main(mode):
     if mode == "quickstart":
         # Still generated even though nothing injects it any more: a configured
@@ -323,6 +382,18 @@ def main(mode):
     else:
         raise RuntimeError("Unknown deployment mode")
     asyncio.run(initialize_base(settings, mode))
+    if settings.seed_execution_governance_demo:
+        try:
+            report = asyncio.run(initialize_official_resources(settings))
+            report_official_resources(report)
+        except Exception as exc:  # noqa: BLE001 -- service still starts; failure is logged
+            print(
+                "Official resource import failed during startup: "
+                + (str(exc) if isinstance(exc, RuntimeError) else type(exc).__name__),
+                file=sys.stderr,
+                flush=True,
+            )
+            print(redacted_traceback(exc), file=sys.stderr, flush=True)
     if mode == "migrate":
         print("Migrations and configured storage checks completed.", flush=True)
         return

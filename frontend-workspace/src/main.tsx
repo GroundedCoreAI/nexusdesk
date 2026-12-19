@@ -6,7 +6,8 @@ import '../../frontend/src/styles/typography-tokens.css';
 import './style.css';
 import { AuthGate } from './features/auth/AuthGate';
 import authCopy from './features/auth/zh-CN.json';
-import { History } from './features/employees/History';
+import labels from './features/employees/zh-CN.json';
+import { History, RecentChats } from './features/employees/History';
 import { CommentOutlined, LogoutOutlined } from '@ant-design/icons';
 import { EmployeeChat, EmployeeDirectory } from './features/employees/EmployeeDirectory';
 import type { Agent, Me } from './shared/api/client';
@@ -16,6 +17,7 @@ import { Dispatch, Teams } from './features/dispatch/Teams';
 import { Recent, Task, Inbox } from './features/dispatch/Tasks';
 import c from './features/dispatch/zh-CN.json';
 import './features/dispatch/work.css';
+import './features/employees/chat.css';
 
 function Mark() {
   return <img className="mark" src={brandGlyph} alt="" aria-hidden="true" draggable={false}/>;
@@ -39,6 +41,9 @@ function App({user, signOut}: {user: Me; signOut: () => Promise<void>}) {
       setSigningOut(false);
     }
   }
+  const [collapsed,setCollapsed] = useState(false);
+  const [thread,setThread] = useState(0);
+  const [recent,setRecent] = useState(0);
   const [chatAgent, setChatAgent] = useState<Agent>();
   const [path,setPath] = useState(window.location.hash);
   const [draft,setDraft] = useState('');
@@ -102,18 +107,18 @@ function App({user, signOut}: {user: Me; signOut: () => Promise<void>}) {
       </div>
       {id === 'teams' ? <Teams/> : <EmployeeDirectory onSelect={chat} readOnly={!canChat}/>}
     </section>;
-    if (route === 'employee-chat' && validId(id) && canChat) return <EmployeeChat key={id} agentId={id}
+    if (route === 'employee-chat' && validId(id) && canChat) return <EmployeeChat key={id+':'+thread} onUpdated={()=>setRecent(v=>v+1)} agentId={id}
       agent={chatAgent?.id === id ? chatAgent : undefined} initialFiles={chatAgent?.id === id ? files : []} initialDraft={chatAgent?.id === id ? draft : ''}
       onConsumed={resetDraft} onBack={() => open('directory')}/>;
     if (route === 'teams' && validId(id)) return <Dispatch key={id} id={id} operator={canDispatch}
       initialFiles={files} draft={draft} changeDraft={setDraft} onCreated={() => {resetDraft(); changed();}}/>;
     if (route === 'work' && validId(id) && validId(task)) return <Task key={path} team={id} id={task} canControl={canControl} canReview={canReview} changed={changed}/>;
     if (route === 'history') return <History operator={canChat}/>;
-    if (route === 'inbox' || route === 'results') return <Inbox key={route} results={route === 'results'}/>;
+    if (route === 'inbox' || route === 'results') return <Inbox operator={canChat} key={route} results={route === 'results'}/>;
     return <section className="page"><p>{c.missing}</p><a href="#/">{c.newWork}</a></section>;
   }
 
-  return <div className="workspace">
+  return <div className={collapsed?'workspace folded':'workspace'}>
     {menu && <button className="drawer-shade" aria-label={c.close} onClick={()=>setMenu(false)}/>}
     <aside className={menu?'sidebar opened':'sidebar'} onClick={event=>{
       if ((event.target as Element).closest('button,a')) setMenu(false);
@@ -126,6 +131,11 @@ function App({user, signOut}: {user: Me; signOut: () => Promise<void>}) {
         <button className={['inbox','work'].includes(route) ? 'selected' : ''} onClick={() => open('inbox')}><CheckSquareOutlined aria-hidden="true"/> {c.inbox}</button>
         <button className={route === 'results' ? 'selected' : ''} onClick={() => open('results')}><FolderOpenOutlined aria-hidden="true"/> {c.results}</button>
       </nav>
+      {canChat && route!=='history' && <RecentChats key={route+recent} resume={chat=>{
+        setChatAgent(current=>current?.id===chat.agent_id ? current : undefined);
+        setThread(v=>v+1);
+        open('employee-chat/'+chat.agent_id);
+      }}/>}
       <Recent key={revision} onUpdate={setLatest}/>
       <div className="sidebar-foot"><a href={import.meta.env.VITE_CONSOLE_URL || (import.meta.env.DEV ? 'http://127.0.0.1:5173/' : '/')}><SettingOutlined aria-hidden="true"/> {c.console}</a>
         <div className="sidebar-account">
@@ -139,6 +149,7 @@ function App({user, signOut}: {user: Me; signOut: () => Promise<void>}) {
       </div>
     </aside>
     <main className={route ? 'main' : 'main home'}>
+      <button className="fold" title={collapsed?labels.expand:labels.collapse} onClick={()=>setCollapsed(!collapsed)}><MenuOutlined/></button>
       <div className="utility">
         <button className="mobile-menu" aria-expanded={menu} aria-label={c.nav} onClick={()=>setMenu(!menu)}><MenuOutlined/></button>
         <button onClick={() => setActivity(!activity)} aria-expanded={activity}><BellOutlined aria-hidden="true"/> {c.activity}{unread && <span className="ws-dot" aria-label={c.newActivity} role="status"/>}</button></div>

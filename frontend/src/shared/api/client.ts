@@ -520,11 +520,11 @@ export type ToolConnectorKind = 'builtin' | 'configured' | 'collection';
 export interface ToolConnector { id: string; kind: ToolConnectorKind; name: string | null; description: string; protocol: 'handler' | 'http'; status: 'enabled' | 'disabled' | 'archived' | 'published' | 'changed' | 'unpublished'; credential_bound: boolean; tool_count: number; available_count: number; tools: ToolCatalogEntry[] }
 /** `GET /agents/tool-catalog`: the connector axis the picker renders. */
 export interface ToolCatalog { limit: number; connectors: ToolConnector[] }
-export interface Conversation { deleted_agent?: { id: string; name: string; published_version: number | null } | null; source?: "business" | "playground"; channel?: "console" | "workspace" | "application" | "api" | null; last_message?: string | null; revision?: number; id: string; external_id: string; mode: string; agent_id: string | null; assigned_to: string | null; customer_id?: string | null; updated_at: string; run_count?: number; failed_count?: number; last_run_status?: string | null; last_engine_id?: string | null; last_engine_protocol?: string | null; session_mode?: string | null }
+export interface Conversation { application_id?: string | null; application_version?: number | null; deleted_agent?: { id: string; name: string; published_version: number | null } | null; source?: "business" | "playground"; channel?: "console" | "workspace" | "application" | "api" | null; last_message?: string | null; revision?: number; id: string; external_id: string; mode: string; agent_id: string | null; assigned_to: string | null; customer_id?: string | null; updated_at: string; run_count?: number; failed_count?: number; last_run_status?: string | null; last_engine_id?: string | null; last_engine_protocol?: string | null; session_mode?: string | null }
 export interface Run { id: string; conversation_id: string; status: string; error_code: string | null; created_at: string; output?: string; ttfc_ms?: number | null; duration?: number | null }
 export interface Message { id: string; seq: number; role: string; content: string; created_at: string; run_id?: string | null }
 export interface Action { id: string; status: string; payload: { title: string; description: string }; expires_at: string }
-export interface ConversationDetail extends Conversation { messages: Message[]; runs: Run[]; actions: Action[] }
+export interface ConversationDetail extends Conversation { outcome?: { resolved: boolean; reason: string; rating: number | null } | null; messages: Message[]; runs: Run[]; actions: Action[] }
 export interface Handoff { revision?: number; id: string; conversation_id: string; external_id: string; reason: string; summary: string; status: string; assignee: string | null }
 /** Operator-facing context aggregated by GET /handoffs/{id}/context. */
 export interface HandoffContextFact {
@@ -618,7 +618,10 @@ export interface HandoffContext {
   routing: HandoffContextRouting[];
   traces: HandoffContextTrace[];
 }
-export interface Ticket { ticket_no?: string; priority?: number; assignee_id?: string | null; customer_id?: string | null; customer_active?: boolean; due_at?: string | null; created_at?: string; updated_at?: string; resolution?: string | null; id: string; title: string; description: string; status: string; note: string; revision: number }
+export interface Ticket {
+  assignee_name?: string | null;
+  timeline?: { id:number; actor_id:string; action_type:string; content?:string; new_status?:string; new_assignee_id?:string; created_at:string }[];
+ conversation_id?: string; application_id?: string; application_version?: number; channel?: string; ticket_no?: string; priority?: number; assignee_id?: string | null; customer_id?: string | null; customer_active?: boolean; due_at?: string | null; created_at?: string; updated_at?: string; resolution?: string | null; id: string; title: string; description: string; status: string; note: string; revision: number }
 export type ApprovalStatus = 'draft' | 'pending' | 'approved' | 'rejected' | 'cancelled';
 export type ApprovalDecision = 'approve' | 'reject';
 export interface ApprovalRequest {

@@ -201,3 +201,32 @@ test('task center filters, opens execution evidence and cancels an active task',
   await page.getByRole('button', { name: '下载结果' }).click();
   expect((await downloading).suggestedFilename()).toBe('team-' + id + '.txt');
 });
+
+test('paginates filtered employee teams and resets the page on search', async ({ page }) => {
+  const teams = Array.from({ length: 25 }, (_, index) => ({
+    id: String(index), name: `Team ${index + 1}`, member_count: 1,
+    settings: { app_ids: [0], realtime: false }, executor_eligible: true,
+  }));
+  await page.route('**/api/v1/**', route => {
+    const path = new URL(route.request().url()).pathname;
+    if (path.endsWith('/system/settings/preferences')) return route.fulfill({ json: { version: 1, values: { language: 'zh-CN', timezone: 'Asia/Shanghai', name: 'NexusDesk' } } });
+    if (path.endsWith('/me')) return route.fulfill({ json: { role: 'admin', tenant: 'test' } });
+    return route.fulfill({ json: path.endsWith('/ai-teams') ? teams : {} });
+  });
+  await page.goto('/#/employee-teams');
+  const items = page.locator('.et-team');
+  const pager = page.locator('.et-pagination .ant-pagination');
+  await expect(items).toHaveCount(12);
+  await pager.getByText('3', { exact: true }).click();
+  await expect(items).toHaveCount(1);
+  await expect(items.first()).toContainText('Team 25');
+  const search = page.locator('.et-toolbar input.ant-input');
+  await search.fill('Team 2');
+  await expect(items).toHaveCount(7);
+  await expect(pager).toHaveCount(0);
+  await search.clear();
+  await expect(items.first()).toContainText('Team 1');
+  await pager.locator('.ant-select').click();
+  await page.locator('.ant-select-item-option').filter({ hasText: '24' }).click();
+  await expect(items).toHaveCount(24);
+});

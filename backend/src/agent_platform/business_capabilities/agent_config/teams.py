@@ -37,6 +37,7 @@ class TeamMemberInput(TeamInput):
 
 
 class TeamSettings(TeamInput):
+    realtime: bool = False
     icon: int = Field(default=0, ge=0, le=7)
     type: ShortText = ""
     duties: list[ShortText] = Field(default_factory=list, max_length=20)
@@ -306,7 +307,13 @@ async def save_team(
     if len(people) != len(ids) or any(row["archived"] for row in people.values()):
         raise DomainError("ai_team_member_unavailable", 422)
     reason = people[body.default_agent_id]["executor_block_reason"]
-    if reason and (
+    if body.settings.realtime:
+        if (
+            people[body.default_agent_id]["engine_label"] != "ReAct"
+            or reason != "ai_team_codex_cli_required"
+        ):
+            raise DomainError("service_team_react_required", 409)
+    elif reason and (
         reason != "ai_team_codex_cli_required"
         or current is None
         or current["default_agent_id"] != body.default_agent_id

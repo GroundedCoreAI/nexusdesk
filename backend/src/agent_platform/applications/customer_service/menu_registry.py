@@ -9,10 +9,13 @@ if TYPE_CHECKING:
     from agent_platform.applications.platform_runtime.runtime_composition import RuntimeServices
 
 BUILTINS = (
-    MenuLeaf("enterprise", "enterprise", "企业总工作台"),
+    MenuLeaf("enterprise", "enterprise", "企业总工作台", permissions=("observability.read",)),
     MenuLeaf("overview", "customer-service", "工作台", permissions=("observability.read",)),
     MenuLeaf("conversations", "customer-service", "会话工作台", permissions=("conversation.read",)),
     MenuLeaf("tickets", "customer-service", "服务工单"),
+    MenuLeaf(
+        "business-analytics", "customer-service", "数据分析", permissions=("conversation.read",)
+    ),
     MenuLeaf("memory", "customer-service", "客户管理", permissions=("memory.browse",)),
     MenuLeaf("service-apps", "service-policy", "服务应用", permissions=("application.read",)),
     MenuLeaf("handoff", "service-policy", "人工协同", permissions=("conversation.read",)),

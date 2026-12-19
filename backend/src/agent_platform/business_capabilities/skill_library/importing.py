@@ -139,6 +139,11 @@ class InspectedPackage:
 def inspect_package(content: bytes) -> InspectedPackage:
     """Validate an archive and describe it. Raises :class:`PackageRejected`."""
 
+    return inspect_package_files(content)[0]
+
+
+def inspect_package_files(content: bytes) -> tuple[InspectedPackage, dict[str, bytes]]:
+    """Retain only validated, normalized files when preparing a private CLI home."""
     if not content:
         raise PackageRejected("skill_package_empty", 422)
     if len(content) > MAX_ARCHIVE_BYTES:
@@ -169,6 +174,8 @@ def inspect_package(content: bytes) -> InspectedPackage:
             path = name[len(strip) :] if strip else name
             if not path:
                 continue
+            if path in bodies:
+                raise PackageRejected("skill_package_duplicate_path")
             _reject_special(info, path)
             if info.file_size > MAX_FILE_BYTES:
                 raise PackageRejected("skill_package_file_too_large", 413)
@@ -215,7 +222,7 @@ def inspect_package(content: bytes) -> InspectedPackage:
             body=body,
             entrypoint=entrypoint,
             has_scripts=has_scripts,
-        )
+        ), bodies
 
 
 def _normalise_name(raw: str) -> str:

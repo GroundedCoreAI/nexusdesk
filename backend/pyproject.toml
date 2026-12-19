@@ -49,3 +49,4 @@ markers = ["postgres: integration tests requiring TEST_DATABASE_URL"]
 [tool.ruff]
 line-length = 100
 target-version = "py311"
+extend-exclude = ["examples/resources"]

@@ -7,7 +7,7 @@ export type KnowledgeSection = typeof knowledgeSections[number];
 export const knowledgeLibraryPrefix = '/knowledge/manage/library/';
 export const employeeTeamCreatePath = '/employee-teams/create';
 export const knowledgeCreatePath = '/knowledge/manage/create';
-const pages = ['overview', 'enterprise', 'finance', 'sales', 'development', 'conversations', 'service-apps', 'employee-teams', 'team-tasks', 'employees', 'knowledge', 'tools', 'skills', 'handoff', 'tickets', 'memory', 'open-platform', 'evaluation', 'observability', 'access', 'members', 'roles', 'workspace-authorization', 'security', 'system-settings', 'extensions', 'approvals'];
+const pages = ['overview', 'enterprise', 'finance', 'sales', 'development', 'conversations', 'service-apps', 'employee-teams', 'team-tasks', 'employees', 'knowledge', 'tools', 'skills', 'handoff', 'tickets', 'business-analytics', 'memory', 'open-platform', 'evaluation', 'observability', 'access', 'members', 'roles', 'workspace-authorization', 'security', 'system-settings', 'extensions', 'approvals'];
 export function normalizeRoute(value: string) {
   const [base, query] = value.split('?');
   const path = normalizePath(base);
@@ -22,6 +22,7 @@ export function normalizeRoute(value: string) {
     return '/workspace-authorization?' + params.toString();
   }
   const keepsQuery = (path === '/employees' || path.startsWith('/employees/'))
+    || path === '/tickets' || path === '/handoff'
     || path === '/team-tasks' || path.startsWith('/conversations')
     || path.startsWith('/memory')
     || path.startsWith('/skills')

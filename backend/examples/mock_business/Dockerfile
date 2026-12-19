@@ -19,7 +19,8 @@ WORKDIR /app
 RUN pip install --no-cache-dir ${PIP_INDEX_URL:+--index-url "$PIP_INDEX_URL"} \
     "fastapi==0.142.2" "uvicorn[standard]==0.54.0"
 
-COPY __init__.py app.py fixtures.py /app/mock_business/
+COPY __init__.py app.py fixtures.py star_mall_data.py /app/mock_business/
+COPY star_mall /app/mock_business/star_mall
 
 RUN useradd --uid 10001 --create-home mock \
     && chown -R mock:mock /app

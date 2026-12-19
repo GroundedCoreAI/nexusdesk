@@ -29,7 +29,7 @@ const PAGE_SIZE = 12;
 
 export function AgentStatsPage({ onOpen, onAll }: Props) {
   const agents = useResource<Agent[]>('/agents?include_archived=true');
-  const counts = useResource<AgentCounts>('/agents/counts', 10000);
+  const counts = useResource<AgentCounts>('/agents/counts?customer_only=true', 10000);
   const rows = (counts.data?.items || [])
     .filter(item => item.agent_id)
     .map(item => ({

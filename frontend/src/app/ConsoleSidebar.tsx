@@ -121,7 +121,7 @@ function BusinessSwitcher({ collapsed, space, onSelect, visible }: {
   onSelect: (id: SpaceId) => void;
 }) {
   const items = businesses();
-  const canSwitch = ['overview', 'conversations', 'tickets', 'memory', 'service-apps', 'handoff'].some(visible);
+  const canSwitch = ['overview', 'conversations', 'tickets', 'memory', 'business-analytics', 'service-apps', 'handoff'].some(visible);
   const isEnterprise = space === 'enterprise';
   const current = items.find(item => item.id === space) ?? items[0];
   return (
@@ -320,7 +320,7 @@ export function getConsoleSections({ admin, space, extensionGroups, labelFor, vi
         leaf('conversations', <MessageOutlined />),
         leaf('tickets', <FileTextOutlined />),
         leaf('memory', <IdcardOutlined />),
-        planned('business-analytics', <FundOutlined />, t('数据分析')),
+        leaf('business-analytics', <FundOutlined />, t('数据分析')),
         {
           id: 'service-policy',
           label: t('服务策略'),

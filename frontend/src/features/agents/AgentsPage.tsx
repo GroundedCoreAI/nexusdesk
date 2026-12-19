@@ -1,4 +1,4 @@
-import { EmployeeSkills } from './EmployeeSkills';
+import { EmployeeSkills, usePinnedSkills, skillEngine } from './EmployeeSkills';
 import { SearchField } from '../../shared/components/SearchField';
 import { StatusLabel } from '../../shared/components/StatusLabel';
 import {consoleTheme} from '../../styles/theme';
@@ -184,6 +184,8 @@ export function AgentsPage({ onWorkspaceChange, onGuardChange, onConfigureModels
     const [name, setName] = useState('');
     const [description, setDescription] = useState('');
     const [config, setConfig] = useState<AgentConfig>(() => wizardConfig(null));
+    const pinned = usePinnedSkills(config.skill_refs);
+    const skillMode = skillEngine(config);
     // 名称在 topbar 内联编辑：点铅笔切到输入框，回车或失焦提交。
     const [nameEditing, setNameEditing] = useState(false);
     const value = JSON.stringify({ name, description, config });
@@ -744,11 +746,11 @@ export function AgentsPage({ onWorkspaceChange, onGuardChange, onConfigureModels
     </section>}
     {/* 创建页只收基础信息：模型/提示词/工具/知识库/记忆全部留到详情页补全。 */}
     {!wizard && <section id="agent-model" className="agent-model-runtime">
-      <ExecutionConfigSection config={config} onChange={setConfig} agentId={selected?.id ?? null} canEdit={admin && !selected?.archived} busy={action.busy} saveError={action.error} profiles={models.data} replyLanguage={replyLanguage} schema={configSchema.data}
+      <ExecutionConfigSection pinned={pinned} config={config} onChange={setConfig} agentId={selected?.id ?? null} canEdit={admin && !selected?.archived} busy={action.busy} saveError={action.error} profiles={models.data} replyLanguage={replyLanguage} schema={configSchema.data}
         modelPicker={engineUsesPlatformModel(config) ? <AgentModelPicker key={selected?.id || 'new'} config={config} onChange={setConfig} profiles={models.data} refresh={models.refresh} onConfigure={onConfigureModels} disabled={!admin || action.busy || !!selected?.archived}/> : null}/>
     </section>}
     {!wizard && promptSection}
-    {!wizard && <EmployeeSkills key={selected?.id} value={config.skill_refs ?? []}
+    {!wizard && <EmployeeSkills key={selected?.id + skillMode} engine={skillMode} pinned={pinned} onLibrary={() => onNavigate('/skills')} value={config.skill_refs ?? []}
       disabled={!admin || action.busy || !!selected?.archived}
       onChange={skill_refs => setConfig(current => ({ ...current, skill_refs }))}/>}
     {!wizard && <section id="agent-tools"><div className="agent-section-heading"><h2>{t('employeeDetail.connectors')}</h2><Button type="text" icon={<PlusOutlined aria-hidden/>} disabled={!admin || action.busy || selected?.archived} onClick={() => setPicker('tools')}>{t("添加")}</Button></div><div className="agent-setting-card"><ConnectorBindings catalog={catalog.data} selected={config.tool_names} disabled={!admin || action.busy || selected?.archived} onRemove={name => toggle('tool_names', name)}/></div></section>}

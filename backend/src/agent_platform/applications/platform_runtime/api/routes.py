@@ -581,9 +581,12 @@ async def agents(
 
 
 @router.get("/agents/counts")
-async def agent_counts(request: Request, user: AgentRead):
+async def agent_counts(request: Request, user: AgentRead, customer_only: bool = False):
     return await business(request).conversations.counts_by_agent(
-        user.tenant, scope=request.state.business_scope
+        user.tenant,
+        scope=request.state.business_scope,
+        customer_only=customer_only,
+        run_identity=runtime_identity(request, user),
     )
 
 
@@ -1831,6 +1834,13 @@ async def channel_webhook(cid: UUID, provider: str, request: Request):
     return JSONResponse({"ok": True})
 
 
+@router.get("/enterprise/overview")
+async def enterprise_overview(request: Request, user: ObservabilityRead) -> dict:
+    from .enterprise_dashboard import dashboard
+
+    return await dashboard(request, user)
+
+
 @router.get("/observability/summary")
 async def summary(request: Request, user: ObservabilityRead):
     return await application(request).observability.summary(
@@ -1866,6 +1876,17 @@ async def memory_alerts(
     # Phase 7 Task 3: recent memory.alert.* firings (Task 2 audit rows),
     # newest first, capped server-side at the latest 200 rows.
     return await application(request).observability.memory_alerts(user.tenant, window_hours)
+
+
+@router.get("/observability/runs/{rid}/detail")
+async def run_detail(rid: UUID, request: Request, user: ObservabilityRead) -> dict:
+    run = await request.app.state.runtime.repository.get(
+        rid, user.tenant, request.state.business_scope
+    )
+    if run is None:
+        raise DomainError("not_found", 404)
+    await verify_runtime_owner(request, user.tenant, run)
+    return await application(request).observability.run_detail(user.tenant, run)
 
 
 @router.get("/observability/runs/{rid}/trace")

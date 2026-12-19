@@ -1,0 +1,44 @@
+{
+  "schema_version": "2.0.0",
+  "resource_key": "examples.star_mall_service",
+  "key": "star_mall_service",
+  "name": "星辰商城智能客服",
+  "description": "星辰数码商城的商品咨询、订单物流、售后与人工升级演示。",
+  "category": "customer_service",
+  "source": "examples",
+  "version": "1.0.0",
+  "engine": "react",
+  "install_mode": "manual",
+  "status": "template",
+  "employee_policy": "reuse_official",
+  "employee_ref": "star-reception",
+  "capabilities": [
+    "knowledge",
+    "connector"
+  ],
+  "knowledge": [
+    {
+      "path": "knowledge/01-business-overview.md",
+      "title": "星辰商城选购指南"
+    },
+    {
+      "path": "knowledge/02-service-workflow.md",
+      "title": "查单与售后受理"
+    },
+    {
+      "path": "knowledge/03-escalation-policy.md",
+      "title": "投诉与升级处理"
+    }
+  ],
+  "connector": "connector.json",
+  "service_application": "service_application.json",
+  "evaluation": "evaluation.json",
+  "files": [
+    "knowledge/01-business-overview.md",
+    "knowledge/02-service-workflow.md",
+    "knowledge/03-escalation-policy.md",
+    "service_application.json",
+    "connector.json",
+    "evaluation.json"
+  ]
+}

@@ -1,305 +1,173 @@
-import { useState } from 'react';
-import { Button, Input, Select } from 'antd';
+import { MenuVisibility } from '../../app/menuAccess';
+import { useContext, useState } from 'react';
+import { Button, Input, Segmented, Tooltip } from 'antd';
 import {
   ArrowRightOutlined,
   BarChartOutlined,
-  BookOutlined,
+  AppstoreFilled, CustomerServiceFilled, RobotFilled, FileTextFilled,
   CheckCircleFilled,
   ClockCircleOutlined,
-  CodeOutlined,
-  CustomerServiceOutlined,
-  LineChartOutlined,
   MessageOutlined,
-  MinusOutlined,
-  PlusOutlined,
+  MessageFilled,
   SendOutlined,
-  ThunderboltOutlined,
-  WalletOutlined,
+  PieChartFilled,
 } from '@ant-design/icons';
 import { useTranslation } from 'react-i18next';
-import type { Agent, Summary } from '../../shared/api/client';
+import type { AgentCounts } from '../conversations/AgentStatsPage';
 import { useResource } from '../../shared/components/ui';
 import './overview.css';
 
-type SceneKey = 'service' | 'finance' | 'sales' | 'research' | 'more';
-
-type RingSpec = { key: string; value: number };
-
-/** Fallback numbers, used until the aggregate endpoints exist. */
-const DEMO = {
-  conversations: [52000, 61000, 58000, 74000, 88000, 82000, 101000],
-  tickets: [31000, 38000, 42000, 40000, 56000, 61000, 72000],
-  satisfaction: 92.3,
-  todos: [
-    { id: 'refund', tone: 'warning' as const, title: '需要人工审核：大额退款申请', meta: '工单 #TK2025001', time: '10:24' },
-    { id: 'complaint', tone: 'info' as const, title: '客户投诉待处理', meta: '来自：张先生', time: '10:20' },
-    { id: 'done', tone: 'success' as const, title: 'AI 处理完成：订单咨询', meta: '已自动回复', time: '09:50' },
-  ],
-  shortcuts: [
-    { key: 'ticket', icon: <MessageOutlined />, tint: 'blue' as const },
-    { key: 'agent', icon: <ThunderboltOutlined />, tint: 'orange' as const },
-    { key: 'knowledge', icon: <BookOutlined />, tint: 'teal' as const },
-    { key: 'report', icon: <BarChartOutlined />, tint: 'purple' as const },
-  ],
-};
-
-const SCENES: Array<{ key: SceneKey; icon: React.ReactNode; tint: string }> = [
-  { key: 'service', icon: <CustomerServiceOutlined />, tint: 'blue' },
-  { key: 'finance', icon: <WalletOutlined />, tint: 'teal' },
-  { key: 'sales', icon: <LineChartOutlined />, tint: 'blue' },
-  { key: 'research', icon: <CodeOutlined />, tint: 'purple' },
-  { key: 'more', icon: <PlusOutlined />, tint: 'purple' },
-];
-
-function compact(value: number) {
-  if (value >= 10000) return `${(value / 10000).toFixed(1)}万`;
-  return String(value);
-}
-
-/** Catmull-Rom → cubic bezier, so the two series read as smooth curves. */
-function smoothPath(values: number[], width: number, height: number, max: number) {
-  const step = width / Math.max(values.length - 1, 1);
-  const points = values.map((value, index) => [index * step, height - (value / max) * height] as const);
-  let path = `M${points[0][0].toFixed(1)},${points[0][1].toFixed(1)}`;
-  for (let i = 0; i < points.length - 1; i += 1) {
-    const previous = points[i - 1] || points[i];
-    const current = points[i];
-    const next = points[i + 1];
-    const after = points[i + 2] || next;
-    const c1x = current[0] + (next[0] - previous[0]) / 6;
-    const c1y = current[1] + (next[1] - previous[1]) / 6;
-    const c2x = next[0] - (after[0] - current[0]) / 6;
-    const c2y = next[1] - (after[1] - current[1]) / 6;
-    path += ` C${c1x.toFixed(1)},${c1y.toFixed(1)} ${c2x.toFixed(1)},${c2y.toFixed(1)} ${next[0].toFixed(1)},${next[1].toFixed(1)}`;
-  }
-  return path;
+interface Overview {
+  bot: number; waiting: number; human: number; closed: number;
+  pending: number; approvals: number; approval_id?: string;
+  trend: { day: string; chats: number; tickets: number }[];
 }
 
 export function OverviewPage({ onAskAssistant }: { onAskAssistant: (text?: string) => void }) {
   const { t } = useTranslation();
-  const summary = useResource<Summary>('/observability/summary', 15000);
-  const agents = useResource<Agent[]>('/agents', 30000);
-  const [scene, setScene] = useState<SceneKey>('service');
+  const visible = useContext(MenuVisibility);
+  const agents = useResource<AgentCounts>('/agents/counts?customer_only=true', 30000);
   const [range, setRange] = useState('week');
   const [draft, setDraft] = useState('');
 
+  const days = range === 'week' ? 7 : 30;
+  const summary = useResource<Overview>(
+    `/conversations/overview?days=${days}&offset=${-new Date().getTimezoneOffset()}`, 15000);
   const data = summary.data;
-  const total = data && data.total > 0 ? data.total : 128000;
-  const completed = data && data.total > 0 ? data.completed : 93600;
-  const resolvedRate = total > 0 ? (completed / total) * 100 : 93.6;
-  const avgSeconds = data?.average_seconds ?? 28;
-  const rings: RingSpec[] = [
-    { key: 'availability', value: data && data.total > 0 ? Math.max(0, 100 - (data.failed / data.total) * 100) : 98.2 },
-    { key: 'success', value: resolvedRate },
-    { key: 'satisfaction', value: DEMO.satisfaction },
+  const trend = data?.trend ?? [];
+  const maximum = Math.max(1, ...trend.flatMap(row => [row.chats, row.tickets]));
+  const step = Math.ceil(maximum / 4);
+  const series = [
+    { key: 'chats', label: t('overview.legend.conversations'), color: '#3276ff' },
+    { key: 'tickets', label: t('overview.legend.tickets'), color: '#11b99c' },
+  ] as const;
+  const x = (i: number) => i * 560 / Math.max(1, trend.length - 1);
+  const y = (value: number) => 160 - value * 40 / step;
+  const format = (value?: number) => value == null ? '—' : value.toLocaleString();
+  const metrics = [
+    [t('今日接待'), trend.at(-1)?.chats, <MessageFilled />],
+    [t('自动服务'), data?.bot, <RobotFilled />],
+    [t('人工服务'), data?.human, <CustomerServiceFilled />],
+    [t('等待接管'), data?.waiting, <ClockCircleOutlined />],
+    [t('待处理工单'), data?.pending, <FileTextFilled />],
+  ] as const;
+  const agentRows = (agents.data?.items ?? []).filter(row => row.agent_id && row.name).slice(0, 3);
+  const states = [
+    { key: 'bot', label: t('自动服务'), value: data?.bot },
+    { key: 'human', label: t('人工服务'), value: data?.human },
+    { key: 'waiting', label: t('等待接管'), value: data?.waiting },
+    { key: 'closed', label: t('已关闭'), value: data?.closed },
   ];
-
-  const liveAgents = (agents.data || []).filter(agent => !agent.archived).slice(0, 3);
-  const agentRows = liveAgents.length
-    ? liveAgents.map(agent => ({ id: agent.id, name: agent.name, meta: agent.description }))
-    : [
-        { id: 'service', name: t('overview.agent.service'), meta: t('overview.agent.serviceMeta') },
-        { id: 'sales', name: t('overview.agent.sales'), meta: t('overview.agent.salesMeta') },
-        { id: 'research', name: t('overview.agent.research'), meta: t('overview.agent.researchMeta') },
-      ];
-
-  const chartWidth = 460;
-  const chartHeight = 118;
-  const chartMax = 150000;
-  const conversations = smoothPath(DEMO.conversations, chartWidth, chartHeight, chartMax);
-  const tickets = smoothPath(DEMO.tickets, chartWidth, chartHeight, chartMax);
-  const weekdays = ['overview.weekday.mon', 'overview.weekday.tue', 'overview.weekday.wed', 'overview.weekday.thu', 'overview.weekday.fri', 'overview.weekday.sat', 'overview.weekday.sun'];
+  const total = data ? data.bot + data.human + data.closed + data.waiting : 0;
+  const colors = ['#347aff', '#14bda6', '#ff9948', '#9770ef'];
+  let end = 0;
+  const segments = states.map((row, i) => {
+    const start = end;
+    end += total ? (row.value ?? 0) / total * 100 : 0;
+    return colors[i] + ' ' + start + '% ' + end + '%';
+  });
+  const shortcuts = [
+    { key: 'tickets', label: t('服务工单'), icon: <FileTextFilled /> },
+    { key: 'conversations', label: t('会话工作台'), icon: <MessageFilled /> },
+    { key: 'service-apps', label: t('服务应用'), icon: <AppstoreFilled /> },
+    { key: 'handoff', label: t('人工协同'), icon: <CustomerServiceFilled /> },
+  ].filter(item => visible(item.key));
+  const todos = [
+    { page: 'handoff', path: 'handoff?status=waiting', title: t('等待接管'), count: data?.waiting },
+    { page: 'tickets', path: 'tickets?status=open', title: t('服务工单'), count: data?.pending },
+    { page: 'conversations', path: `conversations/_all?focus=${data?.approval_id}`, title: t('待审批'), count: data?.approvals },
+  ].filter(row => row.count && visible(row.page));
+  const pending = todos.reduce((sum, item) => sum + (item.count ?? 0), 0);
 
   return <div className="overview-page">
-    <section className="ov-hero">
-      <div className="ov-hero-copy">
-        <h1>{t('overview.hero.title')}</h1>
-        <p>{t('overview.hero.subtitle')}</p>
-        <button type="button" className="ov-hero-pill">
-          {t('overview.hero.pending {{v0}}', { v0: DEMO.todos.length })}
-          <ArrowRightOutlined />
-        </button>
-      </div>
-      <div className="ov-hero-art" aria-hidden="true"><img src="/assets/skills/skill-guide-robot.png" alt="" /></div>
-    </section>
-
-    <div className="ov-scenes" role="tablist" aria-label={t('overview.scenes.label')}>
-      {SCENES.map(item => <button
-        key={item.key}
-        type="button"
-        role="tab"
-        aria-selected={scene === item.key}
-        className={`ov-scene ${scene === item.key ? 'is-active' : ''}`}
-        onClick={() => setScene(item.key)}
-      >
-        <span className={`ov-scene-icon tint-${item.tint}`}>{item.icon}</span>
-        <span className="ov-scene-copy">
-          <b>{t(`overview.scene.${item.key}.title`)}</b>
-          <small>{t(`overview.scene.${item.key}.desc`)}</small>
-        </span>
-        <ArrowRightOutlined className="ov-scene-arrow" />
-      </button>)}
+    {summary.error && <Button onClick={summary.refresh}>{t('加载失败')} · {t('重试')}</Button>}
+    <div className="ov-stats">
+      {metrics.map(([title, value, icon]) => <article className="ov-metric" key={title}>
+        <span>{icon}</span><div>{title}<strong>{format(value)}</strong></div>
+      </article>)}
     </div>
-
-    <div className="ov-dashboard">
-      <div className="ov-main">
-        <section className="ui-card-surface ov-panel ov-summary" aria-label={t('overview.summary.title')}>
-          <header className="ov-panel-head">
-            <h2>{t('overview.summary.title')}</h2>
-            <Select
-              size="small"
-              variant="borderless"
-              value={range}
-              onChange={setRange}
-              options={[{ value: 'week', label: t('overview.range.week') }, { value: 'month', label: t('overview.range.month') }]}
-              className="ov-range"
-            />
-          </header>
-          <div className="ov-summary-body">
-            <div className="ov-metrics">
-              <article className="ov-metric">
-                <span className="ov-metric-icon tint-blue"><MessageOutlined /></span>
-                <small>{t('overview.metric.conversations')}</small>
-                <strong>{compact(total)}</strong>
-                <em className="is-up">↑ 12.5%</em>
-              </article>
-              <article className="ov-metric">
-                <span className="ov-metric-icon tint-teal"><CheckCircleFilled /></span>
-                <small>{t('overview.metric.resolved')}</small>
-                <strong>{resolvedRate.toFixed(1)}%</strong>
-                <em className="is-up">↑ 1.2%</em>
-              </article>
-              <article className="ov-metric">
-                <span className="ov-metric-icon tint-blue"><ClockCircleOutlined /></span>
-                <small>{t('overview.metric.response')}</small>
-                <strong>{Math.round(avgSeconds)}s</strong>
-                <em className="is-down">↓ 8.7%</em>
-              </article>
-              <article className="ov-metric">
-                <span className="ov-metric-icon tint-purple"><ThunderboltOutlined /></span>
-                <small>{t('overview.metric.tickets')}</small>
-                <strong>{compact(completed)}</strong>
-                <em className="is-up">↑ 10.1%</em>
-              </article>
-            </div>
-            <figure className="ov-chart">
-              <figcaption className="ov-legend">
-                <span><i className="dot-blue" />{t('overview.legend.conversations')}</span>
-                <span><i className="dot-purple" />{t('overview.legend.tickets')}</span>
-              </figcaption>
-              <div className="ov-chart-body">
-                <ul className="ov-chart-axis">
-                  <li>150k</li><li>100k</li><li>50k</li><li>0</li>
-                </ul>
-                <svg viewBox={`0 0 ${chartWidth} ${chartHeight}`} preserveAspectRatio="none" aria-hidden="true">
-                  {[0, 1, 2, 3].map(row => <line
-                    key={row}
-                    x1="0"
-                    x2={chartWidth}
-                    y1={(chartHeight / 3) * row}
-                    y2={(chartHeight / 3) * row}
-                    className="ov-grid-line"
-                  />)}
-                  <path d={tickets} className="ov-line-purple" />
-                  <path d={conversations} className="ov-line-blue" />
-                </svg>
-              </div>
-              <ul className="ov-chart-days">{weekdays.map(key => <li key={key}>{t(key)}</li>)}</ul>
-            </figure>
-          </div>
-        </section>
-
-        <div className="ov-pair">
-          <section className="ui-card-surface ov-panel ov-agents" aria-label={t('overview.agents.title')}>
-            <header className="ov-panel-head"><h2>{t('overview.agents.title')}</h2></header>
-            <div className="ov-agent-row">
-              {agentRows.map((agent, index) => <article key={agent.id} className="ov-agent-card">
-                <span className={`ov-agent-face tint-${['blue', 'teal', 'purple'][index] || 'blue'}`}>
-                  {agent.name.slice(0, 1)}
-                </span>
-                <div>
-                  <b>{agent.name}</b>
-                  <small>
-                    <i className="ov-online-dot" />
-                    {t('overview.agents.online {{v0}}', { v0: [8, 12, 3][index] ?? 0 })}
-                  </small>
-                </div>
-                <ArrowRightOutlined className="ov-agent-arrow" />
-              </article>)}
-            </div>
-          </section>
-
-          <section className="ui-card-surface ov-panel ov-health" aria-label={t('overview.health.title')}>
-            <header className="ov-panel-head">
-              <h2>{t('overview.health.title')}</h2>
-              <span className="ov-health-badge">{t('overview.health.normal')}</span>
-            </header>
-            <div className="ov-ring-row">
-              {rings.map(ring => <div key={ring.key} className="ov-ring-cell">
-                <div className="ov-ring" style={{ ['--pct' as string]: `${Math.max(0, Math.min(ring.value, 100)) * 3.6}deg` }}>
-                  <span>{ring.value.toFixed(1)}%</span>
-                </div>
-                <small>{t(`overview.health.${ring.key}`)}</small>
-              </div>)}
-            </div>
-          </section>
+    <div className="ov-grid">
+      <section className="ov-box ov-trend">
+        <div className="ov-chart-head"><h2><BarChartOutlined />{t('overview.summary.title')}</h2>
+          <Segmented value={range} onChange={setRange} options={[
+            {value:'week', label:t('overview.range.week')},
+            {value:'month', label:t('overview.range.month')},
+          ]} />
         </div>
-
-        <section className="ui-card-surface ov-panel ov-shortcuts" aria-label={t('overview.shortcuts.title')}>
-          <header className="ov-panel-head"><h2>{t('overview.shortcuts.title')}</h2></header>
-          <div className="ov-shortcut-row">
-            {DEMO.shortcuts.map(item => <button key={item.key} type="button" className="ov-shortcut">
-              <span className={`ov-shortcut-icon tint-${item.tint}`}>{item.icon}</span>
-              <span className="ov-shortcut-copy">
-                <b>{t(`overview.shortcut.${item.key}.title`)}</b>
-                <small>{t(`overview.shortcut.${item.key}.desc`)}</small>
-              </span>
-              <ArrowRightOutlined className="ov-shortcut-arrow" />
-            </button>)}
+        <div className="ov-legend">{series.map(line => <span key={line.key}>
+          <i style={{background:line.color}} />{line.label}</span>)}</div>
+        <div className="ov-plot">
+          {[4,3,2,1,0].map(n => <div className="ov-guide" key={n} style={{bottom:n*25+'%'}}>
+            <span>{format(step*n)}</span></div>)}
+          <svg viewBox="0 0 560 160" preserveAspectRatio="none" aria-hidden="true">
+            {series.map(({key,color}) => {
+              const points = trend.map((day,i) => [x(i), y(day[key])].join(',')).join(' ');
+              return <g key={key}>
+                <linearGradient id={'ov-'+key} x2="0" y2="1">
+                  <stop stopColor={color} stopOpacity=".17"/><stop offset="1" stopColor={color} stopOpacity="0"/>
+                </linearGradient>
+                <polygon points={'0,160 '+points+' 560,160'} fill={'url(#ov-'+key+')'}/>
+                <polyline points={points} fill="none" stroke={color} strokeWidth="2.4" vectorEffect="non-scaling-stroke"/>
+              </g>;
+            })}
+          </svg>
+          {trend.map((row,i) => <Tooltip key={row.day} title={<>{row.day}{series.map(({key,label}) =>
+            <div key={key}>{label} · {format(row[key])}</div>)}</>}>
+            <div className="ov-point" tabIndex={0} style={{left:x(i)/5.6+'%', width:90/trend.length+'%'}}>
+              {series.map(({key,color}) => <i key={key} style={{top:y(row[key])/1.6+'%',borderColor:color}}/>)}
+              {(trend.length <= 7 || i%5 === 0 || i === trend.length-1) && <span>{row.day.slice(5)}</span>}
+            </div>
+          </Tooltip>)}
+          {data && !trend.some(row => row.chats || row.tickets) && <div className="ov-empty">{t('暂无数据')}</div>}
+        </div>
+      </section>
+      <section className="ov-box ov-status">
+        <h2><PieChartFilled />{t('会话状态')}</h2>
+        <div className="ov-breakdown">
+          <div className="ov-donut" style={{background: total ? 'conic-gradient('+segments.join(',')+')' : 'var(--sk-line)'}}>
+            <div><strong>{data ? format(total) : '—'}</strong>{t('全部会话')}</div>
           </div>
-        </section>
-      </div>
-
-      <aside className="ov-side">
-        <section className="ui-card-surface ov-panel ov-todo" aria-label={t('overview.todo.title')}>
-          <header className="ov-panel-head">
-            <h2>{t('overview.todo.title')}<sup>{DEMO.todos.length}</sup></h2>
-            <Button type="link" size="small">{t('overview.todo.all')}</Button>
-          </header>
-          <ul className="ov-todo-list">
-            {DEMO.todos.map(todo => <li key={todo.id} className={`ov-todo-item tone-${todo.tone}`}>
-              <span className="ov-todo-dot" />
-              <div>
-                <b>{todo.title}</b>
-                <small>{todo.meta}</small>
-              </div>
-              <time>{todo.time}</time>
-            </li>)}
-          </ul>
-        </section>
-
-        <section className="ov-assistant" aria-label={t('overview.assistant.title')}>
-          <header className="ov-assistant-head">
-            <img className="ov-assistant-mark" src="/assets/assistant/nexus-mark.png" alt="" />
-            <b>{t('overview.assistant.title')}</b>
-            <button type="button" className="ov-assistant-min" aria-label={t('overview.assistant.collapse')}><MinusOutlined /></button>
-          </header>
-          <div className="ov-assistant-body">
-            <p>{t('overview.assistant.greeting')}</p>
-            <ul>
-              <li>{t('overview.assistant.item1')}</li>
-              <li>{t('overview.assistant.item2')}</li>
-              <li>{t('overview.assistant.item3')}</li>
-              <li>{t('overview.assistant.item4')}</li>
-            </ul>
-            <button type="button" className="ov-assistant-cta" onClick={() => onAskAssistant()}>{t('overview.assistant.cta')}</button>
-          </div>
+          <div className="ov-state-list">{states.map((row,i) => <div key={row.key}>
+            <i style={{background:colors[i]}}/>{row.label}<b>{format(row.value)}</b>
+          </div>)}</div>
+        </div>
+      </section>
+      <section className="ov-box ov-agents">
+        <h2><RobotFilled />{t('overview.agents.title')}</h2>
+        {!agentRows.length && <div className="ov-empty"><RobotFilled />{agents.error ? t('加载失败') : t('暂无数据')}</div>}
+        {agentRows.map(agent => <div className="ov-person" key={agent.agent_id}>
+          <span>{agent.name?.slice(0,1)}</span>
+          <div><b>{agent.name}</b><small>{t('自动服务')} {agent.bot} · {t('人工服务')} {agent.human}</small></div>
+          {visible('conversations') && <a href={'#/conversations/'+agent.agent_id} aria-label={t('查看会话')}><ArrowRightOutlined /></a>}
+        </div>)}
+      </section>
+      <section className="ov-box ov-todo">
+        <h2><CheckCircleFilled />{t('overview.todo.title')}<sup>{data ? pending : '—'}</sup></h2>
+        {!pending && <div className="ov-empty"><CheckCircleFilled />{summary.error ? t('加载失败') : t('暂无数据')}</div>}
+        {todos.map(todo => <a key={todo.page} href={'#/'+todo.path}>
+          <ClockCircleOutlined />{todo.title}<b>{todo.count}</b><ArrowRightOutlined />
+        </a>)}
+      </section>
+      <section className="ov-box ov-links">
+        <h2><AppstoreFilled />{t('overview.shortcuts.title')}</h2>
+        <div>{shortcuts.map(item => <a key={item.key} href={'#/'+item.key}>
+          {item.icon}{item.label}</a>)}</div>
+      </section>
+      <section className="ov-box ov-assistant">
+        <h2><MessageOutlined />{t('overview.assistant.title')}</h2>
+        <div className="ov-prompts">
+          <img src="/assets/skills/skill-guide-robot.png" alt="" />
+          <div>{['item1','item2','item3'].map(key => {
+            const prompt = t('overview.assistant.'+key);
+            return <button key={key} onClick={() => onAskAssistant(prompt)}>{prompt}<ArrowRightOutlined /></button>;
+          })}</div>
+        </div>
           <form className="ov-assistant-form" onSubmit={event => { event.preventDefault(); if (draft.trim()) { onAskAssistant(draft); setDraft(''); } }}>
             <Input variant="borderless" value={draft} onChange={event => setDraft(event.target.value)} placeholder={t('overview.assistant.placeholder')} />
             <Button type="primary" shape="circle" htmlType="submit" icon={<SendOutlined />} aria-label={t('overview.assistant.send')} />
           </form>
         </section>
-      </aside>
+
     </div>
   </div>;
 }

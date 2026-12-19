@@ -61,22 +61,17 @@ async def enqueue(
         actor,
         f"ai-team-{uuid4()}",
         person["id"],
+        channel="console",
         connection=c,
         scope=scope,
         authorization_owner_id=identity.principal_id if identity else None,
     )
-    result = await services.customer.send(
-        scope.tenant_id,
-        actor,
-        conversation["id"],
-        message,
-        connection=c,
-        scope=scope,
-        run_identity=identity,
-    )
-    if not result.get("run"):
-        raise DomainError(result.get("rejected") or "ai_team_task_not_queued", 409)
-    rid = result["run"]["id"]
+    # create() bound this fresh row to identity in this transaction.
+    await execute(c, "SELECT pg_advisory_xact_lock(71432019)")
+    agent = await services.agents.snapshot(scope.tenant_id, person["id"], c)
+    snapshot = {**services.submission.snapshot, "agent": agent}
+    run = await services.submission.submit(c, conversation, snapshot, message, actor, identity)
+    rid = run["id"]
     row = await one(
         c,
         """SELECT config->'agent' AS snapshot FROM runtime_runs
@@ -276,7 +271,7 @@ async def stop(
             return
         raise DomainError("ai_team_task_finished", 409)
     for run in active:
-        await services.customer.repository.cancel(run["id"], scope.tenant_id, scope, connection=c)
+        await services.submission.repository.cancel(run["id"], scope.tenant_id, scope, connection=c)
     await execute(
         c,
         """UPDATE ai_team_tasks SET pending=false,stop_reason=:reason

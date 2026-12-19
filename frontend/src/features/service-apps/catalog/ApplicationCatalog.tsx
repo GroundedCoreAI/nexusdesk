@@ -110,13 +110,13 @@ function ApplicationCard({
         <button type="button" className="sa-app-card workspace-choice ui-card-interactive" onClick={onOpen}>
             <div className="sa-app-card-top">
                 <span className="sa-app-icon"><RobotOutlined/></span>
+                <div className="sa-app-title-line">
+                    <h3 title={application.name}>{application.name}</h3>
+                    {application.has_unpublished_changes && <Tooltip title={say('有未发布修改')}>
+                        <span className="sa-app-draft-dot" aria-label={say('有未发布修改')}/>
+                    </Tooltip>}
+                </div>
                 <StatusLabel status={application.status}>{statusLabel(application.status)}</StatusLabel>
-            </div>
-            <div className="sa-app-title-line">
-                <h3>{application.name}</h3>
-                {application.has_unpublished_changes && <Tooltip title={say('有未发布修改')}>
-                    <span className="sa-app-draft-dot" aria-label={say('有未发布修改')}/>
-                </Tooltip>}
             </div>
             <p>{application.description || say('尚未填写应用描述')}</p>
             <div className="sa-app-numbers">
@@ -341,10 +341,9 @@ export function ApplicationCatalog({ onNavigate }: Props) {
     const published = overview?.by_status.published ?? 0;
     const waiting = (overview?.by_status.draft ?? 0) + (overview?.by_status.review ?? 0);
 
-    return <div className="sa-catalog">
+    return <div className="sa-catalog sa-my-apps">
         <header className="sa-catalog-hero">
             <div>
-                <span className="sa-eyebrow">{say('服务应用')}</span>
                 <h2>{say('我的应用')}</h2>
                 <p>{say('把业务能力组合成可配置、可预览、可发布的服务应用。')}</p>
             </div>
@@ -377,7 +376,7 @@ export function ApplicationCatalog({ onNavigate }: Props) {
                     })}
                 </p>
             </div>
-            <div className="sa-catalog-toolbar workspace-controls ui-filterbar">
+            <div className="sa-catalog-toolbar">
                 <SearchField
                     allowClear
                     aria-label={say('搜索应用名称、标识或描述')}

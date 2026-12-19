@@ -2,6 +2,7 @@
 
 from dataclasses import dataclass
 
+from agent_platform.business_capabilities.conversation.execution import RunSubmission
 from agent_platform.extension_contracts import RuntimeBindings
 
 
@@ -41,6 +42,7 @@ class BusinessCapabilityServices:
     memory_store: object
     conversations: object
     handoffs: object
+    submission: RunSubmission
     customer: object
     service_apps: object
     confirmation: object
@@ -100,6 +102,7 @@ def build_service_groups(services: object) -> PlatformServiceGroups:
             memory_store=services.memory_store,
             conversations=services.conversations,
             handoffs=services.handoffs,
+            submission=services.submission,
             customer=services.customer,
             service_apps=getattr(services, "service_apps", None),
             confirmation=services.confirmation,

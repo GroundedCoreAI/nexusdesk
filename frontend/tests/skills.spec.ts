@@ -263,6 +263,9 @@ async function installApi(page: Page, options: MockOptions = {}) {
     const path = url.pathname.replace('/api/v1', '');
     const method = request.method();
 
+    if (path === '/system/settings/preferences') {
+      return route.fulfill({ json: { values: { name: 'NexusDesk', language: 'zh-CN', timezone: 'Asia/Shanghai', compactDates: false } } });
+    }
     if (path === '/me') {
       if (options.mePermissions) {
         return route.fulfill({
@@ -611,6 +614,32 @@ test('catalog loading, empty, and API error states stay honest', async ({ page }
   await expect(page.getByText('无法加载 Skill 能力库', { exact: true })).toBeVisible();
   await expect(page.locator('.skill-state-actions')
     .getByRole('button', { name: /重\s*试/ })).toBeVisible();
+});
+
+test('skill library uses the full width and filters by package class', async ({ page }) => {
+  const state = await installApi(page);
+  Object.assign(state.skills[0], { has_package: true, draft_type: 'instruction' });
+  Object.assign(state.skills[1], { has_package: false, draft_type: 'instruction' });
+  await openCatalog(page);
+  await expect(page.locator('.skill-card-badges .skill-resource-package').first()).toHaveText('技能包');
+  await expect(page.locator('.skill-card-badges .skill-resource-instruction').first()).toHaveText('指令');
+  await expect(page.locator('.skills-guide, .skills-resources, .skills-side-column')).toHaveCount(0);
+  await expect(page.locator('.skills-toolbar .ant-select')).toHaveCount(3);
+  await expect(page.locator('.skills-toolbar > .skills-view-switch + .skills-create')).toBeVisible();
+  await page.locator('.skills-toolbar .ant-select').nth(1).click();
+  const filtered = page.waitForRequest(request => new URL(request.url()).searchParams.get('weight') === 'executable');
+  await page.locator('.ant-select-item-option[title="含可执行脚本"]').click();
+  await filtered;
+  await page.locator('.skills-toolbar .ant-btn-link').click();
+  for (const width of [1440, 1024, 390]) {
+    await page.setViewportSize({ width, height: 900 });
+    await expect(page.locator('.skills-card-grid').first()).toBeVisible();
+    const metrics = page.locator('.skill-metric');
+    await expect(metrics).toHaveCount(4);
+    await expect(page.locator('.skill-metric-icon svg')).toHaveCount(4);
+    const overflow = await page.locator('.skills-main-column').evaluate(el => el.scrollWidth - el.clientWidth);
+    expect(overflow).toBeLessThanOrEqual(1);
+  }
 });
 
 test('search and category filters use API results without fixture fallback', async ({ page }) => {

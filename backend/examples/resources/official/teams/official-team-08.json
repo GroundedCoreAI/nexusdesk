@@ -1,0 +1,30 @@
+{
+  "key": "official-team-08",
+  "name": "数据分析团队",
+  "leader": "data-32",
+  "members": [
+    {
+      "key": "data-32",
+      "role": "负责人",
+      "responsibility": "数据质量、指标和可验证分析"
+    },
+    {
+      "key": "office-05",
+      "role": "信息研究员",
+      "responsibility": "资料检索、来源核验和综合"
+    },
+    {
+      "key": "engineering-10",
+      "role": "后端工程师",
+      "responsibility": "接口契约、事务和业务逻辑"
+    }
+  ],
+  "output": "数据分析报告、图表、业务建议",
+  "example": "基于用户提供的真实材料，完成数据分析报告、图表、业务建议，列明证据、假设及待确认事项。",
+  "icon": "assets/icons/official-team-08.svg",
+  "collaboration": "负责人明确目标、分配任务并核验成员输出；按需选择单人、串行或并行模式，不假设自动调度。",
+  "recommended_tasks": [
+    "基于用户提供的真实材料，完成数据分析报告、图表、业务建议，列明证据、假设及待确认事项。",
+    "针对真实输入制定数据分析团队的交付计划"
+  ]
+}

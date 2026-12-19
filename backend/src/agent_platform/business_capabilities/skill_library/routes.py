@@ -11,6 +11,7 @@ from agent_platform.core_platform.platform_services.identity.access import (
 )
 from agent_platform.core_platform.platform_services.persistence.store import DomainError
 
+from .agent_bindings import SkillEngine
 from .models import (
     SkillCreateRequest,
     SkillDraftUpdate,
@@ -62,8 +63,23 @@ async def list_skills(
 
 
 @router.get("/options/agent-bindings")
-async def employee_skill_options(request: Request, user: SkillRead):
-    return await _service(request).employee_options(user.tenant, scope=request.state.business_scope)
+async def employee_skill_options(
+    request: Request, user: SkillRead, engine: SkillEngine = SkillEngine.REACT
+) -> list[dict]:
+    return await _service(request).employee_options(
+        user.tenant, engine=engine, scope=request.state.business_scope
+    )
+
+
+@router.get("/options/agent-bindings/pinned")
+async def pinned_skill_options(
+    request: Request,
+    user: SkillRead,
+    pin: Annotated[list[str], Query(min_length=1, max_length=10)],
+) -> list[dict]:
+    return await _service(request).pinned_options(
+        user.tenant, scope=request.state.business_scope, pins=pin
+    )
 
 
 @router.get("/overview")

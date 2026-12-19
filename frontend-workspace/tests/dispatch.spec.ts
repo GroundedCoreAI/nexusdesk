@@ -24,6 +24,7 @@ async function setup(page: Page, role = 'operator', disabled = false, actions?: 
     const send = (json: unknown) => route.fulfill({json});
     if (path === '/me') return send({role,permissions:actions ?? (role === 'viewer' ? [] : ['runtime.run','team.task.submit','team.task.control','team.task.review']),actor:'tester',workspace_id:'test-workspace',tenant:'demo'});
     expect(req.headers()['x-workspace-id']).toBe('test-workspace');
+    if (path === '/workspace-links' || path.endsWith('/workspace-steps')) return send({items:[]});
     if (path === '/ai-teams') return send([current]);
     if (path === '/ai-teams/' + id) return send(current);
     if (path === '/agents/catalog') return send({items:[{id:a,name:'甲'}],total:1,page_size:12});
@@ -71,7 +72,7 @@ test('home to individual employee chat', async ({page}) => {
   await page.getByText('选择执行者',{exact:false}).click();
   await page.getByText('开始工作').click();
   await expect(page.locator('textarea')).toHaveValue('整理');
-  await page.getByText('发送消息').click();
+  await page.getByRole('button',{name:'发送消息'}).click();
   await expect(page.getByText('处理完毕')).toBeVisible();
   expect(calls[0]).toMatchObject({agent_id:a,channel:'workspace',source:'business'});
   expect(calls[1]).toEqual({content:'整理'});
@@ -208,7 +209,7 @@ test('resume saved employee conversation without creating another', async ({page
   await page.reload();
   await expect(page.getByText('处理完毕')).toBeVisible();
   await page.locator('textarea').fill('继续');
-  await page.getByText('发送消息').click();
+  await page.getByRole('button',{name:'发送消息'}).click();
   await expect.poll(()=>calls.length).toBe(1);
   expect(calls[0]).toEqual({content:'继续'});
 });
@@ -294,3 +295,77 @@ for (const permission of ['submit','control','review']) {
     expect(calls).toHaveLength(0);
   });
 }
+test('chat shortcuts, profile, keyboard and recent threads', async ({page})=>{
+  const {calls}=await setup(page);
+  await page.goto('./#/directory');
+  await page.getByText('开始工作').click();
+  await page.route('**/conversations/*/history*',route=>route.fulfill({json:{items:[
+    {id:'question',role:'user',content:'整理'},
+    {id:'reply',role:'assistant',content:'处理完毕'},
+  ]}}));
+  await page.locator('header h1 button').click();
+  await expect(page.locator('dialog[open]')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await page.locator('.welcome-agent button').first().click();
+  const field=page.locator('textarea');
+  await expect(field).toBeFocused();
+  await field.fill('整理');
+  await field.press('Shift+Enter');
+  await expect(field).toHaveValue('整理\n');
+  expect(calls).toHaveLength(0);
+  await field.fill('整理');
+  await field.press('Enter');
+  await expect(page.locator('.rich')).toContainText('处理完毕');
+  await expect(page.locator('.mine')).toHaveCSS('justify-content','flex-end');
+  await expect(page.getByRole('button',{name:'重新生成'})).toBeVisible();
+  await page.locator('.feedback').click();
+  await expect(field).toHaveValue(/修改/);
+  await field.fill('');
+  await page.locator('.fold').click();
+  await expect(page.locator('.sidebar')).toBeHidden();
+  await page.locator('.fold').click();
+  await page.locator('.chat-list button').first().click();
+  await expect(page.locator('.rich')).toContainText('处理完毕');
+  expect(calls).toHaveLength(2);
+});
+
+test('workspace links save requests and replies, inspect steps and reopen source', async ({page})=>{
+  await setup(page);
+  const saved=new Set<string>();
+  const messages=[
+    {id:a,role:'user',content:'整理订单'},
+    {id:b,role:'assistant',content:'合计 12 份'},
+  ];
+  await page.route('**/conversations/*/history*',r=>r.fulfill({json:{items:messages}}));
+  await page.route('**/workspace-steps',r=>r.fulfill({json:{items:[{
+    type:'tool.completed',name:'lookup',duration_ms:45,result_chars:42,ok:false,args:'private',
+  }]}}));
+  await page.route('**/workspace-links/**',r=>{
+    expect(r.request().method()).toBe('PUT');
+    saved.add(r.request().url().split('/').pop()!);
+    return r.fulfill({json:{saved:true}});
+  });
+  await page.route('**/workspace-links?*',r=>{
+    const role=new URL(r.request().url()).searchParams.get('role');
+    return r.fulfill({json:{items:messages.filter(m=>saved.has(m.id)&&m.role===role)
+      .map(m=>({...m,agent_id:a,agent_name:'甲',conversation_id:tid,saved_at:new Date().toISOString()}))}});
+  });
+  await page.goto('./#/history');
+  await page.getByText('继续对话').click();
+  await page.getByText('加入我的工作').click();
+  await page.getByText('保存到工作成果').click();
+  await expect(page.locator('.save-link:disabled')).toHaveCount(2);
+  await page.getByText('工作详情').click();
+  await expect(page.locator('dialog')).toContainText('45 ms');
+  await expect(page.locator('dialog')).toContainText('调用失败');
+  await expect(page.locator('dialog')).not.toContainText('private');
+  await page.keyboard.press('Escape');
+  await page.locator('nav').getByText('我的工作').click();
+  await expect(page.locator('.work-links')).toContainText('整理订单');
+  await page.locator('nav').getByText('工作成果').click();
+  await page.reload();
+  await page.locator('.work-links summary').first().click();
+  await expect(page.locator('.work-links pre')).toHaveText('合计 12 份');
+  await page.locator('.work-links').getByText('返回原会话').click();
+  await expect(page.locator('.rich')).toHaveText('合计 12 份');
+});

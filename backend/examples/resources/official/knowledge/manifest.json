@@ -1,0 +1,47 @@
+{
+  "version": "3.3.0",
+  "source": "B-route rewritten libraries",
+  "review_status": "draft_needs_owner_review",
+  "libraries": [
+    {
+      "key": "office_project",
+      "manifest": "office_project/manifest.json"
+    },
+    {
+      "key": "engineering_operations",
+      "manifest": "engineering_operations/manifest.json"
+    },
+    {
+      "key": "product_data",
+      "manifest": "product_data/manifest.json"
+    },
+    {
+      "key": "marketing_content",
+      "manifest": "marketing_content/manifest.json"
+    },
+    {
+      "key": "enterprise_service",
+      "manifest": "enterprise_service/manifest.json"
+    },
+    {
+      "key": "nexusdesk",
+      "manifest": "nexusdesk/manifest.json"
+    },
+    {
+      "key": "star_products",
+      "manifest": "star_products/manifest.json"
+    },
+    {
+      "key": "star_orders",
+      "manifest": "star_orders/manifest.json"
+    },
+    {
+      "key": "star_after_sales",
+      "manifest": "star_after_sales/manifest.json"
+    },
+    {
+      "key": "star_service_policy",
+      "manifest": "star_service_policy/manifest.json"
+    }
+  ]
+}

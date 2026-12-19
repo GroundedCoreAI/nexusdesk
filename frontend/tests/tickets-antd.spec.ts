@@ -6,7 +6,12 @@ for (const role of ['admin','viewer']) {
     let reject=true;
     await page.route('**/api/v1/**',async route=>{
       const path=new URL(route.request().url()).pathname;
-      if(path.endsWith('/me')) return route.fulfill({json:{role,tenant:'测试企业'}});
+      if (path.endsWith('/system/settings/preferences')) return route.fulfill({ json: {
+        version: 1, values: { name: 'NexusDesk', language: 'zh-CN', timezone: 'Asia/Shanghai', compactDates: false },
+      } });
+      const actions = role === 'admin' ? ['ticket.read', 'ticket.manage', 'platform.admin'] : ['ticket.read'];
+      if(path.endsWith('/authorization/console/my-actions')) return route.fulfill({json:{actions}});
+      if(path.endsWith('/me')) return route.fulfill({json:{role,permissions:actions,tenant:'测试企业'}});
       if(path.endsWith('/tickets/ticket-1')) {
         if(reject){reject=false;return route.fulfill({status:409,json:{detail:'ticket_revision_conflict'}});}
         ticket={...ticket,...route.request().postDataJSON(),revision:2};
@@ -16,7 +21,7 @@ for (const role of ['admin','viewer']) {
       if(path.endsWith('/modules')) return route.fulfill({json:[]});
       return route.fulfill({json:{}});
     });
-    await page.goto('/');
+    await page.goto('/#/overview');
     await page.getByRole('navigation').getByRole('button',{name:'服务工单'}).click();
     await expect(page.getByText('仅筛选最近 100 条工单')).toBeVisible();
     await expect(page.getByText('工单中心',{exact:true})).toHaveCount(0);

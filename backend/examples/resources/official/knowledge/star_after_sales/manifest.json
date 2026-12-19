@@ -1,0 +1,232 @@
+{
+  "resource_key": "official.knowledge.star_after_sales",
+  "name": "星辰商城售后服务",
+  "source": "official",
+  "source_type": "模拟业务手册",
+  "version": "1.0.0",
+  "verified_at": "2026-12-17",
+  "applicable_version": "1.0",
+  "review_policy": "仅供演示",
+  "documents": [
+    {
+      "path": "documents/star_after_sales-01.md",
+      "title": "退货条件",
+      "format": "md",
+      "sha256": "22621d1fcb5dd17d744a625c92afeb995db4e71a4d5d7b1242da56a5bb024b38",
+      "category": "star_after_sales",
+      "tags": [
+        "星辰商城",
+        "售后服务",
+        "退货条件"
+      ],
+      "source_documents": [
+        "星辰商城模拟业务手册 · 售后服务"
+      ],
+      "verified_at": "2026-12-17",
+      "owner": "星辰商城演示运营组",
+      "version": "1.0",
+      "effective_from": "2026-12-17",
+      "review_status": "draft_needs_owner_review",
+      "characters": 805,
+      "source_type": "虚构商城演示规则"
+    },
+    {
+      "path": "documents/star_after_sales-02.md",
+      "title": "换货流程",
+      "format": "md",
+      "sha256": "11d78737c294bafd9531895d9fccdf96c083bac404f1c4f617f24a7dd9fab597",
+      "category": "star_after_sales",
+      "tags": [
+        "星辰商城",
+        "售后服务",
+        "换货流程"
+      ],
+      "source_documents": [
+        "星辰商城模拟业务手册 · 售后服务"
+      ],
+      "verified_at": "2026-12-17",
+      "owner": "星辰商城演示运营组",
+      "version": "1.0",
+      "effective_from": "2026-12-17",
+      "review_status": "draft_needs_owner_review",
+      "characters": 818,
+      "source_type": "虚构商城演示规则"
+    },
+    {
+      "path": "documents/star_after_sales-03.md",
+      "title": "退款进度",
+      "format": "md",
+      "sha256": "6d03cd34eccd0c38fa1d11d2c3463015b7dce293e41ac0d07bc39273aaeda639",
+      "category": "star_after_sales",
+      "tags": [
+        "星辰商城",
+        "售后服务",
+        "退款进度"
+      ],
+      "source_documents": [
+        "星辰商城模拟业务手册 · 售后服务"
+      ],
+      "verified_at": "2026-12-17",
+      "owner": "星辰商城演示运营组",
+      "version": "1.0",
+      "effective_from": "2026-12-17",
+      "review_status": "draft_needs_owner_review",
+      "characters": 798,
+      "source_type": "虚构商城演示规则"
+    },
+    {
+      "path": "documents/star_after_sales-04.md",
+      "title": "维修送检",
+      "format": "md",
+      "sha256": "221bdef9ac4085d7b85c549ca7232e6a3da9272ef0ee6b027b405120251ee984",
+      "category": "star_after_sales",
+      "tags": [
+        "星辰商城",
+        "售后服务",
+        "维修送检"
+      ],
+      "source_documents": [
+        "星辰商城模拟业务手册 · 售后服务"
+      ],
+      "verified_at": "2026-12-17",
+      "owner": "星辰商城演示运营组",
+      "version": "1.0",
+      "effective_from": "2026-12-17",
+      "review_status": "draft_needs_owner_review",
+      "characters": 786,
+      "source_type": "虚构商城演示规则"
+    },
+    {
+      "path": "documents/star_after_sales-05.md",
+      "title": "质保范围",
+      "format": "md",
+      "sha256": "9058b7aab5f5d9a82417c15e6dfc2237cfb64686d8a0ee789ca303fbe3bb1cdc",
+      "category": "star_after_sales",
+      "tags": [
+        "星辰商城",
+        "售后服务",
+        "质保范围"
+      ],
+      "source_documents": [
+        "星辰商城模拟业务手册 · 售后服务"
+      ],
+      "verified_at": "2026-12-17",
+      "owner": "星辰商城演示运营组",
+      "version": "1.0",
+      "effective_from": "2026-12-17",
+      "review_status": "draft_needs_owner_review",
+      "characters": 792,
+      "source_type": "虚构商城演示规则"
+    },
+    {
+      "path": "documents/star_after_sales-06.md",
+      "title": "破损举证",
+      "format": "md",
+      "sha256": "60fc50e1471635c23c6d20afa85f99c2b54972bed595f580c399aa3a9879b296",
+      "category": "star_after_sales",
+      "tags": [
+        "星辰商城",
+        "售后服务",
+        "破损举证"
+      ],
+      "source_documents": [
+        "星辰商城模拟业务手册 · 售后服务"
+      ],
+      "verified_at": "2026-12-17",
+      "owner": "星辰商城演示运营组",
+      "version": "1.0",
+      "effective_from": "2026-12-17",
+      "review_status": "draft_needs_owner_review",
+      "characters": 793,
+      "source_type": "虚构商城演示规则"
+    },
+    {
+      "path": "documents/star_after_sales-07.md",
+      "title": "缺少配件",
+      "format": "md",
+      "sha256": "b733fd2bd3d61cbf2589927d662dcdcca9cf53c8e5c36c602bacc7fadeb893d9",
+      "category": "star_after_sales",
+      "tags": [
+        "星辰商城",
+        "售后服务",
+        "缺少配件"
+      ],
+      "source_documents": [
+        "星辰商城模拟业务手册 · 售后服务"
+      ],
+      "verified_at": "2026-12-17",
+      "owner": "星辰商城演示运营组",
+      "version": "1.0",
+      "effective_from": "2026-12-17",
+      "review_status": "draft_needs_owner_review",
+      "characters": 780,
+      "source_type": "虚构商城演示规则"
+    },
+    {
+      "path": "documents/star_after_sales-08.md",
+      "title": "退寄运费",
+      "format": "md",
+      "sha256": "d3bcc2c6d5740e0d3c61713fb2705b76ee95fde90b0caf3b4adb79f83a747ba8",
+      "category": "star_after_sales",
+      "tags": [
+        "星辰商城",
+        "售后服务",
+        "退寄运费"
+      ],
+      "source_documents": [
+        "星辰商城模拟业务手册 · 售后服务"
+      ],
+      "verified_at": "2026-12-17",
+      "owner": "星辰商城演示运营组",
+      "version": "1.0",
+      "effective_from": "2026-12-17",
+      "review_status": "draft_needs_owner_review",
+      "characters": 794,
+      "source_type": "虚构商城演示规则"
+    },
+    {
+      "path": "documents/star_after_sales-09.md",
+      "title": "重复申请",
+      "format": "md",
+      "sha256": "5aef07ce77aabbbcc39eed178ddf647933f0b2ee4bb455634d10ad8b5d7006d0",
+      "category": "star_after_sales",
+      "tags": [
+        "星辰商城",
+        "售后服务",
+        "重复申请"
+      ],
+      "source_documents": [
+        "星辰商城模拟业务手册 · 售后服务"
+      ],
+      "verified_at": "2026-12-17",
+      "owner": "星辰商城演示运营组",
+      "version": "1.0",
+      "effective_from": "2026-12-17",
+      "review_status": "draft_needs_owner_review",
+      "characters": 783,
+      "source_type": "虚构商城演示规则"
+    },
+    {
+      "path": "documents/star_after_sales-10.md",
+      "title": "售后争议",
+      "format": "md",
+      "sha256": "fc8f43565c74e4a0de6d9771c1beac8fa1397ca9445ebf213087adbc9a26d439",
+      "category": "star_after_sales",
+      "tags": [
+        "星辰商城",
+        "售后服务",
+        "售后争议"
+      ],
+      "source_documents": [
+        "星辰商城模拟业务手册 · 售后服务"
+      ],
+      "verified_at": "2026-12-17",
+      "owner": "星辰商城演示运营组",
+      "version": "1.0",
+      "effective_from": "2026-12-17",
+      "review_status": "draft_needs_owner_review",
+      "characters": 798,
+      "source_type": "虚构商城演示规则"
+    }
+  ]
+}

@@ -25,7 +25,7 @@ export function MessageComposer({ detail, active, operator, actionBusy, onSend }
   }
 
   const humanMode = detail.mode === 'human' || detail.mode === 'waiting';
-  const disabled = !operator || !!active || actionBusy || detail.mode === 'closed' || !!detail.deleted_agent;
+  const disabled = !operator || !!active || actionBusy || detail.mode === 'closed' || (detail.mode === 'waiting' && !asCustomer) || !!detail.deleted_agent;
   const isHumanReply = humanMode && !asCustomer;
 
   async function submit() {
@@ -52,7 +52,7 @@ export function MessageComposer({ detail, active, operator, actionBusy, onSend }
   return (
     <form className="c-composer" onSubmit={handleSubmit}>
       <div className="c-composer-tools">
-        <span>{detail.mode === 'closed' ? t('会话已关闭，无法发送消息') : detail.deleted_agent ? t('当前会话为只读') : t('Enter 发送')}<span> · </span>{t('Shift + Enter 换行')}</span>
+        <span>{detail.mode === 'waiting' && !asCustomer ? t('等待接管') : detail.mode === 'closed' ? t('会话已关闭，无法发送消息') : detail.deleted_agent ? t('当前会话为只读') : t('Enter 发送')}<span> · </span>{t('Shift + Enter 换行')}</span>
         {humanMode && (
           <Checkbox checked={asCustomer} onChange={event => setAsCustomer(event.target.checked)}>
             {t('模拟客户发言')}

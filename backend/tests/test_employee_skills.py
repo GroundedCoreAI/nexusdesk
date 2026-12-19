@@ -24,8 +24,20 @@ async def test_pinned_instructions_preserve_order_and_leave_draft_unchanged(monk
     async def lookup(conn, sql, **params):
         assert params["aid"] == aid and params["tenant"] == "scope"
         return [
-            {"id": second, "version": 2, "skill_key": "b", "instructions": "second"},
-            {"id": first, "version": 1, "skill_key": "a", "instructions": "first"},
+            {
+                "id": second,
+                "version": 2,
+                "package_id": None,
+                "skill_key": "b",
+                "instructions": "second",
+            },
+            {
+                "id": first,
+                "version": 1,
+                "package_id": None,
+                "skill_key": "a",
+                "instructions": "first",
+            },
         ]
 
     monkeypatch.setattr(agent_bindings, "many", lookup)
@@ -44,3 +56,50 @@ async def test_pinned_instructions_preserve_order_and_leave_draft_unchanged(monk
     config.skill_refs[0].version = 3
     with pytest.raises(DomainError, match="agent_skill_unavailable"):
         await agent_bindings.employee_prompt(None, "scope", aid, config)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("protocol", ["native", "app_server", "cli_exec"])
+async def test_package_binding_is_cli_only(monkeypatch, protocol):
+    package, plain = uuid4(), uuid4()
+    extra = (
+        {}
+        if protocol == "native"
+        else {
+            "engine": {"engine_id": "codex", "protocol_id": protocol, "adapter_version": "v1"},
+            "codex": {"version": "1.0.0", "protocol": protocol},
+        }
+    )
+    config = AgentConfig(
+        system_prompt="role",
+        skill_refs=[{"id": package, "version": 2}, {"id": plain, "version": 1}],
+        **extra,
+    )
+
+    async def lookup(conn, sql, **params):
+        return [
+            {
+                "id": package,
+                "version": 2,
+                "package_id": uuid4(),
+                "skill_key": "zip",
+                "instructions": "hidden",
+            },
+            {
+                "id": plain,
+                "version": 1,
+                "package_id": None,
+                "skill_key": "text",
+                "instructions": "visible",
+            },
+        ]
+
+    monkeypatch.setattr(agent_bindings, "many", lookup)
+    args = (None, "scope", uuid4(), config)
+    if protocol == "cli_exec":
+        await agent_bindings.validate_skill_bindings(*args)
+        assert await agent_bindings.employee_prompt(*args) == "role\n\n[Skill text v1]\nvisible"
+    else:
+        for check in (agent_bindings.validate_skill_bindings, agent_bindings.employee_prompt):
+            with pytest.raises(DomainError, match="agent_skill_engine_incompatible"):
+                await check(*args)

@@ -1,0 +1,35 @@
+{
+  "key": "star-service-team",
+  "name": "星辰商城客户服务团队",
+  "leader": "star-reception",
+  "members": [
+    {
+      "key": "star-reception",
+      "role": "接待负责人",
+      "responsibility": "先判断咨询、订单或售后诉求。对首次来访只问一个澄清问题；客户主动要求人工时立即升级并保留摘要。"
+    },
+    {
+      "key": "star-sales",
+      "role": "售前顾问",
+      "responsibility": "先问预算和设备接口，比较两款在售商品的价格与取舍。引用商品库并标明库存需实时确认，不承诺折扣。"
+    },
+    {
+      "key": "star-order",
+      "role": "订单专员",
+      "responsibility": "核验当前客户与订单归属后查询订单或运单。区别未发货和暂无轨迹；只复述最近节点，不猜测送达时间。"
+    },
+    {
+      "key": "star-after-sales",
+      "role": "售后专员",
+      "responsibility": "核实签收日期、故障和期望，解释退换修条件。先给出操作摘要，经客户确认和审批后才能受理，区分申请与到账。"
+    }
+  ],
+  "output": "按客户诉求回复并记录待办、转接原因和服务结果",
+  "example": "按客户诉求回复并记录待办、转接原因和服务结果",
+  "icon": "assets/icons/star-service-team.svg",
+  "collaboration": "负责人核实权限，成员按岗位处理，仅由指定人员对外回复。",
+  "recommended_tasks": [
+    "按客户诉求回复并记录待办、转接原因和服务结果",
+    "归纳本周客户服务改善建议"
+  ]
+}

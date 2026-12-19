@@ -29,6 +29,7 @@ from agent_platform.core_platform.platform_services.tenant_isolation.service imp
 )
 from agent_platform.extension_contracts import BusinessScope
 
+from .agent_bindings import SkillEngine
 from .assistant import generate_skill
 from .classification import (
     Classification,
@@ -229,21 +230,49 @@ class SkillLibraryService:
             "weight_facets": weight_rows,
         }
 
-    async def employee_options(self, tenant: str, *, scope: BusinessScope | None) -> list[dict]:
+    async def employee_options(
+        self, tenant: str, *, scope: BusinessScope | None, engine: SkillEngine = SkillEngine.REACT
+    ) -> list[dict]:
         from .agent_bindings import ELIGIBLE, VERSION_JOIN
 
         base, params = _scope_sql(persisted_scope(tenant, scope), "s")
         async with self.engine.connect() as connection:
             return await many(
                 connection,
-                "SELECT s.id,s.name,s.skill_key AS key,s.published_version AS version FROM skills s "
+                "SELECT s.id,s.name,s.skill_key AS key,s.published_version AS version, "
+                "CASE WHEN v.package_id IS NULL THEN 'instruction' ELSE 'package' END AS resource_type FROM skills s "
                 + VERSION_JOIN
                 + " WHERE "
                 + base
                 + " AND v.version=s.published_version AND "
                 + ELIGIBLE
-                + " ORDER BY s.name,s.id",
+                + " AND (v.package_id IS NULL OR :allow_packages) ORDER BY s.name,s.id",
+                allow_packages=engine.supports_packages,
                 tenant=tenant,
+                **params,
+            )
+
+    async def pinned_options(
+        self, tenant: str, *, scope: BusinessScope | None, pins: list[str]
+    ) -> list[dict]:
+        """Classify exact releases independently of the latest selectable version."""
+        from .agent_bindings import ELIGIBLE, VERSION_JOIN
+
+        base, params = _scope_sql(persisted_scope(tenant, scope), "s")
+        async with self.engine.connect() as connection:
+            return await many(
+                connection,
+                "SELECT s.id,s.name,s.skill_key AS key,v.version, "
+                "CASE WHEN v.package_id IS NULL THEN 'instruction' ELSE 'package' END AS resource_type "
+                "FROM skills s "
+                + VERSION_JOIN
+                + " WHERE "
+                + base
+                + " AND "
+                + ELIGIBLE
+                + " AND concat(s.id, ':', v.version) = ANY(CAST(:pins AS text[]))",
+                tenant=tenant,
+                pins=pins,
                 **params,
             )
 
@@ -2190,6 +2219,8 @@ def _summary(row: dict[str, Any]) -> dict[str, Any]:
         "tags": list(row.get("tags") or []),
         "visibility": "workspace",
         "status": row["status"],
+        "draft_type": (row.get("draft_definition") or {}).get("type"),
+        "has_package": row.get("draft_package_id") is not None,
         "weight_class": row.get("weight_class") or computed.weight_class,
         "risk_level": effective_risk(row.get("risk_level"), computed.risk_level),
         "risk_computed": computed.risk_level,
@@ -2286,8 +2317,8 @@ def _definition_from_package(inspected: InspectedPackage) -> SkillDefinition:
     """
 
     instructions = inspected.body.strip() or inspected.skill_description.strip()
-    if len(instructions) > 20_000:
-        # The column caps at 20k. Truncating would quietly drop part of a third
+    if len(instructions) > 40_000:
+        # The definition contract caps at 40k. Truncating would quietly drop part of a third
         # party's instructions, which changes behaviour rather than just looks.
         raise DomainError("skill_package_instructions_too_long", 422)
     return _validated_definition(

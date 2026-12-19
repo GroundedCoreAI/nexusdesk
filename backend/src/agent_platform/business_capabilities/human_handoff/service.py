@@ -1,5 +1,6 @@
-from uuid import uuid4
+from uuid import UUID, uuid4
 
+from agent_platform.business_capabilities.conversation.customer_scope import customer_scope
 from agent_platform.business_capabilities.conversation.service import add_message
 from agent_platform.business_capabilities.customer_service.service_apps.business_conversations import (
     BusinessConversationService,
@@ -28,7 +29,13 @@ class HandoffService:
         self.engine, self.repository = engine, repository
 
     async def list(
-        self, tenant, scope: BusinessScope | None = None, *, run_identity: RunIdentity | None = None
+        self,
+        tenant,
+        scope: BusinessScope | None = None,
+        *,
+        cid: UUID | None = None,
+        waiting_first: bool = False,
+        run_identity: RunIdentity | None = None,
     ):
         resolved = resolve_scope(tenant, scope)
         scope_sql, scope_params = scope_predicate(resolved, "h")
@@ -36,14 +43,18 @@ class HandoffService:
             return await many(
                 c,
                 """SELECT h.*,v.external_id FROM handoffs h
-                JOIN runtime_conversations v ON v.id=h.conversation_id
-                WHERE h.tenant_id=:t AND """
+                JOIN runtime_conversations v ON (v.id,v.tenant_id,v.business_id,v.workspace_id)
+                =(h.conversation_id,h.tenant_id,h.business_id,h.workspace_id)
+                WHERE h.tenant_id=:t AND (CAST(:cid AS uuid) IS NULL OR h.conversation_id=:cid) AND """
                 + scope_sql
+                + " AND "
+                + customer_scope("v")
                 + """
-                AND ((v.authorization_owner_id IS NULL AND v.source <> 'playground')
-                    OR (v.authorization_owner_id=:bound_owner AND h.workspace_id=:bound_workspace))
-                ORDER BY h.created_at DESC LIMIT 100""",
+                ORDER BY CASE WHEN :waiting_first AND h.status='waiting' THEN 0 ELSE 1 END,
+                    h.created_at DESC LIMIT 100""",
+                waiting_first=waiting_first,
                 t=tenant,
+                cid=cid,
                 **scope_params,
                 bound_owner=run_identity.principal_id if run_identity else None,
                 bound_workspace=run_identity.workspace_id if run_identity else None,

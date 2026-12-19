@@ -1838,3 +1838,96 @@
   }
   .module-service-apps .sa-delivery-status-actions { align-self: flex-end; }
 }
+
+/* My applications */
+.module-service-apps .sa-my-apps { container-type: inline-size; }
+.sa-my-apps .sa-catalog-hero {
+  min-height: 0;
+  padding: 18px 24px;
+  align-items: center;
+  gap: 16px;
+  margin-bottom: 16px;
+}
+.sa-my-apps .sa-catalog-hero h2 { margin: 0; }
+.sa-my-apps .sa-catalog-hero p { margin: 5px 0 0; }
+.sa-my-apps .sa-hero-actions { flex-wrap: wrap; }
+.module-service-apps .sa-my-apps .sa-catalog-section-head {
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  margin: 0 0 16px;
+  padding: 10px 14px;
+  background: var(--sk-card, white);
+  border: 1px solid var(--sk-line, #e4eaf2);
+  border-radius: 12px;
+}
+.sa-my-apps .sa-catalog-section-head p { font-size: 13px; color: #53637b; }
+.sa-my-apps .sa-catalog-section-head .sa-catalog-toolbar {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 144px auto auto;
+  gap: 8px;
+  width: min(100%, 570px);
+  margin: 0;
+}
+.sa-my-apps .sa-catalog-toolbar .ui-search-field,
+.sa-my-apps .sa-catalog-section-head .sa-catalog-toolbar .ant-select {
+  width: 100%;
+  min-width: 0;
+}
+.module-service-apps .sa-my-apps .sa-app-grid {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+}
+.sa-my-apps .sa-app-cell .sa-app-card {
+  min-height: 0;
+  height: 100%;
+  padding: 18px;
+}
+.sa-my-apps .sa-app-cell .sa-app-card::before { display: none; }
+.sa-my-apps .sa-app-card-top {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 4px 12px;
+  justify-items: start;
+  width: 100%;
+}
+.sa-my-apps .sa-app-icon {
+  grid-row: span 2;
+  width: 42px;
+  height: 42px;
+  color: #1266d6;
+  background: #edf5ff;
+  border: none;
+}
+.sa-my-apps .sa-app-title-line { margin: 0; max-width: 100%; }
+.sa-my-apps .sa-app-card > p {
+  margin: 12px 0;
+  min-height: 40px;
+  font-size: 13px;
+  line-height: 20px;
+  color: #627089;
+  overflow-wrap: anywhere;
+}
+.sa-my-apps .sa-app-numbers { padding: 8px 0; background: #f5f8fc; border: none; }
+.sa-my-apps .sa-app-numbers > span {
+  flex-direction: row-reverse;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 0 7px;
+}
+.sa-my-apps .sa-app-numbers small { font-size: 12px; color: #627089; }
+.sa-my-apps .sa-app-numbers strong { font-size: 15px; }
+.sa-my-apps .sa-app-card-foot { margin-top: 14px; padding: 0; border: none; }
+.sa-my-apps .sa-app-card-foot span { color: #687790; font-size: 11px; }
+.sa-my-apps .sa-app-card-foot b { color: #1266d6; font-size: 13px; }
+@container (max-width: 1020px) {
+  .module-service-apps .sa-my-apps .sa-app-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .sa-my-apps .sa-catalog-section-head .sa-catalog-toolbar { width: 100%; }
+}
+@container (max-width: 710px) {
+  .module-service-apps .sa-my-apps .sa-app-grid { grid-template-columns: minmax(0, 1fr); }
+  .sa-my-apps .sa-catalog-hero { flex-direction: column; align-items: flex-start; padding: 16px; }
+  .sa-my-apps .sa-catalog-section-head .sa-catalog-toolbar { grid-template-columns: minmax(0, 1fr) auto auto; }
+  .sa-my-apps .sa-catalog-toolbar .ui-search-field { grid-column: 1 / -1; }
+}

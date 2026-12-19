@@ -1,0 +1,90 @@
+.workspace {grid-template-columns:240px minmax(0,1fr)}
+.workspace .sidebar {background:#f7f9fc}
+.chat-list {grid-template-columns:minmax(0,1fr)}
+.chat-list button span {white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.main .fold {display:none}
+@media(min-width:721px){
+  .workspace.folded {grid-template-columns:minmax(0,1fr)}
+  .folded .sidebar {display:none}
+  .main .fold {display:block;position:absolute;top:13px;left:12px;z-index:2;border:none;background:transparent}
+  .main:has(.conversation) header {padding-left:58px}
+}
+.main:has(.conversation) .utility {position:absolute;inset:0 12px auto auto;padding:0;height:60px;align-items:center;z-index:1}
+.main .conversation {height:100dvh;width:100%;padding:0 0 16px;gap:0;position:relative;background:white;color:#1e293b}
+.main .conversation header {height:60px;flex:none;padding-block:0;padding-right:144px;gap:8px}
+.conversation header button:not(.new-chat) {border:0;background:transparent}
+.conversation header h1 {min-width:0;font-size:17px}
+.conversation h1 button {font:inherit;max-width:100%;white-space:nowrap;text-overflow:ellipsis;overflow:hidden;padding:4px}
+.conversation h1 .anticon,.conversation header small {color:#64748b;font-size:13px}
+.conversation header small {white-space:nowrap}
+.conversation .avatar {width:34px;height:34px;flex:none;background:#e8f0ff;color:#2058c9;font-size:16px;font-weight:600}
+.main .conversation .messages {padding:24px max(16px,calc((100% - 900px)/2));gap:24px}
+.conversation .message p,.conversation .rich {font-size:16px;line-height:1.75}
+.rich :is(h1,h2,h3) {font-size:1.1em;margin:1em 0 .35em}
+.rich :is(ul,ol) {padding-left:1.4em;margin:.6em 0}
+.rich th {background:#f5f8fc}
+.rich :not(pre)>code {background:#f1f5fa;border-radius:4px;padding:2px 4px}
+.messages .mine {display:flex;justify-content:flex-end;text-align:right}
+.mine strong {display:none}
+.mine>div,.conversation .pending {max-width:82%}
+.mine p {background:#eff6ff;text-align:left;padding:10px 16px;border-radius:16px 16px 4px 16px}
+.messages .actions button,.messages .exports summary,.messages .feedback {color:#526481;background:transparent;border:0;font-size:13px;padding:5px}
+.conversation .composer-wrap {position:relative}
+.messages .actions button:hover,.messages :is(.feedback,.retry-answer):hover {background:#edf4ff;color:#215ed2}
+.messages .welcome-agent {background:none;border:none;text-align:center;overflow-wrap:anywhere}
+.welcome-agent .avatar {width:56px;height:56px;font-size:28px}
+.welcome-agent p {color:#64748b}
+.welcome-agent .actions {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));margin-top:24px}
+.welcome-agent .actions button {display:flex;justify-content:space-between;align-items:center;padding:16px;text-align:left;border-radius:14px;overflow-wrap:anywhere}
+.welcome-agent .actions .anticon {transform:rotate(45deg);color:#2563eb}
+.conversation .composer {width:min(900px,calc(100% - 32px));margin:auto auto 0;display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:end;padding:10px 14px;border-radius:20px;box-shadow:0 5px 24px #18355d10;flex:none;max-height:45dvh;position:relative}
+.conversation .composer textarea {grid-column:1/-1;resize:none;font:inherit;font-size:16px;min-height:48px;max-height:min(240px,26dvh)}
+.conversation .composer .ws-files {margin:0;min-width:0}
+.conversation .ws-files>button {border:0;background:#f3f6fb;color:#405570}
+.conversation .file-hint {display:none}
+.conversation .composer-tools {grid-column:2}
+.conversation .composer>p {grid-column:1/-1}
+.conversation .ws-files .ws-row {border-radius:10px;background:#f7f9fc;padding:8px;margin-top:6px}
+.conversation .primary.send {width:38px;height:38px;border-radius:50%;font-size:19px}
+.conversation .jump {position:absolute;bottom:calc(100% + 8px);left:50%;transform:translateX(-50%);border-radius:50%;box-shadow:0 2px 8px #18355d20}
+.employee-info {margin:0 0 0 auto;width:min(380px,94vw);height:100dvh;max-height:none;border:0;padding:28px;overflow-wrap:anywhere;color:inherit}
+.employee-info::backdrop {background:#10234a33}
+.employee-info button {float:right}
+.employee-info p {line-height:1.8;color:#54657e;margin:16px 0}
+@media(max-width:720px){
+  .main:has(.conversation) .utility {left:4px;right:4px;pointer-events:none}
+  .main:has(.conversation) .utility button {pointer-events:auto;font-size:0;padding:10px}
+  .main:has(.conversation) .utility .anticon {font-size:17px}
+  .main .conversation header {padding-inline:44px;gap:2px}
+  .conversation header :is(small,.avatar) {display:none}
+  .main .conversation .messages {padding:16px 12px}
+  .conversation .composer {width:calc(100% - 20px)}
+  .messages .welcome-agent {padding:6px}
+  .welcome-agent .actions button {padding:10px;font-size:14px}
+}
+
+.conversation header .work-open {margin-left:auto;color:#245ab9;white-space:nowrap}
+.conversation header .work-open ~ .new-chat {margin-left:0}
+.main .employee-info {width:min(440px,96vw);padding:24px}
+.employee-info>button:first-child {float:right}
+.employee-info .actions button {float:none;color:#245ab9}
+.work-links,.live-log,.reply-card {border:1px solid #dce6f5;border-radius:14px;background:#f8faff;padding:12px 16px;min-width:0;overflow-wrap:anywhere}
+.reply-card {margin-top:10px;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px}
+.reply-card:has(details[open]) {display:block}
+.reply-card details,.work-links details {min-width:0}
+.reply-card summary,.work-links summary,.live-log summary {cursor:pointer;font-size:14px;color:#254574;overflow-wrap:anywhere}
+.reply-card pre,.work-links pre {white-space:pre-wrap;max-height:32vh;overflow:auto;font:inherit;padding:10px;background:white}
+.mine .save-link,.work-links button {font-size:13px;border:none;background:none;color:#506481;padding:4px}
+.work-links {margin:16px 0}
+.work-links article {border-top:1px solid #dde6f2;padding:12px 0;line-height:1.8}
+.work-links h3,.employee-info h3 {font-size:15px}
+.work-links p,.work-links small,.work-log small {font-size:13px;color:#62728c}
+.work-log {max-height:38vh;overflow:auto;font-size:14px;line-height:1.8;margin:10px 0}
+.work-log ol {border-left:1px solid #cadbf7;margin:10px;padding-left:18px;list-style:disc}
+.work-log li::marker {color:#3b76dd}
+.work-log .step-error,.work-log .step-error small {color:#b23329}
+.messages .review-ticket {border-left:4px solid #cf8a25;background:#fffaf0}
+@media(max-width:920px){
+  .conversation header .work-open {display:none}
+  .conversation header .work-open ~ .new-chat {margin-left:auto}
+}

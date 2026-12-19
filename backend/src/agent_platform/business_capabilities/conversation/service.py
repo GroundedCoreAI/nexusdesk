@@ -1,7 +1,10 @@
+from __future__ import annotations
+
 import json
 import logging
-from uuid import uuid4
+from uuid import UUID, uuid4
 
+from agent_platform.business_capabilities.conversation.customer_scope import customer_scope
 from agent_platform.business_capabilities.customer_service.service_apps.business_conversations import (
     BusinessConversationService,
 )
@@ -152,6 +155,7 @@ class ConversationService:
         *,
         run_identity: RunIdentity | None = None,
         workspace_actor: str | None = None,
+        customer_only: bool = False,
     ):
         resolved = resolve_scope(tenant, scope)
         scope_sql, scope_params = scope_predicate(resolved)
@@ -167,6 +171,8 @@ class ConversationService:
             "off": (page - 1) * page_size,
         }
         extra = ""
+        if customer_only and workspace_actor is None:
+            where += " AND " + customer_scope("runtime_conversations")
         if workspace_actor is not None:
             where += """ AND channel='workspace' AND agent_id IS NOT NULL AND EXISTS (
                 SELECT 1 FROM audit_records ar WHERE ar.tenant_id=runtime_conversations.tenant_id
@@ -203,7 +209,7 @@ class ConversationService:
             items = await many(
                 c,
                 """SELECT id,external_id,mode,agent_id,agent_version,application_id,
-                application_version,deleted_agent,assigned_to,created_at,updated_at"""
+                application_version,deleted_agent,assigned_to,created_at,updated_at,channel,source"""
                 + extra
                 + " FROM runtime_conversations WHERE "
                 + where
@@ -216,6 +222,101 @@ class ConversationService:
                 "page": page,
                 "page_size": page_size,
             }
+
+    async def workspace_links(
+        self,
+        tenant: str,
+        actor: str,
+        scope: BusinessScope | None,
+        identity: RunIdentity | None,
+        *,
+        role: str,
+        page: int = 1,
+        cid: UUID | None = None,
+        save: UUID | None = None,
+    ) -> list[dict]:
+        """Keep a reference only. Recheck ownership and conversation visibility on every read."""
+        clause, params = scope_predicate(resolve_scope(tenant, scope), "c")
+        params.update(
+            tenant=tenant,
+            actor=actor,
+            role=role,
+            owner=identity.principal_id if identity else None,
+            workspace=identity.workspace_id if identity else None,
+        )
+        visible = (
+            """
+            JOIN runtime_conversations c ON c.id=m.conversation_id
+            WHERE c.tenant_id=:tenant AND c.channel='workspace' AND c.source='business'
+            AND c.agent_id IS NOT NULL AND m.role=:role AND m.role IN ('user','assistant')
+            AND (c.authorization_owner_id IS NULL OR
+                 (c.authorization_owner_id=:owner AND c.workspace_id=:workspace))
+            AND EXISTS (SELECT 1 FROM audit_records a WHERE a.actor=:actor
+                AND a.tenant_id=c.tenant_id AND a.business_id=c.business_id
+                AND a.workspace_id=c.workspace_id AND a.action='conversation.created'
+                AND a.resource=CAST(c.id AS text))
+            AND """
+            + clause
+        )
+        if cid is not None:
+            visible += " AND c.id=:cid"
+            params["cid"] = cid
+        async with self.engine.begin() as conn:
+            if save is not None:
+                required(
+                    await one(
+                        conn,
+                        "SELECT m.id FROM conversation_messages m "
+                        + visible
+                        + " AND m.id=:mid FOR KEY SHARE OF m",
+                        mid=save,
+                        **params,
+                    )
+                )
+                await execute(
+                    conn,
+                    """INSERT INTO workspace_chat_links(actor,message_id)
+                    VALUES (:actor,:mid) ON CONFLICT DO NOTHING""",
+                    actor=actor,
+                    mid=save,
+                )
+                return []
+            return await many(
+                conn,
+                """SELECT m.id,m.content,m.run_id,c.id AS conversation_id,c.agent_id,l.saved_at,
+                (SELECT name FROM agents WHERE id=c.agent_id AND tenant_id=c.tenant_id) AS agent_name,
+                (SELECT status FROM runtime_runs WHERE id=m.run_id AND conversation_id=c.id) AS status
+                FROM workspace_chat_links l JOIN conversation_messages m ON m.id=l.message_id """
+                + visible
+                + """ AND l.actor=:actor
+                ORDER BY l.saved_at DESC,m.id DESC LIMIT 13 OFFSET :offset""",
+                offset=(page - 1) * 12,
+                **params,
+            )
+
+    async def workspace_steps(
+        self, tenant: str, cid: UUID, scope: BusinessScope | None
+    ) -> list[dict]:
+        """Called after conversation access verification. Exclude tool inputs and outputs."""
+        clause, params = scope_predicate(resolve_scope(tenant, scope), "r")
+        async with self.engine.connect() as conn:
+            return await many(
+                conn,
+                """
+                SELECT e.run_id,e.seq,e.type,e.created_at,e.data->>'name' AS name,
+                    e.data->'duration_ms' AS duration_ms,e.data->'ok' AS ok,
+                    e.data->'result_chars' AS result_chars
+                FROM runtime_events e JOIN runtime_runs r ON r.id=e.run_id
+                WHERE r.conversation_id=:cid AND r.tenant_id=:tenant AND """
+                + clause
+                + """
+                AND e.type IN ('tool.started','tool.completed','model.started','run.started',
+                    'run.completed','run.failed','run.cancelled','run.queued','run.cancel_requested')
+                ORDER BY r.created_at DESC,e.seq DESC LIMIT 100""",
+                cid=cid,
+                tenant=tenant,
+                **params,
+            )
 
     async def agent_counts(
         self, tenant, agent_id: str | None = None, scope: BusinessScope | None = None
@@ -245,10 +346,80 @@ class ConversationService:
             )
             return row
 
-    async def counts_by_agent(self, tenant, scope: BusinessScope | None = None):
+    async def customer_overview(
+        self,
+        tenant: str,
+        scope: BusinessScope,
+        identity: RunIdentity | None,
+        days: int,
+        offset: int,
+    ) -> dict:
+        clause, params = scope_predicate(resolve_scope(tenant, scope), "v")
+        # Calendar buckets use the requesting operator's UTC offset.
+        async with self.engine.connect() as c:
+            return required(
+                await one(
+                    c,
+                    """
+                WITH visible AS (
+                  SELECT v.id,v.mode,v.created_at,v.business_id,v.workspace_id,v.tenant_id
+                  FROM runtime_conversations v WHERE v.tenant_id=:tenant AND """
+                    + clause
+                    + " AND "
+                    + customer_scope("v")
+                    + """
+                ), clock AS (
+                  SELECT (now() AT TIME ZONE 'UTC' + make_interval(mins => :offset))::date AS today
+                ), calendar AS (
+                  SELECT today - i AS day FROM clock,generate_series(0,CAST(:days AS integer)-1) i
+                ), cases AS (
+                  SELECT t.status,t.created_at,t.id,t.conversation_id FROM tickets t JOIN visible v
+                  ON (t.conversation_id,t.tenant_id,t.business_id,t.workspace_id)
+                   = (v.id,v.tenant_id,v.business_id,v.workspace_id)
+                ), incoming AS (
+                  SELECT (created_at AT TIME ZONE 'UTC' + make_interval(mins => :offset))::date AS day,
+                         count(*) AS chats FROM visible GROUP BY 1
+                ), opened AS (
+                  SELECT (created_at AT TIME ZONE 'UTC' + make_interval(mins => :offset))::date AS day,
+                         count(*) AS tickets FROM cases GROUP BY 1
+                ), approvals AS (
+                  SELECT a.conversation_id FROM pending_actions a JOIN visible v
+                  ON (a.conversation_id,a.tenant_id,a.business_id,a.workspace_id)
+                   = (v.id,v.tenant_id,v.business_id,v.workspace_id)
+                  WHERE a.status='pending' AND a.expires_at>now() ORDER BY a.expires_at
+                )
+                SELECT count(*) FILTER(WHERE mode='bot') AS bot,
+                       count(*) FILTER(WHERE mode='waiting') AS waiting,
+                       count(*) FILTER(WHERE mode='human') AS human,
+                       count(*) FILTER(WHERE mode='closed') AS closed,
+                       (SELECT count(*) FROM cases WHERE status='open') AS pending,
+                       (SELECT count(*) FROM approvals) AS approvals,
+                       (SELECT conversation_id FROM approvals LIMIT 1) AS approval_id,
+                       (SELECT jsonb_agg(jsonb_build_object('day',day,'chats',coalesce(chats,0),
+                           'tickets',coalesce(tickets,0)) ORDER BY day)
+                         FROM calendar LEFT JOIN incoming USING(day) LEFT JOIN opened USING(day)) AS trend
+                FROM visible""",
+                    tenant=tenant,
+                    days=days,
+                    offset=offset,
+                    bound_owner=identity.principal_id if identity else None,
+                    bound_workspace=identity.workspace_id if identity else None,
+                    **params,
+                )
+            )
+
+    async def counts_by_agent(
+        self, tenant, scope: BusinessScope | None = None, *, customer_only=False, run_identity=None
+    ):
         resolved = resolve_scope(tenant, scope)
         scope_sql, scope_params = scope_predicate(resolved, "r")
         scope_sql = scope_sql + " AND COALESCE(r.source,'business') <> 'debug'"
+        if customer_only:
+            scope_sql += " AND " + customer_scope("r")
+            scope_params.update(
+                bound_owner=run_identity.principal_id if run_identity else None,
+                bound_workspace=run_identity.workspace_id if run_identity else None,
+            )
         async with self.engine.connect() as c:
             rows = await many(
                 c,
@@ -595,6 +766,16 @@ class ConversationService:
             row["channel"] = row.get("channel") or derive_channel(
                 row["source"], row.get("application_id"), row["external_id"]
             )
+            if row["mode"] == "closed":
+                row["outcome"] = await one(
+                    c,
+                    """SELECT resolved,reason,rating FROM customer_service_outcomes
+                     WHERE archived_at IS NULL AND conversation_id=:cid AND tenant_id=:tenant AND business_id=:b AND workspace_id=:w""",
+                    cid=cid,
+                    tenant=tenant,
+                    b=row["business_id"],
+                    w=row["workspace_id"],
+                )
             row["messages"] = await many(
                 c,
                 (
@@ -809,6 +990,15 @@ class ConversationService:
                     workspace_id=updated["workspace_id"],
                 ),
             )
+            if operation == "reopen":
+                await one(
+                    c,
+                    """UPDATE customer_service_outcomes SET archived_at=now()
+                    WHERE conversation_id=:cid AND tenant_id=:tenant AND archived_at IS NULL
+                    RETURNING id""",
+                    cid=cid,
+                    tenant=tenant,
+                )
             await audit(c, tenant, actor, "conversation." + operation, cid)
             updated.pop("authorization_owner_id", None)
             return updated

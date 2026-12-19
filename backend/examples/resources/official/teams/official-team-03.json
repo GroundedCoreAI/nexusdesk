@@ -1,0 +1,30 @@
+{
+  "key": "official-team-03",
+  "name": "产品设计团队",
+  "leader": "product-37",
+  "members": [
+    {
+      "key": "product-37",
+      "role": "负责人",
+      "responsibility": "需求优先级、验收和产品目标"
+    },
+    {
+      "key": "product-39",
+      "role": "UI 设计师",
+      "responsibility": "视觉层级、组件和一致性"
+    },
+    {
+      "key": "office-05",
+      "role": "信息研究员",
+      "responsibility": "资料检索、来源核验和综合"
+    }
+  ],
+  "output": "产品方案、需求文档、交互设计",
+  "example": "基于用户提供的真实材料，完成产品方案、需求文档、交互设计，列明证据、假设及待确认事项。",
+  "icon": "assets/icons/official-team-03.svg",
+  "collaboration": "负责人明确目标、分配任务并核验成员输出；按需选择单人、串行或并行模式，不假设自动调度。",
+  "recommended_tasks": [
+    "基于用户提供的真实材料，完成产品方案、需求文档、交互设计，列明证据、假设及待确认事项。",
+    "针对真实输入制定产品设计团队的交付计划"
+  ]
+}

@@ -1198,7 +1198,10 @@ class FakeSkillArchive:
         FakeSkillArchive.objects[key] = content
         return {"bucket": "fake", "key": key}
 
-    async def get(self, key):
+    async def get(self, key, *, max_bytes=None, expected_bucket=None):
+        assert expected_bucket in (None, "fake")
+        if max_bytes is not None:
+            assert len(self.objects[key]) <= max_bytes
         return FakeSkillArchive.objects[key]
 
     async def delete(self, key):
@@ -1450,9 +1453,20 @@ async def test_import_rejection_creates_nothing(skill_platform, package_storage)
     assert package_storage.objects == {}
 
 
+async def test_import_accepts_long_instructions_within_limit(skill_platform, package_storage):
+    """Bundled skills such as skill-creator have ~33k characters of body text."""
+    client, _, _ = skill_platform
+    body = b"# " + b"x" * 35_000 + b"\n"
+
+    response = await import_package(client, build_package({"SKILL.md": body}))
+    assert response.status_code == 201, response.text
+    assert len(response.json()["definition"]["instructions"]) == 35_002
+    assert len(package_storage.objects) == 1
+
+
 async def test_import_refuses_to_truncate_long_instructions(skill_platform, package_storage):
     client, _, _ = skill_platform
-    body = b"# " + b"x" * 25_000 + b"\n"
+    body = b"# " + b"x" * 45_000 + b"\n"
 
     response = await import_package(client, build_package({"SKILL.md": body}))
     assert response.status_code == 422
@@ -2538,3 +2552,99 @@ async def test_employee_binds_published_instruction_and_keeps_original_release(s
     invalid = await client.put(f"/api/v1/agents/{agent['id']}", json={**body, "revision": 2})
     assert invalid.status_code == 409
     assert invalid.json()["detail"] == "agent_skill_unavailable"
+
+
+async def test_employee_package_options_by_engine(
+    skill_platform, package_storage, monkeypatch, tmp_path
+):
+    from unittest.mock import AsyncMock, Mock
+
+    from test_agent_config_execution_compat import _snapshot, _update_and_publish
+    from test_platform_postgres import create_agent
+
+    client, services, settings = skill_platform
+    agent, body = await create_agent(client, publish=False)
+    config = body["config"]
+    skill = await create_with_definition(
+        client,
+        make_definition(
+            instructions="Preserve source numbers.",
+            dependencies={
+                "model_profile_id": config["model_profile_id"],
+                "model_profile_version": 1,
+            },
+        ),
+    )
+    upload = await upload_package(client, skill["key"], DECLARATIVE_PACKAGE)
+    assert upload.status_code == 200, upload.text
+    skill = upload.json()
+    assert (await run_skill_test(client, skill, {}))["status"] == "passed"
+    result = await client.post(
+        f"/api/v1/skills/{skill['key']}/publish",
+        json={"revision": skill["draft_revision"], "bump": "minor", "release_notes": "Package"},
+    )
+    assert result.status_code == 200, result.text
+    path = "/api/v1/skills/options/agent-bindings"
+    for suffix in ("", "?engine=react", "?engine=codex_app_server"):
+        assert all(r["id"] != skill["id"] for r in (await client.get(path + suffix)).json())
+    rows = (await client.get(path + "?engine=codex_cli")).json()
+    assert any(r["id"] == skill["id"] and r["resource_type"] == "package" for r in rows)
+    assert (await client.get(path + "?engine=unknown")).status_code == 422
+    pinned = await client.get(
+        path + "/pinned", params={"pin": [skill["id"] + ":1", skill["id"] + ":2"]}
+    )
+    assert [(r["version"], r["resource_type"]) for r in pinned.json()] == [(1, "package")]
+    config["skill_refs"] = [{"id": skill["id"], "version": 1}]
+    response = await client.put(f"/api/v1/agents/{agent['id']}", json={**body, "revision": 1})
+    assert response.status_code == 409, response.text
+    assert "agent_skill_engine_incompatible" in response.text
+
+    cli = {
+        "system_prompt": "CLI role",
+        "skill_refs": config["skill_refs"],
+        "engine": {"engine_id": "codex", "protocol_id": "cli_exec", "adapter_version": "v1"},
+        "codex": {"protocol": "cli_exec", "version": "1.0.0"},
+    }
+    # This fixture has no Codex host or credentials. Isolate only those admission checks.
+    agents = services.groups.business.agents
+    monkeypatch.setattr(agents.adapter_registry, "validate_config", Mock(return_value=None))
+    monkeypatch.setattr(agents, "validate_codex_credential", AsyncMock(return_value=None))
+    await _update_and_publish(client, agent, cli, 1)
+    snapshot = await _snapshot(services, settings.tenant_id, agent["id"])
+    assert snapshot["config"]["system_prompt"] == "CLI role"
+    assert snapshot["config"]["skill_refs"] == cli["skill_refs"]
+
+    from agent_platform.business_capabilities.skill_library import codex_packages
+    from agent_platform.extension_contracts import BusinessScope
+
+    async with services.repository.engine.connect() as conn:
+        fields = (
+            (
+                await conn.execute(
+                    text("SELECT tenant_id,business_id,workspace_id FROM agents WHERE id=:aid"),
+                    {"aid": agent["id"]},
+                )
+            )
+            .mappings()
+            .one()
+        )
+    scope = BusinessScope(**fields)
+    loader = codex_packages.CodexPackages(services.repository.engine, settings)
+    loader.archive = package_storage(settings, profile="skill")
+    install = Mock()
+    monkeypatch.setattr(codex_packages, "_install", install)
+    await loader.bind(scope, snapshot)(tmp_path)
+    files = install.call_args.args[1][skill["key"]]
+    assert files["references/faq.md"] == b"# FAQ\n"
+    assert "SKILL.md" in files
+    wrong = scope.model_copy(update={"workspace_id": "other"})
+    with pytest.raises(OSError, match="skill preparation failed"):
+        await loader.bind(wrong, snapshot)(tmp_path)
+    altered = {**snapshot, "config": {"skill_refs": [{"id": skill["id"], "version": 2}]}}
+    with pytest.raises(OSError, match="skill preparation failed"):
+        await loader.bind(scope, altered)(tmp_path)
+    key = next(iter(package_storage.objects))
+    package_storage.objects[key] = b"x" * len(package_storage.objects[key])
+    with pytest.raises(OSError, match="skill preparation failed"):
+        await loader.bind(scope, snapshot)(tmp_path)
+    install.assert_called_once()

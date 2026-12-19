@@ -151,7 +151,6 @@ async def platform():
                         "knowledge_collection_cleanup",
                         "knowledge_vector_indexes",
                         "knowledge_jobs",
-                        "staff_accounts",
                         "tool_calls",
                         "gateway_calls",
                         "gateway_media",
@@ -161,6 +160,7 @@ async def platform():
                         "evaluation_reports",
                         "evaluation_cases",
                         "tickets",
+                        "staff_accounts",
                         "ticket_types",
                         "tenant_ticket_settings",
                         "pending_actions",
@@ -469,6 +469,8 @@ async def test_ticket_proposal_confirm_is_idempotent(platform):
         TicketProposal(title="Repair", description="Synthetic support request"),
     )
     aid = proposal["action_id"]
+    overview = (await client.get("/api/v1/conversations/overview")).json()
+    assert overview["approvals"] == 1 and overview["approval_id"] == conv["id"]
     replies = await asyncio.gather(
         *(client.post(f"/api/v1/actions/{aid}/decision", json={"approve": True}) for _ in range(4))
     )
@@ -477,6 +479,12 @@ async def test_ticket_proposal_confirm_is_idempotent(platform):
     tickets = (await client.get("/api/v1/tickets")).json()
     assert len(tickets) == 1
     ticket = tickets[0]
+    overview = (await client.get("/api/v1/conversations/overview?days=30&offset=480")).json()
+    assert overview["pending"] == 1 and overview["approvals"] == 0
+    assert len(overview["trend"]) == 30 and overview["trend"][-1]["tickets"] == 1
+    assert (await client.get("/api/v1/tickets", params={"cid":conv["id"]})).json() == tickets
+    assert (await client.get("/api/v1/tickets", params={"tid":ticket["id"]})).json() == tickets
+    assert (await client.get("/api/v1/tickets", params={"cid":str(uuid4())})).json() == []
     assert (
         await client.patch(
             f"/api/v1/tickets/{ticket['id']}",
@@ -489,6 +497,48 @@ async def test_ticket_proposal_confirm_is_idempotent(platform):
             json={"status": "in_progress", "note": "已安排", "revision": 1},
         )
     ).status_code == 200
+
+
+    staff = await client.post("/api/v1/staff", json={"name": "Support", "role": "operator"})
+    assert staff.status_code == 201
+    staff_id = staff.json()["id"]
+    target = f"/api/v1/tickets/{ticket['id']}"
+    current = (await client.get("/api/v1/tickets")).json()[0]
+    changes = {"revision": current["revision"], "status": "in_progress",
+               "assignee_id": staff_id, "due_at": "2020-01-01T00:00:00Z"}
+    assigned = await client.patch(target, json=changes)
+    assert assigned.status_code == 200, assigned.text
+    assert (await client.patch(target, json=changes)).status_code == 409
+    saved = (await client.get("/api/v1/tickets")).json()[0]
+    assert saved["assignee_name"] == "Support"
+    assert {"assigned", "detail_changed"} <= {item["action_type"] for item in saved["timeline"]}
+    report = (await client.get("/api/v1/conversations/analytics")).json()
+    assert report["overdue"] == 1 and report["tickets"] == 1
+
+
+async def test_customer_overview_isolates_internal_traffic(platform):
+    client, _, _ = platform
+
+    async def overview():
+        result = await client.get("/api/v1/conversations/overview?days=7")
+        assert result.status_code == 200, result.text
+        return result.json()
+
+    before = await overview()
+    assert (await client.get("/api/v1/conversations/overview?days=32")).status_code == 422
+    visible = await conversation(client)
+    for prefix in ("ai-team-", "workspace-"):
+        response = await client.post(
+            "/api/v1/conversations", json={"external_id": prefix + str(uuid4())}
+        )
+        assert response.status_code == 201
+    after = await overview()
+    assert after["bot"] == before["bot"] + 1
+    assert len(after["trend"]) == 7
+    assert after["trend"][-1]["chats"] == before["trend"][-1]["chats"] + 1
+    rows = (await client.get("/api/v1/conversations?customer_only=true")).json()["items"]
+    assert visible["id"] in {row["id"] for row in rows}
+    assert all(not row["external_id"].startswith(("ai-team-", "workspace-")) for row in rows)
 
 
 async def test_handoff_cancels_queue_and_routes_human_messages(platform):
@@ -508,6 +558,9 @@ async def test_handoff_cancels_queue_and_routes_human_messages(platform):
         await client.post(f"/api/v1/conversations/{conv['id']}/handoffs", json={"reason": "重复"})
     ).json()
     assert repeat["id"] == handoff["id"]
+    queue = await client.get("/api/v1/handoffs", params={"cid": conv["id"], "waiting_first": True})
+    assert [row["id"] for row in queue.json()] == [handoff["id"]]
+    assert (await client.get("/api/v1/handoffs", params={"cid": str(uuid4())})).json() == []
     assert (
         await client.post(
             "/api/v1/runs", json={"conversation_id": conv["external_id"], "message": "绕过"}
@@ -532,6 +585,25 @@ async def test_handoff_cancels_queue_and_routes_human_messages(platform):
         f"/api/v1/conversations/{conv['id']}/messages", json={"content": "继续自动处理"}
     )
     assert next_run.json()["run"] is not None
+
+
+async def test_concurrent_claim_has_one_winner(platform):
+    client, _, _ = platform
+    conv = await conversation(client)
+    created = await client.post(
+        f"/api/v1/conversations/{conv['id']}/handoffs", json={"reason": "support"}
+    )
+    handoff = created.json()
+    results = await asyncio.gather(
+        *(client.post(
+            f"/api/v1/handoffs/{handoff['id']}/transition",
+            json={"operation": "claim", "assignee": name, "revision": handoff["revision"]},
+        ) for name in ("staff-a", "staff-b"))
+    )
+    assert sorted(result.status_code for result in results) == [200, 409]
+    detail = (await client.get(f"/api/v1/conversations/{conv['id']}")).json()
+    assert detail["mode"] == "human"
+    assert detail["assigned_to"] == ("staff-a" if results[0].status_code == 200 else "staff-b")
 
 
 async def test_handoff_prevents_inflight_bot_reply(platform):

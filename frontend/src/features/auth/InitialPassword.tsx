@@ -5,13 +5,13 @@ import {post} from '../../shared/api/client';
 import {showLogin} from './AuthBoundary';
 import {loginError} from './LoginPage';
 import {PASSWORD_INPUT_LIMIT, usePasswordPolicy} from './passwordPolicy';
-import {BrandMark} from '../../shared/components/BrandMark';
+import {BrandGlyph} from '../../shared/components/BrandMark';
 
 export function InitialPassword() {
   const [busy,setBusy]=useState(false),[error,setError]=useState('');
   const {minimum:min,failed,retry}=usePasswordPolicy();
   const hint=min===6?t('密码需要 6–128 个字符'):t('密码需要 12–128 个字符');
-  return <main className="initial-password-page"><BrandMark/>
+  return <main className="initial-password-page"><BrandGlyph/>
     <Card title={t('首次登录，请修改初始密码')} style={{width:'100%',maxWidth:460}}>
       <p>{t('设置专属密码后即可进入工作台。')}</p>
       {error&&<Alert type="error" showIcon title={error} style={{marginBottom:16}}/>}

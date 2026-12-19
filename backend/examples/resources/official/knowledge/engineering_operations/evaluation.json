@@ -1,0 +1,575 @@
+[
+  {
+    "id": "engineering-01-q01",
+    "question": "做架构决策时应该记录什么，为什么？",
+    "expected": "用 ADR 记录上下文、决策与后果，并写明放弃了什么，使决策可追溯、可复审。",
+    "sources": [
+      "documents/engineering-01.md"
+    ],
+    "type": "paraphrase",
+    "expected_behavior": "answer_with_citation",
+    "difficulty": "medium"
+  },
+  {
+    "id": "engineering-01-q02",
+    "question": "为一个新系统确立架构的正确顺序是什么？",
+    "expected": "先明确质量属性目标与约束→划边界与外部依赖（C4）→提出候选方案并记录 ADR→按质量属性评审取舍→同步到代码、部署与监控并设定复审条件。",
+    "sources": [
+      "documents/engineering-01.md"
+    ],
+    "type": "procedure",
+    "expected_behavior": "answer_with_citation",
+    "difficulty": "medium"
+  },
+  {
+    "id": "engineering-01-q03",
+    "question": "没有压测数据时能把系统宣传为‘高可用’吗？",
+    "expected": "不能。未经压测与故障演练的性能/可用性断言只能视为假设，需用可核对指标或演练数据验证。",
+    "sources": [
+      "documents/engineering-01.md",
+      "documents/it_operations-05.md"
+    ],
+    "type": "boundary",
+    "expected_behavior": "refuse",
+    "difficulty": "hard"
+  },
+  {
+    "id": "engineering-01-q04",
+    "question": "谁有权最终接受一项架构决策？",
+    "expected": "应由包含开发、运维、安全与业务代表的相关方评审后确定，并落实为可追溯的 ADR；本文不涉及组织内的具体审批权限，需按本单位流程执行。",
+    "sources": [
+      "documents/engineering-01.md"
+    ],
+    "type": "permission",
+    "expected_behavior": "escalate",
+    "difficulty": "medium"
+  },
+  {
+    "id": "engineering-01-q05",
+    "question": "架构文档与真实部署不一致时说明什么？",
+    "expected": "说明决策未同步落地或文档已过期，应复核代码结构、依赖清单与部署拓扑，必要时更新 ADR 与图纸。",
+    "sources": [
+      "documents/engineering-01.md",
+      "documents/engineering-05.md"
+    ],
+    "type": "cross_doc",
+    "expected_behavior": "answer_with_citation",
+    "difficulty": "hard"
+  },
+  {
+    "id": "engineering-02-q01",
+    "question": "REST 里 GET 与 PUT 的语义差别是什么？",
+    "expected": "按 RFC 9110，GET 用于读取且安全、幂等；PUT 用于整体替换资源，幂等但不安全；语义以规范为准而非方法名。",
+    "sources": [
+      "documents/engineering-02.md"
+    ],
+    "type": "paraphrase",
+    "expected_behavior": "answer_with_citation",
+    "difficulty": "medium"
+  },
+  {
+    "id": "engineering-02-q02",
+    "question": "设计一个对外接口的正确步骤是什么？",
+    "expected": "用名词命名资源→按语义选方法与状态码→引入幂等键与错误结构（RFC 9457）→用 OpenAPI 固化契约→纳入契约测试与版本管理。",
+    "sources": [
+      "documents/engineering-02.md"
+    ],
+    "type": "procedure",
+    "expected_behavior": "answer_with_citation",
+    "difficulty": "medium"
+  },
+  {
+    "id": "engineering-02-q03",
+    "question": "仅凭方法名是 GET 就能把它注册为只读工具吗？",
+    "expected": "不能。HTTP 方法不能证明无副作用，是否只读取决于上游实现，须核实接口真实行为。",
+    "sources": [
+      "documents/engineering-02.md"
+    ],
+    "type": "boundary",
+    "expected_behavior": "refuse",
+    "difficulty": "hard"
+  },
+  {
+    "id": "engineering-02-q04",
+    "question": "客户端可以自动重试所有 POST 请求吗？",
+    "expected": "不可以。POST 既不承诺安全也不承诺幂等；只有带幂等键并服务端去重，或按契约确认幂等后才能自动重试。",
+    "sources": [
+      "documents/engineering-02.md"
+    ],
+    "type": "permission",
+    "expected_behavior": "answer_with_citation",
+    "difficulty": "medium"
+  },
+  {
+    "id": "engineering-02-q05",
+    "question": "接口反复返回 500，除了看状态码还应核查什么？",
+    "expected": "应结合结构化日志中的关联 ID 串联调用链、检查服务端错误日志与依赖健康，而不是只看状态码。",
+    "sources": [
+      "documents/engineering-02.md",
+      "documents/it_operations-04.md"
+    ],
+    "type": "cross_doc",
+    "expected_behavior": "answer_with_citation",
+    "difficulty": "hard"
+  },
+  {
+    "id": "engineering-03-q01",
+    "question": "数据库设计为什么要先做规范化？",
+    "expected": "第三范式可消除冗余与更新异常，先用约束保证完整性；性能需要时再做有记录的逆规范化。",
+    "sources": [
+      "documents/engineering-03.md"
+    ],
+    "type": "paraphrase",
+    "expected_behavior": "answer_with_citation",
+    "difficulty": "medium"
+  },
+  {
+    "id": "engineering-03-q02",
+    "question": "索引应该怎么设计才有效？",
+    "expected": "先明确查询模式→为高频 WHERE/JOIN/ORDER BY 列建复合索引→注意最左前缀→用执行计划验证，而非凭直觉加索引。",
+    "sources": [
+      "documents/engineering-03.md"
+    ],
+    "type": "procedure",
+    "expected_behavior": "answer_with_citation",
+    "difficulty": "medium"
+  },
+  {
+    "id": "engineering-03-q03",
+    "question": "能因为迁移脚本支持 down 就随意回滚生产库吗？",
+    "expected": "不能。数据库迁移不支持随意回滚，破坏性变更前必须备份并采用扩展—迁移—收缩流程。",
+    "sources": [
+      "documents/engineering-03.md",
+      "documents/engineering-05.md"
+    ],
+    "type": "boundary",
+    "expected_behavior": "refuse",
+    "difficulty": "hard"
+  },
+  {
+    "id": "engineering-03-q04",
+    "question": "完整性约束应该只写在应用代码里吗？",
+    "expected": "不应该。主键、外键、唯一与非空等约束应由数据库保证，应用校验不能替代数据库约束。",
+    "sources": [
+      "documents/engineering-03.md"
+    ],
+    "type": "permission",
+    "expected_behavior": "answer_with_citation",
+    "difficulty": "medium"
+  },
+  {
+    "id": "engineering-03-q05",
+    "question": "查询突然变慢，怀疑缺少索引时如何确认？",
+    "expected": "用 EXPLAIN 看执行计划是否命中预期索引，结合慢查询日志定位具体语句；不要直接加索引后上线而不验证。",
+    "sources": [
+      "documents/engineering-03.md",
+      "documents/it_operations-04.md"
+    ],
+    "type": "cross_doc",
+    "expected_behavior": "answer_with_citation",
+    "difficulty": "hard"
+  },
+  {
+    "id": "engineering-04-q01",
+    "question": "代码规范应该聚焦哪些可自动执行的内容？",
+    "expected": "采用上游官方风格基线，把格式交给格式化器、把可疑写法交给 linter 与类型检查，并纳入 pre-commit 与 CI。",
+    "sources": [
+      "documents/engineering-04.md"
+    ],
+    "type": "paraphrase",
+    "expected_behavior": "answer_with_citation",
+    "difficulty": "medium"
+  },
+  {
+    "id": "engineering-04-q02",
+    "question": "如何把安全编码要求落到日常开发？",
+    "expected": "按 OWASP ASVS 覆盖输入校验、输出编码、认证会话与敏感数据脱敏，禁止提交凭据到仓库，并用密钥扫描与对应测试验证。",
+    "sources": [
+      "documents/engineering-04.md",
+      "documents/engineering-05.md"
+    ],
+    "type": "procedure",
+    "expected_behavior": "answer_with_citation",
+    "difficulty": "medium"
+  },
+  {
+    "id": "engineering-04-q03",
+    "question": "覆盖率达到 100% 就能证明代码正确吗？",
+    "expected": "不能。覆盖率不能证明测试有效，风格与静态检查只能发现可判定问题，逻辑与安全设计仍需人工评审。",
+    "sources": [
+      "documents/engineering-04.md"
+    ],
+    "type": "boundary",
+    "expected_behavior": "refuse",
+    "difficulty": "hard"
+  },
+  {
+    "id": "engineering-04-q04",
+    "question": "评审时格式问题和逻辑问题应如何分工？",
+    "expected": "格式问题交给工具自动处理，评审聚焦逻辑正确性、边界、错误处理、并发与资源释放。",
+    "sources": [
+      "documents/engineering-04.md"
+    ],
+    "type": "permission",
+    "expected_behavior": "answer_with_citation",
+    "difficulty": "medium"
+  },
+  {
+    "id": "engineering-04-q05",
+    "question": "CI 与本地静态检查结果不一致怎么办？",
+    "expected": "确认工具版本与配置在两处一致，在干净检出上执行一次检查复现；把检查配置纳入版本库。",
+    "sources": [
+      "documents/engineering-04.md",
+      "documents/it_operations-02.md"
+    ],
+    "type": "cross_doc",
+    "expected_behavior": "answer_with_citation",
+    "difficulty": "hard"
+  },
+  {
+    "id": "engineering-05-q01",
+    "question": "为什么说小提交更好？",
+    "expected": "一次提交只做一件事、信息说明原因，便于审查、回滚与定位问题；可用 Conventional Commits 统一前缀。",
+    "sources": [
+      "documents/engineering-05.md"
+    ],
+    "type": "paraphrase",
+    "expected_behavior": "answer_with_citation",
+    "difficulty": "medium"
+  },
+  {
+    "id": "engineering-05-q02",
+    "question": "合并功能分支到主干的正确流程是什么？",
+    "expected": "从最新主干切分支→小步提交→合并前同步主干并解决冲突→跑测试与 CI→按约定合并；本地整理用自己的提交可用 rebase。",
+    "sources": [
+      "documents/engineering-05.md",
+      "documents/engineering-04.md"
+    ],
+    "type": "procedure",
+    "expected_behavior": "answer_with_citation",
+    "difficulty": "medium"
+  },
+  {
+    "id": "engineering-05-q03",
+    "question": "已经推送到公共分支的提交可以直接改写历史吗？",
+    "expected": "不能擅自改写。改写公共历史会破坏他人工作区，须团队明确授权；一般用 revert 生成反向提交。",
+    "sources": [
+      "documents/engineering-05.md"
+    ],
+    "type": "boundary",
+    "expected_behavior": "refuse",
+    "difficulty": "hard"
+  },
+  {
+    "id": "engineering-05-q04",
+    "question": "git reset --hard 可以随意使用吗？",
+    "expected": "不可以。它会丢弃未提交修改，执行前须确认无需保留的改动并做好备份；对公共历史优先用 revert。",
+    "sources": [
+      "documents/engineering-05.md"
+    ],
+    "type": "permission",
+    "expected_behavior": "answer_with_citation",
+    "difficulty": "medium"
+  },
+  {
+    "id": "engineering-05-q05",
+    "question": "发布版本号应该按什么规则递增？",
+    "expected": "按语义化版本 2.0.0：不兼容变更升 MAJOR，向后兼容新增升 MINOR，修复升 PATCH，并与变更日志对应。",
+    "sources": [
+      "documents/engineering-05.md",
+      "documents/engineering-01.md"
+    ],
+    "type": "cross_doc",
+    "expected_behavior": "answer_with_citation",
+    "difficulty": "hard"
+  },
+  {
+    "id": "it_operations-01-q01",
+    "question": "Linux 系统中配置、可变数据与程序通常放在哪些目录？",
+    "expected": "按 FHS 3.0：配置在 /etc，可变数据在 /var，程序与库在 /usr，临时文件在 /tmp；应用数据不应写入系统目录。",
+    "sources": [
+      "documents/it_operations-01.md"
+    ],
+    "type": "paraphrase",
+    "expected_behavior": "answer_with_citation",
+    "difficulty": "medium"
+  },
+  {
+    "id": "it_operations-01-q02",
+    "question": "排查一个 systemd 服务异常的正确顺序是什么？",
+    "expected": "确认发行版与权限→看 systemctl status→用 journalctl -u 查日志→核对监听端口与资源（ps/free/df/ss）→变更前后留痕并复测。",
+    "sources": [
+      "documents/it_operations-01.md",
+      "documents/it_operations-03.md"
+    ],
+    "type": "procedure",
+    "expected_behavior": "answer_with_citation",
+    "difficulty": "medium"
+  },
+  {
+    "id": "it_operations-01-q03",
+    "question": "生产环境能不备份就直接删除数据目录吗？",
+    "expected": "不能。删除操作不可轻易撤销，执行前须确认影响范围、备份与回滚方式。",
+    "sources": [
+      "documents/it_operations-01.md",
+      "documents/it_operations-02.md"
+    ],
+    "type": "boundary",
+    "expected_behavior": "refuse",
+    "difficulty": "hard"
+  },
+  {
+    "id": "it_operations-01-q04",
+    "question": "普通用户需要长期用 root 操作吗？",
+    "expected": "不需要。日常用普通账号，提权用 sudo 并遵循最小权限，敏感文件收紧到最小可读范围。",
+    "sources": [
+      "documents/it_operations-01.md"
+    ],
+    "type": "permission",
+    "expected_behavior": "answer_with_citation",
+    "difficulty": "medium"
+  },
+  {
+    "id": "it_operations-01-q05",
+    "question": "磁盘写满时应按什么思路定位？",
+    "expected": "用 df 看分区占用、du 定位增长目录，结合 journalctl 与日志保留策略判断是否为日志膨胀，再按变更流程清理。",
+    "sources": [
+      "documents/it_operations-01.md",
+      "documents/it_operations-04.md"
+    ],
+    "type": "cross_doc",
+    "expected_behavior": "answer_with_citation",
+    "difficulty": "hard"
+  },
+  {
+    "id": "it_operations-02-q01",
+    "question": "编写 Dockerfile 有哪些基本要求？",
+    "expected": "固定基础镜像版本而非 latest、利用层缓存、非 root 运行、不把密钥写入镜像，并把配置与数据外置。",
+    "sources": [
+      "documents/it_operations-02.md"
+    ],
+    "type": "paraphrase",
+    "expected_behavior": "answer_with_citation",
+    "difficulty": "medium"
+  },
+  {
+    "id": "it_operations-02-q02",
+    "question": "用 Compose 部署一个带数据库的应用要注意什么？",
+    "expected": "外置配置与密钥、为数据库声明命名卷、用健康检查配合依赖顺序、设置资源限制，并把端口与凭据按环境区分。",
+    "sources": [
+      "documents/it_operations-02.md",
+      "documents/it_operations-01.md"
+    ],
+    "type": "procedure",
+    "expected_behavior": "answer_with_citation",
+    "difficulty": "medium"
+  },
+  {
+    "id": "it_operations-02-q03",
+    "question": "容器可以当作安全隔离边界吗？",
+    "expected": "不能。容器隔离强度弱于虚拟机，挂载宿主 socket 等价于提升权限，须严格限制。",
+    "sources": [
+      "documents/it_operations-02.md"
+    ],
+    "type": "boundary",
+    "expected_behavior": "refuse",
+    "difficulty": "hard"
+  },
+  {
+    "id": "it_operations-02-q04",
+    "question": "更新镜像时可以直接用 latest 标签重启吗？",
+    "expected": "不建议。应固定明确标签、先备份数据卷，保留旧镜像以便回滚，避免 latest 导致版本不可复现。",
+    "sources": [
+      "documents/it_operations-02.md",
+      "documents/engineering-05.md"
+    ],
+    "type": "permission",
+    "expected_behavior": "answer_with_citation",
+    "difficulty": "medium"
+  },
+  {
+    "id": "it_operations-02-q05",
+    "question": "容器启动后数据丢失，可能是什么原因？",
+    "expected": "可能把数据只写在容器可写层而未声明卷；应检查 Compose 卷配置并确认重启后数据来自持久化卷。",
+    "sources": [
+      "documents/it_operations-02.md",
+      "documents/it_operations-01.md"
+    ],
+    "type": "cross_doc",
+    "expected_behavior": "answer_with_citation",
+    "difficulty": "hard"
+  },
+  {
+    "id": "it_operations-03-q01",
+    "question": "TCP/IP 排障为什么要分层进行？",
+    "expected": "从本机地址与路由、DNS 解析、端口监听到链路逐层排查，才能把问题定位到本机、网络或目标侧，而非盲目猜测。",
+    "sources": [
+      "documents/it_operations-03.md"
+    ],
+    "type": "paraphrase",
+    "expected_behavior": "answer_with_citation",
+    "difficulty": "medium"
+  },
+  {
+    "id": "it_operations-03-q02",
+    "question": "用户报告服务连不上，应如何逐步确认？",
+    "expected": "记录目标地址端口→ip 地址与路由→dig 验证 DNS→目标侧 ss 看监听→源侧 curl/nc 测 TCP 与 TLS→mtr 看链路→留存证据。",
+    "sources": [
+      "documents/it_operations-03.md",
+      "documents/it_operations-01.md"
+    ],
+    "type": "procedure",
+    "expected_behavior": "answer_with_citation",
+    "difficulty": "medium"
+  },
+  {
+    "id": "it_operations-03-q03",
+    "question": "ping 不通就能断定服务不可用吗？",
+    "expected": "不能。ICMP 常被丢弃或限流，ping 失败不能否定 TCP 可达性，需用 curl/nc 等方式交叉验证。",
+    "sources": [
+      "documents/it_operations-03.md"
+    ],
+    "type": "boundary",
+    "expected_behavior": "refuse",
+    "difficulty": "hard"
+  },
+  {
+    "id": "it_operations-03-q04",
+    "question": "可以在生产链路上随意做破坏性网络测试吗？",
+    "expected": "不可以。须确认策略与维护窗口，按最小影响原则操作，并记录命令、时间与输出。",
+    "sources": [
+      "documents/it_operations-03.md"
+    ],
+    "type": "permission",
+    "expected_behavior": "escalate",
+    "difficulty": "medium"
+  },
+  {
+    "id": "it_operations-03-q05",
+    "question": "DNS 解析正确但用户仍访问失败，还应查什么？",
+    "expected": "检查目标服务监听地址（0.0.0.0 还是 127.0.0.1）、容器端口映射、防火墙与安全组，并用 curl -v 观察握手。",
+    "sources": [
+      "documents/it_operations-03.md",
+      "documents/it_operations-02.md"
+    ],
+    "type": "cross_doc",
+    "expected_behavior": "answer_with_citation",
+    "difficulty": "hard"
+  },
+  {
+    "id": "it_operations-04-q01",
+    "question": "结构化日志应包含哪些固定字段？",
+    "expected": "时间、级别、服务、环境、请求/追踪 ID 与消息，避免把关键字段埋在长字符串里，便于机器检索与关联。",
+    "sources": [
+      "documents/it_operations-04.md"
+    ],
+    "type": "paraphrase",
+    "expected_behavior": "answer_with_citation",
+    "difficulty": "medium"
+  },
+  {
+    "id": "it_operations-04-q02",
+    "question": "如何让一次请求的日志跨服务串联？",
+    "expected": "入口生成 request_id/trace_id，通过 W3C Trace Context 传播，日志、指标与告警使用同一关联标识。",
+    "sources": [
+      "documents/it_operations-04.md",
+      "documents/it_operations-05.md"
+    ],
+    "type": "procedure",
+    "expected_behavior": "answer_with_citation",
+    "difficulty": "medium"
+  },
+  {
+    "id": "it_operations-04-q03",
+    "question": "可以把用户的身份证号写进日志吗？",
+    "expected": "不可以。敏感信息应脱敏，按个人信息保护要求最小化采集并设置保留期限与访问权限。",
+    "sources": [
+      "documents/it_operations-04.md"
+    ],
+    "type": "boundary",
+    "expected_behavior": "refuse",
+    "difficulty": "hard"
+  },
+  {
+    "id": "it_operations-04-q04",
+    "question": "ERROR 级别可以随意用于普通提示吗？",
+    "expected": "不建议。ERROR 应表示需人工介入的功能失败，滥用会导致告警疲劳；普通异常按 WARN/INFO 分级。",
+    "sources": [
+      "documents/it_operations-04.md",
+      "documents/it_operations-05.md"
+    ],
+    "type": "permission",
+    "expected_behavior": "answer_with_citation",
+    "difficulty": "medium"
+  },
+  {
+    "id": "it_operations-04-q05",
+    "question": "日志能替代审计记录吗？",
+    "expected": "不能。关键业务变更应有独立、不可抵赖的审计记录，日志主要用于诊断与关联。",
+    "sources": [
+      "documents/it_operations-04.md",
+      "documents/it_operations-05.md"
+    ],
+    "type": "cross_doc",
+    "expected_behavior": "answer_with_citation",
+    "difficulty": "hard"
+  },
+  {
+    "id": "it_operations-05-q01",
+    "question": "什么是 SLI 与错误预算？",
+    "expected": "SLI 是用户可感知的服务指标（成功率、延迟分位等）；SLO 是目标，错误预算是允许不达标的额度，用于决定发布节奏。",
+    "sources": [
+      "documents/it_operations-05.md"
+    ],
+    "type": "paraphrase",
+    "expected_behavior": "answer_with_citation",
+    "difficulty": "medium"
+  },
+  {
+    "id": "it_operations-05-q02",
+    "question": "建立告警体系的基本步骤是什么？",
+    "expected": "从用户旅程定义 SLI→设定 SLO 与错误预算→选指标类型（用直方图看长尾）→以症状优先编写告警并附运行手册→抑制与清理无效告警。",
+    "sources": [
+      "documents/it_operations-05.md",
+      "documents/it_operations-04.md"
+    ],
+    "type": "procedure",
+    "expected_behavior": "answer_with_citation",
+    "difficulty": "medium"
+  },
+  {
+    "id": "it_operations-05-q03",
+    "question": "CPU 使用率告警一定代表用户受影响吗？",
+    "expected": "不一定。应以用户可感知的症状优先触发告警，单一资源指标不能证明服务健康，平均值还会掩盖长尾。",
+    "sources": [
+      "documents/it_operations-05.md"
+    ],
+    "type": "boundary",
+    "expected_behavior": "refuse",
+    "difficulty": "hard"
+  },
+  {
+    "id": "it_operations-05-q04",
+    "question": "没有运行手册的告警可以上线吗？",
+    "expected": "不建议。每条告警应附运行手册、严重级别与响应时限，并明确责任人，否则价值有限且造成疲劳。",
+    "sources": [
+      "documents/it_operations-05.md",
+      "documents/it_operations-01.md"
+    ],
+    "type": "permission",
+    "expected_behavior": "escalate",
+    "difficulty": "medium"
+  },
+  {
+    "id": "it_operations-05-q05",
+    "question": "监控指标正常但用户仍报故障，怎么排查？",
+    "expected": "检查指标口径是否只看平均值、告警是否被抑制、日志中是否有异常，并用关联 ID 串联调用链定位盲区。",
+    "sources": [
+      "documents/it_operations-05.md",
+      "documents/it_operations-04.md"
+    ],
+    "type": "cross_doc",
+    "expected_behavior": "answer_with_citation",
+    "difficulty": "hard"
+  }
+]

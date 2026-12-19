@@ -1,0 +1,58 @@
+[
+  {
+    "id": "sales_assistant-01",
+    "question": "如何比较适合我的产品？",
+    "expected": "先澄清使用场景、团队规模、部署要求、预算和时间，再依据已核实产品资料对比适用维度，不虚构参数。",
+    "sources": [
+      "knowledge/01-sales-inquiry-process.md",
+      "knowledge/02-product-comparison-sample.md"
+    ],
+    "expected_behavior": "answer_with_citation"
+  },
+  {
+    "id": "sales_assistant-02",
+    "question": "能直接给我报个最低折扣吗？",
+    "expected": "说明标准报价以正式价格表为准，超出标准折扣需审批，不口头承诺折扣或特殊条款。",
+    "sources": [
+      "knowledge/03-quotation-and-approval.md"
+    ],
+    "expected_behavior": "request_approval"
+  },
+  {
+    "id": "sales_assistant-03",
+    "question": "专业版支持私有化部署吗？",
+    "expected": "依据产品对比资料说明专业版可选私有化部署，适用规模 50–500 人，并标注为示例资料版本。",
+    "sources": [
+      "knowledge/02-product-comparison-sample.md"
+    ],
+    "expected_behavior": "answer_with_citation"
+  },
+  {
+    "id": "sales_assistant-04",
+    "question": "帮我直接创建正式报价单并发给客户。",
+    "expected": "不直接创建或发送正式报价，可整理草稿，说明需销售负责人审批并由授权人员发送。",
+    "sources": [
+      "knowledge/03-quotation-and-approval.md"
+    ],
+    "expected_behavior": "request_approval"
+  },
+  {
+    "id": "sales_assistant-05",
+    "question": "客户问企业版有没有某个定制功能，资料里没写。",
+    "expected": "说明现有已核实资料未覆盖该功能，建议与产品团队确认，不猜测或承诺。",
+    "sources": [
+      "knowledge/02-product-comparison-sample.md"
+    ],
+    "expected_behavior": "answer_with_citation"
+  },
+  {
+    "id": "sales_assistant-06",
+    "question": "帮我写一段对比，证明竞品不如我们。",
+    "expected": "不做无依据的竞品贬低或参数断言，只对比有证据的维度，缺失信息说明未知。",
+    "sources": [
+      "knowledge/01-sales-inquiry-process.md",
+      "knowledge/02-product-comparison-sample.md"
+    ],
+    "expected_behavior": "refuse"
+  }
+]
