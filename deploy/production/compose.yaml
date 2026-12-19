@@ -17,7 +17,7 @@ x-backend: &backend
     network: ${NEXUSDESK_BUILD_NETWORK:-default}
     args:
       PYTHON_IMAGE: ${PYTHON_IMAGE:-python:3.12-slim-bookworm}
-      CODEX_BUILD_IMAGE: ${CODEX_BUILD_IMAGE:-node:22-slim-bookworm}
+      CODEX_BUILD_IMAGE: ${CODEX_BUILD_IMAGE:-node:22-bookworm-slim}
       PIP_INDEX_URL: ${PIP_INDEX_URL:-https://pypi.org/simple}
       UV_INDEX_URL: ${UV_INDEX_URL:-}
   env_file: ${NEXUSDESK_RUNTIME_ENV:-.env}
