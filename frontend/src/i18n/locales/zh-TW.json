@@ -12,8 +12,8 @@
   "actionHelp.credential.manage": "建立和停用服務憑證",
   "actionHelp.conversation.read": "瀏覽客戶對話紀錄",
   "actionHelp.conversation.write": "發起、回覆及關閉客戶對話",
-  "actionHelp.handoff.manage": "領取、恢復及關閉人工接管",
-  "actionHelp.ticket.manage": "更新狀態及填寫工單備註",
+  "actionHelp.handoff.manage": "領取、恢復及關閉人工接管。查看佇列還需「檢視會話」權限。",
+  "actionHelp.ticket.manage": "處理服務工單，需同時授予「檢視工單」權限。",
   "actionHelp.agent.read": "檢視 AI 員工及其基本資訊",
   "actionHelp.agent.manage": "設定 AI 員工",
   "actionHelp.agent.publish": "發佈或封存 AI 員工",
@@ -5264,6 +5264,6 @@
   "actionHelp.runtime.run": "啟動和取消執行",
   "actionHelp.execution.manage": "檢查執行配接器和工作處理序",
   "actionHelp.execution.audit": "檢查執行治理",
-  "actionHelp.metric.read": "查詢受管指標",
+  "actionHelp.metric.read": "查詢受管指標。客服分析還需「檢視會話」權限。",
   "actionHelp.metric.seal": "封存指標快照"
 }

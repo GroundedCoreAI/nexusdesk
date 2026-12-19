@@ -57,15 +57,18 @@ async def _verify_conversation_resource(
     await verify_runtime_owner(request, user.tenant, row, shared_conversation=True)
 
 
-def workspace_operation(action: str) -> Callable[..., Awaitable[Principal]]:
+def workspace_operation(action: str, *required_actions: str) -> Callable[..., Awaitable[Principal]]:
     async def check(request: Request, user: Authenticated) -> Principal:
-        if user.can(action):
+        missing = [code for code in (action, *required_actions) if not user.can(code)]
+        if not missing:
             return user
         scope = request.state.business_scope
         if user.user_id and user.auth_source in {"local", "sso"} and user.tenant == scope.tenant_id:
             async with request.app.state.runtime.repository.engine.connect() as conn:
-                if await has_workspace_action(conn, scope, UUID(user.user_id), action):
-                    return user
+                for code in missing:
+                    if not await has_workspace_action(conn, scope, UUID(user.user_id), code):
+                        raise DomainError("insufficient_permission", 403)
+                return user
         raise DomainError("insufficient_permission", 403)
 
     return check

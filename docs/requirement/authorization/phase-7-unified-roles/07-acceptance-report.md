@@ -2,9 +2,17 @@
 
 [Open the console](https://127.0.0.1:46437/#/workspace-authorization?section=roles) · [Test evidence](06-test-report.md) · [Acceptance criteria](05-acceptance-plan.md)
 
-The retained project `nexusdesk-qa-retain-quickstart-authz-20261212` now runs image `phase7-accept-1797652300000` at migration `0111_scoped_assignments`. Compose environment comparison found no drift. App container `f6572567afab` replaced only the app. PostgreSQL `ddfb497cc10e`, mock-business `57cd7eb3e90e` and all volumes were retained. All services are healthy and the HTTPS smoke check returned 200.
+The retained project `nexusdesk-qa-retain-quickstart-authz-20261212` runs image `phase7-scope-1797687424473` at `0112_roles_service_merge`. Only app was recreated. App `46db2bcfbe13`, PostgreSQL `ddfb497cc10e` and mock-business `57cd7eb3e90e` are healthy. All volumes were retained.
 
-## Verified locally
+## Customer service integration follow-up
+
+The first update enabled the bundled catalog using the existing Quickstart demo setting. The final replacement had no environment drift. The authenticated readiness check, customer summary, analytics, tickets, handoffs, enterprise overview and workspace menu requests succeeded. The unauthenticated readiness endpoint returned HTTP 401 as expected.
+
+Database comparisons before and after the updates matched for 12 roles, 31 assignments, 8 action mappings, 16 resource rules, 9 knowledge ACL bindings and the non-activity account fields of 17 users. The three existing employees and the existing model profile also matched. The catalog contributed 25 employees, 10 real-time service teams, 18 published Skills, 16 knowledge libraries and 6 application examples. The second startup created no additional employees or applications.
+
+Two existing accounts with handoff management but no conversation read access remain unable to read or operate the queue. No extra permissions were granted. Review the intended duties before assigning conversation read access. The retained database had no tickets or handoffs before this update. Write isolation was tested on isolated PostgreSQL fixtures.
+
+## Earlier 0111 verification
 
 | Area | Result |
 |---|---|

@@ -204,7 +204,7 @@ def test_quickstart_imports_official_resources_in_default_scope(monkeypatch):
     assert calls["scope"].tenant_id == settings.tenant_id
     assert calls["scope"].business_id == "customer-service"
     assert calls["scope"].workspace_id == "default"
-    assert calls["kwargs"] == {}
+    assert calls["kwargs"] == {"once": True}
 
 
 def test_quickstart_main_imports_official_resources_after_base(monkeypatch):

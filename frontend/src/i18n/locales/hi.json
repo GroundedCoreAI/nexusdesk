@@ -12,8 +12,8 @@
   "actionHelp.credential.manage": "सेवा क्रेडेंशियल बनाएँ और निष्क्रिय करें",
   "actionHelp.conversation.read": "बातचीत देखें",
   "actionHelp.conversation.write": "बातचीत शुरू करें और जवाब दें",
-  "actionHelp.handoff.manage": "मानव हस्तांतरण संभालें",
-  "actionHelp.ticket.manage": "टिकट और टिप्पणी अपडेट करें",
+  "actionHelp.handoff.manage": "मानव हस्तांतरण संभालें। कतार देखने के लिए conversation.read भी चाहिए।",
+  "actionHelp.ticket.manage": "सेवा टिकट पर कार्य करने के लिए ticket.read भी चाहिए।",
   "actionHelp.agent.read": "एआई एजेंट देखें",
   "actionHelp.agent.manage": "एआई एजेंट कॉन्फ़िगर करें",
   "actionHelp.agent.publish": "एआई एजेंट प्रकाशित या संग्रहित करें",
@@ -5264,6 +5264,6 @@
   "actionHelp.runtime.run": "रन शुरू और रद्द करें",
   "actionHelp.execution.manage": "निष्पादन अडैप्टर और वर्कर जाँचें",
   "actionHelp.execution.audit": "निष्पादन नियंत्रण जाँचें",
-  "actionHelp.metric.read": "नियंत्रित मेट्रिक खोजें",
+  "actionHelp.metric.read": "नियंत्रित मेट्रिक खोजें। सेवा विश्लेषण के लिए conversation.read भी चाहिए।",
   "actionHelp.metric.seal": "मेट्रिक स्नैपशॉट सील करें"
 }

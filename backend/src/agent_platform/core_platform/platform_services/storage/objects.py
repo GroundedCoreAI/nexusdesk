@@ -1,4 +1,8 @@
 import asyncio
+import hashlib
+import os
+import tempfile
+from pathlib import Path
 from urllib.parse import urlsplit
 
 import boto3
@@ -6,6 +10,22 @@ from botocore.config import Config
 from botocore.exceptions import BotoCoreError, ClientError
 
 from agent_platform.core_platform.platform_services.persistence.store import DomainError
+
+_LOCAL_BUCKET = "quickstart-skill-packages"
+
+
+def _store_local_package(path: Path, content: bytes) -> None:
+    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as tmp:
+        try:
+            tmp.write(content)
+            tmp.flush()
+            os.link(tmp.name, path)
+        except FileExistsError:
+            if path.read_bytes() != content:
+                raise DomainError("skill_package_digest_mismatch", 409) from None
+        finally:
+            Path(tmp.name).unlink(missing_ok=True)
 
 
 class S3Archive:
@@ -20,8 +40,26 @@ class S3Archive:
     def __init__(self, settings, profile: str = "knowledge"):
         self.settings = settings
         self.profile = profile
+        # Never silently redirect an incomplete S3 configuration to a local disk.
+        self._local = (
+            profile == "skill"
+            and getattr(settings, "quickstart_mode", False)
+            and not any(
+                getattr(settings, f"{kind}_s3_{field}", None)
+                for kind in ("skill", "knowledge")
+                for field in ("endpoint", "bucket", "access_key", "secret_key")
+            )
+        )
+
+    def _local_path(self, key: str) -> Path:
+        # Hash the complete scoped object key. Never interpret caller data as a path.
+        root = self.settings.model_credential_key_file.parent.parent / "skill-packages"
+        return root / hashlib.sha256(key.encode()).hexdigest()
 
     async def put(self, key, content, content_type: str = "application/octet-stream"):
+        if self._local:
+            await asyncio.to_thread(_store_local_package, self._local_path(key), content)
+            return {"bucket": _LOCAL_BUCKET, "key": key}
         bucket = self._resolve()[1]
 
         def upload():
@@ -42,12 +80,21 @@ class S3Archive:
     async def get(
         self, key: str, *, max_bytes: int | None = None, expected_bucket: str | None = None
     ) -> bytes:
-        bucket = self._resolve()[1]
+        bucket = _LOCAL_BUCKET if self._local else self._resolve()[1]
 
         if expected_bucket is not None and expected_bucket != bucket:
             raise DomainError("skill_package_bucket_mismatch", 409)
 
         def download() -> bytes:
+            if self._local:
+                try:
+                    with self._local_path(key).open("rb") as source:
+                        data = source.read() if max_bytes is None else source.read(max_bytes + 1)
+                except FileNotFoundError:
+                    raise DomainError("skill_package_missing", 404) from None
+                if max_bytes is not None and len(data) > max_bytes:
+                    raise DomainError("skill_package_too_large", 413)
+                return data
             client = self._client()
             try:
                 response = client.get_object(Bucket=bucket, Key=key)
@@ -74,6 +121,9 @@ class S3Archive:
             raise DomainError("s3_unavailable", 503) from None
 
     async def delete(self, key) -> None:
+        if self._local:
+            await asyncio.to_thread(self._local_path(key).unlink, missing_ok=True)
+            return
         bucket = self._resolve()[1]
 
         def remove():
@@ -91,6 +141,8 @@ class S3Archive:
             return
 
     def configured(self) -> bool:
+        if self._local:
+            return True
         try:
             self._resolve()
         except DomainError:

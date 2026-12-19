@@ -105,7 +105,7 @@ async def analytics(
             AND o.tenant_id=c.tenant_id AND o.business_id=c.business_id AND o.workspace_id=c.workspace_id
             AND c.mode='closed' AND o.archived_at IS NULL
         ), jobs AS (
-          SELECT r.id,r.status,r.tenant_id,r.config->'agent'->>'id' AS employee,
+          SELECT r.id,r.status,r.tenant_id,r.business_id,r.workspace_id,r.config->'agent'->>'id' AS employee,
             extract(epoch FROM r.finished_at-r.created_at) AS elapsed
           FROM runtime_runs r JOIN cohort c ON r.conversation_id=c.id AND r.tenant_id=c.tenant_id
             AND r.business_id=c.business_id AND r.workspace_id=c.workspace_id
@@ -141,6 +141,7 @@ async def analytics(
              SELECT coalesce(a.name,j.employee) AS label,count(*) AS n,
               count(*) FILTER(WHERE j.status='failed') AS failed,round(avg(j.elapsed),1) AS seconds
              FROM jobs j LEFT JOIN agents a ON a.id::text=j.employee AND a.tenant_id=j.tenant_id
+                AND a.business_id=j.business_id AND a.workspace_id=j.workspace_id
              WHERE j.employee IS NOT NULL GROUP BY j.employee,a.name ORDER BY n DESC,j.employee LIMIT 100) x) AS employees,
           (SELECT jsonb_agg(x ORDER BY x.n DESC) FROM (
              SELECT coalesce(a.name,c.application_id::text) AS label,c.application_version AS version,

@@ -214,3 +214,15 @@ Paths below are relative to backend/src/agent_platform unless specified. Invento
 7. Close the rollback window only after reconciliation passes, rollback rehearsal succeeds, backup is verified and all old readers and workers have exited; the release owner records the closure. Only then ship 0110 in a separate release to remove old storage. Quickstart auto-upgrades to head, so 0110 must not appear in the first release migration graph.
 
 No new runtime switch or model calls. Preserve Quickstart ports, credential configuration and password policy. See the [test plan](04-test-plan.md) for unit, database and browser cases and the [acceptance plan](05-acceptance-plan.md) for evidence.
+
+## Customer service integration after 0112
+
+| Surface | Required permissions and data boundary |
+|---|---|
+| Customer workbench | `conversation.read` opens conversations. Without `agent.read`, skip employee lookup and use the conversation list. The overview requires both `conversation.read` and `observability.read`. |
+| Enterprise entry | Honor menu decisions. Without `observability.read`, show permitted shortcuts and skip the enterprise report. |
+| Handoffs | Require `conversation.read` for the queue and additionally `handoff.manage` for changes. Only `handoff.override` can override assignment ownership. |
+| Tickets | Require `ticket.read` for the list and additionally `ticket.manage` for updates. Check tenant, business, workspace, customer channel and owner before checking revision. Assignment also requires `platform.admin`. |
+| Service analytics | Require `conversation.read` and `metric.read`. Omit ticket fields without `ticket.read` and application groups without `application.read`. Tokens require `observability.read`. Employee metrics additionally require `agent.read` and costs additionally require `model.read`. |
+
+Quickstart enables the official catalog by default. Set `AGENT_SEED_EXECUTION_GOVERNANCE_DEMO=false` to skip it. Production remains opt-in. A scoped advisory lock serializes imports. A versioned completion record prevents restarts from recreating removed samples. Only unchanged revision-one official team templates are upgraded to real-time service mode. Existing drafts are preserved. Without S3 settings, Quickstart stores Skill packages under the persistent app data directory using hashed scoped keys. Knowledge storage and production storage rules are unchanged.

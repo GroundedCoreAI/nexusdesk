@@ -214,3 +214,15 @@ CREATE TABLE role_actions (
 7. 回滚窗口关闭条件：对账完成、回滚演练通过、备份核验成功、旧读路径与后台任务全部退出后，由发布负责人记录关闭。此后才在独立版本交付 0110 清理旧存储；Quickstart 自动升级到 head，首版迁移图不得提前包含 0110。
 
 不引入新运行开关或模型调用。保留 Quickstart 端口、凭据配置和密码策略。单元、数据库、浏览器用例见[测试方案](04-test-plan.zh-CN.md)，证据要求见[验收方案](05-acceptance-plan.zh-CN.md)。
+
+## 0112 后的客服权限
+
+| 功能 | 权限和数据边界 |
+|---|---|
+| 客服工作台 | 查看会话需要 `conversation.read`。缺少 `agent.read` 时直接进入会话列表，跳过员工查询。总览同时要求 `conversation.read` 和 `observability.read`。 |
+| 企业入口 | 遵循菜单授权。没有 `observability.read` 时仅显示获准的快捷入口，不查询企业报表。 |
+| 人工协同 | 查看队列需要 `conversation.read`，变更还需 `handoff.manage`。只有 `handoff.override` 可以覆盖接管归属。 |
+| 工单 | 查看需要 `ticket.read`，更新还需 `ticket.manage`。版本校验前检查租户、业务、工作区、客户渠道和会话归属。分派另需 `platform.admin`。 |
+| 客服分析 | 同时要求 `conversation.read` 和 `metric.read`。缺少 `ticket.read` 或 `application.read` 时分别省略工单字段或应用分组。Token 用量需要 `observability.read`，员工指标另需 `agent.read`，费用另需 `model.read`。 |
+
+Quickstart 默认导入官方资源，可设置 `AGENT_SEED_EXECUTION_GOVERNANCE_DEMO=false` 跳过。生产环境仍需显式开启。按范围加锁导入，写入版本完成记录后重启不会重建已移除的样例。仅将内容未修改且版本为 1 的官方团队升级为实时客服模式，保留已有草稿。没有配置 S3 时，Quickstart 将 Skill 包按带范围的对象键计算哈希，保存在应用持久化数据目录。知识库存储和生产存储规则保持不变。

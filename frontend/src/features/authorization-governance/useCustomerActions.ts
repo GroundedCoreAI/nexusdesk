@@ -12,7 +12,7 @@ export function useCustomerActions() {
     void api<{actions: string[]}>('/authorization/console/my-actions', {
       headers: { 'X-Workspace-ID': workspace }, signal: controller.signal,
     }).then(result => {
-      if (!controller.signal.aborted) setActions(result.actions);
+      if (!controller.signal.aborted) setActions(Array.isArray(result.actions) ? result.actions : []);
     }).catch(() => { if (!controller.signal.aborted) setActions([]); });
     return () => controller.abort();
   }, [workspace]);
@@ -21,6 +21,6 @@ export function useCustomerActions() {
       headers: { 'X-Workspace-ID': workspace } });
   }
   return { mutate, canWrite: actions.includes('conversation.write'),
-    canHandoff: actions.includes('handoff.manage'),
-    canManageTicket: actions.includes('ticket.manage') };
+    canHandoff: actions.includes('conversation.read') && actions.includes('handoff.manage'),
+    canManageTicket: actions.includes('ticket.read') && actions.includes('ticket.manage') };
 }

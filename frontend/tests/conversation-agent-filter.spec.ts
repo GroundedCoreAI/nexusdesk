@@ -31,7 +31,7 @@ test('conversation workbench: filter sessions by agent in all view', async ({ pa
     if (path.endsWith('/authorization/console/my-actions')) return route.fulfill({ json: {
       actions: ['conversation.read', 'conversation.write', 'handoff.manage'],
     } });
-    if (path.endsWith('/me')) return route.fulfill({ json: { role: 'admin', can_operate: true, permissions: ['role.manage'], tenant: '测试企业' } });
+    if (path.endsWith('/me')) return route.fulfill({ json: { role: 'admin', can_operate: true, permissions: ['agent.read', 'conversation.read', 'conversation.write'], tenant: '测试企业' } });
     if (path.endsWith('/agents/counts')) return route.fulfill({ json: counts });
     if (path.endsWith('/agents')) return route.fulfill({ json: agents });
     if (path.endsWith('/conversations')) {

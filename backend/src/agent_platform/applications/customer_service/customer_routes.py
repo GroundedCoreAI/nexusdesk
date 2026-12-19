@@ -48,9 +48,11 @@ from agent_platform.core_platform.platform_services.persistence.store import (
 ConversationReader = Annotated[Principal, Depends(workspace_operation("conversation.read"))]
 TicketReader = Annotated[Principal, Depends(workspace_operation("ticket.read"))]
 ConversationWriter = Annotated[Principal, Depends(workspace_operation("conversation.write"))]
-HandoffManager = Annotated[Principal, Depends(workspace_operation("handoff.manage"))]
+HandoffManager = Annotated[
+    Principal, Depends(workspace_operation("handoff.manage", "conversation.read"))
+]
 WorkspaceRunner = Annotated[Principal, Depends(require_permission("runtime.run"))]
-TicketManager = Annotated[Principal, Depends(workspace_operation("ticket.manage"))]
+TicketManager = Annotated[Principal, Depends(workspace_operation("ticket.manage", "ticket.read"))]
 
 router = APIRouter(tags=["customer-service"])
 logger = logging.getLogger(__name__)
@@ -102,13 +104,39 @@ async def conversation_transition(
 async def analytics(
     request: Request, user: ConversationReader, days: Annotated[int, Query(ge=1, le=90)] = 7
 ) -> dict:
-    return await operations.analytics(
+    if not user.can("metric.read"):
+        raise DomainError("insufficient_permission", 403)
+    report = await operations.analytics(
         business(request).conversations.engine,
         user.tenant,
         request.state.business_scope,
         runtime_identity(request, user),
         days,
     )
+    # Omit restricted fields entirely so clients can distinguish denial from zero.
+    fields = {
+        "total",
+        "transfers",
+        "reviewed",
+        "resolved",
+        "autonomous",
+        "first_contact",
+        "wait_seconds",
+        "rating",
+        "rated",
+        "channels",
+    }
+    if user.can("ticket.read"):
+        fields.update({"tickets", "completed", "overdue", "resolution_seconds"})
+    if user.can("application.read"):
+        fields.add("applications")
+    if user.can("observability.read"):
+        fields.add("tokens")
+        if user.can("agent.read"):
+            fields.add("employees")
+        if user.can("model.read"):
+            fields.add("cost")
+    return {key: value for key, value in report.items() if key in fields}
 
 
 @router.post("/conversations/{cid}/outcome")
@@ -136,9 +164,19 @@ async def customer_overview(
     days: Annotated[int, Query(ge=1, le=31)] = 7,
     offset: Annotated[int, Query(ge=-840, le=840)] = 0,
 ) -> dict:
-    return await business(request).conversations.customer_overview(
+    if not user.can("observability.read"):
+        raise DomainError("insufficient_permission", 403)
+    summary = await business(request).conversations.customer_overview(
         user.tenant, request.state.business_scope, runtime_identity(request, user), days, offset
     )
+    if not user.can("ticket.read"):
+        summary.pop("pending", None)
+        for point in summary["trend"]:
+            point.pop("tickets", None)
+    if not user.can("approval.read"):
+        summary.pop("approvals", None)
+        summary.pop("approval_id", None)
+    return summary
 
 
 @router.get("/conversations")
@@ -467,6 +505,7 @@ async def ticket(tid: UUID, body: TicketUpdate, request: Request, user: TicketMa
         body.revision,
         body.is_commitment,
         due_at=due_at,
+        run_identity=runtime_identity(request, user),
         assignee_id=body.assignee_id if "assignee_id" in body.model_fields_set else UNSET,
         scope=request.state.business_scope,
     )

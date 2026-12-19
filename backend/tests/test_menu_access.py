@@ -345,3 +345,14 @@ async def test_menu_unavailable_capability_and_disabled_scope(platform: tuple) -
     assert (await client.get(ROOT + "/menu-access", headers=admin)).status_code == 403
     assert (await client.get(ROOT + "/menus", headers=scoped)).status_code == 403
     assert (await client.post(GRANTS, headers=admin, json=grant)).status_code == 403
+
+
+def test_limited_customer_navigation():
+    leaves = {leaf.id: leaf for leaf in BUILTINS}
+    member = Principal(
+        "fixture", "custom", "agent", resolved_permissions=frozenset({"conversation.read"})
+    )
+    assert leaves["enterprise"].decide(member, [])[0]
+    assert leaves["conversations"].decide(member, [])[0]
+    for key in ("business-analytics", "overview", "tickets"):
+        assert not leaves[key].decide(member, [("ALLOW", "ROLE")])[0]

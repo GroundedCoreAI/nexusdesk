@@ -12,8 +12,8 @@
   "actionHelp.credential.manage": "Create and disable service credentials",
   "actionHelp.conversation.read": "View conversations",
   "actionHelp.conversation.write": "Reply to conversations",
-  "actionHelp.handoff.manage": "Claim, resume, and close human handoffs",
-  "actionHelp.ticket.manage": "Process service tickets",
+  "actionHelp.handoff.manage": "Claim, resume, and close handoffs. Viewing the queue also requires conversation.read.",
+  "actionHelp.ticket.manage": "Process service tickets. Requires ticket.read.",
   "actionHelp.agent.read": "View agents",
   "actionHelp.agent.manage": "Configure agents",
   "actionHelp.agent.publish": "Publish or archive agents",
@@ -5264,6 +5264,6 @@
   "actionHelp.runtime.run": "Start and cancel runs",
   "actionHelp.execution.manage": "Inspect execution adapters and workers",
   "actionHelp.execution.audit": "Inspect execution governance",
-  "actionHelp.metric.read": "Query governed metrics",
+  "actionHelp.metric.read": "Query governed metrics. Service analytics also requires conversation.read.",
   "actionHelp.metric.seal": "Seal metric snapshots"
 }

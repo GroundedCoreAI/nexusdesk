@@ -107,14 +107,14 @@ export function ConversationHeader({
               <Rate value={rating} onChange={setRating}/>
             </Space>
           </Modal>
-          {detail.customer_id && (
+          {visible('memory') && detail.customer_id && (
             <Tooltip title={t('客户画像与偏好')}>
               <Button icon={<IdcardOutlined aria-hidden />} onClick={() => setMemoryOpen(true)}>
                 {t('客户画像')}
               </Button>
             </Tooltip>
           )}
-          {detail.runs[0]?.id && (
+          {visible('observability') && detail.runs[0]?.id && (
             <Tooltip title={t('查看运行轨迹')}>
               <Button icon={<ToolOutlined aria-hidden />} disabled={actionBusy} onClick={() => onTrace(detail.runs[0].id)} />
             </Tooltip>
@@ -157,7 +157,7 @@ export function ConversationHeader({
       {detail.deleted_agent && (
         <p className="hint">「{detail.deleted_agent.name}」{t('已永久删除。历史对话与运行记录保留，此会话为只读。')}</p>
       )}
-      {detail.customer_id && (
+      {visible('memory') && detail.customer_id && (
         <CustomerMemoryDrawer customerId={detail.customer_id} open={memoryOpen} onClose={() => setMemoryOpen(false)} runs={detail.runs} />
       )}
     </div>

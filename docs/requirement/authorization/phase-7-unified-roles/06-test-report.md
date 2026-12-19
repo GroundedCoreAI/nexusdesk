@@ -12,6 +12,16 @@ Execution on 2026-12-19 against isolated PostgreSQL copies and the retained loca
 | Four locales | 22 browser tests passed for the role console and 26 workspace tests passed. Locale coverage includes zh-CN, zh-TW, en and hi, language changes, keyboard/focus, scoped drafts, stale workspace responses, audit pagination and error recovery. The 1440, 1024, 390 and compact 720×500 CSS viewports were exercised as a 200%-equivalent layout. |
 | Static and production | Architecture gate, Ruff and diff whitespace passed. Frontend typecheck, 5,152 translation-key check and production build passed. Vite reports the existing large-bundle warning. |
 
+## Post-merge regression
+
+The final Quickstart build passed 26 browser cases, including one authenticated four-language walkthrough and mocked responses for scoped service navigation, ticket actions and error handling.
+
+- The customer service selection passed 17 tests. Two existing memory tests skipped because channel releases cannot declare the ticket proposal tool.
+- The role, migration, worker revocation, local package storage, deployment and Quickstart selection passed 96 tests. The final catalog and deployment subset passed 36 tests after adding the legacy team upgrade case. These counts overlap.
+- Five tests covering both pre-merge schema parents, menu history and scoped playground sessions passed, including the four cases that failed on the previous PR head. The tests now create the tenant workspace before referencing its built-in role and select a workspace for signed-in operators.
+- The fresh catalog test compares authorization rows with the post-migration baseline, including the existing administrator. It checks repeat startup and preserves an edited team while migrating unchanged legacy examples through the team service.
+- TypeScript, frontend production build, all 5,267 translation keys across four locales, backend lint and the architecture gate passed. The following replay instructions describe the original 0110/0111 comparison only.
+
 ## Reproduction
 
 For the role-history replay, prepare isolated copies at schema 0110 and 0111 with equivalent retained data, provide TEST_DATABASE_URL, then run:

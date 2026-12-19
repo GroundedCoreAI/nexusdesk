@@ -134,6 +134,11 @@ function Shell({ reset }: {
     const router = { ...navigation, path: menu.path };
     const visible = (id: string) => !!me.data && (menu.enabled ? menu.visible(id)
       : admin || !['extensions', 'system-settings'].includes(id));
+    const openShortcuts = page === 'overview' && menu.enabled && !menu.pending && !menu.failed
+        && !visible('overview') && visible('enterprise');
+    useEffect(() => {
+        if (openShortcuts) navigation.navigate('/enterprise', true);
+    }, [openShortcuts, navigation.navigate]);
     const uiExtensions = useResource<UiExtensionManifest[]>('/extensions/ui');
     const capabilities = useResource<CapabilityObservability>('/extensions/capabilities', 5000);
     const screens = Grid.useBreakpoint();
@@ -213,7 +218,7 @@ function Shell({ reset }: {
     const pageContent = me.error || menu.failed
       ? <AntAlert type="error" showIcon title={t('workspaceAuthorization.menuFailed')}
           action={<Button onClick={me.error ? me.refresh : menu.retry}>{t("重试")}</Button>} />
-      : !me.data || menu.pending ? <div className="console-frame-state" role="status"><Spin /></div>
+      : !me.data || menu.pending || openShortcuts ? <div className="console-frame-state" role="status"><Spin /></div>
       : !visible(page) ? <AntAlert type="warning" showIcon title={t("workspaceAuthorization.menuDenied")} />
       : extensionPage ? uiFeatureRenderers[extensionPage.feature]?.() : pages[page];
     const serviceAppsShell = page === 'service-apps';

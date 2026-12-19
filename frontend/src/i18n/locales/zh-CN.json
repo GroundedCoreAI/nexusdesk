@@ -12,8 +12,8 @@
   "actionHelp.credential.manage": "创建和停用服务凭据",
   "actionHelp.conversation.read": "浏览客户会话记录",
   "actionHelp.conversation.write": "发起、回复及关闭客户会话",
-  "actionHelp.handoff.manage": "领取、恢复及关闭人工接管",
-  "actionHelp.ticket.manage": "更新状态及填写工单备注",
+  "actionHelp.handoff.manage": "领取、恢复及关闭人工接管。查看队列还需“查看会话”权限。",
+  "actionHelp.ticket.manage": "处理服务工单，需同时授予“查看工单”权限。",
   "actionHelp.agent.read": "查看 AI 员工及其基本信息",
   "actionHelp.agent.manage": "配置 AI 员工",
   "actionHelp.agent.publish": "发布或归档 AI 员工",
@@ -5264,6 +5264,6 @@
   "actionHelp.runtime.run": "启动和取消运行",
   "actionHelp.execution.manage": "检查执行适配器和工作进程",
   "actionHelp.execution.audit": "检查执行治理",
-  "actionHelp.metric.read": "查询受管指标",
+  "actionHelp.metric.read": "查询受管指标。客服分析还需“查看会话”权限。",
   "actionHelp.metric.seal": "封存指标快照"
 }

@@ -39,7 +39,8 @@ export function ConversationsPage({ route, onNavigate }: Props) {
   const agentId = route.split('?')[0].split('/')[2];
   // Memory pages deep-link here with ?focus=<conversation_id> (source_ref jump).
   const focus = new URLSearchParams(route.split('?')[1] || '').get('focus') || '';
-  if (!agentId) {
+  const canReadAgents = useAccess().permissions.includes('agent.read');
+  if (!agentId && canReadAgents) {
     return (
       <AgentStatsPage
         onOpen={id => onNavigate(`/conversations/${id}`)}
@@ -49,7 +50,7 @@ export function ConversationsPage({ route, onNavigate }: Props) {
   }
   return (
     <ConversationWorkbench
-      agentId={agentId === '_all' ? null : agentId}
+      agentId={!canReadAgents || agentId === '_all' ? null : agentId}
       focus={focus}
       onBack={() => onNavigate('/conversations')}
     />
@@ -71,16 +72,17 @@ function ConversationWorkbench({ agentId, focus, onBack }: {
     `/conversations?customer_only=true&page=${page}&page_size=${pageSize}${listAgentId ? `&agent_id=${encodeURIComponent(listAgentId)}` : ''}&status=${status}`,
     5000,
   );
-  const agents = useResource<Agent[]>('/agents?include_archived=true');
+  const { permissions } = useAccess();
+  const canReadAgents = permissions.includes('agent.read');
+  const agents = useResource<Agent[]>(canReadAgents ? '/agents?include_archived=true' : null);
   // Same source as the workbench entry page: agents that have conversations.
-  const counts = useResource<AgentCounts>('/agents/counts?customer_only=true', 10000);
+  const counts = useResource<AgentCounts>(canReadAgents ? '/agents/counts?customer_only=true' : null, 10000);
   const homeAgentIds = counts.data
     ? (counts.data.items || []).filter(item => item.agent_id).map(item => item.agent_id || '')
     : null;
   const action = useAction();
   const visible = useContext(MenuVisibility);
   const [created, setCreated] = useState<{ cid: string; tid: string } | null>(null);
-  const { operator } = useAccess();
   const {canWrite, canHandoff, mutate} = useCustomerActions();
 
   const [selected, setSelected] = useState('');
@@ -230,7 +232,7 @@ function ConversationWorkbench({ agentId, focus, onBack }: {
           activeAgentId={agentId}
           filterAgentId={filterAgentId}
           homeAgentIds={homeAgentIds}
-          onBack={onBack}
+          onBack={canReadAgents ? onBack : undefined}
           onStatusChange={next => { setPage(1); setStatus(next); }}
           onFilterAgentChange={id => { setPage(1); setFilterAgentId(id); setSelected(''); }}
           onCreate={createConversation}
@@ -256,7 +258,7 @@ function ConversationWorkbench({ agentId, focus, onBack }: {
               <Badge value={active.status} />
               <span className="mono">{active.id.slice(0, 8)}</span>
               <span>{active.status === 'queued' ? t('正在排队…') : t('正在生成回答…')}</span>
-              <Button type="text" size="small" icon={<StopOutlined aria-hidden />} disabled={!operator} onClick={() => void cancelRun()}>
+              <Button type="text" size="small" icon={<StopOutlined aria-hidden />} disabled={!permissions.includes('runtime.run')} onClick={() => void cancelRun()}>
                 {t('取消运行')}
               </Button>
             </div>
@@ -264,7 +266,7 @@ function ConversationWorkbench({ agentId, focus, onBack }: {
           {sendError && <Alert error={sendError} />}
           <ProposalPanel
             actions={detail.data?.actions || []}
-            disabled={!operator || !!active || !!detail.data?.deleted_agent}
+            disabled={!permissions.includes('confirmation.decide') || !!active || !!detail.data?.deleted_agent}
             busy={action.busy}
             onConfirm={async id => {
               const ticket = await post<{ id?: string; ticket_no?: string }>(
