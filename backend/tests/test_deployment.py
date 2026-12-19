@@ -532,6 +532,7 @@ def test_standalone_demo_key_paths_are_writable_by_the_runtime_user():
         "AGENT_MODEL_CREDENTIAL_KEY_FILE=/data/credentials/master.key",
         "AGENT_EXECUTION_CREDENTIAL_KEY_FILE=/data/credentials/execution.key",
         "AGENT_EXECUTION_WORKDIR_ROOT=/data/execution",
+        "AGENT_EXECUTION_RESOURCE_MEMORY_BYTES=1073741824",
     ):
         assert setting in env_block
     # A relative default would resolve under /app, which the runtime user

@@ -167,6 +167,7 @@ ENV PATH=/usr/lib/postgresql/15/bin:$PATH \
     AGENT_MODEL_CREDENTIAL_KEY_FILE=/data/credentials/master.key \
     AGENT_EXECUTION_CREDENTIAL_KEY_FILE=/data/credentials/execution.key \
     AGENT_EXECUTION_WORKDIR_ROOT=/data/execution \
+    AGENT_EXECUTION_RESOURCE_MEMORY_BYTES=1073741824 \
     AGENT_EXAMPLE_MOCK_BASE_URL=http://127.0.0.1:8010 AGENT_TOOL_ALLOW_PRIVATE_NETWORKS=true \
     AGENT_TOOL_ALLOWED_HOSTS='["127.0.0.1","localhost"]'
 USER nexusdesk
