@@ -1,11 +1,12 @@
-import { useEffect, useRef, useState } from 'react';
-import { RobotOutlined, SafetyCertificateOutlined, SearchOutlined, ArrowLeftOutlined, ArrowUpOutlined, ArrowDownOutlined, InfoCircleOutlined, CloseOutlined } from '@ant-design/icons';
+import { useLayoutEffect, useEffect, useRef, useState } from 'react';
+import { HistoryOutlined, RobotOutlined, SafetyCertificateOutlined, SearchOutlined, ArrowLeftOutlined, ArrowUpOutlined, ArrowDownOutlined, InfoCircleOutlined, CloseOutlined } from '@ant-design/icons';
 import {
   request, agentCatalog, conversationHistory, createConversation, sendMessage, storedConversation,
   storeConversation, streamRunEvents, type Agent, type AgentPage, type HistoryItem,
 } from '../../shared/api/client';
 import { Materials, withFiles, type Material } from '../dispatch/Delivery';
 import { Answer, ReviewActions } from './ConversationTools';
+import { RunHistory, ExecutionSummary, LiveDuration } from './RunDetails';
 import { WorkPanel, Timeline, SaveLink, DocumentCard, stepLabel, type Step } from './WorkPanel';
 import copy from './zh-CN.json';
 import './employee-directory.css';
@@ -102,7 +103,12 @@ export function EmployeeChat({ assistantMode=false, autoSend=false, agentId, age
     }).catch(()=>{/* Keep the saved name when the catalog is unavailable. */});
     return ()=>{active=false;};
   },[selected,savedName,agentId]);
-  const [panel,setPanel]=useState(false);
+  const [panel,setPanel]=useState<string | null>(null);
+  const [latestRun,setLatestRun]=useState('');
+  const [elapsed,setElapsed]=useState('');
+  const [startedAt,setStartedAt]=useState(0);
+  const readingPane = useRef<HTMLDivElement>(null);
+  const anchor = useRef<{node:Element; offset:number} | null>(null);
   const [steps,setSteps]=useState<Step[]>([]);
   const details = useRef<HTMLDialogElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
@@ -177,6 +183,9 @@ export function EmployeeChat({ assistantMode=false, autoSend=false, agentId, age
     stream.current?.abort();
     stream.current = null;
     storeConversation(null, storageId);
+    setPanel(null);
+    setLatestRun('');
+    setElapsed('');
     setSteps([]);
     setAway(false);
     follow.current=true;
@@ -214,6 +223,8 @@ export function EmployeeChat({ assistantMode=false, autoSend=false, agentId, age
     const controller = new AbortController();
     stream.current = controller;
     follow.current=true;
+    setLatestRun('');
+    setElapsed('');
     setSteps([]);
     setStage(copy.waiting);
     setStopping(false);
@@ -271,7 +282,9 @@ export function EmployeeChat({ assistantMode=false, autoSend=false, agentId, age
       }
       if (result.run) {
         setRun(result.run.id);
+        setLatestRun(result.run.id);
         const started=performance.now();
+        setStartedAt(started);
         let completed = false;
         let cancelled = false;
         await streamRunEvents(result.run.id, 0, controller.signal, event => {
@@ -286,7 +299,8 @@ export function EmployeeChat({ assistantMode=false, autoSend=false, agentId, age
           const label=stepLabel(step);
           if (label) {
             const terminal=['run.completed','run.failed','run.cancelled'].includes(step.type);
-            setStage(terminal?label+' · '+copy.duration+' '+((performance.now()-started)/1000).toFixed(1)+' s':label);
+            setStage(label);
+            if (terminal) setElapsed(((performance.now()-started)/1000).toFixed(1)+' s');
             setSteps(previous=>[...previous.slice(-99),step]);
           }
           if (event.type === 'run.cancelled') cancelled=true;
@@ -343,31 +357,95 @@ export function EmployeeChat({ assistantMode=false, autoSend=false, agentId, age
     void submit();
   }, []);
 
-  return <section className="conversation">
+  useLayoutEffect(()=>{
+    if (!panel) return;
+    const dialog=details.current!;
+    const narrow=window.matchMedia('(max-width: 1100px)');
+    const sync=()=>{
+      dialog.close();
+      if (narrow.matches) dialog.showModal();
+      else dialog.show();
+      dialog.scrollTop=0;
+    };
+    const escape=(event:KeyboardEvent)=>{
+      if (event.key==='Escape' && !narrow.matches) setPanel(null);
+    };
+    sync();
+    narrow.addEventListener('change',sync);
+    document.addEventListener('keydown',escape);
+    return ()=>{
+      narrow.removeEventListener('change',sync);
+      document.removeEventListener('keydown',escape);
+      dialog.close();
+    };
+  },[panel]);
+
+  useLayoutEffect(()=>{
+    const pane=readingPane.current;
+    if (!pane) return;
+    const saved=anchor.current;
+    if (follow.current) pane.scrollTop=pane.scrollHeight;
+    else if (saved?.node.isConnected) pane.scrollTop+=saved.node.getBoundingClientRect().top-saved.offset;
+  },[panel]);
+
+  function executionButton(id:string) {
+    const current=id===latestRun;
+    const last=current ? steps.at(-1)?.type : undefined;
+    const label=current && busy && !elapsed ? copy.runStates.running :
+      last==='run.failed' || last==='run.cancelled' ? copy.stage[last] : copy.execution;
+    return <button type="button" className="execution-trigger" data-state={last}
+      aria-expanded={panel===id} aria-controls="chat-details"
+      onClick={()=>setPanel(panel===id ? null : id)}>
+      <HistoryOutlined/> {label}
+      {current && elapsed && <small>{elapsed}</small>}
+      {current && !elapsed && busy && <LiveDuration start={startedAt}/>}
+    </button>;
+  }
+
+  return <section className={panel ? 'conversation inspecting' : 'conversation'}>
     <header>
       <button title={copy.back} aria-label={copy.back} onClick={onBack}><ArrowLeftOutlined/></button>
       <span className="avatar">{Array.from(name)[0]}</span>
-      <h1><button title={copy.info} onClick={()=>{setPanel(true);details.current?.showModal();}}>{name} <InfoCircleOutlined/></button></h1>
+      <h1><button title={copy.info} onClick={()=>{setPanel(panel==='work' ? null : 'work');}}>{name} <InfoCircleOutlined/></button></h1>
       {agent && <small>{agent.work_enabled===false ? copy.disabled : agent.profile?.work_status==='working' ? copy.working : copy.available}</small>}
-      <button className="work-open" onClick={()=>{setPanel(true);details.current?.showModal();}}>{copy.panel}</button>
-      <dialog ref={details} onClose={()=>setPanel(false)} className="employee-info" aria-label={copy.info}>
-        <button aria-label={copy.close} onClick={()=>details.current?.close()}><CloseOutlined/></button>
-        <h2>{name}</h2>
+      <button className="work-open" onClick={()=>{setPanel(panel==='work' ? null : 'work');}}>{copy.panel}</button>
+      <button type="button" className="new-chat" onClick={startNew} disabled={reading || loading || busy || (!conversation && messages.length === 0)}>
+        {copy.newChat}
+      </button>
+    </header>
+    <dialog ref={details} id="chat-details" onCancel={()=>setPanel(null)}
+      className="employee-info chat-details" aria-label={panel==='work'?copy.panel:copy.execution}>
+      <div className="detail-heading">
+        <h2>{panel==='work'?copy.panel:copy.execution}</h2>
+        <button aria-label={copy.close} onClick={()=>setPanel(null)}><CloseOutlined/></button>
+      </div>
+      {panel==='work' ? <>
+        <h3>{name}</h3>
         <p>{[agent?.profile?.department_name,agent?.profile?.job_title,agent?.profile?.employee_no].filter(Boolean).join(' · ')}</p>
         <p>{agent?.profile?.job_description || agent?.description || copy.materials}</p>
         {!!agent?.tags?.length && <><h3>{copy.skills}</h3><p>{agent.tags.join(' · ')}</p></>}
         <p>{agent?.team_names?.join(' · ')}</p>
         {panel && busy && <Timeline steps={steps}/>}
         {panel && conversation && <WorkPanel key={conversation.id+String(busy)} cid={conversation.id}/>}
-      </dialog>
-      <button type="button" className="new-chat" onClick={startNew} disabled={reading || loading || busy || (!conversation && messages.length === 0)}>
-        {copy.newChat}
-      </button>
-    </header>
-    <div className="messages" onScroll={e=>{
+      </> : panel && conversation && <>
+        <h3>{name}</h3>
+        {panel===latestRun && (busy || steps.length>0)
+          ? <ExecutionSummary steps={steps} status={busy || elapsed ? stage : copy.executionUnknown} elapsed={elapsed} start={busy ? startedAt : undefined}/>
+          : <RunHistory key={panel} cid={conversation.id} runId={panel}/>}
+      </>}
+    </dialog>
+    <div ref={readingPane} className="messages" onScroll={e=>{
       const el=e.currentTarget;
       follow.current=el.scrollHeight-el.scrollTop-el.clientHeight<65;
-      setAway(!follow.current);
+      if (follow.current) {
+        anchor.current=null;
+        setAway(false);
+        return;
+      }
+      const top=el.getBoundingClientRect().top;
+      const node=Array.from(el.children).find(child=>child.getBoundingClientRect().bottom>top);
+      anchor.current=node ? {node,offset:node.getBoundingClientRect().top} : null;
+      setAway(true);
     }}>
       {!loading && !busy && !error && !pending && messages.length===0 && <section className="welcome-agent">
         <span className="avatar"><RobotOutlined/></span>
@@ -392,6 +470,7 @@ export function EmployeeChat({ assistantMode=false, autoSend=false, agentId, age
                 }}>{copy.retryAnswer}</button>}
               <button className="feedback" onClick={()=>insert(copy.feedbackPrompt)}>{copy.feedback}</button>
             </>}
+          {message.run_id && executionButton(message.run_id)}
           </Answer>
           {conversation && <DocumentCard cid={conversation.id} message={message}/>}</> :
             <><p style={{whiteSpace:'pre-wrap'}}>{message.content}</p>
@@ -402,10 +481,11 @@ export function EmployeeChat({ assistantMode=false, autoSend=false, agentId, age
         <span className="avatar"><RobotOutlined /></span>
         <div><strong>{name}</strong><p className="typing">{answer}</p></div>
       </div>}
-      {steps.length>0 && <details className="live-log">
-        <summary>{copy.live} · {stage}</summary><Timeline steps={steps}/>
-      </details>}
-      {busy && !steps.length && <small role="status">{stage}</small>}
+      {latestRun && !messages.some(m=>m.role==='assistant' && m.run_id===latestRun) &&
+        <div className="actions execution-progress">{executionButton(latestRun)}
+          {busy && <small role="status">{stage}</small>}
+        </div>}
+      {busy && !latestRun && <small role="status">{stage}</small>}
       {!busy && conversation && <ReviewActions id={conversation.id}/>}
       {error && <p role="alert">{error}</p>}
       <div ref={bottom}/>

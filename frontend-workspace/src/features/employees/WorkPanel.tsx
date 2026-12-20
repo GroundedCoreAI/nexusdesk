@@ -30,7 +30,7 @@ export function Timeline({steps}:TimelineProps) {
   return <div className="work-log">
     {!steps.length && <p>{c.emptySteps}</p>}
     {Array.from(groups).reverse().map(([id,events])=><section key={id || 'live'}>
-      {id && <strong>{new Date(events[0].created_at!).toLocaleString()}</strong>}
+      {id && events[0].created_at && <strong>{new Date(events[0].created_at!).toLocaleString()}</strong>}
       <ol>{events.map((step,index)=><li key={index}
         className={step.ok===false || step.type==='run.failed'?'step-error':''}>
         {stepLabel(step)} {step.type.startsWith('tool.') && <b>{step.name}</b>}

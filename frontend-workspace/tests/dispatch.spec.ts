@@ -369,3 +369,53 @@ test('workspace links save requests and replies, inspect steps and reopen source
   await page.locator('.work-links').getByText('返回原会话').click();
   await expect(page.locator('.rich')).toHaveText('合计 12 份');
 });
+
+test('one recent chat list keeps latest IDs and first questions', async ({page})=>{
+  await setup(page);
+  const items = Array.from({length: 11}, (_, i) => ({
+    id: randomUUID(), agent_id: a, agent_name: '甲', preview: '助手回复',
+    title: '问题 ' + i, updated_at: new Date(2026, 0, i + 1).toISOString(),
+  }));
+  await page.route('**/conversations?workspace_history=true&page_size=10&page=1', route =>
+    route.fulfill({json: {items: [
+      {...items[10], updated_at: new Date(2025, 0, 1).toISOString(), title:'旧标题'},
+      ...items,
+    ], total: items.length}}));
+  await page.goto('./');
+  const sidebar = page.locator('.sidebar');
+  await expect(sidebar.getByRole('heading', {name:'最近会话'})).toHaveCount(1);
+  await expect(sidebar.locator('.chat-list button')).toHaveText(
+    items.slice(1).reverse().map(chat=>chat.title));
+  await expect(sidebar.getByRole('heading', {name:'最近团队任务'})).toBeVisible();
+});
+
+test('execution details switch by run and share the desktop work panel',async ({page})=>{
+  await setup(page);
+  const ids=[randomUUID(),randomUUID()];
+  await page.route('**/conversations/*/history*',r=>r.fulfill({json:{items:
+    ids.map((run_id,i)=>({id:randomUUID(),run_id,role:'assistant',content:'答复 '+i}))}}));
+  await page.route('**/workspace-steps?*',r=>r.fulfill({json:{items:ids.map((run_id,i)=>({
+    run_id,type:'tool.completed',name:'lookup'+i,ok:true,args:'private',
+  }))}}));
+  await page.goto('./#/history');
+  await page.getByText('继续对话').click();
+  const buttons=page.getByRole('button',{name:'执行详情'});
+  const dialog=page.getByRole('dialog',{name:'执行详情'});
+  const messages=page.locator('.messages');
+  const width=await messages.evaluate(el=>el.clientWidth);
+  await buttons.first().click();
+  await expect(dialog).toContainText('lookup0');
+  await expect(dialog).not.toContainText('lookup1');
+  expect(await messages.evaluate(el=>el.clientWidth)).toBeLessThan(width);
+  expect((await messages.boundingBox())!.x+(await messages.boundingBox())!.width)
+    .toBeLessThanOrEqual((await dialog.boundingBox())!.x+1);
+  await buttons.last().click();
+  await expect(dialog).toContainText('lookup1');
+  await expect(dialog).not.toContainText('lookup0');
+  await expect(dialog).not.toContainText('private');
+  await page.getByRole('button',{name:'工作详情'}).click();
+  await expect(page.getByRole('dialog',{name:'工作详情'})).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  expect(await messages.evaluate(el=>el.clientWidth)).toEqual(width);
+});

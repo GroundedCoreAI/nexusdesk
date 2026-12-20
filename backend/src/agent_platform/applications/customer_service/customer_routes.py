@@ -299,11 +299,13 @@ async def save_workspace_link(
 
 
 @router.get("/conversations/{cid}/workspace-steps")
-async def workspace_steps(request: Request, user: WorkspaceRunner, cid: UUID) -> dict:
+async def workspace_steps(
+    request: Request, user: WorkspaceRunner, cid: UUID, run_id: UUID | None = None
+) -> dict:
     await verify_conversation_access(request, user, cid)
     return {
         "items": await business(request).conversations.workspace_steps(
-            user.tenant, cid, request.state.business_scope
+            user.tenant, cid, request.state.business_scope, run_id
         )
     }
 
