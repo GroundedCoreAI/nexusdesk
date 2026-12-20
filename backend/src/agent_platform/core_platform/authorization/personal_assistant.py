@@ -43,7 +43,7 @@ async def resolve(conn, settings, identity):
     scope = params(identity)
     if "runtime.run" not in await live_actions(conn, identity):
         raise DomainError("IAM_DENY", 403)
-    values = (await read_group(conn, settings, "general"))["values"]
+    values = (await read_group(conn, settings, "general", identity))["values"]
     aid = values["assistantAgentId"]
     if not values["assistant"] or not aid:
         return None

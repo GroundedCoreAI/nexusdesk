@@ -117,6 +117,7 @@ DELEGABLE_ACTIONS = frozenset(
     }
 )
 WORKSPACE_ACTIONS = DELEGABLE_ACTIONS | {
+    "runtime.run",
     "tool.invoke",
     "role.assign",
     "settings.read",
