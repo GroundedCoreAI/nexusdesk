@@ -84,9 +84,11 @@ export function EmployeeDirectory({ onSelect, readOnly }: { readOnly: boolean; o
   </>;
 }
 
-export function EmployeeChat({ agentId, agent: selected, onUpdated, initialFiles, onBack, onConsumed, initialDraft = '' }: { onUpdated: () => void; onConsumed: () => void; initialDraft?: string; agentId: string; agent?: Agent; initialFiles: Material[]; onBack: () => void }) {
+export function EmployeeChat({ assistantMode=false, autoSend=false, agentId, agent: selected, onUpdated, initialFiles, onBack, onConsumed, initialDraft = '' }: { assistantMode?:boolean; autoSend?:boolean; onUpdated: () => void; onConsumed: () => void; initialDraft?: string; agentId: string; agent?: Agent; initialFiles: Material[]; onBack: () => void }) {
+  const storageId = assistantMode ? 'assistant:'+agentId : agentId;
+  const fresh = useRef(autoSend);
   const [conversation, setConversation] = useState(() => {
-    const previous = storedConversation(agentId);
+    const previous = fresh.current ? null : storedConversation(storageId);
     return previous?.agentId === agentId ? previous : null;
   });
   const [restored,setRestored] = useState<Agent>();
@@ -142,7 +144,7 @@ export function EmployeeChat({ agentId, agent: selected, onUpdated, initialFiles
   const stream = useRef<AbortController | null>(null);
 
   useEffect(() => {
-    const previous = storedConversation(agentId);
+    const previous = fresh.current ? null : storedConversation(storageId);
     if (previous?.agentId !== agentId) return;
     let active = true;
     void conversationHistory(previous.id).then(
@@ -150,7 +152,7 @@ export function EmployeeChat({ agentId, agent: selected, onUpdated, initialFiles
       () => { if (active) setError(copy.historyError); },
     ).finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
-  }, [agentId]);
+  }, [agentId, storageId]);
 
   useEffect(() => () => stream.current?.abort(), []);
 
@@ -174,7 +176,7 @@ export function EmployeeChat({ agentId, agent: selected, onUpdated, initialFiles
     if (busy) return;
     stream.current?.abort();
     stream.current = null;
-    storeConversation(null, agentId);
+    storeConversation(null, storageId);
     setSteps([]);
     setAway(false);
     follow.current=true;
@@ -242,11 +244,17 @@ export function EmployeeChat({ agentId, agent: selected, onUpdated, initialFiles
     }
     try {
       if (!current) {
-        const created = await createConversation(agentId);
+        const created = assistantMode
+          ? await request<{id:string;agent_id:string}>('/conversations/assistant/sessions',{method:'POST'})
+          : await createConversation(agentId);
+        if (assistantMode && created.agent_id !== agentId) {
+          setError(copy.assistantChanged);
+          return;
+        }
         if (controller.signal.aborted) return;
         current = { id: created.id, agentId, agentName: name };
         setConversation(current);
-        storeConversation(current);
+        storeConversation(current, storageId);
       }
       attempted = true;
       setPending(content);
@@ -327,6 +335,13 @@ export function EmployeeChat({ agentId, agent: selected, onUpdated, initialFiles
       stream.current = null;
     }
   }
+
+  useEffect(() => {
+    if (!fresh.current) return;
+    fresh.current = false;
+    onConsumed();
+    void submit();
+  }, []);
 
   return <section className="conversation">
     <header>

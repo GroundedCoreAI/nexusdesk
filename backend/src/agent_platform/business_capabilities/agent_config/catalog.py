@@ -97,6 +97,14 @@ GROUPS: tuple[_Group, ...] = (
 # are chosen through their own pickers, and memory sits last.
 FIELDS: tuple[_Field, ...] = (
     _Field("system_prompt", "behavior", "text", "agentConfig.field.systemPrompt", 10),
+    _Field(
+        "resource_mode",
+        "behavior",
+        "enum",
+        "employeeDetail.globalMode",
+        12,
+        choices=("manual", "global"),
+    ),
     _Field("skill_refs", "behavior", "composite", "employeeDetail.skills", 15, editable=False),
     _Field(
         "tool_names", "behavior", "string_list", "agentConfig.field.tools", 20, item_kind="tool"

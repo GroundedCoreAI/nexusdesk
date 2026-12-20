@@ -13,7 +13,6 @@ from agent_platform.core_platform.authorization.bindings import identity_for
 from agent_platform.core_platform.authorization.ledger import DecisionLedger
 from agent_platform.core_platform.authorization.repository import GrantRepository
 from agent_platform.core_platform.platform_services.identity.access import Principal
-from agent_platform.core_platform.platform_services.identity.permissions import permissions_for
 from agent_platform.core_platform.platform_services.persistence.store import DomainError, audit, one
 from agent_platform.core_platform.platform_services.platform_settings.settings import Settings
 from agent_platform.extension_contracts import BusinessScope
@@ -68,7 +67,7 @@ class GovernedRunCount:
     async def seal(self, actor: Principal, scope: BusinessScope, counts: RunStatusCounts) -> date:
         day = self._approved_day(scope)
         identity = identity_for(actor, scope)
-        if identity is None or identity.role != "admin":
+        if identity is None or not actor.can("metric.seal"):
             raise DomainError("ADMIN_REQUIRED", 403)
         async with self.engine.begin() as connection:
             row = await one(
@@ -77,7 +76,7 @@ class GovernedRunCount:
                      (tenant_id,business_id,workspace_id,day,counts)
                    SELECT :tenant_id,:business_id,:workspace_id,:day,CAST(:counts AS jsonb)
                    FROM enterprise_users
-                   WHERE tenant_id=:tenant_id AND id=:user_id AND enabled AND role='admin'
+                   WHERE tenant_id=:tenant_id AND id=:user_id AND enabled AND projected_role(id,:business_id,:workspace_id)='admin'
                    ON CONFLICT (tenant_id,business_id,workspace_id,day) DO NOTHING
                    RETURNING day""",
                 **scope.model_dump(),
@@ -121,7 +120,7 @@ class GovernedRunCount:
                         scope.business_id,
                         scope.workspace_id,
                     )
-                    or "observability.read" not in permissions_for(grant.role)
+                    or "metric.read" not in grant.permissions
                     or not grant.allowed
                 ):
                     raise DomainError("METRIC_GRANT_DENY", 403)

@@ -772,3 +772,44 @@ def test_private_skills_before_host_start(tmp_path, fail):
             assert spec.argv == CODEX_CLI_FIXED_ARGV
 
     asyncio.run(scenario())
+
+
+@pytest.mark.parametrize("finish", ["complete", "cancel", "start_error"])
+def test_workspace_bridge_lifetime(tmp_path, monkeypatch, finish):
+    from unittest.mock import AsyncMock, Mock
+
+    from agent_platform.core_platform.agent_execution.adapters.codex import adapter as module
+
+    async def scenario():
+        request = await _make_workdir(tmp_path, _request())
+        host = StubHost(_process_result())
+        bridge = AsyncMock()
+        bridge.start.return_value = "[mcp_servers.nexusdesk]"
+        write = Mock()
+        monkeypatch.setattr(module, "ensure_private_engine_home", lambda path: path)
+        monkeypatch.setattr(module, "write_private_engine_config", write)
+        adapter = CodexCliAdapter(
+            host,
+            config=CodexConfig(version="0.169.0"),
+            gate=_ENABLED_GATE,
+            workdir_root=tmp_path,
+            resource_policy=_POLICY,
+            workspace_bridge=bridge,
+        )
+        if finish == "start_error":
+            host.raise_on_start = OSError("unavailable")
+            with pytest.raises(OSError):
+                await adapter.start(request)
+        else:
+            handle = await adapter.start(request)
+            bridge.close.assert_not_awaited()
+            assert "CODEX_HOME" in host.started[0][0].environment
+            if finish == "cancel":
+                await adapter.cancel(handle)
+            else:
+                await adapter.collect_result(handle)
+        bridge.start.assert_awaited_once()
+        assert write.call_args.kwargs["bridge_config"] == bridge.start.return_value
+        bridge.close.assert_awaited_once()
+
+    asyncio.run(scenario())

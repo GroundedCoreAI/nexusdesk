@@ -22,8 +22,11 @@ One authoritative authorization model; readable resource keys resolved exactly; 
 | 2b | Organization/department | **Fully accepted by owner JackChow (2026-12-06)**; review passed 2026-12-05 | Directory and scoped Knowledge HTTP enforcement accepted; protected Runtime and Tool delivery remain a separate Knowledge follow-on; [Phase 2b acceptance](phase-2b-organization-department/07-acceptance-report.md#6-owner-acceptance-verdict-2026-12-06) |
 | 3 | Additional resources | **Fully accepted by owner JackChow (2026-12-07)**; A1–A4 and applicable C1–C3 passed and independently reproduced in Round 3. Production activation and the production Metric data policy are a separate approval | [Test report](phase-3-additional-resources/06-test-report.md), [acceptance report](phase-3-additional-resources/07-acceptance-report.md#owner-acceptance-verdict--phase-3-fully-accepted-2026-12-07), [development/test review](phase-3-additional-resources/11-development-test-review.md#18-owner-verdict-2026-12-07), [slice readiness](phase-3-additional-resources/slice-readiness.md) |
 | 4 | Governance | Local technical acceptance passed for approved synthetic scope (2026-12-08) | [Phase 4 test evidence](phase-4-governance/06-test-report.md) and [acceptance report](phase-4-governance/07-acceptance-report.md) |
+| 5 | Workspace authorization console | [Planning suite](phase-5-console-lifecycle/01-business-goals.md) | [Walkthrough](phase-5-console-lifecycle/quickstart.md) |
+| 6 | Resource authorization and navigation | [Acceptance record](phase-6-resource-navigation/07-acceptance-report.md) | [Design](phase-6-resource-navigation/03-technical-design.md) |
+| 7 | Unified roles | Design finalized | [Phase 7 review](#phase-7-review) |
 
-Each phase directory contains 01-business-goals, 02-requirements, 03-technical-design, 04-test-plan, 05-acceptance-plan, 08-implementation-breakdown and 09-requirements-review; the independent review for phases 2–4 is kept in that phase directory as 10-independent-review.md rather than in a separate review folder. Reports 06/07 are created only after tests/acceptance actually run; 09 records requirements-review findings only and is not test or acceptance evidence. A phase-specific development and test review, where present, is verification evidence rather than an acceptance record: [Phase 1](phase-1-query-tool-grants/10-development-test-review.md) numbers it 10, and [Phase 2](phase-2-knowledge-acl/11-development-test-review.md) numbers it 11 because its 10 slot is occupied by the independent review. FR/AC/test/task IDs are phase-local.
+The original planning suite contains 01-business-goals, 02-requirements, 03-technical-design, 04-test-plan, 05-acceptance-plan, 08-implementation-breakdown and 09-requirements-review; the independent review for phases 2–4 is kept in that phase directory as 10-independent-review.md rather than in a separate review folder. Reports 06/07 are created only after tests/acceptance actually run; 09 records requirements-review findings only and is not test or acceptance evidence. A phase-specific development and test review, where present, is verification evidence rather than an acceptance record: [Phase 1](phase-1-query-tool-grants/10-development-test-review.md) numbers it 10, and [Phase 2](phase-2-knowledge-acl/11-development-test-review.md) numbers it 11 because its 10 slot is occupied by the independent review. FR/AC/test/task IDs are phase-local.
 
 ## Review guidance
 
@@ -42,3 +45,17 @@ Review the independent findings recorded in each phase's `10-independent-review.
 Cross-phase schema work is coordinated through the [migration allocation register](migration-allocation-register.md). The [shared decision profile](shared-decision-contract.md) remains a draft under the architecture baseline.
 
 The requester approved the [first Knowledge ACL scope](phase-2-knowledge-acl/adr-auth-06-collection-boundary.md) and [administrator/delegated sub-administrator governance](phase-4-governance/02-requirements.md). Each phase review records approved business direction and remaining implementation/rollout inputs.
+
+## Phase 7 review
+
+> Revised 2026-12-15 · Design finalized. Earlier phases document their original behavior.
+
+The current proposal uses one role directory, UUID-based memberships and scoped actions for Admin, Operator, Viewer and custom roles. See R1–R4 in the technical design. The [current design review](phase-7-unified-roles/08-design-review.md) records the five adopted decisions (A / B / A / B / A). See the [design response](phase-7-unified-roles/09-design-review-response.md) or [中文回复](phase-7-unified-roles/09-design-review-response.zh-CN.md). The response predates the final decision. Implementation and acceptance remain separate.
+
+| Document | English | 简体中文 |
+|---|---|---|
+| 01 | [Business goals](phase-7-unified-roles/01-business-goals.md) | [业务目标](phase-7-unified-roles/01-business-goals.zh-CN.md) |
+| 02 | [Requirements](phase-7-unified-roles/02-requirements.md) | [需求文档](phase-7-unified-roles/02-requirements.zh-CN.md) |
+| 03 | [Technical design](phase-7-unified-roles/03-technical-design.md) | [技术设计](phase-7-unified-roles/03-technical-design.zh-CN.md) |
+| 04 | [Test plan](phase-7-unified-roles/04-test-plan.md) | [测试方案](phase-7-unified-roles/04-test-plan.zh-CN.md) |
+| 05 | [Acceptance plan](phase-7-unified-roles/05-acceptance-plan.md) | [验收方案](phase-7-unified-roles/05-acceptance-plan.zh-CN.md) |

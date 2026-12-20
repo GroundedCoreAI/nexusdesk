@@ -172,9 +172,11 @@ class Catalog:
         if kind == "profiles":
             await self.materialize(c, tenant, spec)
 
-    async def save(self, tenant, actor, kind, body, identifier=None, revision=None):
+    async def save(
+        self, tenant, actor, kind, body, identifier=None, revision=None, *, connection=None
+    ):
         spec = body.model_dump(mode="json")
-        async with self.engine.begin() as c:
+        async with transaction(self.engine, connection) as c:
             await execute(
                 c,
                 "SELECT pg_advisory_xact_lock(hashtextextended(:s,9120))",
@@ -279,7 +281,10 @@ class Catalog:
                     raise DomainError("model_revision_conflict", 409)
             if kind == "connections":
                 if body.api_key is not None:
-                    existing = await one(c, "SELECT (SELECT count(*) FROM gateway_credentials) + (SELECT count(*) FROM tool_credentials) n")
+                    existing = await one(
+                        c,
+                        "SELECT (SELECT count(*) FROM gateway_credentials) + (SELECT count(*) FROM tool_credentials) n",
+                    )
                     encrypted = self.vault.encrypt(
                         body.api_key.get_secret_value(),
                         tenant,
@@ -355,8 +360,8 @@ class Catalog:
                 raise DomainError("embedding_space_mismatch")
         return {"spec": spec, "routes": routes}
 
-    async def publish(self, tenant, actor, identifier, revision):
-        async with self.engine.begin() as c:
+    async def publish(self, tenant, actor, identifier, revision, *, connection=None):
+        async with transaction(self.engine, connection) as c:
             row = required(
                 await one(
                     c,

@@ -4,7 +4,7 @@ import json
 from contextvars import ContextVar
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, ValidationError, create_model
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, create_model
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from agent_platform.core_platform.platform_services.persistence.store import (
@@ -27,6 +27,9 @@ class General(BaseModel):
     timezone: Literal["Asia/Shanghai", "UTC", "Asia/Kolkata"] = "Asia/Shanghai"
     showVersion: bool = True
     assistant: bool = True
+    assistantAgentId: str | None = Field(
+        default=None, pattern=r"^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$"
+    )
     announcements: bool = True
     incidents: bool = True
     sessionReminder: bool = True
@@ -176,7 +179,7 @@ async def read_group(conn, settings, group):
     }
 
 
-async def change(engine, settings, group, actor, version, operation, values, target):
+async def change(engine, settings, group, actor, version, operation, values, target, *, scope=None):
     defaults(settings, group)
     params = {"t": settings.tenant_id, "g": group}
     async with engine.begin() as conn:
@@ -211,6 +214,23 @@ async def change(engine, settings, group, actor, version, operation, values, tar
                 raise DomainError("invalid_settings", 422)
             overrides = {k: v for k, v in overrides.items() if v is not None}
         checked(settings, group, overrides)
+        if (
+            group == "general"
+            and overrides.get("assistantAgentId")
+            and (operation == "rollback" or "assistantAgentId" in values)
+            and not await one(
+                conn,
+                """SELECT id FROM agents WHERE tenant_id=:tenant
+                AND business_id=:business AND workspace_id=:workspace
+                AND id=CAST(:aid AS uuid) AND work_enabled AND NOT archived
+                AND published_version IS NOT NULL""",
+                tenant=settings.tenant_id,
+                aid=overrides["assistantAgentId"],
+                business=scope.business_id if scope else None,
+                workspace=scope.workspace_id if scope else None,
+            )
+        ):
+            raise DomainError("assistant_unavailable", 409)
         if (
             group == "conversation"
             and overrides.get("tool_concurrency", 0) > settings.tool_concurrency

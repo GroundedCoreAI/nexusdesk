@@ -4,7 +4,10 @@ test('the legacy verification link opens the matching workspace authorization pa
   await page.addInitScript(() => localStorage.setItem('agent-platform-language', 'zh-CN'));
   await page.route('**/api/v1/**', async route => {
     const path = new URL(route.request().url()).pathname;
-    if (path === '/api/v1/me') return route.fulfill({ json: { role: 'admin', tenant: 'local' } });
+    if (path.endsWith('/system/settings/preferences')) return route.fulfill({
+      json: { values: { name: 'NexusDesk', language: 'zh-CN', timezone: 'Asia/Shanghai' } },
+    });
+    if (path === '/api/v1/me') return route.fulfill({ json: { role: 'admin', can_operate: true, permissions: ['role.manage'], tenant: 'local' } });
     if (path.startsWith('/api/v1/authorization/workspace/') || path === '/api/v1/skills/authorization-check'
       || path === '/api/v1/assistant-profiles') {
       return route.fulfill({ json: { items: [] } });
@@ -45,7 +48,10 @@ test('connector and tool verification show scoped runtime results without requir
   await page.route('**/api/v1/**', async route => {
     const request = route.request();
     const path = new URL(request.url()).pathname;
-    if (path === '/api/v1/me') return route.fulfill({ json: { role: 'operator', tenant: 'local' } });
+    if (path.endsWith('/system/settings/preferences')) return route.fulfill({
+      json: { values: { name: 'NexusDesk', language: 'zh-CN', timezone: 'Asia/Shanghai' } },
+    });
+    if (path === '/api/v1/me') return route.fulfill({ json: { role: 'operator', can_operate: true, tenant: 'local' } });
     expect(path).not.toMatch(/^\/api\/v1\/authorization\/workspace\//);
     if (path === '/api/v1/assistant-profiles') {
       return route.fulfill({ json: { items: [{ agent_id: 'agent', name: '工单助理', version: 2 }] } });
@@ -91,7 +97,10 @@ test('resource tabs share rule controls and retain exact historical metadata', a
     const url = new URL(route.request().url());
     const params = url.searchParams;
     const path = url.pathname;
-    if (path === '/api/v1/me') return route.fulfill({ json: { role: 'admin', tenant: 'local' } });
+    if (path.endsWith('/system/settings/preferences')) return route.fulfill({
+      json: { values: { name: 'NexusDesk', language: 'zh-CN', timezone: 'Asia/Shanghai' } },
+    });
+    if (path === '/api/v1/me') return route.fulfill({ json: { role: 'admin', can_operate: true, permissions: ['role.manage'], tenant: 'local' } });
     if (path.endsWith('/libraries')) return route.fulfill({
       json: { items: [{ id: 'library', name: '售后政策', enrolled: true }] },
     });
@@ -114,6 +123,7 @@ test('resource tabs share rule controls and retain exact historical metadata', a
   });
 
   await page.goto('/#/workspace-authorization');
+  await page.locator('.authz-tools').getByRole('button', { name: '资源授权' }).click();
   await expect(page.getByRole('cell', { name: /售后政策.*例外处理/ })).toBeVisible();
   for (const tab of ['知识库', 'Skill', '连接器', '菜单页面']) {
     await page.getByRole('tab', { name: tab, exact: true }).click();
@@ -150,7 +160,10 @@ test('menu decisions gate shortcuts, deep links, aliases and recovery from error
   })) });
   await page.route('**/api/v1/**', route => {
     const path = new URL(route.request().url()).pathname;
-    if (path === '/api/v1/me') return route.fulfill({ json: { role: 'admin', menu_access: access() } });
+    if (path.endsWith('/system/settings/preferences')) return route.fulfill({
+      json: { values: { name: 'NexusDesk', language: 'zh-CN', timezone: 'Asia/Shanghai' } },
+    });
+    if (path === '/api/v1/me') return route.fulfill({ json: { role: 'admin', can_operate: true, permissions: ['role.manage'], menu_access: access() } });
     if (path.endsWith('/menu-access')) return route.fulfill({ status: failed ? 503 : 200, json: access() });
     if (path.startsWith('/api/v1/knowledge-workspace/')) libraryReads++;
     return route.fulfill({ json: { items: [], connectors: [], authorization_mode: 'enforce' } });
@@ -161,7 +174,7 @@ test('menu decisions gate shortcuts, deep links, aliases and recovery from error
   await page.getByRole('button', { name: '资源中心', exact: true }).click();
   await expect(page.getByRole('navigation').getByRole('button', { name: '知识库' })).toHaveCount(0);
   await page.goto('/#/workspace-authorization');
-  await expect(page.getByRole('tab', { name: '资源授权' })).toBeVisible();
+  await page.locator('.authz-tools').getByRole('button', { name: '资源授权' }).click();
   await expect(page.getByRole('link', { name: '前往知识库管理' })).toHaveCount(0);
   await page.getByRole('tab', { name: 'Skill', exact: true }).click();
   const link = page.getByRole('link', { name: '前往 Skill 能力库' });
@@ -188,7 +201,10 @@ test('menu decisions gate shortcuts, deep links, aliases and recovery from error
 test('knowledge tool ignores a successful ticket call during verification', async ({ page }) => {
   await page.route('**/api/v1/**', route => {
     const path = new URL(route.request().url()).pathname;
-    if (path.endsWith('/me')) return route.fulfill({ json: { role: 'admin' } });
+    if (path.endsWith('/system/settings/preferences')) return route.fulfill({
+      json: { values: { name: 'NexusDesk', language: 'zh-CN', timezone: 'Asia/Shanghai' } },
+    });
+    if (path.endsWith('/me')) return route.fulfill({ json: { role: 'admin', can_operate: true, permissions: ['role.manage'] } });
     if (path.endsWith('/resources')) return route.fulfill({ json: {
       authorization_mode: 'enforce', items: [{ resource_id: 'tool:knowledge.search',
         tool_name: 'knowledge_search', resource_version: 'v1', resource_type: 'TOOL', action: 'INVOKE' }],

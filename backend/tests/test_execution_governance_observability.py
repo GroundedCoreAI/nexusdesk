@@ -119,7 +119,7 @@ async def test_ut2_non_admin_is_denied_on_every_endpoint(monkeypatch):
     for path in GOV_PATHS:
         response = await _get(app, path)
         assert response.status_code == 403, path
-        assert response.json()["detail"] == "insufficient_role"
+        assert response.json()["detail"] == "insufficient_permission"
 
 
 # --- UT-3 ~ UT-5: unified 400 error codes ----------------------------------

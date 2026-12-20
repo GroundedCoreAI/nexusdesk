@@ -2,6 +2,7 @@ from dataclasses import dataclass
 
 from sqlalchemy.ext.asyncio import AsyncConnection
 
+from agent_platform.core_platform.agent_runtime.lineage import RunOrigin
 from agent_platform.core_platform.agent_runtime.repository import RunRepository
 from agent_platform.core_platform.agent_runtime.schemas import RunRequest
 from agent_platform.core_platform.authorization.bindings import RunIdentity
@@ -24,6 +25,8 @@ class RunSubmission:
         message: str,
         actor: str,
         run_identity: RunIdentity | None,
+        *,
+        origin: RunOrigin | None = None,
     ) -> dict:
         tenant = conv["tenant_id"]
         row = await self.repository.submit(
@@ -40,6 +43,7 @@ class RunSubmission:
             ),
             connection=conn,
             identity=run_identity,
+            origin=origin,
         )
         await audit(conn, tenant, actor, "run.submitted", row["id"])
         return row

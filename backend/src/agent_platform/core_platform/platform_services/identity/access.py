@@ -9,6 +9,7 @@ from agent_platform.core_platform.platform_services.persistence.store import exe
 from agent_platform.extension_contracts import IdentityBindings
 
 from .context import ExecutionContext
+from .machine_profiles import machine_permissions
 from .permissions import permissions_for
 
 
@@ -46,10 +47,14 @@ class Principal:
     # staff_accounts.name). None for machine principals such as service tokens,
     # which have no user record behind them.
     display_name: str | None = None
+    workspace_actions: frozenset[str] = frozenset()
+    resolved_permissions: frozenset[str] | None = None
 
     @property
     def permissions(self) -> frozenset[str]:
-        return permissions_for(self.role)
+        if self.resolved_permissions is not None:
+            return self.resolved_permissions
+        return permissions_for(self.role) | self.workspace_actions
 
     def can(self, permission: str) -> bool:
         return permission in self.permissions
@@ -79,7 +84,7 @@ async def principal(request: Request, authorization: Annotated[str | None, Heade
             async with engine.begin() as c:
                 session = await LocalAdmin(
                     engine, settings.tenant_id, settings.password_policy
-                ).session(c, authorization[7:])
+                ).session(c, authorization[7:], scope=scope)
                 await execute(
                     c,
                     """UPDATE local_admin_sessions SET last_seen_at=now()
@@ -105,6 +110,7 @@ async def principal(request: Request, authorization: Annotated[str | None, Heade
                 business_id=business_id,
                 workspace_id=workspace_id,
                 display_name=session["name"],
+                resolved_permissions=session["permissions"],
             )
             await _validate_business_scope(request)
             # R-13: expose the resolved trusted principal to application-level
@@ -122,7 +128,7 @@ async def principal(request: Request, authorization: Annotated[str | None, Heade
         enterprise = identity_bindings(request).enterprise
         try:
             async with enterprise.engine.begin() as c:
-                session = await enterprise.validate_session(c, token=authorization[7:])
+                session = await enterprise.validate_session(c, token=authorization[7:], scope=scope)
                 await execute(
                     c,
                     """UPDATE enterprise_sessions SET last_seen_at=now()
@@ -148,6 +154,7 @@ async def principal(request: Request, authorization: Annotated[str | None, Heade
                 workspace_id=workspace_id,
                 session_id=str(session["id"]),
                 display_name=session["name"],
+                resolved_permissions=session["permissions"],
             )
             await _validate_business_scope(request)
             # R-13: expose the resolved trusted principal to application-level
@@ -172,6 +179,7 @@ async def principal(request: Request, authorization: Annotated[str | None, Heade
                 role,
                 role,
                 auth_source="service_token",
+                resolved_permissions=machine_permissions("service_token", role),
                 business_id=business_id,
                 workspace_id=workspace_id,
             )
@@ -198,6 +206,7 @@ async def principal(request: Request, authorization: Annotated[str | None, Heade
                 staff["role"],
                 "staff:" + str(staff["id"]),
                 auth_source="service_credential",
+                resolved_permissions=machine_permissions("service_credential", staff["role"]),
                 business_id=business_id,
                 workspace_id=workspace_id,
                 display_name=staff["name"],
@@ -238,25 +247,14 @@ async def principal(request: Request, authorization: Annotated[str | None, Heade
     raise HTTPException(401, "invalid_api_token")
 
 
-def require(*roles):
+def require_permission(permission: str, *alternatives: str):
     def dependency(user: Annotated[Principal, Depends(principal)]):
-        if user.role not in roles:
-            raise HTTPException(403, "insufficient_role")
-        return user
-
-    return dependency
-
-
-def require_permission(permission: str):
-    def dependency(user: Annotated[Principal, Depends(principal)]):
-        if not user.can(permission):
+        if not user.can(permission) and not any(user.can(code) for code in alternatives):
             raise HTTPException(403, "insufficient_permission")
         return user
 
     return dependency
 
 
-Admin = Annotated[Principal, Depends(require("admin"))]
 ExtensionAdmin = Annotated[Principal, Depends(require_permission("extension.manage"))]
-Operator = Annotated[Principal, Depends(require("admin", "operator"))]
-Reader = Annotated[Principal, Depends(principal)]
+Authenticated = Annotated[Principal, Depends(principal)]

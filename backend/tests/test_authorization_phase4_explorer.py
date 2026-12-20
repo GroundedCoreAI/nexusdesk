@@ -27,7 +27,7 @@ async def test_p4_it01_scoped_cursor_export_and_legacy_backfill(migration_databa
     await asyncio.to_thread(migrate, migration_database, "0090_application_tab_grants")
     engine = _engine(migration_database)
     try:
-        actor = await seed_scope(engine)
+        actor = await seed_scope(engine, legacy=True)
         first = await seed_decision(engine, SCOPE, NOW)
         await seed_decision(engine, SCOPE.model_copy(update={"workspace_id": "unregistered"}), NOW)
         await asyncio.to_thread(migrate, migration_database, "head")

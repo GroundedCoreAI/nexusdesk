@@ -33,6 +33,7 @@ from agent_platform.core_platform.agent_execution.reliability.retry import (
     classify_retry,
 )
 from agent_platform.core_platform.agent_runtime.hooks import RuntimePersistenceHooks
+from agent_platform.core_platform.agent_runtime.lineage import RunOrigin, build_lineage
 from agent_platform.core_platform.agent_runtime.notify import QUEUE_CHANNEL, channel
 from agent_platform.core_platform.agent_runtime.schemas import (
     TERMINAL,
@@ -42,6 +43,7 @@ from agent_platform.core_platform.agent_runtime.schemas import (
     SnapshotWriteOutcome,
     SnapshotWriteResult,
 )
+from agent_platform.core_platform.authorization.assistant import run_allowed
 from agent_platform.core_platform.authorization.bindings import (
     RunBinding,
     RunIdentity,
@@ -196,6 +198,7 @@ class RunRepository:
         scope: BusinessScope | None = None,
         *,
         identity: RunIdentity | None = None,
+        origin: RunOrigin | None = None,
     ):
         resolved_scope = persisted_scope(tenant, scope)
         correlation_id = uuid4()
@@ -258,7 +261,7 @@ class RunRepository:
                 conversation = (
                     (
                         await conn.execute(
-                            text("""SELECT mode,to_jsonb(c)->>'authorization_owner_id' AS authorization_owner_id,
+                            text("""SELECT mode,to_jsonb(c)->>'channel' AS channel,to_jsonb(c)->>'authorization_owner_id' AS authorization_owner_id,
                         to_jsonb(c)->>'session_mode' AS session_mode,
                         to_jsonb(c)->'session_execution_config' AS session_execution_config
                         FROM runtime_conversations c WHERE id=:id FOR UPDATE"""),
@@ -299,7 +302,7 @@ class RunRepository:
                         await conn.execute(
                             text("""SELECT count(*) AS total,
                     count(*) FILTER (WHERE tenant_id=:tenant) AS tenant_count
-                    FROM runtime_runs WHERE status IN ('queued','running')"""),
+                    FROM runtime_runs WHERE status IN ('queued','running') AND coalesce(config->>'delegation_phase','') NOT IN ('waiting','summarizing')"""),
                             {"tenant": tenant},
                         )
                     )
@@ -309,6 +312,9 @@ class RunRepository:
                 if counts["total"] >= capacity or counts["tenant_count"] >= tenant_capacity:
                     raise CapacityError()
                 run_id = correlation_id
+                lineage = await build_lineage(
+                    conn, run_id, conversation.get("channel"), identity, origin
+                )
                 observed_revision = None
                 if identity:
                     observed_revision = (
@@ -347,7 +353,7 @@ class RunRepository:
                                 "business": resolved_scope.business_id,
                                 "workspace": resolved_scope.workspace_id,
                                 "input": request.message,
-                                "config": json.dumps(config),
+                                "config": json.dumps({**config, "lineage": lineage}),
                                 "seconds": (
                                     await tenant_overrides(conn, tenant, "conversation")
                                 ).get("queue_timeout_seconds", queue_timeout),
@@ -895,10 +901,11 @@ class RunRepository:
         native_session_id: UUID | None = None,
         native_session_storage_key: UUID | None = None,
         previous_session_storage_key: UUID | None = None,
+        resume_connection=None,
     ):
         denial = None
         row = None
-        async with self.engine.begin() as conn:
+        async with transaction(self.engine, resume_connection) as conn:
             cid = await conn.scalar(
                 text("SELECT conversation_id FROM runtime_runs WHERE id=:id"), {"id": run_id}
             )
@@ -926,6 +933,11 @@ class RunRepository:
             )
             if row["status"] in TERMINAL:
                 return  # duplicate finish is idempotent; usage is never recounted
+            if resume_connection is not None and (
+                row["owner"] is not None
+                or row["config"].get("delegation_phase") not in {"waiting", "summarizing"}
+            ):
+                raise DomainError("delegation_inactive", 409)
             denial = _denial_reason(row, owner, lease_epoch)
             if denial is not None:
                 row = dict(row)
@@ -939,7 +951,33 @@ class RunRepository:
                         cleanup_status = "failed"
                 else:
                     cleanup_status = "completed" if cleanup_confirmed else "failed"
-                if status == "completed" and session_mode == "persistent":
+                # The submitter may lose access while the model is running.
+                # Fence the output, history, business hooks and persistent session
+                # in the same transaction as the terminal transition.
+                if status == "completed" and row.get("authorization_binding") is not None:
+                    try:
+                        binding = restore_binding(row)
+                        if not await run_allowed(conn, binding, row):
+                            raise DomainError("IAM_DENY", 403)
+                    except DomainError as exc:
+                        status, output, error = "failed", None, exc.code
+                        authorization_denied = True
+                        await self.authorization_ledger.record(
+                            principal_id=row["authorization_owner_id"],
+                            tenant_id=row["tenant_id"],
+                            business_id=row["business_id"],
+                            workspace_id=row["workspace_id"],
+                            resource="runtime:run",
+                            action="COMPLETE",
+                            correlation_id=run_id,
+                            reason_code=error,
+                            connection=conn,
+                        )
+                if (
+                    status == "completed"
+                    and session_mode == "persistent"
+                    and resume_connection is None
+                ):
                     persisted = await conn.scalar(
                         text("""UPDATE runtime_engine_sessions
                         SET engine_session_id=:session_id,storage_key=:storage_key,
@@ -966,6 +1004,33 @@ class RunRepository:
                             {"cid": cid, "previous_key": previous_session_storage_key},
                         )
                         status, output, error = "failed", None, "persistent_session_binding_failed"
+                if (
+                    status == "completed"
+                    and row["config"].get("delegations")
+                    and resume_connection is None
+                ):
+                    # The worker has finished its turn. Fence its lease while the
+                    # durable coordinator waits, keeping the conversation active.
+                    await conn.execute(
+                        text("""UPDATE runtime_runs SET owner=NULL,lease_epoch=lease_epoch+1,
+                        lease_until=now()+interval '65 minutes',config=config || CAST(:state AS jsonb)
+                        WHERE id=:id"""),
+                        {
+                            "id": run_id,
+                            "state": json.dumps(
+                                {"delegation_phase": "waiting", "resume_history": history or []}
+                            ),
+                        },
+                    )
+                    await self._event(
+                        conn,
+                        run_id,
+                        "delegation.waiting",
+                        {"count": len(row["config"]["delegations"])},
+                    )
+                    if usage is not None:
+                        await self._insert_terminal_usage(conn, row, usage)
+                    return
                 await conn.execute(
                     text("""UPDATE runtime_runs SET status=:status,output=:output,
                     error_code=:error,finished_at=now(),lease_until=NULL,
@@ -1548,7 +1613,19 @@ class RunRepository:
                             "business": original["business_id"],
                             "workspace": original["workspace_id"],
                             "input": original["input"],
-                            "config": json.dumps(original["config"]),
+                            "config": json.dumps(
+                                {
+                                    k: v
+                                    for k, v in original["config"].items()
+                                    if k
+                                    not in {
+                                        "delegations",
+                                        "delegation_phase",
+                                        "resume_history",
+                                        "summary_run",
+                                    }
+                                }
+                            ),
                             "seconds": (await tenant_overrides(conn, tenant, "conversation")).get(
                                 "queue_timeout_seconds", queue_timeout_seconds
                             ),

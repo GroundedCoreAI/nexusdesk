@@ -3,7 +3,10 @@
 from fastapi import APIRouter, Request
 from pydantic import BaseModel, ConfigDict, Field
 
-from agent_platform.core_platform.platform_services.identity.access import Admin, Reader
+from agent_platform.core_platform.platform_services.identity.guards import (
+    SettingsManage,
+    SettingsRead,
+)
 from agent_platform.core_platform.platform_services.persistence.store import many
 from agent_platform.core_platform.platform_services.platform_settings.managed import (
     MODELS,
@@ -11,6 +14,7 @@ from agent_platform.core_platform.platform_services.platform_settings.managed im
     defaults,
     read_group,
 )
+from agent_platform.core_platform.platform_services.tenant_isolation.service import persisted_scope
 
 router = APIRouter(prefix="/system/settings")
 
@@ -29,24 +33,24 @@ class Rollback(Version):
 
 
 @router.get("")
-async def groups(user: Admin):
+async def groups(user: SettingsManage):
     return list(MODELS)
 
 
 @router.get("/preferences")
-async def preferences(request: Request, user: Reader):
+async def preferences(request: Request, user: SettingsRead):
     async with request.app.state.runtime.repository.engine.connect() as conn:
         return await read_group(conn, request.app.state.settings, "general")
 
 
 @router.get("/{group}")
-async def get_group(request: Request, group: str, user: Admin):
+async def get_group(request: Request, group: str, user: SettingsManage):
     async with request.app.state.runtime.repository.engine.connect() as conn:
         return await read_group(conn, request.app.state.settings, group)
 
 
 @router.get("/{group}/revisions")
-async def history(request: Request, group: str, user: Admin):
+async def history(request: Request, group: str, user: SettingsManage):
     settings = request.app.state.settings
     defaults(settings, group)
     async with request.app.state.runtime.repository.engine.connect() as conn:
@@ -71,19 +75,20 @@ async def write(request, group, user, body, operation):
         operation,
         getattr(body, "values", {}),
         getattr(body, "target", None),
+        scope=persisted_scope(user.tenant, request.state.business_scope),
     )
 
 
 @router.put("/{group}")
-async def update(request: Request, group: str, body: Update, user: Admin):
+async def update(request: Request, group: str, body: Update, user: SettingsManage):
     return await write(request, group, user, body, "update")
 
 
 @router.post("/{group}/reset")
-async def reset(request: Request, group: str, body: Version, user: Admin):
+async def reset(request: Request, group: str, body: Version, user: SettingsManage):
     return await write(request, group, user, body, "reset")
 
 
 @router.post("/{group}/rollback")
-async def rollback(request: Request, group: str, body: Rollback, user: Admin):
+async def rollback(request: Request, group: str, body: Rollback, user: SettingsManage):
     return await write(request, group, user, body, "rollback")

@@ -85,7 +85,9 @@ class CodexEngineHomeConfig:
         )
 
 
-def write_private_engine_config(home: Path, config: CodexEngineHomeConfig) -> Path:
+def write_private_engine_config(
+    home: Path, config: CodexEngineHomeConfig | None, *, bridge_config: str = ""
+) -> Path:
     """Write ``home/config.toml`` at 0600 through no-follow primitives.
 
     The caller passes the P3-verified private home. A planted symlink or a
@@ -96,7 +98,7 @@ def write_private_engine_config(home: Path, config: CodexEngineHomeConfig) -> Pa
         dir_fd = os.open(str(home), os.O_RDONLY | os.O_DIRECTORY | getattr(os, "O_NOFOLLOW", 0))
         fd = create_platform_file(dir_fd, CONFIG_FILE_NAME)
         try:
-            payload = config.to_toml().encode("utf-8")
+            payload = ((config.to_toml() if config else "") + bridge_config).encode("utf-8")
             written = 0
             while written < len(payload):
                 written += os.write(fd, payload[written:])

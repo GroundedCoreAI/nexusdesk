@@ -49,10 +49,17 @@ async def test_p4_it02_batch_fault_rolls_back_then_replays_once(migration_databa
         async with engine.begin() as conn:
             await execute(
                 conn,
-                """INSERT INTO enterprise_users(id,tenant_id,name,role)
-                   VALUES(:u,:t,'Grant viewer','viewer')""",
+                """INSERT INTO enterprise_users(id,tenant_id,name)
+                   VALUES(:u,:t,'Grant viewer')""",
                 u=viewer,
                 t=SCOPE.tenant_id,
+            )
+            await execute(
+                conn,
+                "SELECT assign_builtin_role(:u,'viewer',:business,:workspace)",
+                u=viewer,
+                business=SCOPE.business_id,
+                workspace=SCOPE.workspace_id,
             )
         identity = RunIdentity(**SCOPE.model_dump(), principal_id=str(viewer), role="viewer")
         before = await repository.evaluate_exact(
@@ -88,7 +95,9 @@ async def test_p4_it02_batch_fault_rolls_back_then_replays_once(migration_databa
                 conn,
                 """CREATE FUNCTION test_batch_fault() RETURNS trigger LANGUAGE plpgsql AS $$
                     BEGIN
-                        IF NEW.subject_id='operator' THEN RAISE EXCEPTION 'fixture fault'; END IF;
+                        IF EXISTS (SELECT FROM roles WHERE tenant_id=NEW.tenant_id
+                            AND code='operator' AND id::text=NEW.subject_id)
+                        THEN RAISE EXCEPTION 'fixture fault'; END IF;
                         RETURN NEW;
                     END $$""",
             )
@@ -183,10 +192,17 @@ async def test_p4_knowledge_batch_protects_delegation_and_uses_one_acl_revision(
         async with engine.begin() as conn:
             await execute(
                 conn,
-                """INSERT INTO enterprise_users(id,tenant_id,name,role)
-                   VALUES(:u,:t,'Delegated fixture','operator')""",
+                """INSERT INTO enterprise_users(id,tenant_id,name)
+                   VALUES(:u,:t,'Delegated fixture')""",
                 u=user,
                 t=SCOPE.tenant_id,
+            )
+            await execute(
+                conn,
+                "SELECT assign_builtin_role(:u,'operator',:business,:workspace)",
+                u=user,
+                business=SCOPE.business_id,
+                workspace=SCOPE.workspace_id,
             )
             await execute(
                 conn,

@@ -8,13 +8,14 @@ business prefix.
 import logging
 from datetime import UTC, datetime, timedelta
 from typing import Annotated, Literal
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, Query, Request
 
 from agent_platform.applications.customer_service.authorization import (
     verify_conversation_access,
     verify_handoff_access,
+    workspace_operation,
 )
 from agent_platform.applications.platform_runtime.api.authorization import runtime_identity
 from agent_platform.applications.platform_runtime.api.deps import (
@@ -33,17 +34,26 @@ from agent_platform.applications.platform_runtime.api.schemas import (
     StaffInput,
     TicketUpdate,
 )
+from agent_platform.business_capabilities.conversation import personal_assistant as assistant
 from agent_platform.business_capabilities.customer_service import operations
 from agent_platform.business_capabilities.customer_service.service import UNSET
 from agent_platform.core_platform.platform_services.identity.access import (
-    Operator,
     Principal,
-    Reader,
     require_permission,
 )
+from agent_platform.core_platform.platform_services.identity.guards import ConfirmationDecide
 from agent_platform.core_platform.platform_services.persistence.store import (
     DomainError,
 )
+
+ConversationReader = Annotated[Principal, Depends(workspace_operation("conversation.read"))]
+TicketReader = Annotated[Principal, Depends(workspace_operation("ticket.read"))]
+ConversationWriter = Annotated[Principal, Depends(workspace_operation("conversation.write"))]
+HandoffManager = Annotated[
+    Principal, Depends(workspace_operation("handoff.manage", "conversation.read"))
+]
+WorkspaceRunner = Annotated[Principal, Depends(require_permission("runtime.run"))]
+TicketManager = Annotated[Principal, Depends(workspace_operation("ticket.manage", "ticket.read"))]
 
 router = APIRouter(tags=["customer-service"])
 logger = logging.getLogger(__name__)
@@ -78,7 +88,7 @@ async def enable_staff(
 
 @router.post("/conversations/{cid}/transition")
 async def conversation_transition(
-    cid: UUID, body: ConversationTransition, request: Request, user: Operator
+    cid: UUID, body: ConversationTransition, request: Request, user: ConversationWriter
 ):
     await verify_conversation_access(request, user, cid)
     return await business(request).conversations.transition(
@@ -93,19 +103,47 @@ async def conversation_transition(
 
 @router.get("/conversations/analytics")
 async def analytics(
-    request: Request, user: Reader, days: Annotated[int, Query(ge=1, le=90)] = 7
+    request: Request, user: ConversationReader, days: Annotated[int, Query(ge=1, le=90)] = 7
 ) -> dict:
-    return await operations.analytics(
+    if not user.can("metric.read"):
+        raise DomainError("insufficient_permission", 403)
+    report = await operations.analytics(
         business(request).conversations.engine,
         user.tenant,
         request.state.business_scope,
         runtime_identity(request, user),
         days,
     )
+    # Omit restricted fields entirely so clients can distinguish denial from zero.
+    fields = {
+        "total",
+        "transfers",
+        "reviewed",
+        "resolved",
+        "autonomous",
+        "first_contact",
+        "wait_seconds",
+        "rating",
+        "rated",
+        "channels",
+    }
+    if user.can("ticket.read"):
+        fields.update({"tickets", "completed", "overdue", "resolution_seconds"})
+    if user.can("application.read"):
+        fields.add("applications")
+    if user.can("observability.read"):
+        fields.add("tokens")
+        if user.can("agent.read"):
+            fields.add("employees")
+        if user.can("model.read"):
+            fields.add("cost")
+    return {key: value for key, value in report.items() if key in fields}
 
 
 @router.post("/conversations/{cid}/outcome")
-async def record_outcome(cid: UUID, body: ServiceOutcome, request: Request, user: Operator) -> dict:
+async def record_outcome(
+    cid: UUID, body: ServiceOutcome, request: Request, user: ConversationWriter
+) -> dict:
     await verify_conversation_access(request, user, cid)
     return await operations.outcome(
         business(request).conversations.engine,
@@ -123,19 +161,29 @@ async def record_outcome(cid: UUID, body: ServiceOutcome, request: Request, user
 @router.get("/conversations/overview")
 async def customer_overview(
     request: Request,
-    user: Reader,
+    user: ConversationReader,
     days: Annotated[int, Query(ge=1, le=31)] = 7,
     offset: Annotated[int, Query(ge=-840, le=840)] = 0,
 ) -> dict:
-    return await business(request).conversations.customer_overview(
+    if not user.can("observability.read"):
+        raise DomainError("insufficient_permission", 403)
+    summary = await business(request).conversations.customer_overview(
         user.tenant, request.state.business_scope, runtime_identity(request, user), days, offset
     )
+    if not user.can("ticket.read"):
+        summary.pop("pending", None)
+        for point in summary["trend"]:
+            point.pop("tickets", None)
+    if not user.can("approval.read"):
+        summary.pop("approvals", None)
+        summary.pop("approval_id", None)
+    return summary
 
 
 @router.get("/conversations")
 async def conversations(
     request: Request,
-    user: Reader,
+    user: ConversationReader,
     page: Annotated[int, Query(ge=1)] = 1,
     page_size: Annotated[int, Query(ge=1, le=100)] = 10,
     agent_id: UUID | None = None,
@@ -156,8 +204,46 @@ async def conversations(
     )
 
 
+@router.get("/conversations/assistant/candidates")
+async def assistant_candidates(request: Request, user: WorkspaceRunner):
+    async with business(request).conversations.engine.connect() as conn:
+        return await assistant.candidates(conn, runtime_identity(request, user))
+
+
+@router.get("/conversations/assistant/sessions")
+async def assistant_sessions(request: Request, user: WorkspaceRunner):
+    identity = runtime_identity(request, user)
+    async with business(request).conversations.engine.connect() as conn:
+        return {
+            "agent": await assistant.resolve(conn, request.app.state.settings, identity),
+            "sessions": await assistant.history(conn, identity),
+        }
+
+
+@router.post("/conversations/assistant/sessions", status_code=201)
+async def start_assistant(request: Request, user: WorkspaceRunner):
+    identity = runtime_identity(request, user)
+    service = business(request).conversations
+    async with service.engine.begin() as conn:
+        agent = await assistant.resolve(conn, request.app.state.settings, identity)
+        if not agent:
+            raise DomainError("assistant_unavailable", 409)
+        return await service.create(
+            user.tenant,
+            user.actor,
+            assistant.PREFIX + str(uuid4()),
+            agent["id"],
+            connection=conn,
+            channel="workspace",
+            scope=request.state.business_scope,
+            authorization_owner_id=identity.principal_id,
+            personal_assistant=True,
+            agent_version=agent["published_version"],
+        )
+
+
 @router.post("/conversations", status_code=201)
-async def create_conversation(body: ConversationInput, request: Request, user: Operator):
+async def create_conversation(body: ConversationInput, request: Request, user: ConversationWriter):
     identity = runtime_identity(request, user)
     return await business(request).conversations.create(
         user.tenant,
@@ -174,7 +260,7 @@ async def create_conversation(body: ConversationInput, request: Request, user: O
 @router.get("/workspace-links")
 async def workspace_links(
     request: Request,
-    user: Operator,
+    user: WorkspaceRunner,
     role: Literal["user", "assistant"],
     cid: UUID | None = None,
     page: Annotated[int, Query(ge=1, le=100000)] = 1,
@@ -193,7 +279,11 @@ async def workspace_links(
 
 @router.put("/conversations/{cid}/workspace-links/{role}/{mid}")
 async def save_workspace_link(
-    request: Request, user: Operator, cid: UUID, mid: UUID, role: Literal["user", "assistant"]
+    request: Request,
+    user: WorkspaceRunner,
+    cid: UUID,
+    mid: UUID,
+    role: Literal["user", "assistant"],
 ) -> dict:
     await verify_conversation_access(request, user, cid)
     await business(request).conversations.workspace_links(
@@ -209,7 +299,7 @@ async def save_workspace_link(
 
 
 @router.get("/conversations/{cid}/workspace-steps")
-async def workspace_steps(request: Request, user: Operator, cid: UUID) -> dict:
+async def workspace_steps(request: Request, user: WorkspaceRunner, cid: UUID) -> dict:
     await verify_conversation_access(request, user, cid)
     return {
         "items": await business(request).conversations.workspace_steps(
@@ -220,7 +310,7 @@ async def workspace_steps(request: Request, user: Operator, cid: UUID) -> dict:
 
 @router.get("/conversations/{cid}")
 async def conversation(
-    cid: UUID, request: Request, user: Reader, after: Annotated[int, Query(ge=0)] = 0
+    cid: UUID, request: Request, user: ConversationReader, after: Annotated[int, Query(ge=0)] = 0
 ):
     await verify_conversation_access(request, user, cid)
     return await business(request).conversations.detail(
@@ -236,7 +326,7 @@ async def conversation(
 async def conversation_runs(
     cid: UUID,
     request: Request,
-    user: Reader,
+    user: ConversationReader,
     limit: Annotated[int, Query(ge=1, le=100)] = 20,
 ):
     """Runs only — expanded rows do not need the whole conversation payload."""
@@ -256,7 +346,7 @@ async def conversation_runs(
 async def conversation_history(
     cid: UUID,
     request: Request,
-    user: Reader,
+    user: ConversationReader,
     before: int | None = Query(default=None, ge=1),
     limit: int = Query(default=50, ge=1, le=200),
 ):
@@ -275,7 +365,7 @@ async def conversation_history(
 async def routing_decisions(
     cid: UUID,
     request: Request,
-    user: Reader,
+    user: ConversationReader,
     before: Annotated[str | None, Query(min_length=1)] = None,
     limit: Annotated[int, Query(ge=1, le=200)] = 50,
 ):
@@ -312,7 +402,7 @@ def _routing_summary_window(
 @router.get("/routing-decisions/summary")
 async def routing_summary(
     request: Request,
-    user: Reader,
+    user: ConversationReader,
     since: datetime | None = None,
     until: datetime | None = None,
 ):
@@ -326,15 +416,18 @@ async def routing_summary(
 
 
 @router.post("/conversations/{cid}/messages", status_code=202)
-async def message(cid: UUID, body: MessageInput, request: Request, user: Operator):
+async def message(cid: UUID, body: MessageInput, request: Request, user: ConversationWriter):
     await verify_conversation_access(request, user, cid)
+    identity = runtime_identity(request, user)
+    if identity:
+        identity = identity.model_copy(update={"required_action": "conversation.write"})
     result = await business(request).customer.send(
         user.tenant,
         user.actor,
         cid,
         body.content,
         scope=request.state.business_scope,
-        run_identity=runtime_identity(request, user),
+        run_identity=identity,
     )
     if isinstance(result, dict):
         rejected = result.get("rejected")
@@ -344,20 +437,20 @@ async def message(cid: UUID, body: MessageInput, request: Request, user: Operato
 
 
 @router.post("/conversations/{cid}/human-replies")
-async def human_reply(cid: UUID, body: MessageInput, request: Request, user: Operator):
+async def human_reply(cid: UUID, body: MessageInput, request: Request, user: ConversationWriter):
     await verify_conversation_access(request, user, cid)
     return await business(request).conversations.human_reply(
         user.tenant,
         user.actor,
         cid,
         body.content,
-        administrator=user.role == "admin",
+        administrator=user.can("handoff.override"),
         scope=request.state.business_scope,
     )
 
 
 @router.post("/conversations/{cid}/handoffs")
-async def request_handoff(cid: UUID, body: HandoffInput, request: Request, user: Operator):
+async def request_handoff(cid: UUID, body: HandoffInput, request: Request, user: HandoffManager):
     await verify_conversation_access(request, user, cid)
     return await business(request).handoffs.request(
         user.tenant,
@@ -370,7 +463,7 @@ async def request_handoff(cid: UUID, body: HandoffInput, request: Request, user:
 
 @router.get("/handoffs")
 async def handoffs(
-    request: Request, user: Reader, cid: UUID | None = None, waiting_first: bool = False
+    request: Request, user: ConversationReader, cid: UUID | None = None, waiting_first: bool = False
 ):
     return await business(request).handoffs.list(
         user.tenant,
@@ -382,7 +475,7 @@ async def handoffs(
 
 
 @router.get("/handoffs/{hid}/context")
-async def handoff_context(hid: UUID, request: Request, user: Reader):
+async def handoff_context(hid: UUID, request: Request, user: ConversationReader):
     await verify_handoff_access(request, user, hid)
     return await business(request).handoffs.context(
         user.tenant,
@@ -392,7 +485,7 @@ async def handoff_context(hid: UUID, request: Request, user: Reader):
 
 
 @router.post("/handoffs/{hid}/transition")
-async def transition(hid: UUID, body: HandoffTransition, request: Request, user: Operator):
+async def transition(hid: UUID, body: HandoffTransition, request: Request, user: HandoffManager):
     await verify_handoff_access(request, user, hid)
     return await business(request).handoffs.transition(
         user.tenant,
@@ -401,13 +494,13 @@ async def transition(hid: UUID, body: HandoffTransition, request: Request, user:
         body.operation,
         body.assignee,
         body.revision,
-        administrator=user.role == "admin",
+        administrator=user.can("handoff.override"),
         scope=request.state.business_scope,
     )
 
 
 @router.post("/actions/{aid}/decision")
-async def decision(aid: UUID, body: DecisionInput, request: Request, user: Operator):
+async def decision(aid: UUID, body: DecisionInput, request: Request, user: ConfirmationDecide):
     return await business(request).confirmation.decide(
         user.tenant,
         user.actor,
@@ -420,7 +513,7 @@ async def decision(aid: UUID, body: DecisionInput, request: Request, user: Opera
 @router.get("/tickets")
 async def tickets(
     request: Request,
-    user: Reader,
+    user: TicketReader,
     cid: UUID | None = None,
     tid: UUID | None = None,
     open_only: bool = False,
@@ -436,11 +529,11 @@ async def tickets(
 
 
 @router.patch("/tickets/{tid}")
-async def ticket(tid: UUID, body: TicketUpdate, request: Request, user: Operator):
+async def ticket(tid: UUID, body: TicketUpdate, request: Request, user: TicketManager):
     # due_at only travels when the field was sent explicitly (set or clear);
     # an omitted field keeps the stored deadline.
     due_at = body.due_at if "due_at" in body.model_fields_set else UNSET
-    if "assignee_id" in body.model_fields_set and user.role != "admin":
+    if "assignee_id" in body.model_fields_set and not user.can("platform.admin"):
         raise DomainError("ticket_assignment_requires_admin", 403)
     return await business(request).customer.update_ticket(
         user.tenant,
@@ -451,6 +544,7 @@ async def ticket(tid: UUID, body: TicketUpdate, request: Request, user: Operator
         body.revision,
         body.is_commitment,
         due_at=due_at,
+        run_identity=runtime_identity(request, user),
         assignee_id=body.assignee_id if "assignee_id" in body.model_fields_set else UNSET,
         scope=request.state.business_scope,
     )

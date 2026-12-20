@@ -132,3 +132,48 @@ async def test_team_release_and_delegate(platform):
         )
         assert restored.status_code == 200, restored.text
         assert restored.json()["published_version"] == version + 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.postgres
+async def test_customer_report_permissions(platform):
+    from agent_platform.core_platform.platform_services.identity.access import Principal, principal
+
+    client, _, settings = platform
+    await conversation(client)
+    app = client._transport.app
+    actions = {"conversation.read"}
+
+    def member():
+        return Principal(settings.tenant_id, "custom", "member", resolved_permissions=frozenset(actions))
+
+    app.dependency_overrides[principal] = member
+    try:
+        report = "/api/v1/conversations/analytics"
+        home = "/api/v1/conversations/overview"
+        assert (await client.get(report)).status_code == 403
+        assert (await client.get(home)).status_code == 403
+        actions.add("metric.read")
+        limited = (await client.get(report)).json()
+        assert limited["total"] == 1
+        assert {"cost","tokens","tickets","employees","applications","overdue"}.isdisjoint(limited)
+        actions.add("observability.read")
+        summary = (await client.get(home)).json()
+        assert {"pending","approvals","approval_id"}.isdisjoint(summary)
+        assert all("tickets" not in point for point in summary["trend"])
+        actions.add("ticket.read")
+        data = (await client.get(report)).json()
+        assert "tickets" in data and "tokens" in data and "cost" not in data
+        actions.add("model.read")
+        assert "cost" in (await client.get(report)).json()
+        actions.remove("metric.read")
+        assert (await client.get(report)).status_code == 403
+        actions.clear()
+        actions.update({"ticket.manage", "handoff.manage"})
+        from uuid import uuid4
+
+        ticket = await client.patch(f"/api/v1/tickets/{uuid4()}", json={"status":"open","revision":1})
+        handoff = await client.post(f"/api/v1/handoffs/{uuid4()}/transition", json={"operation":"claim"})
+        assert ticket.status_code == handoff.status_code == 403
+    finally:
+        del app.dependency_overrides[principal]

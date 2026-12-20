@@ -151,6 +151,7 @@ export function errorText(message:string) {
     agent_profile_owner_invalid:'employeeProfile.invalidOwner',
     agent_archived:'此 Agent 已归档，请返回列表恢复后编辑。',
     agent_skill_engine_incompatible:'employeeDetail.skillUnavailable',
+    global_workspace_required:'employeeDetail.globalWorkspaceRequired',
     agent_skill_unavailable:'employeeDetail.skillUnavailable',
     agent_skill_prompt_too_long:'employeeDetail.skillLength',
     agent_not_published:'请先保存并发布 Agent',

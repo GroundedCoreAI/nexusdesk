@@ -71,14 +71,14 @@ export function ConversationSidebar({
             if (onFilterAgentChange) onFilterAgentChange('');
           }}
         >
-          <Field label={t('使用的 Agent')}>
+          {agents && <Field label={t('使用的 Agent')}>
             <select value={effectiveAgentId || ''} onChange={event => { if (onFilterAgentChange) onFilterAgentChange(event.target.value); }} disabled={locked}>
               {!locked && <option value="">{t('默认 Runtime')}</option>}
               {optionAgents.map(agent => (
                 <option value={agent.id} key={agent.id}>{agent.name}{agent.published_version ? ` · v${agent.published_version}` : ''}</option>
               ))}
             </select>
-          </Field>
+          </Field>}
           <button className="button-primary" disabled={busy}>{t('新建会话')}</button>
         </form>
       )}

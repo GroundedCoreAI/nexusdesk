@@ -1,3 +1,4 @@
+import { useCustomerActions } from '../authorization-governance/useCustomerActions';
 import { SearchField } from '../../shared/components/SearchField';
 import { StatusLabel } from '../../shared/components/StatusLabel';
 import { MenuVisibility } from '../../app/menuAccess';
@@ -13,7 +14,6 @@ import {
 } from '@ant-design/icons';
 import { errorText, t } from '../../i18n/index';
 import {
-  post,
   type ConversationDetail,
   type Handoff,
   type HandoffContext,
@@ -122,7 +122,8 @@ export function HandoffPage() {
   const rows = useResource<HandoffRow[]>(params.get('status') === 'waiting' ? '/handoffs?waiting_first=true' : '/handoffs', 3000);
   const actor = useResource<{ actor: string }>('/me');
   const action = useAction();
-  const { operator, admin } = useAccess();
+  const canOverride = useAccess().permissions.includes('handoff.override');
+  const {canHandoff: operator, mutate} = useCustomerActions();
 
   const [filter, setFilter] = useState<HandoffFilter>(params.get('status') === 'waiting' ? 'waiting' : 'all');
   const [query, setQuery] = useState('');
@@ -189,7 +190,7 @@ export function HandoffPage() {
   const canHandleActive = Boolean(
     operator
       && selected?.status === 'active'
-      && (admin || (!!currentActor && selected.assignee === currentActor)),
+      && (canOverride || (!!currentActor && selected.assignee === currentActor)),
   );
   const canClaim = Boolean(operator && selected?.status === 'waiting');
 
@@ -202,13 +203,13 @@ export function HandoffPage() {
   function claim() {
     if (!selected) return;
     void action.run(async () => {
-      await post(`/handoffs/${selected.id}/transition`, {
+      await mutate(`/handoffs/${selected.id}/transition`, {
         operation: 'claim',
-        assignee: admin ? assignee.trim() || null : null,
+        assignee: canOverride ? assignee.trim() || null : null,
         revision: selected.revision,
       });
       refreshAll();
-      if (visible('conversations') && (!admin || !assignee.trim() || assignee.trim() === currentActor)) {
+      if (visible('conversations') && (!canOverride || !assignee.trim() || assignee.trim() === currentActor)) {
         location.hash = `#/conversations/_all?focus=${encodeURIComponent(selected.conversation_id)}`;
       }
     }, t('已接管'));
@@ -217,7 +218,7 @@ export function HandoffPage() {
   function transition(operation: 'resume' | 'close') {
     if (!selected) return;
     void action.run(async () => {
-      await post(`/handoffs/${selected.id}/transition`, {
+      await mutate(`/handoffs/${selected.id}/transition`, {
         operation,
         revision: selected.revision,
       });
@@ -465,7 +466,7 @@ export function HandoffPage() {
             </section>
 
             {(selected.status === 'waiting' || selected.status === 'active') && <section className="handoff-actionbar">
-              {admin && selected.status === 'waiting' && <label className="handoff-assignee">
+              {canOverride && selected.status === 'waiting' && <label className="handoff-assignee">
                 <span>{t('管理员分配主体（留空为本人）')}</span>
                 <Input
                   value={assignee}

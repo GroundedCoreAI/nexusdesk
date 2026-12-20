@@ -2084,6 +2084,14 @@ async def test_reviewed_skill_worker_requires_both_live_grants(
 
         subject = {"subject_type": "ROLE", "subject_id": "operator"}
         resource_roles = "/api/v1/authorization/workspace/roles"
+
+        async def renewed_session():
+            from test_access_control import login
+
+            assert (await client.get("/api/v1/me", headers=operator)).status_code == 401
+            _, refreshed = await login(client, "skill-grant-operator")
+            return {**refreshed, "X-Workspace-ID": "default"}
+
         if business_role:
             response = await client.post(resource_roles, headers=admin, json={"name": "Ticket QA"})
             assert response.status_code == 201, response.text
@@ -2091,6 +2099,7 @@ async def test_reviewed_skill_worker_requires_both_live_grants(
             member = await client.get("/api/v1/me", headers=operator)
             assignment = f"{resource_roles}/{role_id}/members/{member.json()['user_id']}"
             assert (await client.put(assignment, headers=admin)).status_code == 204
+            operator = await renewed_session()
             subject = {"subject_type": "BUSINESS_ROLE", "subject_id": role_id}
         grant = {
             **subject,
@@ -2153,13 +2162,15 @@ async def test_reviewed_skill_worker_requires_both_live_grants(
         assert (await client.delete(f"{GRANTS}/{revocations[0]}", headers=admin)).status_code == 204
 
         if business_role:
+            directory = (await client.get(resource_roles, headers=admin)).json()["items"]
+            operator_id = next(item["id"] for item in directory if item["code"] == "operator")
             all_rules = await client.get("/api/v1/authorization/workspace/grants", headers=admin)
             existing = next(
                 row["id"]
                 for row in all_rules.json()["items"]
                 if row["resource_id"] == "tool:customer.ticket.lookup"
                 and row["subject_type"] == "ROLE"
-                and row["subject_id"] == "operator"
+                and row["subject_id"] == operator_id
                 and row["status"] == "ACTIVE"
             )
             assert (await client.delete(f"{GRANTS}/{existing}", headers=admin)).status_code == 204
@@ -2237,13 +2248,15 @@ async def test_reviewed_skill_worker_requires_both_live_grants(
             member_params = {"member_id": member.json()["user_id"]}
             membership = await client.get(membership_url, params=member_params, headers=admin)
             assert membership.status_code == 200, membership.text
-            assert membership.json()["items"] == [
-                {"member_id": member_params["member_id"], "id": role_id, "name": "Ticket QA"}
-            ]
+            assert {row["id"] for row in membership.json()["items"]} == {operator_id, role_id}
+            assert all(
+                row["member_id"] == member_params["member_id"] for row in membership.json()["items"]
+            )
             foreign_membership = await client.get(
                 membership_url, params=member_params, headers=other_workspace
             )
             assert foreign_membership.status_code == 200
+            # The new workspace did not exist when the operator was assigned.
             assert foreign_membership.json()["items"] == []
             assert (
                 await client.get(membership_url, params=member_params, headers=operator)
@@ -2391,9 +2404,11 @@ async def test_reviewed_skill_worker_requires_both_live_grants(
 
         if business_role:
             assert (await client.delete(assignment, headers=admin)).status_code == 204
+            operator = await renewed_session()
             assert (await execute_run())["error_code"] == "SKILL_GRANT_DENY"
             assert handler.await_count == 4
             assert (await client.put(assignment, headers=admin)).status_code == 204
+            operator = await renewed_session()
 
         pending = await submit()
         assert pending.status_code == 202
@@ -2544,10 +2559,15 @@ async def test_employee_package_options_by_engine(
 ):
     from unittest.mock import AsyncMock, Mock
 
+    from test_access_control import activate, invite
     from test_agent_config_execution_compat import _snapshot, _update_and_publish
     from test_platform_postgres import create_agent
 
+    from agent_platform.core_platform.authorization.bindings import RunIdentity
+
     client, services, settings = skill_platform
+    member = await invite(client, "package-user", "operator")
+    await activate(client, "package-user", member["temporary_password"])
     agent, body = await create_agent(client, publish=False)
     config = body["config"]
     skill = await create_with_definition(
@@ -2628,8 +2648,41 @@ async def test_employee_package_options_by_engine(
     altered = {**snapshot, "config": {"skill_refs": [{"id": skill["id"], "version": 2}]}}
     with pytest.raises(OSError, match="skill preparation failed"):
         await loader.bind(scope, altered)(tmp_path)
+    install.assert_called_once()
+    await _update_and_publish(
+        client, agent, {**cli, "resource_mode": "global", "skill_refs": []}, 2
+    )
+    async with services.repository.engine.connect() as conn:
+        dynamic = await agents.snapshot(
+            settings.tenant_id,
+            agent["id"],
+            conn,
+            resource_query=skill["key"],
+            resource_identity=RunIdentity(
+                principal_id=member["member"]["id"], role="operator", **scope.model_dump()
+            ),
+        )
+    assert dynamic["config"]["skill_refs"] == cli["skill_refs"]
+    await loader.bind(scope, dynamic)(tmp_path)
+    assert install.call_count == 2
+    with pytest.raises(OSError, match="skill preparation failed"):
+        await loader.bind(wrong, dynamic)(tmp_path)
+    await _update_and_publish(
+        client, agent, {**config, "resource_mode": "global", "skill_refs": []}, 3
+    )
+    async with services.repository.engine.connect() as conn:
+        react = await agents.snapshot(
+            settings.tenant_id,
+            agent["id"],
+            conn,
+            resource_query=skill["key"],
+            resource_identity=RunIdentity(
+                principal_id=member["member"]["id"], role="operator", **scope.model_dump()
+            ),
+        )
+    assert react["config"]["skill_refs"] == []
     key = next(iter(package_storage.objects))
     package_storage.objects[key] = b"x" * len(package_storage.objects[key])
     with pytest.raises(OSError, match="skill preparation failed"):
         await loader.bind(scope, snapshot)(tmp_path)
-    install.assert_called_once()
+    assert install.call_count == 2

@@ -10,23 +10,33 @@ if TYPE_CHECKING:
 
 BUILTINS = (
     MenuLeaf("enterprise", "enterprise", "企业总工作台"),
-    MenuLeaf("overview", "customer-service", "工作台"),
-    MenuLeaf("conversations", "customer-service", "会话工作台"),
-    MenuLeaf("tickets", "customer-service", "服务工单"),
-    MenuLeaf("business-analytics", "customer-service", "数据分析"),
-    MenuLeaf("memory", "customer-service", "客户管理"),
-    MenuLeaf("service-apps", "service-policy", "服务应用"),
-    MenuLeaf("handoff", "service-policy", "人工协同"),
-    MenuLeaf("employees", "ai-employees", "员工管理"),
-    MenuLeaf("team-tasks", "tasks", "团队任务"),
-    MenuLeaf("employee-teams", "ai-employees", "团队管理"),
-    MenuLeaf("skills", "resources", "Skill 能力库"),
+    MenuLeaf(
+        "overview",
+        "customer-service",
+        "工作台",
+        permissions=("observability.read", "conversation.read"),
+    ),
+    MenuLeaf("conversations", "customer-service", "会话工作台", permissions=("conversation.read",)),
+    MenuLeaf("tickets", "customer-service", "服务工单", permissions=("ticket.read",)),
+    MenuLeaf(
+        "business-analytics",
+        "customer-service",
+        "数据分析",
+        permissions=("conversation.read", "metric.read"),
+    ),
+    MenuLeaf("memory", "customer-service", "客户管理", permissions=("memory.browse",)),
+    MenuLeaf("service-apps", "service-policy", "服务应用", permissions=("application.read",)),
+    MenuLeaf("handoff", "service-policy", "人工协同", permissions=("conversation.read",)),
+    MenuLeaf("employees", "ai-employees", "员工管理", permissions=("agent.read",)),
+    MenuLeaf("team-tasks", "tasks", "团队任务", permissions=("team.task.read",)),
+    MenuLeaf("employee-teams", "ai-employees", "团队管理", permissions=("team.read",)),
+    MenuLeaf("skills", "resources", "Skill 能力库", permissions=("skill.read",)),
     MenuLeaf("knowledge", "resources", "知识库"),
-    MenuLeaf("tools", "resources", "连接器中心"),
-    MenuLeaf("models", "resources", "模型网关"),
-    MenuLeaf("evaluation", "operations", "质量评估"),
-    MenuLeaf("observability", "operations", "运行监控与审计"),
-    MenuLeaf("open-platform", "platform", "开放平台"),
+    MenuLeaf("tools", "resources", "连接器中心", permissions=("tool.read",)),
+    MenuLeaf("models", "resources", "模型网关", permissions=("model.read",)),
+    MenuLeaf("evaluation", "operations", "质量评估", permissions=("evaluation.read",)),
+    MenuLeaf("observability", "operations", "运行监控与审计", permissions=("observability.read",)),
+    MenuLeaf("open-platform", "platform", "开放平台", permissions=("open-platform.read",)),
     MenuLeaf("access", "system", "访问与策略"),
     MenuLeaf(
         "workspace-authorization", "system", "workspaceAuthorization.management", recovery=True
@@ -80,6 +90,10 @@ def menu_registry(runtime: "RuntimeServices") -> tuple[MenuLeaf, ...]:
             leaves[item.id] = replace(
                 leaf,
                 enabled=all(runtime.extensions.is_enabled(key) for key in capabilities if key),
-                permissions=item.required_permissions + route.required_permissions,
+                permissions=tuple(
+                    dict.fromkeys(
+                        leaf.permissions + item.required_permissions + route.required_permissions
+                    )
+                ),
             )
     return tuple(leaves.values())

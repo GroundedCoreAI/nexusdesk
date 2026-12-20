@@ -122,6 +122,8 @@ class Retrieval:
             principal.business_id,
             principal.workspace_id,
         ) != (directory.scope.tenant_id, directory.scope.business_id, directory.scope.workspace_id):
+            if not principal.can("knowledge.browse"):
+                raise DomainError("knowledge_base_not_found", 404)
             return await self.search(principal.tenant, body)
         scope = directory.scope.model_dump()
         async with self.engine.connect() as connection:
@@ -137,6 +139,8 @@ class Retrieval:
                 **scope,
             )
         if not bases:
+            if not principal.can("knowledge.browse"):
+                raise DomainError("knowledge_base_not_found", 404)
             return await self.search(principal.tenant, body)
         if {base["id"] for base in bases} != set(body.kb_ids):
             raise DomainError("knowledge_base_not_found", 404)

@@ -10,7 +10,10 @@ from uuid import UUID
 from fastapi import APIRouter, HTTPException, Query, Request
 from pydantic import BaseModel, Field
 
-from agent_platform.core_platform.platform_services.identity.access import Admin, Reader
+from agent_platform.core_platform.platform_services.identity.guards import (
+    MonitoringManage,
+    MonitoringRead,
+)
 
 router = APIRouter(tags=["notifications"])
 
@@ -27,12 +30,12 @@ def monitoring(request: Request):
 
 
 @router.get("/notifications/checklist")
-async def checklist(request: Request, user: Reader):
+async def checklist(request: Request, user: MonitoringRead):
     return await monitoring(request).checklist(user.tenant)
 
 
 @router.get("/notifications/unread-count")
-async def unread_count(request: Request, user: Reader):
+async def unread_count(request: Request, user: MonitoringRead):
     # Badge semantics: "how many checks need attention", not "how many alert
     # rows are unopened". Same source and predicate as the checklist counters,
     # so the bell number always matches the panel and never drops to zero just
@@ -43,7 +46,7 @@ async def unread_count(request: Request, user: Reader):
 @router.get("/notifications")
 async def list_notifications(
     request: Request,
-    user: Reader,
+    user: MonitoringRead,
     status: str | None = Query(default=None),
     severity: str | None = Query(default=None),
     unread: bool | None = Query(default=None),
@@ -61,12 +64,12 @@ async def list_notifications(
 
 
 @router.post("/notifications/read-all")
-async def read_all(request: Request, user: Reader):
+async def read_all(request: Request, user: MonitoringRead):
     return await monitoring(request).mark_all_read(user.tenant)
 
 
 @router.post("/notifications/{notification_id}/read")
-async def read_one(notification_id: UUID, request: Request, user: Reader):
+async def read_one(notification_id: UUID, request: Request, user: MonitoringRead):
     try:
         return await monitoring(request).mark_read(user.tenant, notification_id)
     except LookupError:
@@ -74,7 +77,7 @@ async def read_one(notification_id: UUID, request: Request, user: Reader):
 
 
 @router.post("/notifications/{notification_id}/acknowledge")
-async def acknowledge(notification_id: UUID, request: Request, user: Admin):
+async def acknowledge(notification_id: UUID, request: Request, user: MonitoringManage):
     try:
         return await monitoring(request).acknowledge(user.tenant, notification_id, user.actor)
     except LookupError:
@@ -82,7 +85,9 @@ async def acknowledge(notification_id: UUID, request: Request, user: Admin):
 
 
 @router.post("/notifications/{notification_id}/suppress")
-async def suppress(notification_id: UUID, body: SuppressInput, request: Request, user: Admin):
+async def suppress(
+    notification_id: UUID, body: SuppressInput, request: Request, user: MonitoringManage
+):
     try:
         return await monitoring(request).suppress(
             user.tenant, notification_id, body.minutes, user.actor
@@ -92,7 +97,7 @@ async def suppress(notification_id: UUID, body: SuppressInput, request: Request,
 
 
 @router.post("/notifications/checks/run")
-async def run_checks(request: Request, user: Admin):
+async def run_checks(request: Request, user: MonitoringManage):
     global _last_manual_scan
     now = time.monotonic()
     if now - _last_manual_scan < MANUAL_SCAN_COOLDOWN_SECONDS:

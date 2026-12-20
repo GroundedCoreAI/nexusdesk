@@ -936,3 +936,28 @@ test('I162-04 an empty allowlist fabricates no version (fail-closed)', async ({ 
   await expect.poll(() => harness.saves.length).toBe(1);
   expect(((harness.saves[0].config as Record<string, unknown>).codex as Record<string, unknown>).version).toBe('');
 });
+
+test('PA-5 global resources lock manual controls and publish the retained draft', async ({page}) => {
+  const harness = await editor(page, {draft: legacyDraft({tool_names:['memory_search']})});
+  await page.route('**/api/v1/agents/tool-catalog',route=>route.fulfill({json:{limit:30,connectors:[]}}));
+  await page.route('**/api/v1/agents/config-schema',route=>route.fulfill({json:{fields:[],groups:[],wizard:{defaults:{}}}}));
+  await page.route('**/api/v1/skills/options/agent-bindings*',route=>route.fulfill({json:[]}));
+  await page.route('**/api/v1/system/settings/preferences*', route => route.fulfill({json: {values:{name:'NexusDesk',timezone:'Asia/Shanghai',language:'zh-CN',compactDates:false}}}));
+  await page.goto('/#/agents/agent-1/config');
+  const toggle = page.locator('#agent-resource-mode [role=switch]');
+  await expect(toggle).toBeVisible({timeout:15000});
+  await toggle.click();
+  await expect(toggle).toBeChecked();
+  await expect(page.locator('#agent-skills input').first()).toBeDisabled();
+  for (const group of ['#agent-tools','#agent-knowledge']) {
+    await expect(page.locator(group).getByRole('button').first()).toBeDisabled();
+  }
+  await toggle.click();
+  await expect(page.locator('#agent-tools').getByRole('button').first()).toBeEnabled();
+  await toggle.click();
+  const publish = page.getByRole('button',{name:/^发\s*布$/});
+  await expect(publish).toBeEnabled();
+  await publish.click();
+  await expect.poll(() => harness.calls).toContain('POST /agents/agent-1/publish');
+  expect(harness.saves.at(-1)).toMatchObject({config:{resource_mode:'global',tool_names:['memory_search']}});
+});

@@ -8,6 +8,7 @@ from uuid import UUID, uuid4
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from agent_platform.business_capabilities.conversation import personal_assistant
 from agent_platform.business_capabilities.conversation.customer_scope import customer_scope
 from agent_platform.business_capabilities.conversation.execution import RunSubmission
 from agent_platform.business_capabilities.conversation.service import add_message
@@ -32,6 +33,7 @@ from agent_platform.business_capabilities.customer_service.service_apps.runtime 
     ApplicationRuntimeResolver,
 )
 from agent_platform.business_capabilities.memory.events import enqueue_event_task
+from agent_platform.core_platform.agent_runtime.lineage import RunOrigin
 from agent_platform.core_platform.authorization.bindings import RunIdentity, check_row_owner
 from agent_platform.core_platform.platform_services.persistence.store import (
     DomainError,
@@ -168,6 +170,14 @@ class CustomerService:
                 )
             )
             check_row_owner(run_identity, conv)
+            if personal_assistant.is_session(conv):
+                agent = await personal_assistant.resolve(c, self.settings, run_identity)
+                if (
+                    not agent
+                    or agent["id"] != conv["agent_id"]
+                    or conv["authorization_owner_id"] != run_identity.principal_id
+                ):
+                    raise DomainError("assistant_unavailable", 409)
             conversation_application_id = conv.get("application_id")
             conversation_application_version = conv.get("application_version")
             if application_context is None and (
@@ -223,6 +233,7 @@ class CustomerService:
                     "agent_version": application_context.agent_version,
                 }
             ingress = await decide_ingress(
+                run_identity=run_identity,
                 conn=c,
                 conv=routed_conv,
                 message=message,
@@ -368,7 +379,14 @@ class CustomerService:
         elif self.settings.model_backend == "unconfigured":
             # Defensive only: decide_ingress turns this path into a persisted reject.
             raise DomainError("model_not_configured", 409)
-        row = await self.submission.submit(conn, conv, snapshot, message, actor, run_identity)
+        origin = (
+            RunOrigin(entry_point="workspace_assistant")
+            if personal_assistant.is_session(conv)
+            else None
+        )
+        row = await self.submission.submit(
+            conn, conv, snapshot, message, actor, run_identity, origin=origin
+        )
         if application_context is not None and self.application_runtime is not None:
             await self.application_runtime.record_trace(
                 conn,
@@ -873,9 +891,11 @@ class CustomerService:
         due_at=UNSET,
         assignee_id=UNSET,
         scope: BusinessScope | None = None,
+        *,
+        run_identity: RunIdentity | None,
     ):
         resolved = resolve_scope(tenant, scope)
-        scope_sql, scope_params = scope_predicate(resolved)
+        scope_sql, scope_params = scope_predicate(resolved, alias="t")
         transitions = {
             "open": {"in_progress", "closed"},
             "in_progress": {"waiting_customer", "resolved", "closed"},
@@ -888,9 +908,16 @@ class CustomerService:
             row = required(
                 await one(
                     c,
-                    "SELECT * FROM tickets WHERE id=:id AND tenant_id=:t AND "
+                    """SELECT t.* FROM tickets t
+                    JOIN runtime_conversations v ON (v.id,v.tenant_id,v.business_id,v.workspace_id)
+                        =(t.conversation_id,t.tenant_id,t.business_id,t.workspace_id)
+                    WHERE t.id=:id AND t.tenant_id=:t AND """
                     + scope_sql
-                    + " FOR UPDATE",
+                    + " AND "
+                    + customer_scope("v")
+                    + " FOR UPDATE OF t FOR SHARE OF v",
+                    bound_owner=run_identity.principal_id if run_identity else None,
+                    bound_workspace=run_identity.workspace_id if run_identity else None,
                     id=tid,
                     t=tenant,
                     **scope_params,

@@ -1,3 +1,4 @@
+import type { ConsoleRole } from './rolesConsole';
 import { api, type ToolCatalog } from './client';
 
 export interface AuthorizationWorkspace {
@@ -5,9 +6,7 @@ export interface AuthorizationWorkspace {
   name: string;
 }
 
-export interface BusinessRole {
-  id: string;
-  name: string;
+export interface BusinessRole extends Pick<ConsoleRole, 'id' | 'name' | 'code' | 'builtin' | 'scope_type'> {
   retired_at: string | null;
 }
 
@@ -39,7 +38,7 @@ export interface ResourcePresentation {
 
 export type RuleState = 'ACTIVE' | 'SCHEDULED' | 'REVOKED' | 'EXPIRED' | 'DISABLED';
 export interface RuleSubject {
-  type: 'USER' | 'ROLE' | 'BUSINESS_ROLE' | 'ORGANIZATION' | 'DEPARTMENT';
+  type: 'USER' | 'ROLE' | 'ORGANIZATION' | 'DEPARTMENT';
   id: string;
 }
 
@@ -149,8 +148,10 @@ export function workspaceAuthorization(workspace: string) {
       { headers: { 'X-Workspace-ID': workspace }, signal }),
     roles: () => send<{ items: BusinessRole[] }>(root + '/roles'),
     createRole: (name: string) => send(root + '/roles', 'POST', { name }),
-    renameRole: (id: string, name: string) => send(root + '/roles/' + id, 'PATCH', { name }),
-    retireRole: (id: string) => send(root + '/roles/' + id, 'DELETE'),
+    renameRole: (id: string, name: string, revision?: number) =>
+      send(root + '/roles/' + id + (revision === undefined ? '' : '?expected_revision=' + revision), 'PATCH', { name }),
+    retireRole: (id: string, revision?: number) =>
+      send(root + '/roles/' + id + (revision === undefined ? '' : '?expected_revision=' + revision), 'DELETE'),
     assignments: (id: string) => send<{ items: AuthorizationMember[] }>(root + '/roles/' + id + '/members'),
     setMember: (role: string, member: string, assigned: boolean) =>
       send(root + '/roles/' + role + '/members/' + member, assigned ? 'PUT' : 'DELETE'),

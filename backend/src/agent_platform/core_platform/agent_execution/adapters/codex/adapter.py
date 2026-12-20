@@ -79,6 +79,7 @@ from .config import (
 from .events import CodexEventMapper, CodexEventParser, native_thread_id, parse_usage
 from .home_config import CodexEngineHomeConfig, write_private_engine_config
 from .session_storage import persist_codex_rollout, restore_codex_rollout
+from .workspace_bridge import WorkspaceBridge
 
 ENGINE_ID = "codex"
 PROTOCOL_ID = "cli_exec"
@@ -188,6 +189,7 @@ class CodexCliAdapter:
         persistent_session: bool = False,
         prior_session: tuple[UUID, UUID] | None = None,
         initial_instructions: str | None = None,
+        workspace_bridge: WorkspaceBridge | None = None,
         prepare_skills: Callable[[Path], Awaitable[None]] | None = None,
     ) -> None:
         self._host = host
@@ -210,6 +212,7 @@ class CodexCliAdapter:
         self._prior_session = prior_session
         self._prepare_skills = prepare_skills
         self._initial_instructions = initial_instructions
+        self._workspace_bridge = workspace_bridge
         self._saved_storage_key: UUID | None = None
         self._config = config
         self._gate = gate
@@ -257,6 +260,14 @@ class CodexCliAdapter:
     # -- lifecycle --------------------------------------------------------
 
     async def start(self, request: ExecutionRequest) -> ExecutionHandle:
+        try:
+            return await self._start(request)
+        except BaseException:
+            if self._workspace_bridge is not None:
+                await self._workspace_bridge.close()
+            raise
+
+    async def _start(self, request: ExecutionRequest) -> ExecutionHandle:
         """Gate, then start exactly one Host-managed process group."""
         if not isinstance(request, ExecutionRequest):
             raise _configuration_error(ExecutionErrorCode.INVALID_REQUEST)
@@ -354,8 +365,9 @@ class CodexCliAdapter:
             if self._prepare_skills is not None:
                 await self._prepare_skills(private_home)
                 engine_env["CODEX_HOME"] = str(private_home)
-            if home_config is not None:
-                write_private_engine_config(private_home, home_config)
+            bridge_config = await self._workspace_bridge.start() if self._workspace_bridge else ""
+            if home_config is not None or bridge_config:
+                write_private_engine_config(private_home, home_config, bridge_config=bridge_config)
                 engine_env["CODEX_HOME"] = str(private_home)
             if self._persistent_session:
                 engine_env["CODEX_HOME"] = str(private_home)
@@ -486,6 +498,8 @@ class CodexCliAdapter:
         self._execution_for(handle)
         if self._process_result is not None or self._managed_id is None:
             return
+        if self._workspace_bridge:
+            await self._workspace_bridge.close()
         self._process_result = await self._host.cancel(self._managed_id)
 
     async def collect_result(self, handle: ExecutionHandle) -> ExecutionResult:
@@ -589,10 +603,14 @@ class CodexCliAdapter:
             return self._process_result
         if self._managed_id is None:
             raise _configuration_error(ExecutionErrorCode.INVALID_HANDLE)
-        self._process_result = await self._host.wait(
-            self._managed_id,
-            wall_seconds=self._wall_seconds(),
-        )
+        try:
+            self._process_result = await self._host.wait(
+                self._managed_id,
+                wall_seconds=self._wall_seconds(),
+            )
+        finally:
+            if self._workspace_bridge:
+                await self._workspace_bridge.close()
         return self._process_result
 
     def _stdin_payload(self, request: ExecutionRequest) -> bytes:
@@ -607,7 +625,9 @@ class CodexCliAdapter:
         """
         try:
             prompt = request.input
-            if self._prior_session is None and self._initial_instructions:
+            if self._initial_instructions and (
+                self._prior_session is None or self._workspace_bridge is not None
+            ):
                 prompt = f"{self._initial_instructions}\n\n{prompt}"
             payload = prompt.encode("utf-8")
         except UnicodeEncodeError:

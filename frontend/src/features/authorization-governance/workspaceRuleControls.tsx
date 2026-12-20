@@ -32,7 +32,7 @@ export function useMutation() {
       setBusy(false);
     }
   }
-  return { busy, error, run };
+  return { busy, error, run, clear: () => setError('') };
 }
 
 export function ErrorAlert({ failed, error }: { failed?: boolean; error?: string }) {
@@ -62,13 +62,12 @@ export function PolicyForm<T extends PolicyFields>({ client, roles, busy, childr
   const [memberSearch, setMemberSearch] = useState('');
   const members = useRequest(useCallback(() => client.members(memberSearch), [client, memberSearch]));
   return <Form form={form} layout="vertical" onFinish={save}
-    initialValues={{ effect: 'ALLOW', ...initialValues, subject_type: subject?.type ?? 'BUSINESS_ROLE', subject_id: subject?.id }}>
+    initialValues={{ effect: 'ALLOW', ...initialValues, subject_type: subject?.type ?? 'ROLE', subject_id: subject?.id }}>
     {children}
     <Form.Item name="subject_type" label={t('workspaceAuthorization.subjectType')} rules={[{ required: true }]}>
       <Select onChange={() => form.setFieldValue('subject_id', undefined)} options={[
-        { value: 'BUSINESS_ROLE', label: t('workspaceAuthorization.businessRole') },
+        { value: 'ROLE', label: t('角色') },
         { value: 'USER', label: t('workspaceAuthorization.member') },
-        { value: 'ROLE', label: t('workspaceAuthorization.platformRole') },
       ]} />
     </Form.Item>
     <Form.Item noStyle dependencies={['subject_type']}>
@@ -77,11 +76,9 @@ export function PolicyForm<T extends PolicyFields>({ client, roles, busy, childr
         return <Form.Item name="subject_id" label={t('workspaceAuthorization.subject')} rules={[{ required: true }]}>
           <Select showSearch optionFilterProp="label" filterOption={kind === 'USER' ? false : undefined}
             onSearch={kind === 'USER' ? setMemberSearch : undefined}
-            options={kind === 'ROLE'
-              ? ['admin', 'operator', 'viewer'].map(value => ({ value, label: t('workspaceAuthorization.' + value) }))
-              : kind === 'USER'
-                ? members.data?.items.filter(row => row.enabled && row.role).map(row => ({ value: row.id, label: row.name }))
-                : roles.filter(row => !row.retired_at).map(row => ({ value: row.id, label: row.name }))} />
+            options={kind === 'USER'
+                ? members.data?.items.filter(row => row.enabled).map(row => ({ value: row.id, label: row.name }))
+                : roles.filter(row => !row.retired_at).map(row => ({ value: row.id, label: row.builtin ? t('roleConsole.' + row.code) : row.name }))} />
         </Form.Item>;
       }}
     </Form.Item>

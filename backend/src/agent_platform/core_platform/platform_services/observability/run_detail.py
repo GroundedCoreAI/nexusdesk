@@ -25,7 +25,33 @@ def run_metadata(run: dict, usage: dict | None) -> dict:
     agent = (run.get("config") or {}).get("agent") or {}
     config = agent.get("config") or {}
     engine = config.get("engine") or {}
+    lineage = (run.get("config") or {}).get("lineage") or {
+        "entry_point": "unknown",
+        "root_run_id": str(run.get("id")),
+    }
     return {
+        **(
+            {
+                "delegation_phase": run["config"]["delegation_phase"],
+                "delegation_count": len(run["config"].get("delegations", [])),
+            }
+            if (run.get("config") or {}).get("delegation_phase")
+            else {}
+        ),
+        "lineage": {
+            k: lineage[k]
+            for k in (
+                "entry_point",
+                "invocation",
+                "root_run_id",
+                "parent_run_id",
+                "caller_agent_id",
+                "depth",
+                "team_id",
+                "team_task_id",
+            )
+            if k in lineage
+        },
         **{
             key: run.get(key)
             for key in (

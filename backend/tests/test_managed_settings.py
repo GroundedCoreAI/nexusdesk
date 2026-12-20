@@ -73,6 +73,8 @@ async def test_effective_settings_and_access(platform):
     root = "/api/v1/system/settings/"
     viewer = await invite(client, "settings-viewer", "viewer")
     _, headers = await activate(client, "settings-viewer", viewer["temporary_password"])
+    assert (await client.get(root + "preferences", headers=headers)).status_code == 403
+    headers["X-Workspace-ID"] = "default"
     assert (await client.get(root + "memory", headers=headers)).status_code == 403
     assert (
         await client.put(
@@ -219,3 +221,36 @@ async def test_concurrent_http_tools_respect_limit(platform):
 
     await scoped(services.repository.engine, s, ("conversation",), run)
     assert peak == 1
+
+
+@pytest.mark.postgres
+@pytest.mark.asyncio
+async def test_old_reminders_do_not_create_reminders(platform):
+    from sqlalchemy import text
+
+    from agent_platform.core_platform.platform_services.monitoring.service import MonitoringService
+
+    _, services, settings = platform
+    engine = services.repository.engine
+    monitor = MonitoringService(engine, settings)
+    params = {"tenant": settings.tenant_id, "fingerprint": str(uuid4())}
+    async with engine.begin() as conn:
+        await conn.execute(
+            text("""INSERT INTO notifications
+                (id,tenant_id,check_id,fingerprint,kind,severity,title,first_seen_at,last_seen_at,created_at)
+                SELECT gen_random_uuid(),:tenant,'fixture',:fingerprint,kind,'P1','fixture',
+                    now()-interval '30 days',now(),now()-interval '30 days'
+                FROM unnest(ARRAY['opened','reminder']) AS kind"""),
+            params,
+        )
+        await monitor._remind(conn, settings.tenant_id)
+        await monitor._remind(conn, settings.tenant_id)
+        assert (
+            await conn.scalar(
+                text(
+                    "SELECT count(*) FROM notifications WHERE fingerprint=:fingerprint AND kind='reminder'"
+                ),
+                params,
+            )
+            == 2
+        )

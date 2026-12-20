@@ -34,7 +34,8 @@ async function candidates() {
   return list;
 }
 
-export function Match({draft, chat, open, disabled}: {
+export function Match({draft, chat, open, disabled, assistant, clearAssistant}: {
+  assistant?: Agent; clearAssistant: () => void;
   draft:string; chat:(a:Agent)=>void; open:(path:string)=>void; disabled:boolean;
 }) {
   const [busy,setBusy] = useState(false);
@@ -57,9 +58,14 @@ export function Match({draft, chat, open, disabled}: {
   }
   return <>
     <div className="composer-tools">
+      {assistant && <button type="button" className="assistant-chip" disabled={disabled}
+        aria-label={c.clearAssistant} title={c.clearAssistant} onClick={clearAssistant}>
+        @{assistant.name} · {c.systemAssistant} ×
+      </button>}
       <button type="button" disabled={disabled} onClick={()=>open('directory')}>{c.manual}</button>
-      <button className="primary send" type="button" disabled={disabled || busy || !draft.trim()}
-        onClick={()=>void find()}>{busy ? c.matching : c.auto}</button>
+      {assistant && <button type="submit" className="primary send" disabled={disabled || !draft.trim()}>{c.sendAssistant}</button>}
+      {!assistant && <button className="primary send" type="button" disabled={disabled || busy || !draft.trim()}
+        onClick={()=>void find()}>{busy ? c.matching : c.auto}</button>}
     </div>
     {error && <p role="status">{error}</p>}
     {match && <article className="recommend">

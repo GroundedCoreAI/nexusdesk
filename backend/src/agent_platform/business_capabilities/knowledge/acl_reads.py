@@ -12,8 +12,8 @@ from uuid import UUID, uuid4
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
-from agent_platform.core_platform.authorization.business_roles import active_roles
 from agent_platform.core_platform.authorization.ledger import complete_decision_payload
+from agent_platform.core_platform.authorization.role_subjects import member_role_ids
 from agent_platform.core_platform.platform_services.identity.access import Principal
 from agent_platform.core_platform.platform_services.persistence.store import (
     DomainError,
@@ -52,6 +52,7 @@ class ReadPermit:
     expires_at: datetime | None
     directory_revision: int | None = None
     directory_subjects: frozenset[tuple[str, UUID]] | None = None
+    role_ids: frozenset[UUID] = frozenset()
 
 
 class AclReads:
@@ -69,72 +70,84 @@ class AclReads:
         )
         if scope.business_id is None or scope.workspace_id is None:
             return []
-        params = scope.model_dump()
         async with self.engine.begin() as connection:
-            libraries = await many(
-                connection,
-                """SELECT k.id,k.name,e.kb_id IS NOT NULL AS protected
-                   FROM knowledge_bases k LEFT JOIN knowledge_acl_enrollments e
-                     ON e.kb_id=k.id AND e.tenant_id=k.tenant_id AND e.business_id=k.business_id
-                     AND e.workspace_id=k.workspace_id
-                   WHERE k.tenant_id=:tenant_id AND k.business_id=:business_id
-                     AND k.workspace_id=:workspace_id AND k.enabled
-                   ORDER BY lower(k.name),k.id LIMIT 200""",
-                **params,
+            return await self.visible_libraries(
+                connection, scope, user_identifier(principal), principal.can("knowledge.browse")
             )
-            visible = [
-                {"id": row["id"], "name": row["name"]} for row in libraries if not row["protected"]
-            ]
-            user_id = user_identifier(principal)
-            if (
-                self.mode != "enforce"
-                or self.directory is None
-                or self.directory.scope != scope
-                or user_id is None
-                or not any(row["protected"] for row in libraries)
-            ):
-                return visible
-            role = await live_role(connection, scope.tenant_id, user_id)
-            if role is None:
-                return visible
-            state = await one(
-                connection,
-                f"""SELECT clock_timestamp() AS evaluated_at
-                    FROM knowledge_acl_revisions WHERE {SCOPE} FOR SHARE""",
-                **params,
+
+    async def visible_libraries(
+        self,
+        connection: AsyncConnection,
+        scope: BusinessScope,
+        user_id: UUID | None,
+        can_browse: bool,
+    ) -> list[dict]:
+        params = scope.model_dump()
+        libraries = await many(
+            connection,
+            """SELECT k.id,k.name,e.kb_id IS NOT NULL AS protected
+               FROM knowledge_bases k LEFT JOIN knowledge_acl_enrollments e
+                 ON e.kb_id=k.id AND e.tenant_id=k.tenant_id AND e.business_id=k.business_id
+                 AND e.workspace_id=k.workspace_id
+               WHERE k.tenant_id=:tenant_id AND k.business_id=:business_id
+                 AND k.workspace_id=:workspace_id AND k.enabled
+               ORDER BY lower(k.name),k.id LIMIT 200""",
+            **params,
+        )
+        visible = [
+            {"id": row["id"], "name": row["name"]}
+            for row in libraries
+            if not row["protected"] and can_browse
+        ]
+        if (
+            self.mode != "enforce"
+            or self.directory is None
+            or self.directory.scope != scope
+            or user_id is None
+            or not any(row["protected"] for row in libraries)
+        ):
+            return visible
+        role = await live_role(connection, scope, user_id)
+        if role is None:
+            return visible
+        state = await one(
+            connection,
+            f"""SELECT clock_timestamp() AS evaluated_at
+                FROM knowledge_acl_revisions WHERE {SCOPE} FOR SHARE""",
+            **params,
+        )
+        if state is None:
+            return visible
+        member_roles = await member_role_ids(connection, scope, user_id)
+        for library in libraries:
+            if not library["protected"]:
+                continue
+            kb_id = library["id"]
+            rules = await self._bindings(
+                connection, scope, kb_id, None, user_id, member_roles, "SEARCH"
             )
-            if state is None:
-                return visible
-            member_roles = await active_roles(connection, scope, user_id)
-            for library in libraries:
-                if not library["protected"]:
-                    continue
-                kb_id = library["id"]
-                rules = await self._bindings(
-                    connection, scope, kb_id, None, user_id, role, "SEARCH"
-                )
-                proof = (
-                    await self.directory.proof(connection, user_id)
-                    if any(rule.key.subject_type in ORGANIZATION_SUBJECTS for rule in rules)
-                    else None
-                )
-                decision = evaluate_acl(
-                    rules,
-                    scope=scope,
-                    kb_id=kb_id,
-                    document_id=None,
-                    linked=True,
-                    user_id=user_id,
-                    role=role,
-                    action="SEARCH",
-                    now=state["evaluated_at"],
-                    business_roles=member_roles,
-                    organization_enabled=True,
-                    organization_subjects=proof.subjects if proof else None,
-                )
-                if decision.allowed:
-                    visible.append({"id": kb_id, "name": library["name"]})
-            return sorted(visible, key=lambda row: (row["name"].casefold(), row["id"]))
+            proof = (
+                await self.directory.proof(connection, user_id)
+                if any(rule.key.subject_type in ORGANIZATION_SUBJECTS for rule in rules)
+                else None
+            )
+            decision = evaluate_acl(
+                rules,
+                scope=scope,
+                kb_id=kb_id,
+                document_id=None,
+                linked=True,
+                user_id=user_id,
+                role=role,
+                action="SEARCH",
+                now=state["evaluated_at"],
+                business_roles=member_roles,
+                organization_enabled=True,
+                organization_subjects=proof.subjects if proof else None,
+            )
+            if decision.allowed:
+                visible.append({"id": kb_id, "name": library["name"]})
+        return sorted(visible, key=lambda row: (row["name"].casefold(), row["id"]))
 
     async def require_preview_result(
         self, principal: Principal, task_id: UUID, kb_id: UUID | None
@@ -203,11 +216,13 @@ class AclReads:
                 )
                 selected = next((path for path in paths if path["id"] == kb_id), None)
                 if not any(path["protected"] for path in paths):
-                    if kb_id is not None and (not selected or not selected["linked"]):
+                    if not principal.can("knowledge.browse") or (
+                        kb_id is not None and (not selected or not selected["linked"])
+                    ):
                         raise DomainError("not_found", 404)
                     return None
 
-                role = await live_role(connection, scope.tenant_id, user_id) if user_id else None
+                role = await live_role(connection, scope, user_id) if user_id else None
                 state = await one(
                     connection,
                     f"""SELECT revision, clock_timestamp() AS evaluated_at
@@ -233,8 +248,9 @@ class AclReads:
                     decision = AclDecision(False, "ACL_DENY")
                 else:
                     selected_id = selected["id"]
+                    member_roles = await member_role_ids(connection, scope, user_id)
                     rules = await self._bindings(
-                        connection, scope, selected_id, document_id, user_id, role, action
+                        connection, scope, selected_id, document_id, user_id, member_roles, action
                     )
                     directory = (
                         self.directory if self.directory and scope == self.directory.scope else None
@@ -252,7 +268,7 @@ class AclReads:
                         user_id=user_id,
                         role=role,
                         action=action,
-                        business_roles=await active_roles(connection, scope, user_id),
+                        business_roles=member_roles,
                         organization_enabled=directory is not None,
                         organization_subjects=proof.subjects if proof else None,
                         now=state["evaluated_at"],
@@ -276,6 +292,7 @@ class AclReads:
                             expiry,
                             proof.revision if proof else None,
                             proof.subjects if proof else None,
+                            member_roles,
                         )
                 candidate = decision if self.mode == "shadow" else None
                 if candidate is not None:
@@ -365,8 +382,11 @@ class AclReads:
 
     async def _check_disclosure(self, connection: AsyncConnection, permit: ReadPermit) -> None:
         scope = permit.scope
-        role = await live_role(connection, scope.tenant_id, permit.user_id)
-        if role != permit.role:
+        role = await live_role(connection, scope, permit.user_id)
+        if (
+            role != permit.role
+            or await member_role_ids(connection, scope, permit.user_id) != permit.role_ids
+        ):
             raise DomainError("not_found", 404)
         state = await one(
             connection,
@@ -416,7 +436,7 @@ class AclReads:
         kb_id: UUID,
         doc_id: UUID | None,
         user_id: UUID,
-        role: str,
+        role_ids: frozenset[UUID],
         action: AclAction,
     ) -> list[AclBinding]:
         rows = await many(
@@ -426,12 +446,12 @@ class AclReads:
                   AND ((target_kind='KB' AND target_id=:kb)
                     OR (target_kind='DOCUMENT' AND target_id=:doc))
                   AND ((subject_type='USER' AND subject_id=:user_id)
-                    OR (subject_type='ROLE' AND subject_id=:role)
-                    OR subject_type IN ('ORGANIZATION', 'DEPARTMENT', 'BUSINESS_ROLE'))""",
+                    OR (subject_type='ROLE' AND subject_id=ANY(CAST(:roles AS text[])))
+                    OR subject_type IN ('ORGANIZATION', 'DEPARTMENT'))""",
             kb=kb_id,
             doc=doc_id,
             user_id=str(user_id),
-            role=role,
+            roles=[str(identifier) for identifier in role_ids],
             action=action,
             **scope.model_dump(),
         )

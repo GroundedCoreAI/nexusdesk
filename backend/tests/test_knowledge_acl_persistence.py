@@ -5,7 +5,7 @@ from uuid import uuid4
 
 import pytest
 from sqlalchemy import text
-from test_authorization_phase_0 import _engine
+from test_authorization_phase_0 import _engine, _seed_workspace
 from test_execution_migration import migration_database as _migration_database
 from test_ticket_migrations import head_revision, migrate
 
@@ -24,6 +24,7 @@ async def test_scoped_create_retry_revoke_and_rollback_retains_rows(migration_da
     engine = _engine(migration_database)
     tenant, admin_id, viewer_id, kb_id = "phase-two-acl", uuid4(), uuid4(), uuid4()
     async with engine.begin() as connection:
+        await _seed_workspace(connection, tenant)
         for uid, role in ((admin_id, "admin"), (viewer_id, "viewer")):
             await connection.execute(
                 text("INSERT INTO enterprise_users(id,tenant_id,name,role) VALUES(:u,:t,:r,:r)"),
@@ -75,7 +76,7 @@ async def test_scoped_create_retry_revoke_and_rollback_retains_rows(migration_da
         with pytest.raises(DomainError, match="ACL_EXPIRY_INVALID"):
             await repo.create(admin, key, operation, datetime.now(UTC) - timedelta(days=1))
         otherscope = replace(admin, workspace_id="other")
-        with pytest.raises(DomainError, match="ACL_TARGET_UNAVAILABLE"):
+        with pytest.raises(DomainError, match="ACL_SUBJECT_INVALID"):
             await repo.create(otherscope, key, uuid4())
         binding_id, retry_id = await gather(
             repo.create(admin, key, operation), repo.create(admin, key, operation)

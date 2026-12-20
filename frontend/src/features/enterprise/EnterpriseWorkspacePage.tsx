@@ -20,7 +20,7 @@ import {
   SettingOutlined,
 } from '@ant-design/icons';
 import { useTranslation } from 'react-i18next';
-import { useResource } from '../../shared/components/ui';
+import { useAccess, useResource } from '../../shared/components/ui';
 import './enterprise.css';
 
 type SeriesKey = 'workspace' | 'application' | 'other';
@@ -92,11 +92,31 @@ export function EnterpriseWorkspacePage({ onNavigate, visible, onAskAssistant }:
   onAskAssistant?: (text: string) => void;
 }) {
   const { t } = useTranslation();
-  const { data: raw, error, refresh } = useResource<Dashboard>('/enterprise/overview', 60000);
+  const canReport = useAccess().permissions.includes('observability.read');
+  const { data: raw, error, refresh } = useResource<Dashboard>(canReport ? '/enterprise/overview' : null, 60000);
   const [filter, setFilter] = useState<'all' | SeriesKey>('all');
   const [activeDay, setActiveDay] = useState(6);
   const [draft, setDraft] = useState('');
   const plotRef = useRef<HTMLDivElement | null>(null);
+  if (!canReport) {
+    const links = [
+      {target: 'conversations', label: t('会话工作台')},
+      {target: 'tickets', label: t('服务工单')},
+      {target: 'handoff', label: t('人工协同')},
+      {target: 'business-analytics', label: t('数据分析')},
+      ...SHORTCUTS.map(({target,key}) => ({target,label:t(`enterprise.shortcut.${key}`)})),
+    ].filter(item => visible(item.target));
+    return <div className="enterprise-page">
+      <section className="ui-card-surface ep-panel ep-shortcuts">
+        <h2 className="ep-panel-title">{t('enterprise.shortcuts.title')}</h2>
+        <div className="ep-shortcut-grid">
+          {links.map(({target,label}) => <button type="button" key={target} className="ep-shortcut"
+            onClick={() => onNavigate(target)}>{label}<ArrowRightOutlined /></button>)}
+        </div>
+        {!links.length && <p>{t('workspaceAuthorization.menuDenied')}</p>}
+      </section>
+    </div>;
+  }
   if (error) return <div role="alert">{error} <Button onClick={refresh}>{t('managed.retry')}</Button></div>;
   if (!raw) return <div role="status">{t('managed.loading')}</div>;
 

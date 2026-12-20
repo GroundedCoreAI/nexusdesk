@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from agent_platform.core_platform.authorization.governance import audit_operation, require_operator
 from agent_platform.core_platform.authorization.repository import GrantInput, GrantRepository
+from agent_platform.core_platform.authorization.role_subjects import affects_actor
 from agent_platform.core_platform.platform_services.identity.access import Principal
 from agent_platform.core_platform.platform_services.persistence.store import (
     DomainError,
@@ -266,9 +267,9 @@ class BulkGovernance(Generic[Operation]):
     ) -> None:
         actor = await one(
             conn,
-            "SELECT role FROM enterprise_users WHERE id=:user AND tenant_id=:tenant",
+            "SELECT projected_role(id,:business_id,:workspace_id) AS role FROM enterprise_users WHERE id=:user AND tenant_id=:tenant_id AND enabled",
             user=user,
-            tenant=scope.tenant_id,
+            **scope.model_dump(),
         )
         for operation in batch.operations:
             await self.store.validate(conn, scope, operation, user, actor["role"])
@@ -325,7 +326,7 @@ class GrantBatchStore:
             if grant["resource_type"] == "MENU" and role != "admin":
                 raise DomainError("BATCH_NOT_AVAILABLE", 404)
             expands = grant["effect"] == "DENY"
-        if role != "admin" and expands and grant["subject_id"] in (str(user), role):
+        if role != "admin" and expands and await affects_actor(conn, scope, user, grant):
             raise DomainError("BATCH_NOT_AVAILABLE", 404)
         # Reject self-escalation before a conflict could reveal an existing grant.
         if isinstance(operation, CreateGrantOperation):
@@ -355,7 +356,11 @@ class GrantBatchStore:
     ) -> tuple[UUID, bool]:
         if isinstance(operation, CreateGrantOperation):
             return await self.repository._insert(
-                conn, scope, str(actor), operation.grant, batch_version=version
+                conn,
+                scope,
+                str(actor),
+                await self.repository.validate_grant(conn, scope, operation.grant),
+                batch_version=version,
             )
         row = await one(
             conn,
@@ -376,7 +381,7 @@ class GrantBatchStore:
     ) -> dict | None:
         return await one(
             conn,
-            """SELECT subject_id, effect, resource_type FROM resource_grants WHERE tenant_id=:tenant_id
+            """SELECT subject_type, subject_id, effect, resource_type FROM resource_grants WHERE tenant_id=:tenant_id
                 AND business_id=:business_id AND workspace_id=:workspace_id AND id=:id""",
             **scope.model_dump(),
             id=grant_id,

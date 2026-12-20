@@ -107,7 +107,7 @@ async def dashboard(request: Request, user: Principal) -> dict:
               AND g.created_at>now()-interval '24 hours'""",
             **params,
         )
-        if user.role in ("admin", "operator"):
+        if user.can("team.task.read") and user.can("team.task.review"):
             for state in ("pending", "approved", "returned"):
                 page = await teams.task_page(
                     conn,
@@ -125,18 +125,18 @@ async def dashboard(request: Request, user: Principal) -> dict:
                     delivery=state,
                 )
                 todos[state] = page["total"]
-            if runtime.extensions.is_enabled("approval"):
-                todos["approvals"] = (
-                    await one(
-                        conn,
-                        """SELECT count(*) n FROM approval_requests
-                    WHERE tenant_id=:tenant AND business_id=:business AND workspace_id=:workspace
-                    AND status='pending' AND requested_by<>:actor""",
-                        **params,
-                        actor=user.actor,
-                    )
-                )["n"]
-        if user.role == "admin":
+        if user.can("approval.process") and runtime.extensions.is_enabled("approval"):
+            todos["approvals"] = (
+                await one(
+                    conn,
+                    """SELECT count(*) n FROM approval_requests
+                WHERE tenant_id=:tenant AND business_id=:business AND workspace_id=:workspace
+                AND status='pending' AND requested_by<>:actor""",
+                    **params,
+                    actor=user.actor,
+                )
+            )["n"]
+        if user.can("platform.admin"):
             counts = await one(
                 conn,
                 """SELECT

@@ -1,3 +1,5 @@
+import { authorizationSections, authorizationSelection } from '../features/authorization-governance/sections';
+import { currentWorkspace, eligibleScopes, selectWorkspace, type ConsoleWorkspace } from '../shared/api/consoleScope';
 import { MenuVisibility, useMenuAccess } from './menuAccess';
 import type { MenuAccess } from '../shared/api/workspaceAuthorization';
 import { AuthorizationManagement } from '../features/authorization-governance/AuthorizationManagement';
@@ -14,10 +16,10 @@ import { useTranslation } from 'react-i18next';
 import { LanguageSelector } from '../i18n/LanguageSelector';
 import { applyPreferences, t } from '../i18n/index';
 import { lazy, Suspense, useState, useRef, useEffect, type ReactNode } from 'react';
-import { Alert as AntAlert, Layout, Button, Avatar, Tag, Spin, Grid } from 'antd';
+import { Alert as AntAlert, Layout, Button, Avatar, Tag, Spin, Grid, Select } from 'antd';
 import { DownOutlined, MenuFoldOutlined, MenuUnfoldOutlined } from '@ant-design/icons';
 import { api, type CapabilityObservability, setToken, token } from '../shared/api/client';
-import { Alert, Empty, Field, Panel, Role, useResource } from '../shared/components/ui';
+import { Alert, Empty, Field, Panel, AccessContext, useResource } from '../shared/components/ui';
 import type { UiExtensionManifest, UiNavigationItem } from '../contracts';
 import { TeamTaskCenter } from '../features/agents/TeamTaskCenter';
 import { EmployeeTeamsPage } from '../features/agents/EmployeeTeamsPage';
@@ -120,13 +122,24 @@ function Shell({ reset }: {
         actor: string;
         name?: string | null;
         permissions: string[];
+        can_operate?: boolean;
         auth_source?: string;
+        eligible_workspaces?: ConsoleWorkspace[];
         menu_access?: MenuAccess;
     }>('/me');
+    const admin = me.data?.permissions?.includes('role.manage') ?? false;
+    const canManageSettings = me.data?.permissions?.includes('settings.manage') ?? false;
+    const operator = me.data?.can_operate ?? false;
+    const workspaces = eligibleScopes(me.data?.eligible_workspaces);
     const menu = useMenuAccess(page, navigation.path, me.data);
     const router = { ...navigation, path: menu.path };
-    const visible = (id: string) => !!me.data && (menu.enabled ? menu.visible(id)
-      : me.data.role === 'admin' || !['extensions', 'system-settings'].includes(id));
+    const visible = (id: string) => !!me.data && (id !== 'system-settings' || canManageSettings)
+      && (menu.enabled ? menu.visible(id) : admin || id !== 'extensions');
+    const openShortcuts = page === 'overview' && menu.enabled && !menu.pending && !menu.failed
+        && !visible('overview') && visible('enterprise');
+    useEffect(() => {
+        if (openShortcuts) navigation.navigate('/enterprise', true);
+    }, [openShortcuts, navigation.navigate]);
     const uiExtensions = useResource<UiExtensionManifest[]>('/extensions/ui');
     const capabilities = useResource<CapabilityObservability>('/extensions/capabilities', 5000);
     const screens = Grid.useBreakpoint();
@@ -136,6 +149,11 @@ function Shell({ reset }: {
     const [agentWorkspace, setAgentWorkspace] = useState(false);
     const previousCollapsed = useRef(false);
     function navigate(next: Page, entry: 'models' | 'profiles' = 'models') {
+        if (next.startsWith('authz-')) {
+          const workspace = new URLSearchParams(router.path.split('?')[1]).get('workspace') || currentWorkspace() || 'default';
+          router.navigate('/workspace-authorization?' + new URLSearchParams({ section: next.slice(6), workspace }));
+          return;
+        }
         const extension = extensionNavigation.find(item => item.id === next);
         router.navigate(extension ? extension.path : next === 'models' ? `/models/${entry}` : next === 'workspace-authorization'
           ? '/workspace-authorization?section=members' : `/${next}`);
@@ -154,7 +172,7 @@ function Shell({ reset }: {
     }
     useEffect(() => {
         if (page !== 'employees') {
-            if (page !== 'skills') leaveGuard.current = null;
+            if (page !== 'skills' && page !== 'workspace-authorization') leaveGuard.current = null;
             setAgentWorkspace(false);
             if (window.innerWidth < 992) setCollapsed(true);
         }
@@ -165,6 +183,7 @@ function Shell({ reset }: {
         else setCollapsed(window.innerWidth < 992 || previousCollapsed.current);
     }
     const role = me.data?.role || 'viewer';
+    const assistantEnabled = !!preferences && systemSettings.assistant && !!me.data?.permissions?.includes('runtime.run');
     // Header label: the account's display name. `actor` is a machine identity
     // such as "enterprise:<uuid>" and `tenant` is the tenant slug, so they are
     // only fallbacks for principals without a user record (service tokens).
@@ -196,12 +215,12 @@ function Shell({ reset }: {
         title: group === 'approval' ? t('审批工作') : group,
         ids,
     }));
-  const pages: Partial<Record<Page, ReactNode>> = { 'business-analytics': <ServiceAnalytics />, enterprise: <EnterpriseWorkspacePage visible={visible} onNavigate={id => navigate(id as Page)} onAskAssistant={systemSettings.assistant ? text => setAssistantRequest({ text }) : undefined} />, finance: <SpacePlaceholderPage kind="finance" />, sales: <SpacePlaceholderPage kind="sales" />, development: <SpacePlaceholderPage kind="development" />, 'service-apps': <ServiceAppsPage route={router.path} onNavigate={router.navigate}/>, 'open-platform': <OpenPlatformPage route={router.path} onNavigate={router.navigate}/>, models: <ModelsPage routeSection={router.path.split('/')[2] as ModelSection} onNavigate={section => router.navigate(`/models/${section}`)}/>, overview: <OverviewPage onAskAssistant={text => setAssistantRequest({ text })} />, conversations: <ConversationsPage route={router.path} onNavigate={router.navigate} />, 'team-tasks': <TeamTaskCenter route={router.path}/>, 'employee-teams': <EmployeeTeamsPage route={router.path} onNavigate={router.navigate} />, employees: <AgentsPage route={router.path} onNavigate={router.navigate} onConfigureModels={() => navigate('models', 'profiles')} onWorkspaceChange={workspaceChanged} onGuardChange={guard => { leaveGuard.current = guard; }}/>, knowledge: <KnowledgePage routeSection={router.path.split('/')[2] as KnowledgeSection} libraryId={router.path.startsWith(knowledgeLibraryPrefix) ? router.path.slice(knowledgeLibraryPrefix.length).split('/')[0] : undefined} importing={router.path.endsWith('/import')} onLibrary={(id, importing) => router.navigate(knowledgeLibraryPrefix + id + (importing ? '/import' : ''))} creating={router.path === knowledgeCreatePath} onCreate={() => router.navigate(knowledgeCreatePath)} onNavigate={section => router.navigate(`/knowledge/${section}`)} />, skills: <SkillsPage route={router.path} onNavigate={router.navigate} onGuardChange={guard => { leaveGuard.current = guard; }} />, tools: <ToolsPage route={router.path} onNavigate={router.navigate}/>, handoff: <HandoffPage key={router.path} />, tickets: <TicketsPage key={router.path} />, memory: <MemoryPage route={router.path} onNavigate={router.navigate} />, evaluation: <QualityPage onNavigate={router.navigate} />, observability: <ObservabilityPage />, access: <><Access onChange={reset}/><GovernancePanel /><StaffPanel /></>, 'workspace-authorization': me.data ? <AuthorizationManagement route={router.path} navigate={router.navigate} /> : null, 'system-settings': role === 'admin' ? preferences ? <SystemSettingsPage key={preferences.version + "-" + settingsReload} value={systemSettings} version={preferences.version} onReload={() => reloadSettings(n => n + 1)} onSave={saveSystemSettings} onNavigate={router.navigate} /> : settingsError ? <button onClick={() => reloadSettings(n => n + 1)}>{t("managed.retry")}</button> : <span>{t("managed.loading")}</span> : undefined, security: <SecurityPage />, extensions: <ExtensionsPage /> };
+  const pages: Partial<Record<Page, ReactNode>> = { 'business-analytics': <ServiceAnalytics />, enterprise: <EnterpriseWorkspacePage visible={visible} onNavigate={id => navigate(id as Page)} onAskAssistant={assistantEnabled ? text => setAssistantRequest({ text }) : undefined} />, finance: <SpacePlaceholderPage kind="finance" />, sales: <SpacePlaceholderPage kind="sales" />, development: <SpacePlaceholderPage kind="development" />, 'service-apps': <ServiceAppsPage route={router.path} onNavigate={router.navigate}/>, 'open-platform': <OpenPlatformPage route={router.path} onNavigate={router.navigate}/>, models: <ModelsPage routeSection={router.path.split('/')[2] as ModelSection} onNavigate={section => router.navigate(`/models/${section}`)}/>, overview: <OverviewPage onAskAssistant={text => setAssistantRequest({ text })} />, conversations: <ConversationsPage route={router.path} onNavigate={router.navigate} />, 'team-tasks': <TeamTaskCenter route={router.path}/>, 'employee-teams': <EmployeeTeamsPage route={router.path} onNavigate={router.navigate} />, employees: <AgentsPage route={router.path} onNavigate={router.navigate} onConfigureModels={() => navigate('models', 'profiles')} onWorkspaceChange={workspaceChanged} onGuardChange={guard => { leaveGuard.current = guard; }}/>, knowledge: <KnowledgePage routeSection={router.path.split('/')[2] as KnowledgeSection} libraryId={router.path.startsWith(knowledgeLibraryPrefix) ? router.path.slice(knowledgeLibraryPrefix.length).split('/')[0] : undefined} importing={router.path.endsWith('/import')} onLibrary={(id, importing) => router.navigate(knowledgeLibraryPrefix + id + (importing ? '/import' : ''))} creating={router.path === knowledgeCreatePath} onCreate={() => router.navigate(knowledgeCreatePath)} onNavigate={section => router.navigate(`/knowledge/${section}`)} />, skills: <SkillsPage route={router.path} onNavigate={router.navigate} onGuardChange={guard => { leaveGuard.current = guard; }} />, tools: <ToolsPage route={router.path} onNavigate={router.navigate}/>, handoff: <HandoffPage key={router.path} />, tickets: <TicketsPage key={router.path} />, memory: <MemoryPage route={router.path} onNavigate={router.navigate} />, evaluation: <QualityPage onNavigate={router.navigate} />, observability: <ObservabilityPage />, access: <><Access onChange={reset}/><GovernancePanel /><StaffPanel /></>, 'workspace-authorization': me.data ? <AuthorizationManagement onGuardChange={guard => { leaveGuard.current = guard; }} route={router.path} navigate={router.navigate} /> : null, 'system-settings': canManageSettings ? preferences ? <SystemSettingsPage key={preferences.version + "-" + settingsReload} value={systemSettings} version={preferences.version} onReload={() => reloadSettings(n => n + 1)} onSave={saveSystemSettings} onNavigate={router.navigate} /> : settingsError ? <button onClick={() => reloadSettings(n => n + 1)}>{t("managed.retry")}</button> : <span>{t("managed.loading")}</span> : undefined, security: <SecurityPage />, extensions: <ExtensionsPage /> };
     const extensionPage = extensionNavigation.find(item => item.id === page);
     const pageContent = me.error || menu.failed
       ? <AntAlert type="error" showIcon title={t('workspaceAuthorization.menuFailed')}
           action={<Button onClick={me.error ? me.refresh : menu.retry}>{t("重试")}</Button>} />
-      : !me.data || menu.pending ? <div className="console-frame-state" role="status"><Spin /></div>
+      : !me.data || menu.pending || openShortcuts ? <div className="console-frame-state" role="status"><Spin /></div>
       : !visible(page) ? <AntAlert type="warning" showIcon title={t("workspaceAuthorization.menuDenied")} />
       : extensionPage ? uiFeatureRenderers[extensionPage.feature]?.() : pages[page];
     const serviceAppsShell = page === 'service-apps';
@@ -210,7 +229,7 @@ function Shell({ reset }: {
     const serviceApplicationWorkspace = page === 'service-apps' && /^\/service-apps\/(?!standards(?:\/|$))[a-z0-9-]+(?:\/(?:overview|agent|experience|skills|rules|conversations|release))?$/.test(router.path);
     const searchItems = new Map<string, ConsoleSearchItem>();
     for (const targetSpace of [space, 'customer-service'] as const) {
-      for (const section of getConsoleSections({ role, space: targetSpace, visible, extensionGroups, labelFor })) {
+      for (const section of getConsoleSections({ admin, space: targetSpace, visible, extensionGroups, labelFor })) {
         for (const entry of section.items) {
           const leaves = entry.children ?? [entry];
           for (const leaf of leaves) {
@@ -233,13 +252,15 @@ function Shell({ reset }: {
       extensions: t("管理插件生命周期、配置版本和运行状态。"),
       approvals: t("处理待审批请求，查看决策记录。"),
     } as Partial<Record<Page, string>>;
-    const illustratedAvatar = page === 'skills' || workspaceShell;
-    return <MenuVisibility.Provider value={visible}><Role.Provider value={role}><Layout className={`console-layout ${page === 'employees' ? 'agents-shell' : page === 'tools' ? 'tools-shell' : page === 'open-platform' ? 'open-platform-shell' : ''} ${page === 'skills' ? 'skills-shell' : ''} ${page === 'models' ? 'models-shell' : ''} ${page === 'knowledge' ? 'knowledge-shell' : ''} ${workspaceShell ? 'overview-shell' : ''} ${page === 'enterprise' ? 'enterprise-shell' : ''} ${serviceAppsShell ? 'service-apps-shell' : ''} ${serviceApplicationWorkspace ? 'service-app-workspace' : ''} ${agentWorkspace ? 'agent-focus' : ''}`}>
+    const permissionShell = page === 'workspace-authorization';
+    const selectedPermission = authorizationSelection(router.path);
+    const illustratedAvatar = permissionShell || page === 'skills' || workspaceShell;
+    return <MenuVisibility.Provider value={visible}><AccessContext.Provider value={{ admin, operator, permissions: me.data?.permissions ?? [] }}><Layout className={`console-layout ${permissionShell ? 'permission-shell' : ''} ${page === 'employees' ? 'agents-shell' : page === 'tools' ? 'tools-shell' : page === 'open-platform' ? 'open-platform-shell' : ''} ${page === 'skills' ? 'skills-shell' : ''} ${page === 'models' ? 'models-shell' : ''} ${page === 'knowledge' ? 'knowledge-shell' : ''} ${workspaceShell ? 'overview-shell' : ''} ${page === 'enterprise' ? 'enterprise-shell' : ''} ${serviceAppsShell ? 'service-apps-shell' : ''} ${serviceApplicationWorkspace ? 'service-app-workspace' : ''} ${agentWorkspace ? 'agent-focus' : ''}`}>
     {mobile && !collapsed && <button type="button" className="console-sidebar-mask" aria-label={t("收起导航")} onClick={() => setCollapsed(true)}/>}
     <Layout.Sider className="console-sider" theme="dark" width={184} collapsedWidth={mobile ? 0 : 72} collapsed={collapsed} breakpoint="lg" onBreakpoint={setCollapsed} trigger={null}>
       <ConsoleSidebar
-        page={page}
-        role={role}
+        page={permissionShell && admin ? 'authz-' + selectedPermission : page}
+        admin={admin}
         systemName={systemSettings.name}
         visible={visible}
         showVersion={systemSettings.showVersion}
@@ -257,13 +278,27 @@ function Shell({ reset }: {
         <Button type="text" className="console-frame-toggle" aria-label={collapsed ? t("展开导航") : t("收起导航")}
           aria-expanded={!collapsed} icon={collapsed ? <MenuUnfoldOutlined /> : <MenuFoldOutlined />}
           onClick={() => setCollapsed(!collapsed)} />
-        {!searchHeader && !serviceAppsShell && <div className="console-frame-title"><h1>{labelFor(page)}</h1>
+        {permissionShell && <div className="authz-crumb">
+          <span>{t('permission.group')}</span><span>/</span><strong>{admin
+            ? authorizationSections().find(item => item.key === selectedPermission)?.label
+            : t('workspaceAuthorization.title')}</strong>
+        </div>}
+        {!permissionShell && !searchHeader && !serviceAppsShell && <div className="console-frame-title"><h1>{labelFor(page)}</h1>
           {headerDescription[page] && <p>{headerDescription[page]}</p>}
         </div>}
         <ConsoleSearch items={[...searchItems.values()]} onNavigate={id => navigate(id as Page)} />
       </div>
       <div className="console-header-actions console-frame-actions">
-        <LanguageSelector />
+        {!permissionShell && workspaces.length > 1 && <Select aria-label={t('workspaceAuthorization.workspaceName')}
+          value={currentWorkspace()} style={{width: mobile ? 100 : 152}}
+          options={workspaces.map(row => ({value: row.workspace_id, label: row.name}))}
+          onChange={workspace => {
+            if (leaveGuard.current && !leaveGuard.current('/overview')) return;
+            selectWorkspace(workspace);
+            history.replaceState(null, '', '#/overview');
+            reset();
+          }} />}
+        {!workspaceShell && <LanguageSelector />}
         <NotificationButton onNavigate={path => router.navigate(path)} />
         <AccountMenu access={visible('access') ? () => navigate('access') : undefined}>
           <Button type="text" className="console-frame-account" aria-label={t("账户菜单")}>
@@ -291,6 +326,6 @@ function Shell({ reset }: {
         </Suspense>
       </div>
     </Layout.Content>
-  </Layout></Layout>{systemSettings.assistant && <SystemAssistant page={page} request={assistantRequest} onNavigate={router.navigate} />}</Role.Provider></MenuVisibility.Provider>;
+  </Layout></Layout>{assistantEnabled && <SystemAssistant key={me.data?.actor} page={page} request={assistantRequest} onConsumed={() => setAssistantRequest(undefined)} />}</AccessContext.Provider></MenuVisibility.Provider>;
 }
 export function App() { useTranslation(); const [revision, setRevision] = useState(0); return <AuthBoundary key={revision}><Shell reset={() => setRevision(v => v + 1)}/></AuthBoundary>; }

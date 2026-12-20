@@ -269,7 +269,7 @@ async function installApi(page: Page, options: MockOptions = {}) {
     if (path === '/me') {
       if (options.mePermissions) {
         return route.fulfill({
-          json: { role: 'operator', tenant: '测试企业', actor: '张晓雯', permissions: options.mePermissions },
+          json: { role: 'operator', can_operate: true, tenant: '测试企业', actor: '张晓雯', permissions: options.mePermissions },
         });
       }
       const explicitPermissionTest = options.readinessChecks?.some(
@@ -277,8 +277,8 @@ async function installApi(page: Page, options: MockOptions = {}) {
       );
       return route.fulfill({
         json: explicitPermissionTest
-          ? { role: 'operator', tenant: '测试企业', actor: '张晓雯', permissions: ['skill.read', 'skill.test'] }
-          : { role: 'admin', tenant: '测试企业', actor: '张晓雯', permissions: [] },
+          ? { role: 'operator', can_operate: true, tenant: '测试企业', actor: '张晓雯', permissions: ['skill.read', 'skill.test'] }
+          : { role: 'admin', can_operate: true, permissions: ['role.manage', 'skill.read', 'skill.manage', 'skill.publish', 'skill.test'], tenant: '测试企业', actor: '张晓雯' },
       });
     }
     if (path === '/notifications/unread-count') return route.fulfill({ json: { count: 12 } });

@@ -35,7 +35,7 @@ test('channel page filters by service application from the URL', async ({ page }
     await page.route('**/api/v1/**', async route => {
         const path = new URL(route.request().url()).pathname.replace('/api/v1', '');
         if (path === '/me') {
-            return route.fulfill({ json: { role: 'admin', tenant: 'test', actor: 'admin', permissions: [] } });
+            return route.fulfill({ json: { role: 'admin', can_operate: true, permissions: ['role.manage'], tenant: 'test', actor: 'admin' } });
         }
         if (path === '/deployment') return route.fulfill({ json: { quickstart: false } });
         if (path === '/extensions/ui') return route.fulfill({ json: [] });

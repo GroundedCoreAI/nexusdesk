@@ -1,12 +1,15 @@
 """Ownership checks for the customer-service runtime HTTP surfaces."""
 
+from collections.abc import Awaitable, Callable
 from uuid import UUID
 
 from fastapi import Request
 
 from agent_platform.applications.platform_runtime.api.authorization import verify_runtime_owner
-from agent_platform.core_platform.platform_services.identity.access import Principal
+from agent_platform.core_platform.authorization.business_roles import has_workspace_action
+from agent_platform.core_platform.platform_services.identity.access import Authenticated, Principal
 from agent_platform.core_platform.platform_services.persistence.store import (
+    DomainError,
     one,
     required,
 )
@@ -52,3 +55,20 @@ async def _verify_conversation_resource(
             "handoff_not_found" if handoff else "not_found",
         )
     await verify_runtime_owner(request, user.tenant, row, shared_conversation=True)
+
+
+def workspace_operation(action: str, *required_actions: str) -> Callable[..., Awaitable[Principal]]:
+    async def check(request: Request, user: Authenticated) -> Principal:
+        missing = [code for code in (action, *required_actions) if not user.can(code)]
+        if not missing:
+            return user
+        scope = request.state.business_scope
+        if user.user_id and user.auth_source in {"local", "sso"} and user.tenant == scope.tenant_id:
+            async with request.app.state.runtime.repository.engine.connect() as conn:
+                for code in missing:
+                    if not await has_workspace_action(conn, scope, UUID(user.user_id), code):
+                        raise DomainError("insufficient_permission", 403)
+                return user
+        raise DomainError("insufficient_permission", 403)
+
+    return check

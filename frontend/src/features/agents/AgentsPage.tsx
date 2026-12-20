@@ -212,6 +212,7 @@ export function AgentsPage({ onWorkspaceChange, onGuardChange, onConfigureModels
     // once per editor lifetime, alongside the memory caps. A failed read leaves
     // `flags` null, and the section fails closed by hiding the entries.
     const caps = memoryCaps.data;
+    const globalMode = config.resource_mode === "global";
     const formDisabled = !admin || action.busy || !!selected?.archived;
     // Memory read/write/summary are the Agent's own statement, so there is no
     // platform-side off state to project into the form any more; only the
@@ -641,7 +642,7 @@ export function AgentsPage({ onWorkspaceChange, onGuardChange, onConfigureModels
         <Button disabled={action.busy} onClick={() => setWorkEnabled(selected, !selected.work_enabled)}>
           {t(selected.work_enabled ? 'employeeProfile.disable' : 'employeeProfile.enable')}
         </Button>}
-{!wizard && <><Button icon={<HistoryOutlined aria-hidden/>} disabled={!selected} onClick={() => setHistory(true)}>{t("版本历史")}</Button><Button icon={<SaveOutlined aria-hidden/>} disabled={!admin || selected?.archived} loading={action.busy} onClick={() => submit()}>{t("保存草稿")}</Button><Button type="primary" icon={<SendOutlined aria-hidden/>} disabled={!admin || selected?.archived} loading={action.busy} onClick={() => submit(true)}>{t("发布")}</Button></>}</Space></header>
+{!wizard && <><Button icon={<HistoryOutlined aria-hidden/>} disabled={!selected} onClick={() => setHistory(true)}>{t("版本历史")}</Button><Button icon={<SaveOutlined aria-hidden/>} disabled={!admin || selected?.archived} loading={action.busy} onClick={() => submit()}>{t("保存草稿")}</Button><Button type="primary" icon={<SendOutlined aria-hidden/>} disabled={formDisabled} loading={action.busy} onClick={() => submit(true)}>{t("发布")}</Button></>}</Space></header>
     {!wizard && selected && <nav className="agent-config-tabs employee-detail-tabs" aria-label={t('employeeDetail.navigation')}>
       {employeeTabs.map(([section, label]) => <button type="button" key={section}
         aria-current={view === section ? 'page' : undefined} onClick={() => setView(section)}>{label}</button>)}
@@ -691,11 +692,14 @@ export function AgentsPage({ onWorkspaceChange, onGuardChange, onConfigureModels
               ]} />}
         </Card>
         <Card title={t('employeeDetail.summary')} extra={<Button type="link" onClick={() => setView('config')}>{t("查看配置")}</Button>}>
-          <Descriptions column={1} size="small" items={[
+          {selected.draft.resource_mode === 'global' ? <>
+            <Tag color="blue">{t('employeeDetail.globalMode')}</Tag>
+            <p className="agent-section-description">{t('employeeDetail.globalActive')}</p>
+          </> : <Descriptions column={1} size="small" items={[
             { key: 'tools', label: t("能力与工具"), children: selected.draft.tool_names?.length ?? 0 },
             { key: 'skills', label: t('employeeDetail.skills'), children: selected.draft.skill_refs?.length ?? 0 },
             { key: 'bases', label: t("知识库"), children: selected.draft.knowledge_base_ids?.length ?? 0 },
-          ]} />
+          ]} />}
         </Card>
       </div>
     </div>}
@@ -750,11 +754,22 @@ export function AgentsPage({ onWorkspaceChange, onGuardChange, onConfigureModels
         modelPicker={engineUsesPlatformModel(config) ? <AgentModelPicker key={selected?.id || 'new'} config={config} onChange={setConfig} profiles={models.data} refresh={models.refresh} onConfigure={onConfigureModels} disabled={!admin || action.busy || !!selected?.archived}/> : null}/>
     </section>}
     {!wizard && promptSection}
+    {!wizard && <section id="agent-resource-mode">
+      <div className="agent-section-heading">
+        <h2 id="global-mode-label">{t('employeeDetail.globalMode')}</h2>
+        <Switch aria-labelledby="global-mode-label" aria-describedby="global-mode-help"
+          checked={globalMode} disabled={formDisabled}
+          onChange={checked => setConfig(current => ({ ...current, resource_mode: checked ? 'global' : 'manual' }))}/>
+      </div>
+      <p id="global-mode-help" role="status" className="agent-section-description">
+        {globalMode ? t('employeeDetail.globalActive') : t('employeeDetail.globalHint')}
+      </p>
+    </section>}
     {!wizard && <EmployeeSkills key={selected?.id + skillMode} engine={skillMode} pinned={pinned} onLibrary={() => onNavigate('/skills')} value={config.skill_refs ?? []}
-      disabled={!admin || action.busy || !!selected?.archived}
+      disabled={formDisabled || globalMode}
       onChange={skill_refs => setConfig(current => ({ ...current, skill_refs }))}/>}
-    {!wizard && <section id="agent-tools"><div className="agent-section-heading"><h2>{t('employeeDetail.connectors')}</h2><Button type="text" icon={<PlusOutlined aria-hidden/>} disabled={!admin || action.busy || selected?.archived} onClick={() => setPicker('tools')}>{t("添加")}</Button></div><div className="agent-setting-card"><ConnectorBindings catalog={catalog.data} selected={config.tool_names} disabled={!admin || action.busy || selected?.archived} onRemove={name => toggle('tool_names', name)}/></div></section>}
-    {!wizard && <section id="agent-knowledge"><div className="agent-section-heading"><h2>{t("知识库")}</h2><Button type="text" icon={<PlusOutlined aria-hidden/>} disabled={!admin || action.busy || selected?.archived} onClick={() => { setPickQuery(''); setPicker('knowledge'); }}>{t("添加")}</Button></div><div className="agent-setting-card">{config.knowledge_base_ids.length ? config.knowledge_base_ids.map(id => <div className="agent-binding" key={id}><span>{bases.data?.find(b => b.id === id)?.name || id}</span><Button type="text" disabled={!admin || action.busy || selected?.archived} onClick={() => toggle('knowledge_base_ids', id)}>{t("移除")}</Button></div>) : <div className="agent-binding-empty">{t("点击「添加」选择")}{t("可访问的知识库")}</div>}</div></section>}
+    {!wizard && <section id="agent-tools"><div className="agent-section-heading"><h2>{t('employeeDetail.connectors')}</h2><Button type="text" icon={<PlusOutlined aria-hidden/>} disabled={formDisabled || globalMode} onClick={() => setPicker('tools')}>{t("添加")}</Button></div><div className="agent-setting-card"><ConnectorBindings catalog={catalog.data} selected={config.tool_names} disabled={formDisabled || globalMode} onRemove={name => toggle('tool_names', name)}/></div></section>}
+    {!wizard && <section id="agent-knowledge"><div className="agent-section-heading"><h2>{t("知识库")}</h2><Button type="text" icon={<PlusOutlined aria-hidden/>} disabled={formDisabled || globalMode} onClick={() => { setPickQuery(''); setPicker('knowledge'); }}>{t("添加")}</Button></div><div className="agent-setting-card">{config.knowledge_base_ids.length ? config.knowledge_base_ids.map(id => <div className="agent-binding" key={id}><span>{bases.data?.find(b => b.id === id)?.name || id}</span><Button type="text" disabled={formDisabled || globalMode} onClick={() => toggle('knowledge_base_ids', id)}>{t("移除")}</Button></div>) : <div className="agent-binding-empty">{t("点击「添加」选择")}{t("可访问的知识库")}</div>}</div></section>}
     </fieldset>
     {!wizard && view !== 'memory' && memorySection}
 

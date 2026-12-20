@@ -333,6 +333,7 @@ async def test_conversation_run_and_trace_capture_application_context(platform):
 
     member = await invite(client, "trace-owner", "operator")
     _, owner_headers = await activate(client, "trace-owner", member["temporary_password"])
+    owner_headers["X-Workspace-ID"] = "default"
     agent, _ = await create_agent(client)
     application = await create_published_application(client, agent)
     channel_response = await client.post(

@@ -92,11 +92,11 @@ class GrantSimulation:
                 resolve_query_resource(target.resource_id, target.resource_version)
                 subject = await one(
                     conn,
-                    "SELECT role FROM enterprise_users WHERE id=:id AND tenant_id=:tenant AND enabled",
+                    "SELECT projected_role(id,:business_id,:workspace_id) AS role FROM enterprise_users WHERE id=:id AND tenant_id=:tenant_id AND enabled",
                     id=target.principal_id,
-                    tenant=scope.tenant_id,
+                    **scope.model_dump(),
                 )
-                if subject and subject["role"] in {"viewer", "operator", "admin"}:
+                if subject and subject["role"] in {"viewer", "operator", "admin", "custom"}:
                     identity = RunIdentity(
                         **scope.model_dump(),
                         principal_id=str(target.principal_id),

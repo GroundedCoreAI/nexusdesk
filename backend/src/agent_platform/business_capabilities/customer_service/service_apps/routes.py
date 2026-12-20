@@ -10,10 +10,14 @@ from agent_platform.business_capabilities.customer_service.service_apps.models i
     ServiceExperienceConfig,
 )
 from agent_platform.core_platform.platform_services.identity.access import (
-    Admin,
-    Operator,
     Principal,
-    Reader,
+)
+from agent_platform.core_platform.platform_services.identity.guards import (
+    ApplicationExperienceRead,
+    ApplicationManage,
+    ApplicationPublish,
+    ApplicationRead,
+    ApplicationRun,
 )
 from agent_platform.core_platform.platform_services.persistence.store import DomainError
 from agent_platform.core_platform.platform_services.tenant_isolation.service import persisted_scope
@@ -189,14 +193,14 @@ def _experience_auth(
 
 async def _legacy_experience_editor(request: Request, user: Principal, key: str) -> None:
     auth, scope = _experience_auth(request, user)
-    if user.role != "admin" and await auth.is_governed(scope, key):
+    if not user.can("application.manage") and await auth.is_governed(scope, key):
         raise DomainError("RESOURCE_UNAVAILABLE", 404)
 
 
 @router.get("")
 async def list_applications(
     request: Request,
-    user: Reader,
+    user: ApplicationRead,
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=10, ge=1, le=100),
     status: Literal["all", "draft", "review", "published", "offline"] = "all",
@@ -215,7 +219,7 @@ async def list_applications(
         archived=archived,
     )
     auth, scope = _experience_auth(request, user)
-    if user.role != "admin":
+    if not user.can("application.manage"):
         protected_ids = await auth.governed_ids(
             scope, [str(item["id"]) for item in result["items"]]
         )
@@ -228,7 +232,7 @@ async def list_applications(
 @router.get("/overview")
 async def application_overview(
     request: Request,
-    user: Reader,
+    user: ApplicationRead,
     origin: Literal["all", "user", "example"] = "all",
 ):
     return await _applications(request).overview(
@@ -242,7 +246,7 @@ async def application_overview(
 async def create_application(
     body: ApplicationCreateInput,
     request: Request,
-    user: Admin,
+    user: ApplicationManage,
 ):
     return await _applications(request).create(
         user.tenant,
@@ -254,14 +258,14 @@ async def create_application(
 
 
 @router.get("/{key}")
-async def get_application(key: str, request: Request, user: Reader, response: Response):
+async def get_application(key: str, request: Request, user: ApplicationRead, response: Response):
     result = await _applications(request).get(
         user.tenant,
         key,
         scope=request.state.business_scope,
     )
     auth, scope = _experience_auth(request, user)
-    if user.role != "admin" and await auth.is_governed(scope, key):
+    if not user.can("application.manage") and await auth.is_governed(scope, key):
         response.headers["Cache-Control"] = "no-store"
         result["config"].pop("experience", None)
         result["experience_access"] = {"release_id": None}
@@ -276,7 +280,7 @@ async def get_application(key: str, request: Request, user: Reader, response: Re
 
 
 @router.get("/{key}/readiness")
-async def application_readiness(key: str, request: Request, user: Reader):
+async def application_readiness(key: str, request: Request, user: ApplicationRead):
     return await _applications(request).readiness(
         user.tenant,
         key,
@@ -288,7 +292,7 @@ async def application_readiness(key: str, request: Request, user: Reader):
 async def get_application_experience(
     key: str,
     request: Request,
-    user: Reader,
+    user: ApplicationExperienceRead,
     response: Response,
     version: int | None = Query(default=None, ge=1),
     release_id: UUID | None = None,
@@ -299,6 +303,8 @@ async def get_application_experience(
         auth, scope = _experience_auth(request, user)
         response.headers["Cache-Control"] = "no-store"
         return await auth.published_experience(user, scope, key, release_id)
+    if not user.can("application.read"):
+        raise DomainError("RESOURCE_UNAVAILABLE", 404)
     await _legacy_experience_editor(request, user, key)
     return await _applications(request).get_experience(
         user.tenant,
@@ -313,7 +319,7 @@ async def update_application_experience(
     key: str,
     body: ExperienceUpdateInput,
     request: Request,
-    user: Admin,
+    user: ApplicationManage,
 ):
     return await _applications(request).update_experience(
         user.tenant,
@@ -329,7 +335,7 @@ async def update_application(
     key: str,
     body: ApplicationUpdateInput,
     request: Request,
-    user: Admin,
+    user: ApplicationManage,
 ):
     return await _applications(request).update(
         user.tenant,
@@ -345,7 +351,7 @@ async def copy_application(
     key: str,
     body: CopyInput,
     request: Request,
-    user: Admin,
+    user: ApplicationManage,
 ):
     return await _applications(request).copy(
         user.tenant,
@@ -362,7 +368,7 @@ async def set_application_status(
     key: str,
     body: StatusInput,
     request: Request,
-    user: Admin,
+    user: ApplicationManage,
 ):
     return await _applications(request).set_status(
         user.tenant,
@@ -379,7 +385,7 @@ async def publish_application(
     key: str,
     body: RevisionInput,
     request: Request,
-    user: Admin,
+    user: ApplicationPublish,
 ):
     return await _applications(request).publish(
         user.tenant,
@@ -395,7 +401,7 @@ async def archive_application(
     key: str,
     body: RevisionInput,
     request: Request,
-    user: Admin,
+    user: ApplicationPublish,
 ):
     return await _applications(request).archive(
         user.tenant,
@@ -410,7 +416,7 @@ async def archive_application(
 async def restore_application(
     key: str,
     request: Request,
-    user: Admin,
+    user: ApplicationPublish,
     body: RevisionInput | None = None,
 ):
     return await _applications(request).restore(
@@ -423,7 +429,7 @@ async def restore_application(
 
 
 @router.delete("/{key}")
-async def purge_application(key: str, request: Request, user: Admin):
+async def purge_application(key: str, request: Request, user: ApplicationPublish):
     """Permanently delete an archived application. Not reversible."""
 
     return await _applications(request).purge(
@@ -438,7 +444,7 @@ async def purge_application(key: str, request: Request, user: Admin):
 async def application_versions(
     key: str,
     request: Request,
-    user: Reader,
+    user: ApplicationRead,
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=10, ge=1, le=100),
 ):
@@ -450,7 +456,7 @@ async def application_versions(
         scope=request.state.business_scope,
     )
     auth, scope = _experience_auth(request, user)
-    if user.role != "admin" and await auth.is_governed(scope, key):
+    if not user.can("application.manage") and await auth.is_governed(scope, key):
         for version in result["items"]:
             version["config"].pop("experience", None)
     return result
@@ -460,7 +466,7 @@ async def application_versions(
 async def application_delivery(
     key: str,
     request: Request,
-    user: Reader,
+    user: ApplicationRead,
     version_page: int = 1,
     version_page_size: int = 5,
 ):
@@ -484,7 +490,7 @@ async def rollback_application(
     key: str,
     body: RollbackInput,
     request: Request,
-    user: Admin,
+    user: ApplicationPublish,
 ):
     return await _applications(request).rollback(
         user.tenant,
@@ -500,7 +506,7 @@ async def rollback_application(
 async def application_traces(
     key: str,
     request: Request,
-    user: Reader,
+    user: ApplicationRead,
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=10, ge=1, le=200),
     limit: int | None = Query(default=None, ge=1, le=200),
@@ -519,7 +525,7 @@ async def application_traces(
 async def application_conversations(
     key: str,
     request: Request,
-    user: Reader,
+    user: ApplicationRead,
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=10, ge=1, le=100),
     q: str = Query(default="", max_length=200),
@@ -554,7 +560,7 @@ async def application_conversation(
     key: str,
     conversation_id: UUID,
     request: Request,
-    user: Reader,
+    user: ApplicationRead,
 ):
     return await _applications(request).get_conversation(
         user.tenant,
@@ -570,7 +576,7 @@ async def application_conversation_turn_diagnostics(
     conversation_id: UUID,
     turn_id: UUID,
     request: Request,
-    user: Operator,
+    user: ApplicationRun,
 ):
     """Run trace for one customer turn, rebuilt from the runtime event log."""
 
@@ -588,7 +594,7 @@ async def open_application_session(
     key: str,
     body: SessionOpenInput,
     request: Request,
-    user: Operator,
+    user: ApplicationRun,
 ):
     """Open a customer session pinned to the application's published release."""
 
@@ -607,7 +613,7 @@ async def send_application_session_message(
     conversation_id: UUID,
     body: SessionMessageInput,
     request: Request,
-    user: Operator,
+    user: ApplicationRun,
 ):
     """Run one customer turn inside an application session."""
 
@@ -628,7 +634,7 @@ async def send_application_session_message(
 async def list_skills(
     key: str,
     request: Request,
-    user: Reader,
+    user: ApplicationRead,
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=10, ge=1, le=100),
     q: str = Query(default="", max_length=200),
@@ -648,7 +654,7 @@ async def create_skill(
     key: str,
     body: SkillInput,
     request: Request,
-    user: Admin,
+    user: ApplicationManage,
 ):
     return await _applications(request).create_skill(
         user.tenant,
@@ -665,7 +671,7 @@ async def update_skill(
     skill_key: str,
     body: SkillUpdateInput,
     request: Request,
-    user: Admin,
+    user: ApplicationManage,
 ):
     return await _applications(request).update_skill(
         user.tenant,
@@ -683,7 +689,7 @@ async def patch_skill(
     skill_key: str,
     body: SkillPatchInput,
     request: Request,
-    user: Admin,
+    user: ApplicationManage,
 ):
     return await _applications(request).update_skill(
         user.tenant,
@@ -701,7 +707,7 @@ async def delete_skill(
     key: str,
     skill_key: str,
     request: Request,
-    user: Admin,
+    user: ApplicationManage,
     revision: int = Query(ge=1),
 ):
     return await _applications(request).delete_skill(
@@ -719,7 +725,7 @@ async def test_skill(
     key: str,
     skill_key: str,
     request: Request,
-    user: Admin,
+    user: ApplicationManage,
     body: SkillTestInput | None = None,
 ):
     return await _applications(request).test_skill(
@@ -737,7 +743,7 @@ async def preview_application(
     key: str,
     body: ApplicationPreviewInput,
     request: Request,
-    user: Operator,
+    user: ApplicationRun,
 ):
     await _legacy_experience_editor(request, user, key)
     return await _applications(request).preview(
@@ -753,7 +759,7 @@ async def preview_application(
 async def list_application_previews(
     key: str,
     request: Request,
-    user: Operator,
+    user: ApplicationRun,
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=10, ge=1, le=100),
     session_key: str | None = Query(default=None, max_length=128),
@@ -774,7 +780,7 @@ async def get_application_preview(
     key: str,
     turn_id: str,
     request: Request,
-    user: Operator,
+    user: ApplicationRun,
 ):
     await _legacy_experience_editor(request, user, key)
     return await _applications(request).get_preview(
@@ -789,7 +795,7 @@ async def get_application_preview(
 async def list_connections(
     key: str,
     request: Request,
-    user: Reader,
+    user: ApplicationRead,
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=10, ge=1, le=100),
     q: str = Query(default="", max_length=200),
@@ -809,7 +815,7 @@ async def create_connection(
     key: str,
     body: ConnectionInput,
     request: Request,
-    user: Admin,
+    user: ApplicationManage,
 ):
     return await _applications(request).create_connection(
         user.tenant,
@@ -826,7 +832,7 @@ async def update_connection(
     connection_key: str,
     body: ConnectionUpdateInput,
     request: Request,
-    user: Admin,
+    user: ApplicationManage,
 ):
     return await _applications(request).update_connection(
         user.tenant,
@@ -844,7 +850,7 @@ async def save_connection_credentials(
     connection_key: str,
     body: CredentialsInput,
     request: Request,
-    user: Admin,
+    user: ApplicationManage,
 ):
     return await _applications(request).save_credentials(
         user.tenant,
@@ -861,7 +867,7 @@ async def test_connection(
     key: str,
     connection_key: str,
     request: Request,
-    user: Admin,
+    user: ApplicationManage,
 ):
     return await _applications(request).test_connection(
         user.tenant,
@@ -877,7 +883,7 @@ async def delete_connection(
     key: str,
     connection_key: str,
     request: Request,
-    user: Admin,
+    user: ApplicationManage,
     revision: int = Query(ge=1),
 ):
     return await _applications(request).delete_connection(

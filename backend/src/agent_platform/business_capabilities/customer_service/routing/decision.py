@@ -6,6 +6,7 @@ from typing import Any
 from uuid import UUID
 
 from agent_platform.business_capabilities.agent_config.memory import resolve_agent_memory
+from agent_platform.business_capabilities.conversation.personal_assistant import is_session
 
 from .rules import match_handoff
 from .settings import CustomerServiceRoutingSettings
@@ -92,6 +93,7 @@ async def decide_ingress(
     memory: Any,
     settings: Any,
     routing_settings: CustomerServiceRoutingSettings,
+    run_identity=None,
 ) -> IngressResult:
     """Decide an inbound message without applying any side effects.
 
@@ -164,13 +166,20 @@ async def decide_ingress(
     agent_snapshot: dict[str, Any] | None = None
     if conv.get("agent_id"):
         version = (
-            {"version": conv["agent_version"]} if conv.get("session_mode") == "persistent" else {}
+            {"version": conv["agent_version"]}
+            if conv.get("session_mode") == "persistent" or is_session(conv)
+            else {}
         )
         agent_snapshot = await agents.snapshot(
             str(conv["tenant_id"]),
             conv["agent_id"],
             conn,
             **version,
+            **(
+                {"resource_query": message, "resource_identity": run_identity}
+                if conv.get("channel") in {"workspace", "console"}
+                else {}
+            ),
         )
 
     if memory is not None and conv.get("customer_id"):

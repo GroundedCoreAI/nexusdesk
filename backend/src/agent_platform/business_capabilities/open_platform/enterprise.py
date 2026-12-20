@@ -8,6 +8,12 @@ from uuid import UUID, uuid4
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from agent_platform.core_platform.platform_services.access_control.service import MemberDirectory
+from agent_platform.core_platform.platform_services.identity.memberships import (
+    active_admin_exists,
+    live_access,
+    lock_memberships,
+)
 from agent_platform.core_platform.platform_services.persistence.store import (
     DomainError,
     audit,
@@ -91,7 +97,7 @@ class UserInput(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
     name: str = Field(min_length=1, max_length=100)
     enabled: bool
-    role: Literal["admin", "operator", "viewer"] | None = None
+    role: Literal["admin", "operator", "viewer", "custom"] | None = None
     revision: int = Field(ge=1)
 
 
@@ -123,6 +129,7 @@ class Enterprise:
     async def save_provider(self, actor, body, pid=None):
         pid = pid or uuid4()
         async with self.engine.begin() as c:
+            await lock_memberships(c, self.tenant, actor=actor, permission="identity.manage")
             old = await one(
                 c,
                 "SELECT * FROM enterprise_providers WHERE id=:id AND tenant_id=:t FOR UPDATE",
@@ -131,6 +138,13 @@ class Enterprise:
             )
             if body.revision != (old["revision"] if old else 0):
                 raise DomainError("identity_revision_conflict", 409)
+            removing_login = (
+                old
+                and old["enabled"]
+                and old["workbench"]
+                and not (body.enabled and body.workbench)
+                and await active_admin_exists(c, self.tenant)
+            )
             config = body.config.model_dump()
             if old and (
                 old["kind"] != body.kind
@@ -162,6 +176,8 @@ class Enterprise:
                 enabled=body.enabled,
                 workbench=body.workbench,
             )
+            if removing_login and not await active_admin_exists(c, self.tenant):
+                raise DomainError("last_admin_protected", 409)
             await audit(c, self.tenant, actor, "enterprise_provider.saved", pid, kind=body.kind)
             return self.public_provider(row)
 
@@ -235,7 +251,8 @@ class Enterprise:
             c,
             """SELECT e.*,a.name AS app_name,a.enabled AS app_enabled
             FROM open_embed_configs e JOIN open_applications a ON a.id=e.app_id
-            WHERE e.hosted_key=:k AND a.tenant_id=:t AND NOT a.archived""" + (" FOR UPDATE OF e" if lock else ""),
+            WHERE e.hosted_key=:k AND a.tenant_id=:t AND NOT a.archived"""
+            + (" FOR UPDATE OF e" if lock else ""),
             k=key,
             t=self.tenant,
         )
@@ -266,7 +283,7 @@ class Enterprise:
         row = await one(
             c,
             """SELECT u.* FROM enterprise_identities i JOIN enterprise_users u ON u.id=i.user_id
-            WHERE i.tenant_id=:t AND i.source=:s AND i.subject=:sub""",
+            WHERE i.tenant_id=:t AND u.tenant_id=i.tenant_id AND i.source=:s AND i.subject=:sub""",
             t=self.tenant,
             s=source,
             sub=subject,
@@ -305,7 +322,8 @@ class Enterprise:
     ):
         if not user["enabled"]:
             raise DomainError("enterprise_user_disabled", 403)
-        if not app_id and not user["role"]:
+        role, _ = await live_access(c, self.tenant, user["id"])
+        if not app_id and not role:
             raise DomainError("workbench_access_pending", 403)
         token = ("chat_" if app_id else "ssow_") + secrets.token_urlsafe(32)
         minutes = ttl_minutes or (15 if app_id else 60)
@@ -339,14 +357,14 @@ class Enterprise:
             "token_type": "Bearer",
             "expires_in": minutes * 60,
             "external_user_id": "enterprise:" + str(user["id"]),
-            "user": {"id": user["id"], "name": user["name"], "role": user["role"]},
+            "user": {"id": user["id"], "name": user["name"], "role": role},
         }
 
-    async def validate_session(self, c, session_id=None, token=None):
+    async def validate_session(self, c, session_id=None, token=None, *, scope=None):
         row = await one(
             c,
-            """SELECT s.*,u.enabled AS user_enabled,u.role,u.name FROM enterprise_sessions s
-            JOIN enterprise_users u ON u.id=s.user_id WHERE s.tenant_id=:t AND
+            """SELECT s.*,u.enabled AS user_enabled,u.name FROM enterprise_sessions s
+            JOIN enterprise_users u ON u.id=s.user_id AND u.tenant_id=s.tenant_id WHERE s.tenant_id=:t AND
             (s.id=:id OR s.token_hash=:hash) AND NOT s.revoked AND s.expires_at>now()""",
             t=self.tenant,
             id=session_id,
@@ -379,8 +397,12 @@ class Enterprise:
                 and row["provider_id"] not in embed["provider_ids"]
             ):
                 raise DomainError("embed_session_revoked", 401)
-        elif not row["role"]:
-            raise DomainError("workbench_access_pending", 403)
+        else:
+            row["role"], row["permissions"] = await live_access(
+                c, self.tenant, row["user_id"], scope
+            )
+            if not row["role"]:
+                raise DomainError("workbench_access_pending", 403)
         if row["key_id"] and not await one(
             c,
             "SELECT id FROM open_api_keys WHERE id=:id AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at>now())",
@@ -389,40 +411,23 @@ class Enterprise:
             raise DomainError("application_key_revoked", 401)
         return row
 
-    async def update_user(self, actor, uid, body):
-        async with self.engine.begin() as c:
-            from agent_platform.core_platform.platform_services.identity.local_admin import (
-                protect_local_admin,
-            )
-
-            await protect_local_admin(c, self.tenant, uid)
-            row = await one(
-                c,
-                """UPDATE enterprise_users SET name=:n,enabled=:enabled,role=:role,revision=revision+1
-                WHERE tenant_id=:t AND id=:id AND revision=:rev RETURNING *""",
-                t=self.tenant,
-                id=uid,
-                rev=body.revision,
-                n=body.name,
-                enabled=body.enabled,
-                role=body.role,
-            )
-            if not row:
-                raise DomainError("identity_revision_conflict", 409)
-            await execute(c, "UPDATE enterprise_sessions SET revoked=true WHERE user_id=:u", u=uid)
-            await audit(
-                c,
-                self.tenant,
-                actor,
-                "enterprise_user.updated",
-                uid,
-                role=body.role,
-                enabled=body.enabled,
-            )
-            return row
+    async def update_user(self, actor: str, uid: UUID, body: UserInput) -> dict:
+        return await MemberDirectory(self.engine).update(
+            self.tenant,
+            actor,
+            actor.removeprefix("enterprise:") if actor.startswith("enterprise:") else None,
+            uid,
+            body.name,
+            body.role,
+            body.enabled,
+            body.revision,
+            preserve_role="role" not in body.model_fields_set,
+            enterprise=True,
+        )
 
     async def link_identity(self, actor, iid, uid):
         async with self.engine.begin() as c:
+            await lock_memberships(c, self.tenant, actor=actor, permission="identity.manage")
             identity = required(
                 await one(
                     c,
@@ -457,9 +462,12 @@ class Enterprise:
                     t=self.tenant,
                 )
             )
+            had_manager = await active_admin_exists(c, self.tenant)
             await execute(
                 c, "UPDATE enterprise_identities SET user_id=:u WHERE id=:id", u=uid, id=iid
             )
+            if had_manager and not await active_admin_exists(c, self.tenant):
+                raise DomainError("last_admin_protected", 409)
             await execute(
                 c,
                 "UPDATE enterprise_sessions SET revoked=true WHERE user_id=:old OR user_id=:new",

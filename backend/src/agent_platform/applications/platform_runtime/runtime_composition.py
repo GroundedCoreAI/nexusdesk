@@ -627,6 +627,7 @@ def _codex_adapters(
     codex_provider_resolver: CodexProviderResolver | None = None,
     diagnostics: ParserDiagnosticCollector | None = None,
     codex_packages: CodexPackages | None = None,
+    runtime_factory: RuntimeFactory | None = None,
 ) -> tuple[
     tuple[AdapterDescriptor, Callable[[], AgentEngineAdapter]],
     tuple[AdapterDescriptor, Callable[[], AgentEngineAdapter]],
@@ -730,8 +731,23 @@ def _codex_adapters(
             if codex_packages is None or context.scope is None:
                 raise RuntimeError("missing scoped Skill provider")
             prepare_skills = codex_packages.bind(context.scope, snapshot)
+        bridge = None
+        if snapshot.get("config", {}).get("resource_mode") == "global":
+            from agent_platform.core_platform.agent_execution.adapters.codex.workspace_bridge import (
+                WorkspaceBridge,
+            )
+
+            if runtime_factory is None:
+                raise RuntimeError("Missing workspace gateway")
+
+            async def discard_event(kind, data):
+                # Gateway decisions and operation records are persisted independently.
+                return None
+
+            bridge = WorkspaceBridge(runtime_factory.tools_for_run(context.row, discard_event))
         return CodexCliAdapter(
             runtime_host,
+            workspace_bridge=bridge,
             prepare_skills=prepare_skills,
             config=published,
             gate=gate,
@@ -756,6 +772,7 @@ def _codex_adapters(
                 .get("config", {})
                 .get("system_prompt")
                 if prior_session is None
+                or snapshot.get("config", {}).get("resource_mode") == "global"
                 else None
             ),
         )
@@ -840,6 +857,7 @@ def _build_execution_orchestrator(
         codex_provider_resolver,
         diagnostics=collector,
         codex_packages=codex_packages,
+        runtime_factory=runtime_factory,
     ):
         # Registering a disabled descriptor is legal and is what keeps the
         # Engine/Protocol pairing enumerable; resolution still fails closed with
@@ -1561,6 +1579,7 @@ async def runtime_services(
                 tool_policy,
                 application_runtime=platform.application_runtime,
                 skill_check=skill_query.authorize,
+                delegation_services=groups.business,
             )
             platform.service_apps.preview_runner = factory
             # T-07: the admin lifecycle repository exists even when the key is

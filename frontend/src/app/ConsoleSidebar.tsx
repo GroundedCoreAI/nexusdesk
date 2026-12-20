@@ -1,3 +1,4 @@
+import { authorizationSections } from '../features/authorization-governance/sections';
 import { useEffect, useState, type ReactNode } from 'react';
 import { Button, Dropdown, Tooltip } from 'antd';
 import {
@@ -48,7 +49,7 @@ interface ConsoleSidebarProps {
   page: string;
   systemName?: string;
   showVersion: boolean;
-  role: string;
+  admin: boolean;
   visible?: (id: string) => boolean;
   collapsed: boolean;
   mobile: boolean;
@@ -200,8 +201,8 @@ function BusinessSwitcher({ collapsed, space, onSelect, visible }: {
   );
 }
 
-export function getConsoleSections({ role, space, extensionGroups, labelFor, visible }:
-  Pick<ConsoleSidebarProps, 'role' | 'visible' | 'space' | 'extensionGroups' | 'labelFor'>): NavSection[] {
+export function getConsoleSections({ admin, space, extensionGroups, labelFor, visible }:
+  Pick<ConsoleSidebarProps, 'admin' | 'visible' | 'space' | 'extensionGroups' | 'labelFor'>): NavSection[] {
   const extensionIds = extensionGroups.flatMap(group => group.ids);
   const leaf = (id: string, icon: ReactNode, label?: string): NavLeaf => ({
     id,
@@ -270,14 +271,19 @@ export function getConsoleSections({ role, space, extensionGroups, labelFor, vis
     },
     {
       items: [
+        admin ? {
+          id: 'permissions',
+          label: t('permission.group'),
+          icon: <SafetyOutlined />,
+          children: authorizationSections().map(item => leaf('authz-' + item.key, item.icon, item.label)),
+        } : leaf('workspace-authorization', <LockOutlined />),
         {
           id: 'system',
           label: t('系统管理'),
           icon: <SettingOutlined />,
           children: [
             leaf('access', <SafetyOutlined />),
-            leaf('workspace-authorization', <LockOutlined />),
-            ...(role === 'admin' || visible?.('system-settings') || visible?.('extensions')
+            ...(admin || visible?.('system-settings') || visible?.('extensions')
               ? [
                 leaf('system-settings', <SettingOutlined />),
                 leaf('extensions', <NodeIndexOutlined />, t('插件与扩展')),
@@ -329,7 +335,7 @@ export function getConsoleSections({ role, space, extensionGroups, labelFor, vis
     ...platformSections,
   ];
   if (!visible) return sections;
-  const include = (leaf: NavLeaf) => leaf.planned || visible(leaf.id);
+  const include = (leaf: NavLeaf) => leaf.planned || visible(leaf.id.startsWith('authz-') ? 'workspace-authorization' : leaf.id);
   return sections.map(section => ({
     ...section,
     items: section.items.flatMap<NavItem>(item => {
@@ -344,7 +350,7 @@ export function ConsoleSidebar({
   page,
   systemName,
   showVersion,
-  role,
+  admin,
   visible,
   collapsed,
   mobile,
@@ -356,7 +362,7 @@ export function ConsoleSidebar({
   onCollapsedChange,
 }: ConsoleSidebarProps) {
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
-  const sections = getConsoleSections({ role, space, extensionGroups, labelFor, visible });
+  const sections = getConsoleSections({ admin, space, extensionGroups, labelFor, visible });
   const branches = sections.flatMap(section => section.items).filter(
     (item): item is NavBranch => Boolean(item.children),
   );

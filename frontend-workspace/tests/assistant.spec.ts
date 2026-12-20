@@ -1,7 +1,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
 
-async function setup(page:Page) {
+async function setup(page:Page, bound=false) {
   const employee = {id:randomUUID(),name:'苏晴',description:'复核分类和计数',published_version:1};
   const id=randomUUID();
   const run=randomUUID();
@@ -14,10 +14,12 @@ async function setup(page:Page) {
     const path=new URL(req.url()).pathname.slice(7);
     const send=(json:unknown)=>route.fulfill({json});
     if(req.method()==='POST') posts.push(req.postData() || path);
-    if(path==='/me') return send({role:'operator',actor:'tester',tenant:'demo',workspace_id:'demo'});
+    if(path==='/me') return send({role:'custom',permissions:['runtime.run'],actor:'tester',tenant:'demo',workspace_id:'demo'});
     if(path==='/team-tasks') return send({items:[]});
     if(path==='/ai-teams') return send([]);
     if(path==='/agents/catalog') return send({items:[{...employee,id:randomUUID(),name:'禁用',work_enabled:false},employee],total:2,page_size:50});
+    if(path==='/conversations/assistant/sessions') return send(req.method()==='POST'
+      ? {id,agent_id:employee.id} : {agent:bound ? employee : null,sessions:[]});
     if(path==='/conversations') return send({id});
     if(path.endsWith('/messages')) return send({run:{id:run}});
     if(path.endsWith('/events')) return route.fulfill({contentType:'text/event-stream',
@@ -115,4 +117,26 @@ test('stop requests cancellation of the active run',async ({page})=>{
   await page.getByRole('button',{name:'发送消息'}).click();
   await page.getByText('停止生成').click();
   await expect(page.getByText('本次生成已停止')).toBeVisible();
+});
+
+test('system assistant is selected on new work and sends once through its own session', async ({page})=>{
+  const posts=await setup(page,true);
+  const chip=page.locator('.assistant-chip');
+  await expect(chip).toContainText('苏晴');
+  await chip.click();
+  await expect(page.getByText('自动匹配',{exact:true})).toBeVisible();
+  await page.locator('.new').click();
+  await expect(chip).toContainText('系统助手');
+  const input = page.locator('textarea');
+  await input.fill('复核分类');
+  await input.dispatchEvent('keydown', {key:'Enter', isComposing:true});
+  await input.press('Shift+Enter');
+  await input.pressSequentially('123');
+  await expect(input).toHaveValue('复核分类\n123');
+  expect(posts).toHaveLength(0);
+  await input.press('Enter');
+  await expect(page.locator('.rich table')).toContainText('服务');
+  expect(posts[0]).toBe('/conversations/assistant/sessions');
+  expect(posts).toHaveLength(2);
+  expect(JSON.parse(posts[1]).content).toBe('复核分类\n123');
 });
