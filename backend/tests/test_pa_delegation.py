@@ -383,6 +383,19 @@ async def test_default_assistant(platform):
     await finish(runtime, row, "done")
     history = (await client.get(url, headers=headers)).json()["sessions"]
     assert len(history) == 1 and history[0]["title"] == "hello"
+    recent = await client.get(
+        "/api/v1/conversations?workspace_history=true&page_size=10&page=1", headers=headers
+    )
+    chat = next(item for item in recent.json()["items"] if item["id"] == cid)
+    assert chat["title"] == "hello"
+    assert chat["preview"] == "done"
+    steps_url = f"/api/v1/conversations/{cid}/workspace-steps"
+    for rid, expected in [(row["id"], True), (uuid4(), False)]:
+        events = await client.get(steps_url, headers=headers, params={"run_id": str(rid)})
+        assert events.status_code == 200
+        items = events.json()["items"]
+        assert bool(items) is expected
+        assert all(event["run_id"] == str(rid) for event in items)
     user = await invite(client, "second-user", "operator")
     _, second = await activate(client, "second-user", user["temporary_password"])
     second["X-Workspace-ID"] = "default"
