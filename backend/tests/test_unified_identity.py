@@ -79,6 +79,16 @@ async def test_pending_custom_login_scope_edits_and_revocation(platform) -> None
     assert (await client.get("/api/v1/tickets", headers=headers)).status_code == 403
     assert (await client.get("/api/v1/conversations", headers=scoped)).status_code == 403
     assert (await client.get("/api/v1/members", headers=scoped)).status_code == 403
+    assistant_url = "/api/v1/conversations/assistant/sessions"
+    assert (await client.get(assistant_url, headers=scoped)).status_code == 403
+    async with engine.begin() as c:
+        await execute(
+            c,
+            """INSERT INTO role_actions(role_id,action_code,business_id,workspace_id)
+            VALUES(:id,'runtime.run','customer-service','default')""",
+            id=rid,
+        )
+    assert (await client.get(assistant_url, headers=scoped)).status_code == 200
     uid = member["id"]
     body = {
         "revision": member["revision"],

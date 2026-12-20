@@ -30,6 +30,23 @@ from agent_platform.extension_contracts import RuntimeBindings
 platform = _platform
 
 
+async def allow_connector(conn, settings, principal, tool_id):
+    scope = persisted_scope(settings.tenant_id, None)
+    grant = GrantInput(
+        subject_type="USER",
+        subject_id=principal,
+        resource_type="CONNECTOR",
+        resource_id=f"connector:{tool_id}",
+        resource_version="1",
+        effect="ALLOW",
+        reason="PILOT",
+        effective_at=datetime.now(UTC),
+    )
+    repo = GrantRepository(conn.engine)
+    await repo.validate_grant(conn, scope, grant)
+    await repo._insert(conn, scope, principal, grant)
+
+
 @pytest.mark.asyncio
 async def test_global_draft(platform):
     client, _, settings = platform
@@ -110,6 +127,8 @@ async def test_global_draft(platform):
                     with pytest.raises(DomainError, match="IDENTITY_MISMATCH"):
                         await resolve(invalid)
                 denied = await resolve(identity)
+                assert "order_lookup" not in denied["config"]["tool_names"]
+                await allow_connector(conn, settings, identity.principal_id, tool["id"])
                 assert denied["config"]["knowledge_base_ids"] == []
                 assert "knowledge_search" not in denied["config"]["tool_names"]
                 assert "ticket_lookup" in denied["config"]["tool_names"]
@@ -236,6 +255,8 @@ async def test_workspace_get_and_cli_bridge(platform):
     for name, method in (("write_order", "POST"), ("read_order", "GET")):
         tool = await client.post("/api/v1/tools", json={**payload, "name": name, "method": method})
         assert tool.status_code == 201, tool.text
+    async with runtime.repository.engine.begin() as conn:
+        await allow_connector(conn, settings, alice["member"]["id"], tool.json()["id"])
     conv = await client.post(
         "/api/v1/conversations",
         headers=headers,
@@ -311,3 +332,52 @@ async def test_workspace_get_and_cli_bridge(platform):
             await bridge.close()
         with pytest.raises(httpx.ConnectError):
             await local.post(url, json={})
+
+
+def test_assistant_permissions():
+    from agent_platform.core_platform.authorization.assistant import resource_actions
+    from agent_platform.core_platform.platform_services.identity.permissions import (
+        WORKSPACE_ACTIONS,
+        permissions_for,
+    )
+
+    assert {"runtime.run", "tool.invoke"} <= WORKSPACE_ACTIONS
+    assert "tool.read" in permissions_for("viewer")
+    assert "tool.invoke" not in permissions_for("viewer")
+    assert resource_actions({"tool_names": ["external"]}) == {"runtime.run", "tool.invoke"}
+
+
+@pytest.mark.asyncio
+async def test_workspace_assistant_isolation(platform):
+    from agent_platform.core_platform.platform_services.platform_settings.managed import (
+        change,
+        read_group,
+    )
+
+    _, runtime, settings = platform
+    engine = runtime.repository.engine
+    home = persisted_scope(settings.tenant_id, None)
+    other = home.model_copy(update={"workspace_id": "second"})
+
+    async def update(scope, version, values):
+        return await change(
+            engine, settings, "general", "tester", version, "update", values, None, scope=scope
+        )
+
+    await update(home, 0, {"assistant": False, "timezone": "UTC"})
+    async with engine.connect() as conn:
+        view = await read_group(conn, settings, "general", other)
+        assert view["values"]["assistant"] is True
+        assert view["values"]["timezone"] == "UTC"
+    await update(other, 1, {"assistant": False})
+    await update(home, 2, {"assistant": True})
+    async with engine.connect() as conn:
+        view = await read_group(conn, settings, "general", other)
+        assert view["values"]["assistant"] is False
+        assert "_workspace_assistants" not in view["overrides"]
+    await change(engine, settings, "general", "tester", 3, "rollback", {}, 1, scope=other)
+    async with engine.connect() as conn:
+        for scope in (home, other):
+            assert (await read_group(conn, settings, "general", scope))["values"][
+                "assistant"
+            ] is True

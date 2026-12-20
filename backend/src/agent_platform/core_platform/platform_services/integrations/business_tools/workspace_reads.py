@@ -6,6 +6,7 @@ from uuid import UUID, uuid4
 from agent_platform.core_platform.authorization.assistant import run_allowed
 from agent_platform.core_platform.authorization.bindings import restore_binding
 from agent_platform.core_platform.authorization.ledger import DecisionLedger
+from agent_platform.core_platform.authorization.repository import connector_allowed
 from agent_platform.core_platform.platform_services.persistence.store import DomainError, one
 from agent_platform.core_platform.tool_gateway.registry import PUBLISHED_DATABASE_TOOLS
 from agent_platform.core_platform.tool_gateway.service import HttpTool
@@ -92,6 +93,7 @@ class WorkspaceRead:
             ok = bool(
                 found
                 and await run_allowed(conn, binding, self.row)
+                and await connector_allowed(conn, binding, UUID(str(entry["id"])), entry["version"])
                 and found["spec"] == entry["spec"]
                 and HttpTool.model_validate(found["spec"]) == spec
             )

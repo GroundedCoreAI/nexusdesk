@@ -13,7 +13,7 @@ from agent_platform.business_capabilities.skill_library.agent_bindings import (
     SkillEngine,
 )
 from agent_platform.core_platform.authorization.bindings import RunIdentity, live_actions
-from agent_platform.core_platform.authorization.repository import GrantRepository
+from agent_platform.core_platform.authorization.repository import GrantRepository, connector_allowed
 from agent_platform.core_platform.authorization.resources import QUERY_RESOURCES
 from agent_platform.core_platform.platform_services.persistence.store import DomainError, many
 from agent_platform.core_platform.tool_gateway.registry import (
@@ -137,7 +137,7 @@ async def resolve_resources(
     connectors = (
         await many(
             conn,
-            "SELECT t.name "
+            "SELECT t.id,t.published_version,t.name "
             + PUBLISHED_DATABASE_TOOLS
             + """
         AND t.tenant_id=:tenant_id AND (g.id IS NULL OR g.tenant_id=:tenant_id)
@@ -146,13 +146,17 @@ async def resolve_resources(
             tenant_id=scope.tenant_id,
             query=params["query"],
         )
-        if "tool.read" in actions
+        if "tool.invoke" in actions
         else []
     )
     names = ["knowledge_search"] if libraries else []
     if await query_allowed(conn, identity, actions, "customer-service", "ticket_lookup"):
         names.append("ticket_lookup")
-    names.extend(row["name"] for row in connectors if row["name"] not in tools.local_tool_names())
+    for row in connectors:
+        if row["name"] not in tools.local_tool_names() and await connector_allowed(
+            conn, identity, row["id"], row["published_version"]
+        ):
+            names.append(row["name"])
     return config.model_copy(
         update={
             "skill_refs": refs,

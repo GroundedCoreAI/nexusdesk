@@ -5242,6 +5242,7 @@
   "actionHelp.approval.process": "在主控台處理簽核",
   "actionHelp.knowledge.browse": "瀏覽知識庫工作區",
   "actionHelp.knowledge.acl.manage": "管理知識存取規則",
+  "actionHelp.tool.invoke": "呼叫已獲授權的連接器",
   "actionHelp.tool.read": "檢視工具及版本",
   "actionHelp.model.read": "檢視模型閘道設定與活動",
   "actionHelp.model.invoke": "呼叫模型閘道設定",

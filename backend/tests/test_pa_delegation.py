@@ -392,13 +392,26 @@ async def test_default_assistant(platform):
         404,
     )
     assert (await bind(1, assistantAgentId=other["id"])).status_code == 200
+    resumed = await client.post(
+        "/api/v1/runs",
+        headers=headers,
+        json={"conversation_id": created.json()["external_id"], "message": "again"},
+    )
+    assert resumed.status_code == 409, resumed.text
     assert (await client.post(path, headers=headers, json={"content": "again"})).status_code == 409
     assert (await client.post(url, headers=headers)).json()["agent_id"] == other["id"]
     status = f"/api/v1/agents/{other['id']}/work-status"
     assert (await client.patch(status, json={"enabled": False})).status_code == 200
     assert (await client.post(url, headers=headers)).status_code == 409
     assert (await client.patch(status, json={"enabled": True})).status_code == 200
+    active = (await client.post(url, headers=headers)).json()
     assert (await bind(2, assistant=False)).status_code == 200
+    resumed = await client.post(
+        "/api/v1/runs",
+        headers=headers,
+        json={"conversation_id": active["external_id"], "message": "again"},
+    )
+    assert resumed.status_code == 409, resumed.text
     assert (await client.post(url, headers=headers)).status_code == 409
 
 
