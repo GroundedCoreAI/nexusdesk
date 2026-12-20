@@ -30,6 +30,23 @@ from agent_platform.extension_contracts import RuntimeBindings
 platform = _platform
 
 
+async def allow_connector(conn, settings, principal, tool_id):
+    scope = persisted_scope(settings.tenant_id, None)
+    grant = GrantInput(
+        subject_type="USER",
+        subject_id=principal,
+        resource_type="CONNECTOR",
+        resource_id=f"connector:{tool_id}",
+        resource_version="1",
+        effect="ALLOW",
+        reason="PILOT",
+        effective_at=datetime.now(UTC),
+    )
+    repo = GrantRepository(conn.engine)
+    await repo.validate_grant(conn, scope, grant)
+    await repo._insert(conn, scope, principal, grant)
+
+
 @pytest.mark.asyncio
 async def test_global_draft(platform):
     client, _, settings = platform
@@ -110,6 +127,8 @@ async def test_global_draft(platform):
                     with pytest.raises(DomainError, match="IDENTITY_MISMATCH"):
                         await resolve(invalid)
                 denied = await resolve(identity)
+                assert "order_lookup" not in denied["config"]["tool_names"]
+                await allow_connector(conn, settings, identity.principal_id, tool["id"])
                 assert denied["config"]["knowledge_base_ids"] == []
                 assert "knowledge_search" not in denied["config"]["tool_names"]
                 assert "ticket_lookup" in denied["config"]["tool_names"]
@@ -236,6 +255,8 @@ async def test_workspace_get_and_cli_bridge(platform):
     for name, method in (("write_order", "POST"), ("read_order", "GET")):
         tool = await client.post("/api/v1/tools", json={**payload, "name": name, "method": method})
         assert tool.status_code == 201, tool.text
+    async with runtime.repository.engine.begin() as conn:
+        await allow_connector(conn, settings, alice["member"]["id"], tool.json()["id"])
     conv = await client.post(
         "/api/v1/conversations",
         headers=headers,

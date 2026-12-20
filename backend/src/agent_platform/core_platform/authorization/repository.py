@@ -260,6 +260,8 @@ class GrantRepository:
             if (
                 grant.resource_id not in reviewed_connectors()
                 or grant.resource_version != CONNECTOR_VERSION
+            ) and not await published_connectors(
+                connection, scope.tenant_id, grant.resource_id, grant.resource_version
             ):
                 raise DomainError("RESOURCE_UNAVAILABLE", 404)
         elif grant.resource_type == "MENU":
@@ -636,3 +638,41 @@ class GrantRepository:
             )
         if error:
             raise error
+
+
+async def published_connectors(
+    connection: AsyncConnection, tenant: str, key: str | None = None, version: str | None = None
+) -> list[dict]:
+    from agent_platform.core_platform.platform_services.persistence.store import many
+    from agent_platform.core_platform.tool_gateway.registry import PUBLISHED_DATABASE_TOOLS
+
+    return await many(
+        connection,
+        """SELECT 'CONNECTOR' AS resource_type, 'INVOKE' AS action,
+        'connector:' || t.id::text AS resource_id, t.published_version::text AS resource_version,
+        t.name AS tool_name """
+        + PUBLISHED_DATABASE_TOOLS
+        + """
+        AND t.tenant_id=:tenant AND (g.id IS NULL OR g.tenant_id=:tenant)
+        AND coalesce(v.spec->>'method','GET')='GET'
+        AND (CAST(:key AS text) IS NULL OR 'connector:' || t.id::text=:key)
+        AND (CAST(:version AS text) IS NULL OR t.published_version::text=:version)
+        ORDER BY t.name""",
+        tenant=tenant,
+        key=key,
+        version=version,
+    )
+
+
+async def connector_allowed(
+    conn: AsyncConnection, identity: RunIdentity, tool_id: UUID, version: int
+) -> bool:
+    decision = await GrantRepository(conn.engine).evaluate_exact(
+        identity, f"connector:{tool_id}", str(version), "CONNECTOR", "INVOKE", conn
+    )
+    return decision.allowed and decision.scope == (
+        identity.principal_id,
+        identity.tenant_id,
+        identity.business_id,
+        identity.workspace_id,
+    )

@@ -170,14 +170,7 @@ class CustomerService:
                 )
             )
             check_row_owner(run_identity, conv)
-            if personal_assistant.is_session(conv):
-                agent = await personal_assistant.resolve(c, self.settings, run_identity)
-                if (
-                    not agent
-                    or agent["id"] != conv["agent_id"]
-                    or conv["authorization_owner_id"] != run_identity.principal_id
-                ):
-                    raise DomainError("assistant_unavailable", 409)
+            await personal_assistant.validate_session(c, self.settings, run_identity, conv)
             conversation_application_id = conv.get("application_id")
             conversation_application_version = conv.get("application_version")
             if application_context is None and (

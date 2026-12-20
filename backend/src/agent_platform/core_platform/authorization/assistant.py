@@ -20,7 +20,7 @@ def resource_actions(config):
         elif name == "memory_search":
             required.add("memory.browse")
         else:
-            required.add("tool.read")
+            required.add("tool.invoke")
     return required
 
 

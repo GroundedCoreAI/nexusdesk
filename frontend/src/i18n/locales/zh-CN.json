@@ -5242,6 +5242,7 @@
   "actionHelp.approval.process": "在控制台处理审批",
   "actionHelp.knowledge.browse": "浏览知识库工作区",
   "actionHelp.knowledge.acl.manage": "管理知识访问规则",
+  "actionHelp.tool.invoke": "调用已获授权的连接器",
   "actionHelp.tool.read": "查看工具和版本",
   "actionHelp.model.read": "查看模型网关配置与活动",
   "actionHelp.model.invoke": "调用模型网关配置",

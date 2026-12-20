@@ -5242,6 +5242,7 @@
   "actionHelp.approval.process": "Process approvals in the console",
   "actionHelp.knowledge.browse": "Browse the knowledge workspace",
   "actionHelp.knowledge.acl.manage": "Manage knowledge access rules",
+  "actionHelp.tool.invoke": "Invoke authorized connectors",
   "actionHelp.tool.read": "View tools and tool versions",
   "actionHelp.model.read": "View model gateway configuration and activity",
   "actionHelp.model.invoke": "Invoke model gateway profiles",

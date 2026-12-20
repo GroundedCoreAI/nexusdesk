@@ -5242,6 +5242,7 @@
   "actionHelp.approval.process": "कंसोल में अनुमोदन संसाधित करें",
   "actionHelp.knowledge.browse": "ज्ञान कार्यक्षेत्र ब्राउज़ करें",
   "actionHelp.knowledge.acl.manage": "ज्ञान पहुँच नियम संभालें",
+  "actionHelp.tool.invoke": "अधिकृत कनेक्टर चलाएँ",
   "actionHelp.tool.read": "टूल और संस्करण देखें",
   "actionHelp.model.read": "मॉडल गेटवे सेटिंग और गतिविधि देखें",
   "actionHelp.model.invoke": "मॉडल गेटवे प्रोफ़ाइल चलाएँ",
