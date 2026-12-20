@@ -186,6 +186,9 @@ class ConversationService:
             extra = """, (SELECT a.name FROM agents a WHERE a.id=runtime_conversations.agent_id
                 AND a.tenant_id=runtime_conversations.tenant_id) AS agent_name,
                 (SELECT left(m.content,100) FROM conversation_messages m
+                WHERE m.conversation_id=runtime_conversations.id AND m.role='user'
+                ORDER BY m.seq LIMIT 1) AS title,
+                (SELECT left(m.content,100) FROM conversation_messages m
                 WHERE m.conversation_id=runtime_conversations.id
                 ORDER BY m.created_at DESC,m.id DESC LIMIT 1) AS preview"""
         if agent_id:
@@ -297,7 +300,7 @@ class ConversationService:
             )
 
     async def workspace_steps(
-        self, tenant: str, cid: UUID, scope: BusinessScope | None
+        self, tenant: str, cid: UUID, scope: BusinessScope | None, run_id: UUID | None = None
     ) -> list[dict]:
         """Called after conversation access verification. Exclude tool inputs and outputs."""
         clause, params = scope_predicate(resolve_scope(tenant, scope), "r")
@@ -312,9 +315,11 @@ class ConversationService:
                 WHERE r.conversation_id=:cid AND r.tenant_id=:tenant AND """
                 + clause
                 + """
+                AND (CAST(:run_id AS uuid) IS NULL OR r.id=:run_id)
                 AND e.type IN ('tool.started','tool.completed','model.started','run.started',
                     'run.completed','run.failed','run.cancelled','run.queued','run.cancel_requested')
                 ORDER BY r.created_at DESC,e.seq DESC LIMIT 100""",
+                run_id=run_id,
                 cid=cid,
                 tenant=tenant,
                 **params,

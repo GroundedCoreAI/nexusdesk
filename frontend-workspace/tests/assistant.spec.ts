@@ -45,10 +45,11 @@ test('mobile recommendation, evidence, delivery and explicit ticket creation', a
   expect(posts).toHaveLength(0);
   await page.getByRole('button',{name:'发送消息'}).click();
   await expect(page.locator('.rich table')).toContainText('服务');
-  await page.locator('.live-log summary').click();
-  await expect(page.locator('.live-log')).toContainText('lookup');
-  await expect(page.locator('.live-log')).toContainText('42 ms');
-  await expect(page.locator('.live-log')).not.toContainText('private-input');
+  await page.getByRole('button',{name:/执行详情/}).click();
+  await expect(page.getByRole('dialog',{name:'执行详情'})).toContainText('lookup');
+  await expect(page.getByRole('dialog',{name:'执行详情'})).toContainText('42 ms');
+  await expect(page.getByRole('dialog',{name:'执行详情'})).not.toContainText('private-input');
+  await page.keyboard.press('Escape');
   await page.locator('.reply-card summary').first().click();
   await expect(page.locator('.reply-card pre')).toContainText('检查完成');
   expect(posts[1]).toContain('来源001');
@@ -139,4 +140,27 @@ test('system assistant is selected on new work and sends once through its own se
   expect(posts[0]).toBe('/conversations/assistant/sessions');
   expect(posts).toHaveLength(2);
   expect(JSON.parse(posts[1]).content).toBe('复核分类\n123');
+});
+
+
+test('execution drawer follows a live run through failure without a reply',async ({page})=>{
+  await setup(page,true);
+  let release!:()=>void;
+  const ready=new Promise<void>(resolve=>{release=resolve;});
+  await page.route('**/runs/*/events*',async route=>{
+    await ready;
+    await route.fulfill({contentType:'text/event-stream',
+      body:'id: 1\nevent: run.failed\ndata: {"secret":"hidden"}\n\n'});
+  });
+  await page.route('**/conversations/*/history*',route=>route.fulfill({json:{items:[]}}));
+  await page.locator('textarea').fill('查询进度');
+  await page.locator('textarea').press('Enter');
+  await page.getByRole('button',{name:/执行中/}).click();
+  const panel=page.getByRole('dialog',{name:'执行详情'});
+  await expect(panel).toContainText('等待耗时');
+  release();
+  await expect(panel).toContainText('执行失败');
+  await expect(panel).not.toContainText('hidden');
+  await panel.getByRole('button',{name:'关闭'}).click();
+  await expect(page.getByRole('button',{name:/执行失败/})).toBeVisible();
 });
