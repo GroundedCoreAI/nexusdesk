@@ -632,6 +632,12 @@ class ObservabilityService:
                 lim=limit,
             )
 
+    async def run_steps(self, run: dict, after: int, limit: int, watermark: int | None) -> dict:
+        from agent_platform.core_platform.agent_runtime.execution_steps import Origin, page
+
+        async with self.engine.begin() as conn:
+            return await page(conn, Origin.run(run), after, limit, watermark)
+
     async def run_detail(self, tenant: str, run: dict) -> dict:
         from .run_detail import run_metadata
 

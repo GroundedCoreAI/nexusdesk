@@ -32,6 +32,7 @@ from agent_platform.core_platform.agent_execution.reliability.retry import (
     RetryInput,
     classify_retry,
 )
+from agent_platform.core_platform.agent_runtime import execution_steps as steps
 from agent_platform.core_platform.agent_runtime.hooks import RuntimePersistenceHooks
 from agent_platform.core_platform.agent_runtime.notify import QUEUE_CHANNEL, channel
 from agent_platform.core_platform.agent_runtime.schemas import (
@@ -147,6 +148,7 @@ class RunRepository:
             VALUES (:id,:seq,:type,CAST(:data AS jsonb))"""),
             {"id": run_id, "seq": seq, "type": kind, "data": json.dumps(data)},
         )
+        await steps.event_pointer(conn, run_id, seq, kind, data)
         # Wake the live console. pg_notify fires on commit, so a rolled-back
         # transaction never produces a phantom notification.
         await conn.execute(
@@ -836,6 +838,15 @@ class RunRepository:
                 or not current["lease_valid"]
             ):
                 denied = True
+            elif kind == "execution.step":
+                await steps.write_step(
+                    conn,
+                    steps.Origin.run(current),
+                    data["kind"],
+                    data,
+                    attempt=max(current["lease_epoch"], 1),
+                    index=data["index"],
+                )
             else:
                 await self._event(conn, run_id, kind, data)
         if denied:
@@ -1148,6 +1159,9 @@ class RunRepository:
                                 duplicate=True,
                             )
                         else:
+                            await steps.event_pointer(
+                                conn, run_id, seq, event.event_type, event.payload
+                            )
                             await conn.execute(
                                 text(
                                     """SELECT pg_notify(:ch, :payload)""",
@@ -1395,6 +1409,7 @@ class RunRepository:
                 RETURNING r.id"""),
                 {"days": retention_days, "batch": batch},
             )
+            await steps.prune(conn, retention_days, batch)
             return result.rowcount or 0
 
     async def expired_running(self, tenant: str, *, batch: int = 100) -> list[dict]:

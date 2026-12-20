@@ -614,6 +614,13 @@ class Settings(BaseSettings):
     skill_s3_bucket: str | None = None
     skill_s3_access_key: SecretStr | None = None
     skill_s3_secret_key: SecretStr | None = None
+    skill_sandbox_backend: str = "opensandbox"
+    opensandbox_endpoint: str = ""
+    opensandbox_api_key: SecretStr = SecretStr("")
+    opensandbox_image: str = ""
+    opensandbox_qualification: str = ""
+    skill_sandbox_approvals: list[dict] = Field(default_factory=list)
+    simulation_gateway_approvals: list[dict] = Field(default_factory=list)
     skill_package_bytes: int = 50 * 1024 * 1024
     tools_file: Path | None = None
     system_prompt: str = (
@@ -731,9 +738,7 @@ class Settings(BaseSettings):
             raise ValueError("PROTECTED_KNOWLEDGE_RUNTIME_NOT_READY")
         scope = self.assistant_profile_scope
         if scope is not None and (
-            scope.tenant_id != self.tenant_id
-            or not scope.business_id
-            or not scope.workspace_id
+            scope.tenant_id != self.tenant_id or not scope.business_id or not scope.workspace_id
         ):
             raise ValueError("PROFILE_ENFORCE_NOT_READY")
         return self

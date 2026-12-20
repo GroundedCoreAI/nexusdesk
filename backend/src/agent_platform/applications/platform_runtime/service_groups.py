@@ -38,6 +38,7 @@ class BusinessCapabilityServices:
     knowledge_workspace: object
     retrieval: object
     skill_library: object
+    skill_sandbox: object
     memory: object
     memory_store: object
     conversations: object
@@ -98,6 +99,7 @@ def build_service_groups(services: object) -> PlatformServiceGroups:
             knowledge_workspace=services.knowledge_workspace,
             retrieval=services.retrieval,
             skill_library=services.skill_library,
+            skill_sandbox=services.skill_sandbox,
             memory=services.memory,
             memory_store=services.memory_store,
             conversations=services.conversations,

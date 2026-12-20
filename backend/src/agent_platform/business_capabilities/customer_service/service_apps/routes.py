@@ -23,6 +23,7 @@ from agent_platform.core_platform.platform_services.persistence.store import Dom
 from agent_platform.core_platform.platform_services.tenant_isolation.service import persisted_scope
 from agent_platform.extension_contracts import BusinessScope
 
+from . import simulation
 from .tab_authorization import PublishedExperienceAuthorization
 
 router = APIRouter(prefix="/service-apps", tags=["service-apps"])
@@ -914,3 +915,44 @@ __all__ = [
     "StatusInput",
     "router",
 ]
+
+
+@router.get("/{key}/simulations/snapshot")
+async def simulation_snapshot(
+    key: str,
+    request: Request,
+    user: ApplicationRun,
+    version: int | None = Query(None, ge=1, le=2147483647),
+):
+    await _legacy_experience_editor(request, user, key)
+    _, scope = _experience_auth(request, user)
+    _, _, meta = await simulation.snapshot(_applications(request), scope, key, version, user)
+    return meta
+
+
+@router.post("/{key}/simulations")
+async def run_simulation(
+    key: str, request: Request, user: ApplicationRun, body: simulation.SimulationInput
+):
+    await _legacy_experience_editor(request, user, key)
+    _, scope = _experience_auth(request, user)
+    return await simulation.simulate(_applications(request), scope, key, user, body)
+
+
+@router.get("/{key}/simulations/{rid}/steps")
+async def simulation_steps(
+    key: str,
+    rid: UUID,
+    request: Request,
+    response: Response,
+    user: ApplicationRun,
+    after: int = Query(0, ge=0, le=2**63 - 1),
+    limit: int = Query(100, ge=1, le=200),
+    watermark: int | None = Query(None, ge=0, le=2**63 - 1),
+):
+    await _legacy_experience_editor(request, user, key)
+    _, scope = _experience_auth(request, user)
+    response.headers["Cache-Control"] = "no-store"
+    return await simulation.replay(
+        _applications(request), scope, key, user, rid, after, limit, watermark
+    )

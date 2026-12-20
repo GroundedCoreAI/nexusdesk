@@ -357,3 +357,48 @@ async def test_prepared_react_instructions_are_an_equivalent_input_not_a_second_
     assert captured(baseline)[4]["additional_kwargs"] == {"reasoning_content": "r1"}
     assert captured(baseline)[5]["additional_kwargs"] == {}
     assert baseline_result == prepared_result
+
+
+async def test_private_feedback_order():
+    from agent_platform.core_platform.agent_runtime import execution_steps as steps
+
+    ready = asyncio.Event()
+    seen = []
+    finished = []
+
+    async def execute(name, args):
+        if name == "one":
+            await ready.wait()
+        else:
+            ready.set()
+        finished.append(steps.branch.get())
+        return {"ok": True}
+
+    async def collect(kind, r, index):
+        seen.append((kind, r, index))
+
+    model = SequenceModel(
+        AIMessage(
+            content="",
+            tool_calls=[
+                {"id": "a", "name": "one", "args": {}},
+                {"id": "b", "name": "two", "args": {}},
+            ],
+        ),
+        AIMessage(content="done"),
+    )
+    token = steps.recorder.set(collect)
+    try:
+        await RuntimeEngine(model, SimpleNamespace(execute=execute), Settings()).run(
+            "test", [], ignore_event
+        )
+    finally:
+        steps.recorder.reset(token)
+    assert finished == [2, 1]
+    assert seen[-5:] == [
+        ("feedback.inserted", 1, 1),
+        ("feedback.inserted", 1, 2),
+        ("feedback.consumed", 1, 1),
+        ("feedback.consumed", 1, 2),
+        ("route.final", 2, None),
+    ]

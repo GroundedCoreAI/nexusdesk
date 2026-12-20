@@ -1889,6 +1889,24 @@ async def run_detail(rid: UUID, request: Request, user: ObservabilityRead) -> di
     return await application(request).observability.run_detail(user.tenant, run)
 
 
+@router.get("/observability/runs/{rid}/steps")
+async def run_steps(
+    rid: UUID,
+    request: Request,
+    user: ObservabilityRead,
+    after: Annotated[int, Query(ge=0, le=9223372036854775807)] = 0,
+    limit: Annotated[int, Query(ge=1, le=200)] = 100,
+    watermark: Annotated[int | None, Query(ge=0, le=9223372036854775807)] = None,
+) -> dict:
+    run = await request.app.state.runtime.repository.get(
+        rid, user.tenant, request.state.business_scope
+    )
+    if run is None:
+        raise DomainError("not_found", 404)
+    await verify_runtime_owner(request, user.tenant, run)
+    return await application(request).observability.run_steps(run, after, limit, watermark)
+
+
 @router.get("/observability/runs/{rid}/trace")
 async def unified_trace(rid: UUID, request: Request, user: ObservabilityRead):
     repository = request.app.state.runtime.repository

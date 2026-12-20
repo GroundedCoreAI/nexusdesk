@@ -1577,3 +1577,197 @@ async def test_p2_it19_real_pg_dynamic_alembic_head_matches_current(database):
         )
     assert len(heads) == 1
     assert current == set(heads)
+
+
+@pytest.mark.parametrize("orchestrated", [False, True])
+async def test_worker_private_steps_reopen(database, orchestrated):
+    from agent_platform.core_platform.agent_runtime import execution_steps as steps
+
+    repo, settings = database
+    row = await submit(repo, settings)
+    calls = []
+    ready = asyncio.Event()
+
+    class Fixture:
+        async def ainvoke(self, messages):
+            if not calls:
+                return AIMessage(
+                    content="",
+                    tool_calls=[
+                        {"id": "first", "name": "one", "args": {"key": "private-argument"}},
+                        {"id": "second", "name": "two", "args": {}},
+                    ],
+                )
+            assert [m.tool_call_id for m in messages[-2:]] == ["first", "second"]
+            return AIMessage(content="done")
+
+        async def execute(self, name, args):
+            if name == "one":
+                await ready.wait()
+                # Synchronize on durable delivery, not the return of the other coroutine.
+                while not any(
+                    e["type"] == "tool.completed"
+                    for e in await repo.events(row["id"], settings.tenant_id)
+                ):
+                    await asyncio.sleep(0.005)
+            else:
+                ready.set()
+            calls.append(name)
+            return {"ok": True, "result": "private-result"}
+
+    fixture = Fixture()
+    factory = P2ScriptedFactory(RuntimeEngine(fixture, fixture, settings))
+    worker = RuntimeWorker(
+        repo,
+        factory,
+        settings,
+        "test",
+        orchestrator=p2_orchestrator(factory) if orchestrated else None,
+    )
+    claimed = await repo.claim(worker.owner, 30, settings.tenant_id)
+    await asyncio.wait_for(worker._execute(claimed), 10)
+    final = await repo.get(row["id"], settings.tenant_id)
+    assert final["status"] == "completed", final["error_code"]
+    reader = create_engine(settings)
+    try:
+        async with reader.begin() as conn:
+            result = await steps.page(conn, steps.Origin.run(final), 0, 100, None)
+        assert result["coverage"] == "complete"
+        assert "private-" not in str(result)
+        assert calls == ["two", "one"]
+        items = result["items"]
+        assert [s["tool_index"] for s in items if s["kind"] == "tool.completed"] == [2, 1]
+        for kind in ("tool.requested", "feedback.inserted", "feedback.consumed"):
+            assert [s["tool_index"] for s in items if s["kind"] == kind] == [1, 2]
+        assert items[-1]["kind"] == "run.completed"
+        assert [s["kind"] for s in items if s["kind"].startswith("route.")] == [
+            "route.tools",
+            "route.final",
+        ]
+        assert all(
+            e["type"] != "execution.step" for e in await repo.events(row["id"], settings.tenant_id)
+        )
+    finally:
+        await reader.dispose()
+
+
+async def test_private_origins_dedup_and_rollback(database):
+    from dataclasses import replace
+
+    from agent_platform.core_platform.agent_runtime import execution_steps as steps
+
+    repo, settings = database
+    oid = uuid4()
+    async with repo.engine.connect() as conn:
+        async with conn.begin() as tx:
+            for kind in ("skill_test", "simulation"):
+                origin = steps.Origin(
+                    settings.tenant_id,
+                    "customer-service",
+                    "default",
+                    kind,
+                    oid,
+                    "actor",
+                    "resource",
+                )
+                for _ in range(2):
+                    await steps.write_step(conn, origin, "model.started", {"round": 1})
+                assert (await steps.page(conn, origin, 0, 100, None))["watermark"] == 1
+                for wrong in (
+                    replace(origin, actor="other"),
+                    replace(origin, workspace_id="other"),
+                    replace(origin, resource="other"),
+                    replace(origin, business_id="other"),
+                ):
+                    assert not (await steps.page(conn, wrong, 0, 100, None))["items"]
+            assert (
+                await conn.scalar(
+                    text("SELECT count(*) FROM execution_step_streams WHERE origin_id=:oid"),
+                    {"oid": oid},
+                )
+                == 2
+            )
+            await tx.rollback()
+        assert not (await steps.page(conn, origin, 0, 100, None))["items"]
+
+
+async def test_sandbox_reservation_and_recovery(database):
+    import time
+
+    from agent_platform.core_platform.agent_runtime import execution_steps as steps
+    from agent_platform.core_platform.platform_services.integrations.sandbox.jobs import Jobs
+    from agent_platform.core_platform.platform_services.persistence.store import DomainError
+
+    repo, settings = database
+
+    class Fake:
+        deployment = settings.tenant_id
+        image = "test"
+        fail = False
+        cancellations = 0
+
+        async def execute(self, token, script, items, end, stage):
+            if self.fail:
+                raise TimeoutError
+            await stage("created", "box")
+            await stage("running", None)
+            await stage("destroying", None)
+            return sum(items)
+
+        async def inspect(self, handle, token):
+            return "absent" if handle else "match:box"
+
+        async def cancel(self, handle, token):
+            assert handle == "box"
+            self.cancellations += 1
+
+    async def allow():
+        pass
+
+    jobs = Jobs(repo.engine, Fake())
+    rid = uuid4()
+    origin = steps.Origin(
+        settings.tenant_id, "test", "test", "skill_test", rid, "actor", "discount"
+    )
+    pins = {
+        "revision": 1,
+        "digest": "test",
+        "definition_digest": "test",
+        "fingerprint": "test",
+        "run_id": None,
+        "round": None,
+        "tool_index": None,
+        "epoch": None,
+    }
+    job, new = await jobs.reserve(origin, rid, pins)
+    assert new and not (await jobs.reserve(origin, rid, pins))[1]
+    with pytest.raises(DomainError):
+        await jobs.reserve(origin, rid, {**pins, "fingerprint": "different"})
+    with pytest.raises(DomainError):
+        await jobs.reserve(origin, uuid4(), pins)
+    result = await jobs.run(job, b"script", [10, 20], allow, time.monotonic() + 30)
+    assert result["total_cents"] == 30 and result["cleanup"] == "verified"
+    async with repo.engine.begin() as conn:
+        page = await steps.page(conn, origin, 0, 100, None)
+        assert page["items"][-1]["kind"] == "sandbox.succeeded"
+    job, _ = await jobs.reserve(origin, uuid4(), pins)
+    await jobs.cancel(job)
+    assert (await jobs.run(job, b"", [], allow, time.monotonic() + 30))["status"] == "cancelled"
+    job, _ = await jobs.reserve(origin, uuid4(), pins)
+    jobs.client.fail = True
+    assert (await jobs.run(job, b"", [], allow, time.monotonic() + 30))[
+        "cleanup"
+    ] == "create_unknown"
+    async with repo.engine.begin() as conn:
+        await conn.execute(
+            text("UPDATE sandbox_jobs SET check_at=now() WHERE id=:id"), {"id": job["id"]}
+        )
+    # Two workers race to recover one unknown create. Only the claim owner
+    # may delete the matching instance and finalize its reservation.
+    competitor = Jobs(repo.engine, jobs.client)
+    await asyncio.gather(jobs.reconcile(), competitor.reconcile())
+    assert jobs.client.cancellations == 1
+    assert await jobs._finish(job, True, 999, uuid4()) is None
+    recovered = await jobs.get(origin, job["request_id"])
+    assert recovered["cleanup"] == "verified"
+    assert recovered["status"] == "failed" and recovered["total_cents"] is None

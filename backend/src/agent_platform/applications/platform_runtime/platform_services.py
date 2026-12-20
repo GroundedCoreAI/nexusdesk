@@ -111,6 +111,9 @@ class PlatformServices:
             engine, settings, model_client, self.vector_index, self.gateway
         )
         self.retrieval = Retrieval(engine, self.knowledge, self.vector_index, self.gateway)
+        from agent_platform.business_capabilities.skill_library.sandbox import SkillSandbox
+
+        self.skill_sandbox = SkillSandbox(engine, settings)
         self.skill_library = SkillLibraryService(
             engine,
             settings,

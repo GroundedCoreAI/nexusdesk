@@ -1,0 +1,18 @@
+{
+  "sdk": "1.3.1",
+  "server_digest": null,
+  "execd_digest": null,
+  "egress_digest": null,
+  "workload_digest": null,
+  "endpoint": null,
+  "profile": "python-offline-v1",
+  "policy": {"defaultAction":"deny","egress":[]},
+  "enforcement": "dns+nft",
+  "ttl_seconds": 90,
+  "command_seconds": 30,
+  "margin_seconds": 15,
+  "concurrency": 1,
+  "cpu": "500m",
+  "memory": "256Mi",
+  "stream_bytes": 65536
+}

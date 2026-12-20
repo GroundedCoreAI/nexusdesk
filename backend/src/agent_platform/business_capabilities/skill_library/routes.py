@@ -3,11 +3,15 @@
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Query, Request
+from fastapi import APIRouter, Depends, Query, Request, Response
 
 from agent_platform.core_platform.platform_services.identity.access import (
     Principal,
     require_permission,
+)
+from agent_platform.core_platform.platform_services.integrations.sandbox.jobs import (
+    public,
+    read_job,
 )
 from agent_platform.core_platform.platform_services.persistence.store import DomainError
 
@@ -21,6 +25,7 @@ from .models import (
     SkillTestRequest,
 )
 from .query_authorization import SkillQueryAuthorization
+from .sandbox import Submission
 
 router = APIRouter(prefix="/skills", tags=["skills"])
 templates_router = APIRouter(prefix="/skill-templates", tags=["skills"])
@@ -392,3 +397,78 @@ async def list_templates(request: Request, user: SkillRead):
 
 
 __all__ = ["router", "templates_router"]
+
+
+def _sandbox_context(request: Request, user: Principal, key: str, rid: UUID):
+    from agent_platform.core_platform.agent_runtime.execution_steps import Origin
+    from agent_platform.core_platform.authorization.bindings import identity_for
+    from agent_platform.core_platform.platform_services.tenant_isolation.service import (
+        persisted_scope,
+    )
+
+    scope = persisted_scope(user.tenant, request.state.business_scope)
+    identity = identity_for(user, scope)
+    if not identity:
+        raise DomainError("sandbox_identity_required", 403)
+    return (
+        request.app.state.runtime.groups.business.skill_sandbox,
+        identity,
+        Origin(
+            user.tenant,
+            scope.business_id,
+            scope.workspace_id,
+            "skill_test",
+            rid,
+            identity.principal_id,
+            key,
+        ),
+    )
+
+
+@router.post("/{skill_key}/sandbox-runs", status_code=202)
+async def submit_sandbox(
+    skill_key: str, body: Submission, request: Request, response: Response, user: SkillTest
+) -> dict:
+    service, identity, origin = _sandbox_context(request, user, skill_key, body.request_id)
+    job = await service.submit(origin, body, identity)
+    response.headers["Location"] = request.url.path + "/" + str(body.request_id)
+    return {**public(job), "status_url": response.headers["Location"]}
+
+
+@router.get("/{skill_key}/sandbox-runs/{rid}")
+@router.delete("/{skill_key}/sandbox-runs/{rid}")
+async def sandbox_status(
+    skill_key: str, rid: UUID, request: Request, response: Response, user: SkillTest
+) -> dict:
+    service, _, origin = _sandbox_context(request, user, skill_key, rid)
+    response.headers["Cache-Control"] = "no-store"
+    job = await read_job(service.engine, origin, rid)
+    if job["cleanup"] == "verified":
+        return {**public(job), "steps_url": request.url.path + "/steps"}
+    jobs = service.jobs
+    if request.method == "DELETE":
+        await jobs.cancel(job)
+    if job["deployment"] == jobs.client.deployment and job["cleanup"] != "verified":
+        await jobs.reconcile()
+    response.headers["Cache-Control"] = "no-store"
+    return {**public(await jobs.get(origin, rid)), "steps_url": request.url.path + "/steps"}
+
+
+@router.get("/{skill_key}/sandbox-runs/{rid}/steps")
+async def sandbox_steps(
+    skill_key: str,
+    rid: UUID,
+    request: Request,
+    response: Response,
+    user: SkillTest,
+    after: int = Query(0, ge=0, le=2**63 - 1),
+    limit: int = Query(100, ge=1, le=200),
+    watermark: int | None = Query(None, ge=0, le=2**63 - 1),
+) -> dict:
+    from agent_platform.core_platform.agent_runtime.execution_steps import page
+
+    service, _, origin = _sandbox_context(request, user, skill_key, rid)
+    response.headers["Cache-Control"] = "no-store"
+    await read_job(service.engine, origin, rid)
+    async with service.engine.begin() as conn:
+        return await page(conn, origin, after, limit, watermark)

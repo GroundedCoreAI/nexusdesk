@@ -1,3 +1,5 @@
+import {Simulation} from './Simulation';
+import {currentWorkspace} from '../../../shared/api/consoleScope';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
     AppstoreOutlined,
@@ -636,6 +638,10 @@ export function CustomerInteractionWorkspace({
                         },
                     ]}
                 />
+                {!readOnly && <Simulation
+                    key={[currentWorkspace(),application.key,scope,application.draft_revision,application.published_version,dirty].join('/')}
+                    app={application.key} version={scope==='draft'?null:application.published_version ?? null}
+                    disabled={draftIsStale || !experienceReady || (scope==='published' && !application.published_version)}/>}
                 <div className="sa-cp-write-control">
                     <SafetyCertificateOutlined/>
                     <div>

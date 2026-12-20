@@ -23,6 +23,7 @@ from ...contracts import (
     ensure_request_identity,
 )
 from ...events.diagnostics import ParserDiagnosticCollector
+from ...events.step_context import branch, branches
 from ...orchestration.execution_context import ExecutionContext, build_execution_request
 from ...orchestration.execution_lifecycle import ExecutionOutcome
 from .error_mapper import ReactErrorMapping, map_execution_error, map_protocol_error
@@ -364,8 +365,29 @@ class ReactAdapter:
                 # Mapping and append are atomic, so concurrent runtime emitters cannot
                 # enqueue a higher local sequence ahead of a lower one.
                 event = execution.mapper.map(kind, data)
+                indexes = branches.get()
+                index = branch.get()
+                if indexes is not None and index is not None:
+                    indexes[event.event_id] = index
                 execution.queue.append(event)
                 execution.condition.notify_all()
+                # Keep private route/feedback steps behind their committed event.
+                # Deltas remain transient and do not wait on persistence.
+                if indexes is not None and kind in {
+                    "model.started",
+                    "model.completed",
+                    "tool.started",
+                    "tool.completed",
+                }:
+                    identity = (event.execution_id, event.event_id)
+                    while (
+                        identity not in execution.settled_acks
+                        and not execution.terminal.done()
+                        and execution.stream_state == "claimed-active"
+                    ):
+                        await execution.condition.wait()
+                    if identity not in execution.settled_acks:
+                        raise asyncio.CancelledError()
 
         return emit
 

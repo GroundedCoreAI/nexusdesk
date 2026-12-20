@@ -6,10 +6,12 @@ from time import monotonic
 from uuid import uuid4
 
 from agent_platform.core_platform.agent_execution.events.envelope import from_agent_event
+from agent_platform.core_platform.agent_execution.events.step_context import branches
 from agent_platform.core_platform.agent_execution.orchestration.execution_context import (
     build_execution_context,
     enforce_execution_rollout,
 )
+from agent_platform.core_platform.agent_runtime import execution_steps as steps
 from agent_platform.core_platform.agent_runtime.notify import QUEUE_CHANNEL
 from agent_platform.core_platform.agent_runtime.schemas import (
     RuntimeFault,
@@ -153,8 +155,18 @@ class RuntimeWorker:
                 return await emit(kind, data)
 
             async def emit_event(self, event):
-                return await emit_envelope(event)
+                token = steps.branch.set(indexes.pop(event.event_id, None))
+                try:
+                    return await emit_envelope(event)
+                finally:
+                    steps.branch.reset(token)
 
+        async def private_step(kind: str, number: int, index: int | None) -> None:
+            await emit("execution.step", {"kind": kind, "round": number, "index": index})
+
+        indexes = {}
+        branches_token = branches.set(indexes if lease_epoch is not None else None)
+        step_token = steps.recorder.set(private_step if lease_epoch is not None else None)
         event_sink = _WorkerEventSink()
 
         async def monitor(task):
@@ -443,6 +455,8 @@ class RuntimeWorker:
                 await asyncio.gather(execution, return_exceptions=True)
             if settings_token is not None:
                 reset_snapshot(settings_token)
+            branches.reset(branches_token)
+            steps.recorder.reset(step_token)
             reset_scope(scope_token)
 
     async def _customer_memory(self, row):

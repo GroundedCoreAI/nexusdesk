@@ -44,6 +44,7 @@ class PlatformTools:
         kb_ids,
         emit,
         *,
+        calculation=None,
         skill_check: Callable[[RunBinding, int, str, str | None, UUID, int], Awaitable[None]]
         | None = None,
     ):
@@ -59,6 +60,9 @@ class PlatformTools:
         contributions = bindings.tool_contributions or ()
         contributed_handlers = []
         self._visible_tool_names = set()
+        if calculation:
+            contributed_handlers.append(calculation)
+            self._visible_tool_names.add(calculation.definition.name)
         for contribution in contributions:
             handlers = contribution.handlers(self.row, self.emit)
             contributed_handlers.extend(handlers)

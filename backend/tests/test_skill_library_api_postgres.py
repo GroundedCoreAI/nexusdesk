@@ -2648,3 +2648,76 @@ async def test_employee_package_options_by_engine(
     with pytest.raises(OSError, match="skill preparation failed"):
         await loader.bind(scope, snapshot)(tmp_path)
     install.assert_called_once()
+
+
+async def test_sandbox_package_pinned(skill_platform, package_storage, monkeypatch):
+    from types import SimpleNamespace
+
+    from agent_platform.business_capabilities.skill_library import sandbox
+    from agent_platform.core_platform.agent_runtime.execution_steps import Origin
+    from agent_platform.core_platform.platform_services.integrations.sandbox.jobs import Jobs
+    from agent_platform.core_platform.platform_services.integrations.sandbox.opensandbox_client import (
+        OpenSandboxClient,
+    )
+
+    client, runtime, settings = skill_platform
+    skill = await create_professional(client, "Offline calculation")
+    key = skill["key"]
+    saved = (await upload_package(client, key, EXECUTABLE_PACKAGE)).json()
+    digest = saved["package"]["digest"]
+    rid = uuid4()
+    origin = Origin(
+        settings.tenant_id, "customer-service", "default", "skill_test", rid, str(uuid4()), key
+    )
+    body = sandbox.Submission(
+        request_id=rid,
+        revision=saved["draft_revision"],
+        digest=digest,
+        input={"items": [1250, 1250]},
+    )
+    service = runtime.groups.business.skill_sandbox
+    with pytest.raises(DomainError):
+        OpenSandboxClient(settings)
+    with pytest.raises(DomainError):
+        await service.submit(origin, body, None)
+
+    async def allowed(*args):
+        return True
+
+    monkeypatch.setattr(sandbox, "has_live_action", allowed)
+    monkeypatch.setattr(sandbox, "S3Archive", package_storage)
+
+    async def execute(token, script, items, end, stage):
+        assert script == b"print('lookup')\n"
+        await stage("created", "synthetic")
+        return sum(items)
+
+    async def inspect(*args):
+        return "absent"
+
+    service._jobs = Jobs(
+        service.engine,
+        SimpleNamespace(
+            execute=execute, inspect=inspect, image="test", deployment=settings.tenant_id
+        ),
+    )
+    settings.skill_sandbox_approvals = [
+        {
+            "tenant": origin.tenant_id,
+            "actor": origin.actor,
+            "origin": origin.origin,
+            "workspace": origin.workspace_id,
+            "business": origin.business_id,
+            "revision": body.revision,
+            "skill": key,
+            "digest": digest,
+            "image": settings.opensandbox_image,
+            "endpoint": settings.opensandbox_endpoint,
+            "qualification": settings.opensandbox_qualification,
+        }
+    ]
+    job = await service.submit(origin, body, None)
+    await service.jobs.tasks[job["id"]]
+    assert (await service.jobs.get(origin, rid))["total_cents"] == 2500
+    with pytest.raises(DomainError):
+        await service.submit(origin, body.model_copy(update={"revision": body.revision + 1}), None)

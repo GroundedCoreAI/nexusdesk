@@ -1562,6 +1562,7 @@ async def runtime_services(
                 application_runtime=platform.application_runtime,
                 skill_check=skill_query.authorize,
             )
+            factory.skill_sandbox = platform.skill_sandbox
             platform.service_apps.preview_runner = factory
             # T-07: the admin lifecycle repository exists even when the key is
             # absent; encrypting fails closed at request time, never auto-creates.

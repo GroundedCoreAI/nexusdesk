@@ -24,7 +24,7 @@ from sqlalchemy import text
 from agent_platform.applications.customer_service.main import create_app
 from agent_platform.core_platform.platform_services.platform_settings.settings import Settings
 
-pytestmark = [pytest.mark.asyncio, pytest.mark.postgres]
+pytestmark = pytest.mark.postgres
 
 BACKEND = Path(__file__).resolve().parents[1]
 CANARY = "CANARY-SECRET-DO-NOT-LEAK-9f8a7b"
@@ -49,6 +49,7 @@ def _revision_lineage(scripts, revision):
             pending.extend(down)
     return lineage
 
+
 GOV_PATHS = [
     "/api/v1/observability/execution/fencing-denials",
     "/api/v1/observability/execution/cleanup-failures",
@@ -63,6 +64,7 @@ GOV_PATHS = [
 # --- IT-1: migration chain / fresh database upgrade ------------------------
 
 
+@pytest.mark.asyncio
 async def test_it1_migration_head_chain_is_single_and_additive():
     scripts = ScriptDirectory.from_config(Config(str(BACKEND / "alembic.ini")))
     heads = scripts.get_heads()
@@ -261,13 +263,18 @@ async def gov_env():
 # --- IT-2 ~ IT-8 -----------------------------------------------------------
 
 
+@pytest.mark.asyncio
 async def test_it2_fencing_join_tenant_isolation_and_orphan(gov_env):
     engine, tenant, other = gov_env["engine"], gov_env["tenant"], gov_env["other"]
     own_run = await gov_env["insert_run"](tenant)
     other_run = await gov_env["insert_run"](other)
     orphan = uuid4()
     async with engine.begin() as conn:
-        for run_id, reason in ((own_run, "stale_epoch"), (other_run, "stale_epoch"), (orphan, "owner_mismatch")):
+        for run_id, reason in (
+            (own_run, "stale_epoch"),
+            (other_run, "stale_epoch"),
+            (orphan, "owner_mismatch"),
+        ):
             await conn.execute(
                 text(
                     """INSERT INTO execution_fencing_denials
@@ -289,6 +296,7 @@ async def test_it2_fencing_join_tenant_isolation_and_orphan(gov_env):
     assert cross.status_code == 200 and cross.json()["total"] == 0
 
 
+@pytest.mark.asyncio
 async def test_it3_cleanup_failure_categories_and_runview_zero_diff(gov_env):
     from agent_platform.core_platform.agent_runtime.schemas import RunView
 
@@ -311,6 +319,7 @@ async def test_it3_cleanup_failure_categories_and_runview_zero_diff(gov_env):
     assert dict(RunView.model_fields) == before
 
 
+@pytest.mark.asyncio
 async def test_it4_outbox_metrics_and_no_publish_side_effect(gov_env):
     engine, tenant = gov_env["engine"], gov_env["tenant"]
     run_id = await gov_env["insert_run"](tenant)
@@ -342,6 +351,7 @@ async def test_it4_outbox_metrics_and_no_publish_side_effect(gov_env):
     assert CANARY not in response.text
 
 
+@pytest.mark.asyncio
 async def test_it5_usage_conflicts_tenant_filter_and_aggregation_unchanged(gov_env):
     from agent_platform.core_platform.agent_execution.events.usage import aggregate_effective_usage
 
@@ -370,6 +380,7 @@ async def test_it5_usage_conflicts_tenant_filter_and_aggregation_unchanged(gov_e
     assert callable(aggregate_effective_usage)
 
 
+@pytest.mark.asyncio
 async def test_it6_sse_409_gap_write_and_contract_zero_diff(gov_env):
     from agent_platform.applications.customer_service import runtime_routes
 
@@ -385,9 +396,7 @@ async def test_it6_sse_409_gap_write_and_contract_zero_diff(gov_env):
 
     runtime_routes._record_replay_gap = failing
     try:
-        denied = await client.get(
-            f"/api/v1/runs/{run_id}/events", params={"after": 1}
-        )
+        denied = await client.get(f"/api/v1/runs/{run_id}/events", params={"after": 1})
         assert denied.status_code == 409
         assert denied.json()["detail"] == "event_replay_gap"
         assert denied.headers["X-Event-Retention-Floor"] == "10"
@@ -405,6 +414,7 @@ async def test_it6_sse_409_gap_write_and_contract_zero_diff(gov_env):
     assert CANARY not in gaps.text
 
 
+@pytest.mark.asyncio
 async def test_it7_parser_diagnostics_wiring_and_canary_zero(gov_env):
     """Real malformed native events must reach the sink, flush to the table,
     carry the authorized run tenant, and never leak a raw Secret sample.
@@ -517,6 +527,7 @@ async def test_it7_parser_diagnostics_wiring_and_canary_zero(gov_env):
     assert all("sample" not in item for item in body["items"])
 
 
+@pytest.mark.asyncio
 async def test_it8_credential_audit_tenant_filter_and_no_secret(gov_env):
     engine, tenant, other = gov_env["engine"], gov_env["tenant"], gov_env["other"]
     async with engine.begin() as conn:
@@ -536,3 +547,49 @@ async def test_it8_credential_audit_tenant_filter_and_no_secret(gov_env):
     assert CANARY not in response.text and "encrypted_secret" not in response.text
     cross = await gov_env["client"].get(GOV_PATHS[6], params={"tenant_id": other})
     assert cross.status_code == 200 and cross.json()["total"] == 0
+
+
+@pytest.mark.asyncio
+async def test_private_step_pages_and_retention(gov_env):
+    from agent_platform.core_platform.agent_runtime import execution_steps as steps
+
+    env = gov_env
+    client = env["client"]
+    repo = env["app"].state.runtime.repository
+    rid = await env["insert_run"](env["tenant"])
+    path = f"/api/v1/observability/runs/{rid}/steps"
+    assert (await client.get(path)).json()["coverage"] == "legacy"
+    foreign = await env["insert_run"](env["other"])
+    assert (await client.get(f"/api/v1/observability/runs/{foreign}/steps")).status_code == 404
+    async with repo.engine.begin() as conn:
+        await repo._event(conn, rid, "run.queued", {})
+        row = (
+            (await conn.execute(text("SELECT * FROM runtime_runs WHERE id=:id"), {"id": rid}))
+            .mappings()
+            .one()
+        )
+        origin = steps.Origin.run(row)
+        for i in range(1, 204):
+            await steps.write_step(
+                conn, origin, "tool.requested", {"round": 1, "args": CANARY}, index=i
+            )
+        await steps.write_step(conn, origin, "tool.requested", {"round": 1}, index=1)
+        assert (
+            await conn.scalar(text("SELECT event_seq FROM runtime_runs WHERE id=:id"), {"id": rid})
+            == 1
+        )
+    first = (await client.get(path + "?limit=200")).json()
+    assert first["watermark"] == 204 and first["has_more"] and CANARY not in str(first)
+    async with repo.engine.begin() as conn:
+        await repo._event(conn, rid, "run.completed", {})
+    last = (await client.get(path + "?after=200&watermark=204")).json()
+    assert [i["step_seq"] for i in last["items"]] == [201, 202, 203, 204]
+    assert not last["has_more"] and last["coverage"] == "complete"
+    async with repo.engine.begin() as conn:
+        await conn.execute(
+            text("""UPDATE execution_steps SET created_at=now()-interval '10 days'
+            WHERE stream_id IN (SELECT id FROM execution_step_streams WHERE run_id=:id)"""),
+            {"id": rid},
+        )
+        await steps.prune(conn, 1, 300)
+    assert (await client.get(path)).json()["coverage"] == "expired"

@@ -3,6 +3,7 @@ import { Tabs, Typography } from 'antd';
 import { api } from '../api/client';
 import { t } from '../../i18n';
 import { Badge } from './ui';
+import { ExecutionSteps, useExecutionSteps } from './ExecutionSteps';
 import './run-overview.css';
 
 interface EventRow { id:number; type:string; data:Record<string,unknown> }
@@ -34,6 +35,7 @@ export function RunOverview({id,events,finished}:{id:string;events:EventRow[];fi
   const [detail,setDetail]=useState<Detail>();
   const [failed,setFailed]=useState(false);
   const [revision,retry]=useState(0);
+  const page=useExecutionSteps('/observability/runs/'+id+'/steps',finished,revision);
   useEffect(()=>{
     const controller=new AbortController();
     let timer:number|undefined;
@@ -52,8 +54,11 @@ export function RunOverview({id,events,finished}:{id:string;events:EventRow[];fi
   if (failed) return <p role="alert">{label('error')} <button onClick={()=>retry(n=>n+1)}>{label('retry')}</button></p>;
   if (!detail) return null;
   const d=detail;
+  const history=d.engine==='codex' ? undefined : page;
+  const linked=new Set(history?.items.map(step=>step.event_seq));
+  const remaining=d.timeline.filter(event=>!linked.has(event.seq));
   const trace=d.timeline.find(e=>e.trace_id)?.trace_id;
-  const first=events.find(e=>e.type==='model.completed')?.data.first_token_ms;
+  const first=page?.items.find(s=>s.kind==='model.completed')?.facts.first_token_ms ?? events.find(e=>e.type==='model.completed')?.data.first_token_ms;
   const usage={...d.usage};
   const native=events.some(e=>e.type==='codex.turn.completed');
   const records=events.filter(e=>e.type===(native?'codex.turn.completed':'model.completed'))
@@ -85,9 +90,11 @@ export function RunOverview({id,events,finished}:{id:string;events:EventRow[];fi
       usage[field]!=null && <span key={key}>{label(key)} · {usage[field].toLocaleString()}</span>)}</div>
     <Tabs size="small" items={[
       {key:'timeline',label:label('timeline'),children:<div className="run-steps">
-        {d.timeline.length===200 && <small>{label('latest')}</small>}
-        {!d.timeline.length && label('missing')}
-        {d.timeline.map(e=><div key={e.seq}>
+        {history && history.coverage!=='complete' && <small>{label(history.coverage)}</small>}
+        {history && history.items.length>0 && <ExecutionSteps page={history} refresh={()=>retry(n=>n+1)}/>}
+        {d.timeline.length===200 && remaining.length>0 && <small>{label('latest')}</small>}
+        {!d.timeline.length && !history?.items.length && label('missing')}
+        {remaining.map(e=><div key={e.seq}>
           <time title={e.created_at}>{new Date(e.created_at).toLocaleTimeString([], {hour12:false,fractionalSecondDigits:3,hour:'2-digit',minute:'2-digit',second:'2-digit'})}</time>
           <strong>{labels[e.type]?label(labels[e.type]):e.source}</strong><code>{e.type}</code>
         </div>)}

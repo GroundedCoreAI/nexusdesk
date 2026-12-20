@@ -10,3 +10,4 @@
 .run-steps time{font-variant-numeric:tabular-nums;color:#536780}
 .run-steps time:after{content:'';display:inline-block;width:7px;height:7px;border-radius:50%;background:#2872d9;margin-left:14px}
 .run-steps code{margin-left:auto}
+.run-steps .run-branch{margin-inline-start:16px;border-inline-start:2px solid #d8e6fa;padding-inline-start:12px}
