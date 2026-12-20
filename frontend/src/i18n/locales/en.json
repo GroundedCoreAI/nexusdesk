@@ -5269,5 +5269,16 @@
   "actionHelp.execution.manage": "Inspect execution adapters and workers",
   "actionHelp.execution.audit": "Inspect execution governance",
   "actionHelp.metric.read": "Query governed metrics. Service analytics also requires conversation.read.",
-  "actionHelp.metric.seal": "Seal metric snapshots"
+  "actionHelp.metric.seal": "Seal metric snapshots",
+  "个人助手": "Personal assistant",
+  "系统助手": "System assistant",
+  "历史会话": "Conversation history",
+  "助手未绑定或不可用，请联系管理员检查系统设置。": "The assistant is not bound or unavailable. Contact an administrator to check system settings.",
+  "助手已更换，此会话仅供查看。请新建会话。": "The assistant has changed; this conversation is read-only. Start a new conversation.",
+  "正在处理…": "Processing…",
+  "执行失败": "Execution failed",
+  "请选择已发布的 AI 员工": "Select a published AI employee",
+  "绑定员工不可用": "The bound employee is unavailable",
+  "全局能力": "Global capabilities",
+  "手动配置": "Manual configuration"
 }
