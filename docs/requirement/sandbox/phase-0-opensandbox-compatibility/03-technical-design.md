@@ -6,6 +6,20 @@
 >
 > Revised · 2026-12-20 · [Local verification and remaining checks](../local-verification.md)
 
+> Revised · 2026-12-20 · Docker compatibility for OpenSandbox 1.3.1
+
+## Docker execution boundary
+
+Use the fixed `docker-server-proxy-v1` access profile. Docker rejects per-instance
+`secure_access=True`. Request `False` explicitly and use the SDK server proxy for
+execd and egress through the configured HTTPS origin. Reject foreign destinations.
+Keep default-deny egress, image pins, single admission and recovery checks.
+The profile changes the candidate fingerprint. Repeat qualification and include
+`"access_profile": "docker-server-proxy-v1"` in each existing approval record
+after review. No new environment variable or migration is needed.
+See [Docker isolation checks](../../../../qa/opensandbox/README.md#docker-isolation-checks)
+before enabling execution. Withdraw approvals to disable dispatch.
+
 ## Change map
 
 Use an isolated test environment and the [official SDK](https://open-sandbox.ai/sdks/python). Evaluate release `1.3.1` as a candidate. Record the resolved client, server, execd, egress sidecar, workload image digests, OS, CPU architecture and runtime. Keep the application lockfile, Quickstart, production and trusted Host untouched. macOS Docker Desktop can check SDK routing only.

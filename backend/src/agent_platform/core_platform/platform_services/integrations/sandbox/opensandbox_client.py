@@ -9,6 +9,7 @@ from datetime import timedelta
 from urllib.parse import urlsplit
 from uuid import UUID
 
+import httpx
 from opensandbox import Sandbox, SandboxManager
 from opensandbox.config import ConnectionConfig
 from opensandbox.exceptions.sandbox import SandboxApiException
@@ -41,6 +42,18 @@ class OpenSandboxClient:
         self.deployment = hashlib.sha256(self.domain.lower().encode()).hexdigest()
 
     def config(self) -> ConnectionConfig:
+        # The SDK sends the management key to proxy endpoints returned by the server.
+        gateway = httpx.URL("https://" + self.domain)
+
+        async def require_gateway(request: httpx.Request) -> None:
+            if (
+                request.url.scheme != "https"
+                or request.url.netloc != gateway.netloc
+                or request.url.userinfo
+                or request.headers["host"] != gateway.netloc.decode("ascii")
+            ):
+                raise ValueError("unexpected OpenSandbox gateway")
+
         return ConnectionConfig(
             domain=self.domain,
             protocol="https",
@@ -48,6 +61,8 @@ class OpenSandboxClient:
             request_timeout=timedelta(seconds=8),
             disable_metrics=True,
             follow_redirects=False,
+            use_server_proxy=True,
+            event_hooks={"request": [require_gateway]},
             retry_policy=RetryPolicy(max_retries=0, wake_retry_enabled=False),
         )
 
@@ -60,7 +75,7 @@ class OpenSandboxClient:
             image=self.image,
             metadata={"correlation_id": correlation.hex},
             network_policy=NetworkPolicy(defaultAction="deny", egress=[]),
-            secure_access=True,
+            secure_access=False,
             resource={"cpu": "500m", "memory": "256Mi"},
             timeout=timedelta(seconds=90),
             ready_timeout=timedelta(seconds=20),

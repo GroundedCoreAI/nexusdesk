@@ -8,6 +8,23 @@
 >
 > Revised · 2026-12-20 · [Test report](phase-0-opensandbox-compatibility/06-test-report.md) · [Acceptance decision](phase-0-opensandbox-compatibility/07-acceptance-report.md) · [Linux retest matrix](phase-0-opensandbox-compatibility/retest.md). Phase 0 remains pending_env and Phase 1B remains blocked.
 
+> Revised · 2026-12-20 · Docker server proxy regression
+
+## Docker compatibility regression
+
+The fixed Docker profile requires fresh evidence and approval. Execution remains disabled.
+
+| Check | Observed result |
+|---|---|
+| Adapter, ReAct and pinned package tests | 9 passed, including a temporary PostgreSQL database migrated to 0114 and an SDK mock transport blocking uploads to a different host or port |
+| Phase 0 offline suite | 12 passed. The blank manifest remains pending_env. The evidence index requires direct access denial and management key redaction. |
+| Retained Quickstart | App-only rebuild, official health probe passed, homepage HTTP 200, database at 0114. A synthetic create inside the app verified proxy mode, denied egress by default and rejection of a different port. |
+| Checks | Backend lint, changed-file formatting, QA checks and architecture gate passed. The full backend format check reports 39 unrelated files. |
+
+The pinned SDK warns that the server proxy is in maintenance mode. No fresh live sandbox
+was launched. Follow the [isolation checks](../../../qa/opensandbox/README.md#docker-isolation-checks)
+before granting execution. The shared host has only been used for read-only connectivity.
+
 ## Phase 0
 
 [Offline fixtures and commands](../../../qa/opensandbox/README.md) use the official Python SDK in an isolated environment. No application dependency was added. On macOS ARM64, the fixture produced 2500 cents and all three offline tests passed.

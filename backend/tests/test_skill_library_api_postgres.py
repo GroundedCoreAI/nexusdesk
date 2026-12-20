@@ -2713,6 +2713,7 @@ async def test_sandbox_package_pinned(skill_platform, package_storage, monkeypat
             "digest": digest,
             "image": settings.opensandbox_image,
             "endpoint": settings.opensandbox_endpoint,
+            "access_profile": "docker-server-proxy-v1",
             "qualification": settings.opensandbox_qualification,
         }
     ]

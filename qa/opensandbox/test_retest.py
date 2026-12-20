@@ -45,6 +45,7 @@ class Retest(unittest.IsolatedAsyncioTestCase):
                 q.ready(dict(valid(), endpoint=endpoint), credential_present=True)
             )
         for key, value in [
+            ("access_profile", "direct"),
             ("concurrency", True),
             ("ttl_seconds", 0),
             ("policy", {}),
@@ -58,7 +59,7 @@ class Retest(unittest.IsolatedAsyncioTestCase):
             packet = evidence.template(valid())
             path = root / "index.json"
             artifact = root / "original"
-            self.assertEqual(len(evidence.check(valid(), packet, root)), 21)
+            self.assertEqual(len(evidence.check(valid(), packet, root)), 23)
             for case, required in evidence.CASES.items():
                 for key in required:
                     artifact.write_text("restricted marker " + case + key)
@@ -112,6 +113,10 @@ class Retest(unittest.IsolatedAsyncioTestCase):
 
     async def test_known_instance(self):
         await self.run_trial()
+        self.assertIs(self.create.await_args.kwargs["secure_access"], False)
+        self.assertTrue(
+            self.create.await_args.kwargs["connection_config"].use_server_proxy
+        )
         self.box.destroy.assert_awaited_once()
         self.assertEqual(self.record["cleanup"], "sdk_404_pending_observer")
         self.assertEqual(

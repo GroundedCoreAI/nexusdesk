@@ -63,6 +63,7 @@ async def test_react_sandbox_authorization_and_feedback(monkeypatch, granted):
         "actor": identity.principal_id,
         "origin": "live_run",
         "endpoint": settings.opensandbox_endpoint,
+        "access_profile": "docker-server-proxy-v1",
         "qualification": settings.opensandbox_qualification,
         "image": settings.opensandbox_image,
         "skill": "sum",
@@ -74,6 +75,9 @@ async def test_react_sandbox_authorization_and_feedback(monkeypatch, granted):
     settings.skill_sandbox_approvals = [grant]
     assert service.handler(row) is None
     settings.skill_sandbox_approvals = [{**grant, "agent_version": 1}]
+    legacy = dict(settings.skill_sandbox_approvals[0])
+    legacy.pop("access_profile")
+    settings.skill_sandbox_approvals.append(legacy)
     handler = service.handler(row)
     assert handler is not None
     policy = SimpleNamespace(

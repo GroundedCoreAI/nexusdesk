@@ -88,6 +88,7 @@ class SkillSandbox:
             "actor": origin.actor,
             "origin": origin.origin,
             "image": self.settings.opensandbox_image,
+            "access_profile": "docker-server-proxy-v1",
             "qualification": self.settings.opensandbox_qualification,
             "endpoint": self.settings.opensandbox_endpoint,
         }

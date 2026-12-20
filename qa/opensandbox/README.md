@@ -8,6 +8,26 @@
 >
 > Revised · 2026-12-20 · Add a single-attempt SDK probe, deployment checks and private evidence index.
 
+## Docker isolation checks
+
+Use a fresh candidate and evidence directory for `docker-server-proxy-v1`.
+The pinned SDK requests `secure_access=False` and `use_server_proxy=True`.
+This proxy is in maintenance mode. Recheck support before changing SDK or server.
+Keep the management-only gateway locked until a dedicated execution trial is approved.
+
+- Configure Docker `publish_host` on a restricted interface reachable by the server.
+  Never accept the wildcard default. Block direct access to mapped ports and container
+  addresses from other workloads, peers and external networks. Verify from each scope.
+- Preserve the approved HTTPS authority and query parameters through the gateway.
+  If setting `server.eip`, include the external authority and `/v1` prefix.
+  Require authentication for lifecycle and `/v1/sandboxes/{id}/proxy/{port}/...`.
+  Allow only required execd and egress routes. Confirm the proxy strips management
+  credentials before forwarding. Never forward credentials to the workload.
+- Record failed anonymous and wrong-key calls, blocked direct access and a successful
+  authenticated fixture in P0-IT-01. Verify filtering and pagination with the sentinel.
+  A read-only inventory probe cannot qualify execution. Do not grant execution if
+  isolation, API-key handling or the authenticated data path is unverified.
+
 ## Offline checks
 
 Run from this directory. No service or application dependency is needed. The official SDK is isolated from the application lockfile.

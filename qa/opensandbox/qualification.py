@@ -16,6 +16,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 from uuid import uuid4
 
+import httpx
 from opensandbox import Sandbox, SandboxManager
 from opensandbox.config import ConnectionConfig
 from opensandbox.exceptions.sandbox import SandboxApiException
@@ -82,6 +83,18 @@ def fingerprint(candidate):
 
 
 def configuration(candidate, key):
+    # The SDK sends the management key to proxy endpoints returned by the server.
+    gateway = httpx.URL("https://" + urlsplit(candidate["endpoint"]).netloc)
+
+    async def require_gateway(request: httpx.Request) -> None:
+        if (
+            request.url.scheme != "https"
+            or request.url.netloc != gateway.netloc
+            or request.url.userinfo
+            or request.headers["host"] != gateway.netloc.decode("ascii")
+        ):
+            raise ValueError("unexpected OpenSandbox gateway")
+
     return ConnectionConfig(
         domain=urlsplit(candidate["endpoint"]).netloc,
         protocol="https",
@@ -89,6 +102,8 @@ def configuration(candidate, key):
         request_timeout=timedelta(seconds=10),
         disable_metrics=True,
         follow_redirects=False,
+        use_server_proxy=True,
+        event_hooks={"request": [require_gateway]},
         retry_policy=RetryPolicy(max_retries=0, wake_retry_enabled=False),
     )
 
@@ -141,7 +156,7 @@ async def trial(candidate, key, repository, record):
             box = await Sandbox.create(
                 image=image,
                 metadata=metadata,
-                secure_access=True,
+                secure_access=False,
                 resource={"cpu": candidate["cpu"], "memory": candidate["memory"]},
                 timeout=timedelta(seconds=candidate["ttl_seconds"]),
                 network_policy=NetworkPolicy(**candidate["policy"]),

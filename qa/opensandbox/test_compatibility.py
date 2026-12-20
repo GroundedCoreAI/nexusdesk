@@ -9,12 +9,10 @@ from uuid import uuid4
 
 import httpx
 from opensandbox import Sandbox, SandboxManager
-from opensandbox.config import ConnectionConfig
 from opensandbox.exceptions.sandbox import SandboxException
 from opensandbox.models.sandboxes import NetworkPolicy, SandboxFilter
-from opensandbox.transport.retry import RetryPolicy
 
-from qualification import CANDIDATE, ready, recovery
+from qualification import CANDIDATE, configuration, ready, recovery
 
 
 class Compatibility(unittest.IsolatedAsyncioTestCase):
@@ -57,20 +55,18 @@ class Compatibility(unittest.IsolatedAsyncioTestCase):
             requests.append(request)
             raise httpx.ReadTimeout("synthetic lost acknowledgement", request=request)
 
-        config = ConnectionConfig(
-            domain="fixture.invalid",
-            protocol="https",
-            api_key=secrets.token_hex(16),
-            transport=httpx.MockTransport(interrupt),
-            disable_metrics=True,
-            retry_policy=RetryPolicy(max_retries=0, wake_retry_enabled=False),
+        config = configuration(
+            dict(CANDIDATE, endpoint="https://fixture.invalid"), secrets.token_hex(16)
         )
+        config.transport = httpx.MockTransport(interrupt)
+        self.assertTrue(config.use_server_proxy)
         metadata = {"correlation_id": uuid4().hex}
         with self.assertRaises((SandboxException, httpx.ReadTimeout)):
             await Sandbox.create(
                 image="fixture.invalid/python@sha256:" + "1" * 64,
                 timeout=timedelta(seconds=90),
                 metadata=metadata,
+                secure_access=False,
                 resource={"cpu": "500m", "memory": "256Mi"},
                 network_policy=NetworkPolicy(defaultAction="deny", egress=[]),
                 connection_config=config,
@@ -78,6 +74,7 @@ class Compatibility(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(requests), 1)
         self.assertEqual(requests[0].method, "POST")
         body = json.loads(requests[0].content)
+        self.assertIs(body.get("secureAccess", False), False)
         self.assertEqual(body["metadata"], metadata)
         self.assertEqual(body["timeout"], 90)
         self.assertEqual(body["networkPolicy"], {"defaultAction": "deny", "egress": []})

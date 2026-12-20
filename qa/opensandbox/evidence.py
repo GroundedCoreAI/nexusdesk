@@ -11,7 +11,13 @@ from qualification import fingerprint, missing
 
 # Values are digests of restricted evidence, not operator-entered pass flags.
 CASES = {
-    "P0-IT-01": ("endpoint_auth", "fixture_result", "fresh_filesystem"),
+    "P0-IT-01": (
+        "endpoint_auth",
+        "direct_access_denied",
+        "proxy_key_redaction",
+        "fixture_result",
+        "fresh_filesystem",
+    ),
     "P0-IT-02": ("reachable_controls", "dns_and_ip_denial", "identity_limits_streams"),
     "P0-IT-03": ("cancel_deadline", "lost_destroy_ack", "client_death_expiry"),
     "P0-IT-04": ("accepted_create_count", "filtered_inventory", "foreign_sentinel"),
