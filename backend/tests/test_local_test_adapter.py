@@ -293,6 +293,9 @@ def test_cumulative_t2_t3_t4_modules_and_dependency_direction_are_exact():
         # Persistent sessions copy the Codex rollout between private homes;
         # the module stays inside the adapter package for the same reason.
         "adapters/codex/session_storage.py",
+        # Loopback MCP bridge for workspace tools; stdlib + h11 only, so the
+        # dependency-direction assertions below hold for it.
+        "adapters/codex/workspace_bridge.py",
     }
     t2_modules = {
         "orchestration/__init__.py",

@@ -52,6 +52,7 @@ a{color:inherit;text-decoration:none}
 .start textarea{min-height:96px;font-size:14px}
 .composer-tools,.attachments,.suggestions,.actions,.card-heading{display:flex;align-items:center;gap:9px;flex-wrap:wrap}
 .attachments{margin-bottom:8px}
+.composer-tools>button.assistant-chip{background:#edf4ff;border-color:#b9d4ff;color:#1255c6;max-width:100%;overflow-wrap:anywhere}
 .composer-tools>button,.composer-tools>select{min-height:28px;padding:3px 8px;font-size:13px}
 .composer .send{margin-left:auto;min-width:34px;min-height:34px}
 .composer .send .anticon{margin:0}

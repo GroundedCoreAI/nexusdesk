@@ -76,7 +76,7 @@ export function storedConversation(agentId: string): StoredConversation | null {
 }
 
 export function storeConversation(value: StoredConversation | null, agentId?: string): void {
-  if (value) localStorage.setItem(conversationKey + value.agentId, JSON.stringify(value));
+  if (value) localStorage.setItem(conversationKey + (agentId ?? value.agentId), JSON.stringify(value));
   else if (agentId) localStorage.removeItem(conversationKey + agentId);
   else {
     for (let i=localStorage.length-1;i>=0;i--) {

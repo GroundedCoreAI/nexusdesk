@@ -79,6 +79,7 @@ export interface ExecutionPreview {
 }
 export interface SkillRef { id: string; version: number }
 export interface AgentConfig {
+  resource_mode?: 'manual' | 'global';
   skill_refs?: SkillRef[];
   reply_language?: "auto" | "zh-CN" | "zh-TW" | "en" | "hi";
   system_prompt: string;

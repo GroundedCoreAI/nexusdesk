@@ -1456,7 +1456,21 @@ async def test_p2_it18_mixed_workers_exclusive_claim_parity_and_all_off_rollback
     )
     assert off_row is not None and on_row is not None
     assert {off_row["id"], on_row["id"]} == {row["id"] for row in rows}
-    assert all(row["config"] == {"fingerprint": "test"} for row in (off_row, on_row))
+    assert all(
+        row["config"]
+        == {
+            "fingerprint": "test",
+            "lineage": {
+                "entry_point": "runtime",
+                "invocation": "direct",
+                "root_run_id": str(row["id"]),
+                "parent_run_id": None,
+                "caller_agent_id": None,
+                "depth": 0,
+            },
+        }
+        for row in (off_row, on_row)
+    )
     await asyncio.gather(off._execute(off_row), on._execute(on_row))
     finals = [await repo.get(row["id"], base_settings.tenant_id) for row in rows]
     assert [final["status"] for final in finals] == ["completed", "completed"]

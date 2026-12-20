@@ -32,6 +32,8 @@ from agent_platform.core_platform.platform_services.tenant_isolation.service imp
 )
 from agent_platform.extension_contracts import BusinessScope
 
+from .personal_assistant import PREFIX
+
 logger = logging.getLogger(__name__)
 
 # Where a conversation was opened. `source` records why it exists (business /
@@ -598,7 +600,10 @@ class ConversationService:
         agent_version=None,
         authorization_owner_id: str | None = None,
         channel: str | None = None,
+        personal_assistant: bool = False,
     ):
+        if str(external_id).startswith(PREFIX) != personal_assistant:
+            raise DomainError("reserved_conversation_id", 422)
         query_scope = resolve_scope(tenant, scope)
         resolved = persisted_scope(tenant, scope)
         scope_sql, scope_params = scope_predicate(query_scope)

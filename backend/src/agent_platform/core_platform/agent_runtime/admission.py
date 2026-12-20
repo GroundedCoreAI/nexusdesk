@@ -41,6 +41,8 @@ class ProfileAdmission(Protocol):
         principal: Principal | None,
         scope: BusinessScope | None,
         profile: AssistantProfileRef,
+        *,
+        resource_query: str = "",
     ) -> tuple[dict[str, object], int]: ...
 
     async def record(
@@ -124,10 +126,12 @@ class RuntimeAdmission:
                 await execute(connection, "SELECT pg_advisory_xact_lock(71432019)")
                 selected = None
                 if body.profile is not None and profiles is not None:
-                    selected = await profiles.select(connection, principal, scope, body.profile)
+                    selected = await profiles.select(
+                        connection, principal, scope, body.profile, resource_query=body.message
+                    )
                 conversation = await one(
                     connection,
-                    """SELECT tenant_id,business_id,workspace_id,authorization_owner_id,agent_id,agent_version
+                    """SELECT tenant_id,business_id,workspace_id,authorization_owner_id,agent_id,agent_version,channel
                     FROM runtime_conversations
                     WHERE tenant_id=:t AND """
                     + scope_sql
@@ -151,6 +155,11 @@ class RuntimeAdmission:
                         conversation["agent_id"],
                         connection,
                         version=conversation["agent_version"],
+                        **(
+                            {"resource_query": body.message, "resource_identity": identity}
+                            if conversation.get("channel") in {"workspace", "console"}
+                            else {}
+                        ),
                     )
                 elif self.settings.model_backend == "unconfigured":
                     raise DomainError("model_not_configured", 409)

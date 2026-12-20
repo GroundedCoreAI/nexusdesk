@@ -7,6 +7,7 @@ from uuid import UUID, uuid4
 from pydantic import ValidationError
 from sqlalchemy.exc import SQLAlchemyError
 
+from agent_platform.core_platform.authorization.assistant import assistant_run, run_allowed
 from agent_platform.core_platform.authorization.bindings import RunBinding, restore_binding
 from agent_platform.core_platform.authorization.ledger import DecisionLedger
 from agent_platform.core_platform.authorization.repository import GrantRepository
@@ -65,6 +66,7 @@ class PlatformTools:
             visible = getattr(contribution, "visible", None)
             if visible is None or visible(self.row):
                 self._visible_tool_names.update(handler.definition.name for handler in handlers)
+        self.workspace_reads = getattr(self.http, "workspace_reads", None)
         self.handlers = ToolHandlerRegistry(
             tuple(contributed_handlers)
             + tuple(HttpToolHandler(self.http, spec) for spec in self.http.specs.values())
@@ -127,12 +129,21 @@ class PlatformTools:
             definition.model_schema()
             for definition in self.handlers.definitions(self.allowed)
             if definition.risk == "read"
-            and (resource := QUERY_RESOURCES.get((definition.capability, definition.name)))
-            is not None
-            and resource.enabled
-            and (not resource.enforce_only or self.authorization_ledger.mode == "enforce")
-            and self._capability_enabled(definition.name)
-            and definition.name in self._visible_tool_names
+            and (
+                (
+                    definition.capability == "external-tool"
+                    and self.workspace_reads is not None
+                    and self.workspace_reads.includes(definition.name)
+                )
+                or (
+                    (resource := QUERY_RESOURCES.get((definition.capability, definition.name)))
+                    is not None
+                    and resource.enabled
+                    and (not resource.enforce_only or self.authorization_ledger.mode == "enforce")
+                    and self._capability_enabled(definition.name)
+                    and definition.name in self._visible_tool_names
+                )
+            )
         ]
 
     async def execute(self, name, args):
@@ -204,6 +215,31 @@ class PlatformTools:
         handler = self.handlers.resolve(name)
         definition = handler.definition if handler is not None else None
         resource = QUERY_RESOURCES.get((definition.capability, name)) if definition else None
+        if (
+            isinstance(handler, HttpToolHandler)
+            and self.workspace_reads is not None
+            and self.workspace_reads.includes(name)
+        ):
+            try:
+                binding = restore_binding(self.row)
+                context = self._execution_context(binding)
+                decision = await self._query_policy(context, name)
+                if (
+                    not decision.allowed
+                    or decision.confirmation.required
+                    or name not in self.allowed
+                ):
+                    return {"ok": False, "error": "POLICY_DENY"}
+                request = ToolExecutionRequest(
+                    definition=definition, context=context, arguments=args
+                )
+                return self._legacy_result(await self.harness.execute(handler, request, decision))
+            except ValidationError:
+                return {"ok": False, "error": "invalid_arguments"}
+            except DomainError as exc:
+                return {"ok": False, "error": exc.code}
+            except (SQLAlchemyError, OSError, TimeoutError):
+                return {"ok": False, "error": "RESOURCE_UNAVAILABLE"}
         policy_version = "authorization-phase-0"
         binding = None
         mode = self.authorization_ledger.mode
@@ -211,6 +247,10 @@ class PlatformTools:
             binding = restore_binding(self.row)
             if binding.principal_id != self.row.get("conversation_authorization_owner_id"):
                 raise DomainError("RUN_SCOPE_CONFLICT", 403)
+            if assistant_run(self.row):
+                async with self.bindings.engine.connect() as connection:
+                    if not await run_allowed(connection, binding, self.row):
+                        raise DomainError("IAM_DENY", 403)
             if definition is not None and definition.risk != "read":
                 raise DomainError("RESOURCE_NOT_QUERY_ONLY", 403)
             if (

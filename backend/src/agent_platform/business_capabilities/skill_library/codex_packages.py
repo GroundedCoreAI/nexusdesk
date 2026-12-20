@@ -119,7 +119,13 @@ class CodexPackages:
                         LEFT JOIN skill_packages p ON p.id=v.package_id AND p.skill_id=s.id
                         AND p.tenant_id=s.tenant_id AND p.business_id=s.business_id AND p.workspace_id=s.workspace_id
                         WHERE a.id=:aid AND a.tenant_id=:tenant AND a.business_id=:business
-                        AND a.workspace_id=:workspace AND av.config->'skill_refs'=CAST(:pins AS jsonb)
+                        AND a.workspace_id=:workspace AND (
+                            (coalesce(av.config->>'resource_mode','manual')='manual'
+                             AND av.config->'skill_refs'=CAST(:pins AS jsonb))
+                            OR (av.config->>'resource_mode'='global' AND v.version=s.published_version
+                                AND av.config #>> '{engine,engine_id}'='codex'
+                                AND av.config #>> '{engine,protocol_id}'='cli_exec')
+                        )
                         AND """
                         + ELIGIBLE,
                         aid=aid,

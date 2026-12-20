@@ -79,7 +79,7 @@ export function EmployeeSkills({ onLibrary, engine, pinned, value, disabled, onC
       {empty && <p className="agent-muted" role="status">
         {engine === 'react' ? t('employeeDetail.noInstruction') : t('employeeDetail.noSkill')}
         {packageCount > 0 && t('employeeDetail.packageCount {{v0}}', {v0:packageCount})}
-        <Button type="link" size="small" onClick={onLibrary}>{t('skill.catalog.title')}</Button>
+        <Button type="link" size="small" disabled={disabled} onClick={onLibrary}>{t('skill.catalog.title')}</Button>
       </p>}
       {pinned.error && <div role="alert">{t('employeeDetail.skillsFailed')}
         <Button type="link" onClick={pinned.refresh}>{t('重试加载')}</Button></div>}

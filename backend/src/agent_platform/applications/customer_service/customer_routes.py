@@ -8,7 +8,7 @@ business prefix.
 import logging
 from datetime import UTC, datetime, timedelta
 from typing import Annotated, Literal
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, Query, Request
 
@@ -34,6 +34,7 @@ from agent_platform.applications.platform_runtime.api.schemas import (
     StaffInput,
     TicketUpdate,
 )
+from agent_platform.business_capabilities.conversation import personal_assistant as assistant
 from agent_platform.business_capabilities.customer_service import operations
 from agent_platform.business_capabilities.customer_service.service import UNSET
 from agent_platform.core_platform.platform_services.identity.access import (
@@ -201,6 +202,44 @@ async def conversations(
         scope=request.state.business_scope,
         run_identity=runtime_identity(request, user),
     )
+
+
+@router.get("/conversations/assistant/candidates")
+async def assistant_candidates(request: Request, user: WorkspaceRunner):
+    async with business(request).conversations.engine.connect() as conn:
+        return await assistant.candidates(conn, runtime_identity(request, user))
+
+
+@router.get("/conversations/assistant/sessions")
+async def assistant_sessions(request: Request, user: WorkspaceRunner):
+    identity = runtime_identity(request, user)
+    async with business(request).conversations.engine.connect() as conn:
+        return {
+            "agent": await assistant.resolve(conn, request.app.state.settings, identity),
+            "sessions": await assistant.history(conn, identity),
+        }
+
+
+@router.post("/conversations/assistant/sessions", status_code=201)
+async def start_assistant(request: Request, user: WorkspaceRunner):
+    identity = runtime_identity(request, user)
+    service = business(request).conversations
+    async with service.engine.begin() as conn:
+        agent = await assistant.resolve(conn, request.app.state.settings, identity)
+        if not agent:
+            raise DomainError("assistant_unavailable", 409)
+        return await service.create(
+            user.tenant,
+            user.actor,
+            assistant.PREFIX + str(uuid4()),
+            agent["id"],
+            connection=conn,
+            channel="workspace",
+            scope=request.state.business_scope,
+            authorization_owner_id=identity.principal_id,
+            personal_assistant=True,
+            agent_version=agent["published_version"],
+        )
 
 
 @router.post("/conversations", status_code=201)

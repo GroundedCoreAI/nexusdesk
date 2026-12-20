@@ -2559,10 +2559,15 @@ async def test_employee_package_options_by_engine(
 ):
     from unittest.mock import AsyncMock, Mock
 
+    from test_access_control import activate, invite
     from test_agent_config_execution_compat import _snapshot, _update_and_publish
     from test_platform_postgres import create_agent
 
+    from agent_platform.core_platform.authorization.bindings import RunIdentity
+
     client, services, settings = skill_platform
+    member = await invite(client, "package-user", "operator")
+    await activate(client, "package-user", member["temporary_password"])
     agent, body = await create_agent(client, publish=False)
     config = body["config"]
     skill = await create_with_definition(
@@ -2643,8 +2648,41 @@ async def test_employee_package_options_by_engine(
     altered = {**snapshot, "config": {"skill_refs": [{"id": skill["id"], "version": 2}]}}
     with pytest.raises(OSError, match="skill preparation failed"):
         await loader.bind(scope, altered)(tmp_path)
+    install.assert_called_once()
+    await _update_and_publish(
+        client, agent, {**cli, "resource_mode": "global", "skill_refs": []}, 2
+    )
+    async with services.repository.engine.connect() as conn:
+        dynamic = await agents.snapshot(
+            settings.tenant_id,
+            agent["id"],
+            conn,
+            resource_query=skill["key"],
+            resource_identity=RunIdentity(
+                principal_id=member["member"]["id"], role="operator", **scope.model_dump()
+            ),
+        )
+    assert dynamic["config"]["skill_refs"] == cli["skill_refs"]
+    await loader.bind(scope, dynamic)(tmp_path)
+    assert install.call_count == 2
+    with pytest.raises(OSError, match="skill preparation failed"):
+        await loader.bind(wrong, dynamic)(tmp_path)
+    await _update_and_publish(
+        client, agent, {**config, "resource_mode": "global", "skill_refs": []}, 3
+    )
+    async with services.repository.engine.connect() as conn:
+        react = await agents.snapshot(
+            settings.tenant_id,
+            agent["id"],
+            conn,
+            resource_query=skill["key"],
+            resource_identity=RunIdentity(
+                principal_id=member["member"]["id"], role="operator", **scope.model_dump()
+            ),
+        )
+    assert react["config"]["skill_refs"] == []
     key = next(iter(package_storage.objects))
     package_storage.objects[key] = b"x" * len(package_storage.objects[key])
     with pytest.raises(OSError, match="skill preparation failed"):
         await loader.bind(scope, snapshot)(tmp_path)
-    install.assert_called_once()
+    assert install.call_count == 2

@@ -30,19 +30,23 @@ class RunIdentity(BaseModel):
     workspace_id: str = Field(min_length=1)
 
 
-async def has_live_action(connection: AsyncConnection, identity: RunIdentity, action: str) -> bool:
+async def live_actions(connection: AsyncConnection, identity: RunIdentity) -> frozenset[str]:
     """Revalidate human work against the persisted scope before dispatch or resume."""
     try:
         uid = UUID(identity.principal_id)
     except ValueError:
-        return False
+        return frozenset()
     scope = BusinessScope(
         tenant_id=identity.tenant_id,
         business_id=identity.business_id,
         workspace_id=identity.workspace_id,
     )
     _, actions = await live_access(connection, identity.tenant_id, uid, scope)
-    return action in actions
+    return actions
+
+
+async def has_live_action(connection: AsyncConnection, identity: RunIdentity, action: str) -> bool:
+    return action in await live_actions(connection, identity)
 
 
 class RunBinding(RunIdentity):

@@ -287,7 +287,7 @@ export function ExecutionConfigSection({ pinned, config, onChange, agentId, canE
           aria-label={t('运行方式')}
           value={view.engine.engine_id}
           options={engineOptions}
-          disabled={!canEdit || busy || (codexCliSelected && !pinned.complete)}
+          disabled={!canEdit || busy || (codexCliSelected && (!pinned.complete || (config.resource_mode === 'global' && packages.length > 0)))}
           onChange={value => {
             const chosen = SUPPORTED_ENGINES.find(item => item.engine_id === value);
             if (chosen?.engine_id === 'react' && packages.length) setConfirmSwitch(true);

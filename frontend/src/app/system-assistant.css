@@ -19,7 +19,9 @@
 .system-assistant-header p { margin:4px 0 0; color:var(--sk-muted); font-size:11px; }
 .system-assistant-thread { padding:12px; flex:1; min-height:0; overflow:auto; overscroll-behavior:contain; }
 .system-assistant-greeting { color:var(--sk-ink-2); background:var(--sk-card-soft); border:1px solid var(--sk-line); padding:11px 12px; border-radius:var(--sk-r-lg); }
-.system-assistant-turn { display:grid; gap:10px; margin-bottom:13px; }
+.system-assistant-thread [role="log"] { display:grid; gap:10px; margin-bottom:13px; }
+.system-assistant-thread [role="alert"] { color:var(--ant-color-error, #c23434); }
+.system-assistant-message.is-assistant > div { white-space:pre-wrap; }
 .system-assistant-message { display:flex; align-items:flex-start; gap:8px; min-width:0; overflow-wrap:anywhere; }
 .system-assistant-message > .anticon { display:grid; place-items:center; width:29px; height:29px; flex:none; border-radius:var(--sk-r-sm); background:var(--sk-blue-soft); color:var(--sk-blue); }
 .system-assistant-message.is-user { justify-content:flex-end; }

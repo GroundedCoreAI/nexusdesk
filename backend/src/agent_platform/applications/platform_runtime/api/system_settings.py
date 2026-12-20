@@ -14,6 +14,7 @@ from agent_platform.core_platform.platform_services.platform_settings.managed im
     defaults,
     read_group,
 )
+from agent_platform.core_platform.platform_services.tenant_isolation.service import persisted_scope
 
 router = APIRouter(prefix="/system/settings")
 
@@ -74,6 +75,7 @@ async def write(request, group, user, body, operation):
         operation,
         getattr(body, "values", {}),
         getattr(body, "target", None),
+        scope=persisted_scope(user.tenant, request.state.business_scope),
     )
 
 

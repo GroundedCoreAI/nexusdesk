@@ -25,8 +25,10 @@ from agent_platform.core_platform.platform_services.persistence.store import (
 from agent_platform.core_platform.platform_services.tenant_isolation.service import (
     resource_scope_clause,
 )
+from agent_platform.extension_contracts import BusinessScope
 
 from .config_models import canonical_config_diff
+from .global_resources import publication_config, resolve_resources
 
 
 class PublishingMixin:
@@ -74,6 +76,7 @@ class PublishingMixin:
             if agent["draft_revision"] != revision:
                 raise DomainError("draft_revision_conflict", 409)
             config = self.parse_config(agent["draft"])
+            config = publication_config(config)
             await validate_skill_bindings(c, tenant, aid, config)
             if config.codex and config.codex.session_mode == "persistent":
                 if config.codex.protocol.value != "cli_exec":
@@ -149,6 +152,7 @@ class PublishingMixin:
                 )
             )
             config = self.parse_config(target["config"])
+            config = publication_config(config)
             await validate_skill_bindings(c, tenant, aid, config)
             self.validate_execution(config)
             await self.validate_model(tenant, config, c)
@@ -161,12 +165,21 @@ class PublishingMixin:
             await audit(c, tenant, actor, "agent.rolled_back", aid, version=version)
             return {"agent_id": aid, "version": version}
 
-    async def snapshot(self, tenant, aid, c, version=None):
+    async def snapshot(
+        self,
+        tenant,
+        aid,
+        c,
+        version=None,
+        *,
+        resource_query: str | None = None,
+        resource_identity=None,
+    ):
         scope_sql, scope_params = resource_scope_clause(alias="a")
         row = required(
             await one(
                 c,
-                """SELECT a.id,v.version AS published_version,a.archived,a.is_example,a.work_enabled,v.config,v.tool_snapshot FROM agents a
+                """SELECT a.id,a.business_id,a.workspace_id,v.version AS published_version,a.archived,a.is_example,a.work_enabled,v.config,v.tool_snapshot FROM agents a
             LEFT JOIN agent_versions v ON v.agent_id=a.id AND v.version=COALESCE(CAST(:version AS integer),a.published_version)
             WHERE a.id=:id AND a.tenant_id=:t"""
                 + scope_sql,
@@ -181,9 +194,20 @@ class PublishingMixin:
             raise DomainError("agent_not_published", 409)
         if row["archived"]:
             raise DomainError("agent_archived", 409)
-        current = await self.tools.resolve(tenant, row["config"]["tool_names"], c)
-        specs = row["tool_snapshot"] if row["tool_snapshot"] is not None else current
         config = self.parse_config(row["config"])
+        if config.resource_mode == "global":
+            if resource_query is None:
+                raise DomainError("global_workspace_required", 409)
+            scope = BusinessScope(
+                tenant_id=tenant, business_id=row["business_id"], workspace_id=row["workspace_id"]
+            )
+            config = await resolve_resources(
+                c, scope, config, self.tools, resource_query, resource_identity
+            )
+            specs = await self.tools.resolve(tenant, config.tool_names, c)
+        else:
+            current = await self.tools.resolve(tenant, row["config"]["tool_names"], c)
+            specs = row["tool_snapshot"] if row["tool_snapshot"] is not None else current
         self.validate_execution(config)
         await self.validate_model(tenant, config, c)
         return {

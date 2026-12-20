@@ -10,7 +10,7 @@ import labels from './features/employees/zh-CN.json';
 import { History, RecentChats } from './features/employees/History';
 import { CommentOutlined, LogoutOutlined } from '@ant-design/icons';
 import { EmployeeChat, EmployeeDirectory } from './features/employees/EmployeeDirectory';
-import type { Agent, Me } from './shared/api/client';
+import { request, type Agent, type Me } from './shared/api/client';
 import { Match } from './features/dispatch/Match';
 import { Materials, lengthWithFiles, type Material } from './features/dispatch/Delivery';
 import { Dispatch, Teams } from './features/dispatch/Teams';
@@ -75,14 +75,41 @@ function App({user, signOut}: {user: Me; signOut: () => Promise<void>}) {
     setChatAgent(agent);
     open('employee-chat/' + agent.id);
   }
+  const home = !route || route === 'login';
+  const [assistant, setAssistant] = useState<Agent>();
+  const [launch, setLaunch] = useState(false);
+  const [homeRevision, setHomeRevision] = useState(0);
+  useEffect(() => {
+    if (!home || !canChat) return;
+    const controller = new AbortController();
+    setAssistant(undefined);
+    request<{agent: Pick<Agent,'id'|'name'|'published_version'> | null}>(
+      '/conversations/assistant/sessions', {signal: controller.signal}
+    ).then(({agent}) => {
+      if (agent && !controller.signal.aborted) setAssistant({...agent, description:'', archived:false});
+    }).catch(() => { /* Auto-match remains available when no assistant can be resolved. */ });
+    return () => controller.abort();
+  }, [home, canChat, homeRevision]);
+  function startAssistant() {
+    if (!assistant || !canChat || reading || !draft.trim() || lengthWithFiles(draft,files)>8000) return;
+    setChatAgent(assistant);
+    setLaunch(true);
+    open('assistant-chat/'+assistant.id);
+  }
   const validId = (value: string) => /^[a-f0-9-]{36}$/i.test(value);
 
   function page() {
     const used = lengthWithFiles(draft, files);
-    if (!route || route === 'login') return <section className="start">
-      <div className="hero-mark"><Mark/></div><h1>{c.home}</h1><p>{c.subtitle}</p>
-      <form className="composer" onSubmit={e => {e.preventDefault(); open('directory');}}>
+    if (home) return <section className="start">
+      <div className="hero-mark"><Mark/></div><h1>{c.home}</h1><p>{assistant ? c.assistantSubtitle : c.subtitle}</p>
+      <form className="composer" onSubmit={e => {e.preventDefault(); if (assistant) startAssistant(); else open('directory');}}>
         <textarea aria-label={c.prompt} placeholder={c.prompt} maxLength={8000} disabled={!canChat}
+          onKeyDown={event => {
+            if (!assistant || event.key !== 'Enter' || event.shiftKey ||
+                event.nativeEvent.isComposing || event.keyCode === 229) return;
+            event.preventDefault();
+            if (!event.repeat) event.currentTarget.form?.requestSubmit();
+          }}
           value={draft} onChange={e => {
             const value=e.target.value;
             if (!reading && /(^|\s)@$/.test(value)) {
@@ -93,7 +120,7 @@ function App({user, signOut}: {user: Me; signOut: () => Promise<void>}) {
         {canChat && <Materials files={files} change={setFiles} reading={reading} setReading={setReading}/>}
         <small>{used} / 8000</small>
         {used > 8000 && <p role="alert">{c.tooLong}</p>}
-        <Match key={draft} draft={draft} chat={chat} open={open} disabled={!canChat || reading || used > 8000}/>
+        <Match assistant={assistant} clearAssistant={()=>setAssistant(undefined)} key={draft} draft={draft} chat={chat} open={open} disabled={!canChat || reading || used > 8000}/>
       </form>
       {canChat && <div className="suggestions">{c.quick.map(([name,prompt]) =>
         <button key={name} onClick={() => setDraft(prompt)}>{name}</button>)}</div>}
@@ -107,6 +134,11 @@ function App({user, signOut}: {user: Me; signOut: () => Promise<void>}) {
       </div>
       {id === 'teams' ? <Teams/> : <EmployeeDirectory onSelect={chat} readOnly={!canChat}/>}
     </section>;
+    if (route === 'assistant-chat' && validId(id) && canChat) return <EmployeeChat
+      key={'assistant:'+id} agentId={id} assistantMode autoSend={launch}
+      agent={chatAgent?.id === id ? chatAgent : undefined}
+      initialFiles={launch ? files : []} initialDraft={launch ? draft : ''}
+      onUpdated={()=>setRecent(v=>v+1)} onConsumed={()=>{setLaunch(false);resetDraft();}} onBack={()=>open('')}/>;
     if (route === 'employee-chat' && validId(id) && canChat) return <EmployeeChat key={id+':'+thread} onUpdated={()=>setRecent(v=>v+1)} agentId={id}
       agent={chatAgent?.id === id ? chatAgent : undefined} initialFiles={chatAgent?.id === id ? files : []} initialDraft={chatAgent?.id === id ? draft : ''}
       onConsumed={resetDraft} onBack={() => open('directory')}/>;
@@ -124,7 +156,7 @@ function App({user, signOut}: {user: Me; signOut: () => Promise<void>}) {
       if ((event.target as Element).closest('button,a')) setMenu(false);
     }}>
       <div className="brand"><Mark/><div><strong>NexusDesk</strong><span>Workspace</span></div></div>
-      <button className="primary new" onClick={() => {resetDraft(); open('');}}><PlusOutlined aria-hidden="true"/> {c.newWork}</button>
+      <button className="primary new" onClick={() => {resetDraft(); setHomeRevision(n=>n+1); open('');}}><PlusOutlined aria-hidden="true"/> {c.newWork}</button>
       <nav aria-label={c.nav}>
         <button className={['directory','teams','employee-chat'].includes(route) ? 'selected' : ''} onClick={() => open('directory')}><TeamOutlined aria-hidden="true"/> {c.directory}</button>
         <button className={route==='history'?'selected':''} onClick={()=>{setChatAgent(undefined);open('history');}}><CommentOutlined aria-hidden="true"/> {c.history}</button>

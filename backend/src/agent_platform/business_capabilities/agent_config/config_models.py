@@ -41,6 +41,7 @@ class SkillRef(BaseModel):
 
 
 class AgentConfig(BaseModel):
+    resource_mode: Literal["manual", "global"] = "manual"
     skill_refs: list[SkillRef] = Field(default_factory=list, max_length=10)
 
     @field_validator("skill_refs")

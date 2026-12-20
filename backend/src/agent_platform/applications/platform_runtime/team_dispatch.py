@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 from agent_platform.applications.platform_runtime.service_groups import BusinessCapabilityServices
 from agent_platform.applications.platform_runtime.team_health import diagnose
 from agent_platform.business_capabilities.agent_config import teams
+from agent_platform.core_platform.agent_runtime.lineage import RunOrigin
 from agent_platform.core_platform.agent_runtime.schemas import BusyError, CapacityError
 from agent_platform.core_platform.authorization.bindings import RunIdentity, has_live_action
 from agent_platform.core_platform.platform_services.persistence.store import (
@@ -55,11 +56,13 @@ async def enqueue(
     identity: RunIdentity | None,
     person: dict,
     message: str,
+    *,
+    origin: RunOrigin,
 ) -> UUID:
     conversation = await services.conversations.create(
         scope.tenant_id,
         actor,
-        f"ai-team-{uuid4()}",
+        f"ai-team-{uuid4()}" if origin.team_id else f"delegated-{uuid4()}",
         person["id"],
         channel="console",
         connection=c,
@@ -68,9 +71,31 @@ async def enqueue(
     )
     # create() bound this fresh row to identity in this transaction.
     await execute(c, "SELECT pg_advisory_xact_lock(71432019)")
-    agent = await services.agents.snapshot(scope.tenant_id, person["id"], c)
+    agent = await services.agents.snapshot(
+        scope.tenant_id,
+        person["id"],
+        c,
+        **(
+            {"resource_query": message, "resource_identity": identity}
+            if origin.parent_run_id
+            else {}
+        ),
+    )
+    if origin.invocation == "assistant_summary":
+        agent = {
+            **agent,
+            "tools": [],
+            "config": {
+                **agent["config"],
+                "tool_names": [],
+                "knowledge_base_ids": [],
+                "skill_refs": [],
+            },
+        }
     snapshot = {**services.submission.snapshot, "agent": agent}
-    run = await services.submission.submit(c, conversation, snapshot, message, actor, identity)
+    run = await services.submission.submit(
+        c, conversation, snapshot, message, actor, identity, origin=origin
+    )
     rid = run["id"]
     row = await one(
         c,
@@ -86,7 +111,7 @@ async def enqueue(
         not isinstance(snap, dict)
         or snap.get("id") != str(person["id"])
         or snap.get("version") != person["published_version"]
-        or teams.execution_protocol(snap.get("config")) != "cli_exec"
+        or (origin.team_id and teams.execution_protocol(snap.get("config")) != "cli_exec")
     ):
         raise DomainError("ai_team_codex_cli_required", 409)
     return rid
@@ -135,6 +160,7 @@ async def submit(
     *,
     previous: dict | None = None,
     operation: str = "submit",
+    parent_run_id: UUID | None = None,
 ) -> dict:
     key = {"team": team["id"], "actor": actor, "id": body.id}
     existing = await teams.get_task(c, team["id"], body.id, actor)
@@ -168,7 +194,16 @@ async def submit(
     plan = None
     rid = None
     if not assignments:
-        rid = await enqueue(services, c, scope, actor, identity, people[default], message)
+        rid = await enqueue(
+            services,
+            c,
+            scope,
+            actor,
+            identity,
+            people[default],
+            message,
+            origin=RunOrigin("team", "team_member", team["id"], body.id, parent_run_id),
+        )
     else:
         steps = assignments + [{"agent_id": str(default), "instruction": ""}]
         for step in steps:
@@ -176,6 +211,7 @@ async def submit(
             step.update(agent_name=person["name"], version=person["published_version"])
         plan = {
             "mode": body.mode,
+            "parent_run_id": str(parent_run_id) if parent_run_id else None,
             "revision": team["revision"],
             "steps": steps,
             "identity": identity.model_dump(mode="json") if identity else None,
@@ -202,6 +238,7 @@ async def submit(
                     identity,
                     people[UUID(step["agent_id"])],
                     prompt(message, step, []),
+                    origin=RunOrigin("team", "team_member", team["id"], body.id, parent_run_id),
                 )
             )
     await execute(
@@ -376,6 +413,13 @@ async def advance(services: BusinessCapabilityServices, key: dict) -> None:
                     identity,
                     people[UUID(step["agent_id"])],
                     message,
+                    origin=RunOrigin(
+                        "team",
+                        "team_summary" if step is steps[-1] else "team_member",
+                        key["team_id"],
+                        key["id"],
+                        UUID(plan["parent_run_id"]) if plan.get("parent_run_id") else None,
+                    ),
                 )
                 step["run_id"] = str(run_id)
                 if step is steps[-1]:

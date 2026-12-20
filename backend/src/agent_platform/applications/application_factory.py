@@ -29,7 +29,7 @@ from agent_platform.applications.customer_service.organization_routes import (
 from agent_platform.applications.customer_service.role_console_routes import (
     router as role_console_router,
 )
-from agent_platform.applications.platform_runtime import team_dispatch
+from agent_platform.applications.platform_runtime import delegation, team_dispatch
 from agent_platform.applications.platform_runtime.api.execution_credentials import (
     router as execution_credential_router,
 )
@@ -271,6 +271,7 @@ def create_app(
                 asyncio.create_task(knowledge_worker.serve()) if knowledge_worker else None
             )
             team_task = asyncio.create_task(team_dispatch.serve(business))
+            delegation_task = asyncio.create_task(delegation.serve(business))
             webhook_task = asyncio.create_task(application.open_platform.webhooks.serve())
             monitor_task = asyncio.create_task(application.monitoring.serve())
             channel_task = (
@@ -305,7 +306,8 @@ def create_app(
             finally:
                 application.open_platform.webhooks.stopping.set()
                 team_task.cancel()
-                await asyncio.gather(team_task, return_exceptions=True)
+                delegation_task.cancel()
+                await asyncio.gather(team_task, delegation_task, return_exceptions=True)
                 webhook_task.cancel()
                 await asyncio.gather(webhook_task, return_exceptions=True)
                 heartbeat_task.cancel()

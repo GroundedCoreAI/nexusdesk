@@ -34,7 +34,7 @@ export function Revisions({ group, version, refresh }: {
         <strong>v{row.version} · {row.actor}</strong>
         <p>{new Date(row.created_at).toLocaleString()}</p>
         {Object.entries(row.overrides).map(([key, value]) =>
-          <p key={key}>{group === 'general' ? t('systemSettings.' + ({showVersion:'version',assistant:'enableAssistant'}[key] ?? key)) : title(key)} · {String(value)}</p>)}
+          <p key={key}>{group === 'general' ? t('systemSettings.' + ({showVersion:'version',assistant:'enableAssistant',assistantAgentId:'binding'}[key] ?? key)) : title(key)} · {String(value)}</p>)}
         {row.version !== version && <Popconfirm title={title(group === 'retention' ? 'retentionConfirm' : 'confirm')} onConfirm={() => restore(row.version)}>
           <Button>{title('rollback')}</Button>
         </Popconfirm>}

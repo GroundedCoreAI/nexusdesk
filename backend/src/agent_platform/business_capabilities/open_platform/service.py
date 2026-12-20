@@ -10,6 +10,7 @@ from uuid import UUID, uuid4
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from agent_platform.core_platform.agent_runtime.lineage import RunOrigin
 from agent_platform.core_platform.agent_runtime.schemas import RunRequest
 from agent_platform.core_platform.platform_services.persistence.store import (
     DomainError,
@@ -588,18 +589,14 @@ class OpenPlatform:
             app = await self.application(c, tenant, app_id)
             if not app["archived"]:
                 raise DomainError("application_not_archived", 409)
-            keys = await one(
-                c, "SELECT count(*) AS n FROM open_api_keys WHERE app_id=:a", a=app_id
-            )
+            keys = await one(c, "SELECT count(*) AS n FROM open_api_keys WHERE app_id=:a", a=app_id)
             logs = await one(
                 c, "SELECT count(*) AS n FROM open_request_logs WHERE app_id=:a", a=app_id
             )
             sessions = await one(
                 c, "SELECT count(*) AS n FROM open_sessions WHERE app_id=:a", a=app_id
             )
-            runs = await one(
-                c, "SELECT count(*) AS n FROM open_runs WHERE app_id=:a", a=app_id
-            )
+            runs = await one(c, "SELECT count(*) AS n FROM open_runs WHERE app_id=:a", a=app_id)
             webhooks = await one(
                 c, "SELECT count(*) AS n FROM open_webhooks WHERE app_id=:a", a=app_id
             )
@@ -969,6 +966,7 @@ class OpenPlatform:
             settings.queue_capacity,
             settings.tenant_capacity,
             settings.queue_timeout_seconds,
+            origin=RunOrigin("open_api"),
             connection=c,
         )
         await execute(

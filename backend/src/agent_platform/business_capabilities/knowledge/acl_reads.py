@@ -70,74 +70,84 @@ class AclReads:
         )
         if scope.business_id is None or scope.workspace_id is None:
             return []
-        params = scope.model_dump()
         async with self.engine.begin() as connection:
-            libraries = await many(
-                connection,
-                """SELECT k.id,k.name,e.kb_id IS NOT NULL AS protected
-                   FROM knowledge_bases k LEFT JOIN knowledge_acl_enrollments e
-                     ON e.kb_id=k.id AND e.tenant_id=k.tenant_id AND e.business_id=k.business_id
-                     AND e.workspace_id=k.workspace_id
-                   WHERE k.tenant_id=:tenant_id AND k.business_id=:business_id
-                     AND k.workspace_id=:workspace_id AND k.enabled
-                   ORDER BY lower(k.name),k.id LIMIT 200""",
-                **params,
+            return await self.visible_libraries(
+                connection, scope, user_identifier(principal), principal.can("knowledge.browse")
             )
-            visible = [
-                {"id": row["id"], "name": row["name"]}
-                for row in libraries
-                if not row["protected"] and principal.can("knowledge.browse")
-            ]
-            user_id = user_identifier(principal)
-            if (
-                self.mode != "enforce"
-                or self.directory is None
-                or self.directory.scope != scope
-                or user_id is None
-                or not any(row["protected"] for row in libraries)
-            ):
-                return visible
-            role = await live_role(connection, scope, user_id)
-            if role is None:
-                return visible
-            state = await one(
-                connection,
-                f"""SELECT clock_timestamp() AS evaluated_at
-                    FROM knowledge_acl_revisions WHERE {SCOPE} FOR SHARE""",
-                **params,
+
+    async def visible_libraries(
+        self,
+        connection: AsyncConnection,
+        scope: BusinessScope,
+        user_id: UUID | None,
+        can_browse: bool,
+    ) -> list[dict]:
+        params = scope.model_dump()
+        libraries = await many(
+            connection,
+            """SELECT k.id,k.name,e.kb_id IS NOT NULL AS protected
+               FROM knowledge_bases k LEFT JOIN knowledge_acl_enrollments e
+                 ON e.kb_id=k.id AND e.tenant_id=k.tenant_id AND e.business_id=k.business_id
+                 AND e.workspace_id=k.workspace_id
+               WHERE k.tenant_id=:tenant_id AND k.business_id=:business_id
+                 AND k.workspace_id=:workspace_id AND k.enabled
+               ORDER BY lower(k.name),k.id LIMIT 200""",
+            **params,
+        )
+        visible = [
+            {"id": row["id"], "name": row["name"]}
+            for row in libraries
+            if not row["protected"] and can_browse
+        ]
+        if (
+            self.mode != "enforce"
+            or self.directory is None
+            or self.directory.scope != scope
+            or user_id is None
+            or not any(row["protected"] for row in libraries)
+        ):
+            return visible
+        role = await live_role(connection, scope, user_id)
+        if role is None:
+            return visible
+        state = await one(
+            connection,
+            f"""SELECT clock_timestamp() AS evaluated_at
+                FROM knowledge_acl_revisions WHERE {SCOPE} FOR SHARE""",
+            **params,
+        )
+        if state is None:
+            return visible
+        member_roles = await member_role_ids(connection, scope, user_id)
+        for library in libraries:
+            if not library["protected"]:
+                continue
+            kb_id = library["id"]
+            rules = await self._bindings(
+                connection, scope, kb_id, None, user_id, member_roles, "SEARCH"
             )
-            if state is None:
-                return visible
-            member_roles = await member_role_ids(connection, scope, user_id)
-            for library in libraries:
-                if not library["protected"]:
-                    continue
-                kb_id = library["id"]
-                rules = await self._bindings(
-                    connection, scope, kb_id, None, user_id, member_roles, "SEARCH"
-                )
-                proof = (
-                    await self.directory.proof(connection, user_id)
-                    if any(rule.key.subject_type in ORGANIZATION_SUBJECTS for rule in rules)
-                    else None
-                )
-                decision = evaluate_acl(
-                    rules,
-                    scope=scope,
-                    kb_id=kb_id,
-                    document_id=None,
-                    linked=True,
-                    user_id=user_id,
-                    role=role,
-                    action="SEARCH",
-                    now=state["evaluated_at"],
-                    business_roles=member_roles,
-                    organization_enabled=True,
-                    organization_subjects=proof.subjects if proof else None,
-                )
-                if decision.allowed:
-                    visible.append({"id": kb_id, "name": library["name"]})
-            return sorted(visible, key=lambda row: (row["name"].casefold(), row["id"]))
+            proof = (
+                await self.directory.proof(connection, user_id)
+                if any(rule.key.subject_type in ORGANIZATION_SUBJECTS for rule in rules)
+                else None
+            )
+            decision = evaluate_acl(
+                rules,
+                scope=scope,
+                kb_id=kb_id,
+                document_id=None,
+                linked=True,
+                user_id=user_id,
+                role=role,
+                action="SEARCH",
+                now=state["evaluated_at"],
+                business_roles=member_roles,
+                organization_enabled=True,
+                organization_subjects=proof.subjects if proof else None,
+            )
+            if decision.allowed:
+                visible.append({"id": kb_id, "name": library["name"]})
+        return sorted(visible, key=lambda row: (row["name"].casefold(), row["id"]))
 
     async def require_preview_result(
         self, principal: Principal, task_id: UUID, kb_id: UUID | None
