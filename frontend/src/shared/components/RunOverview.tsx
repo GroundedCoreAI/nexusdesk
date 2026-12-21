@@ -33,7 +33,7 @@ function elapsed(start?:string,end?:string) {
 
 export function RunOverview({id,events,finished}:{id:string;events:EventRow[];finished:boolean}) {
   const [detail,setDetail]=useState<Detail>();
-  const [failed,setFailed]=useState(false);
+  const [failed,setFailed]=useState<'ownerUnavailable' | 'error'>();
   const [revision,retry]=useState(0);
   const page=useExecutionSteps('/observability/runs/'+id+'/steps',finished,revision);
   useEffect(()=>{
@@ -44,13 +44,19 @@ export function RunOverview({id,events,finished}:{id:string;events:EventRow[];fi
         const row=await api<Detail>('/observability/runs/'+id+'/detail',{signal:controller.signal});
         if (controller.signal.aborted || row.id!==id) return;
         setDetail(row);
-        setFailed(false);
+        setFailed(undefined);
         if (!finished && ['queued','running'].includes(row.status)) timer=window.setTimeout(load,3500);
-      } catch { if (!controller.signal.aborted) setFailed(true); }
+      } catch (error) {
+        if (!controller.signal.aborted) {
+          setFailed(error instanceof Error && error.message === '403 · OWNER_UNRESOLVED'
+            ? 'ownerUnavailable' : 'error');
+        }
+      }
     }
     void load();
     return ()=>{controller.abort();window.clearTimeout(timer);};
   },[id,finished,revision]);
+  if (failed === 'ownerUnavailable') return <p role="alert">{label(failed)}</p>;
   if (failed) return <p role="alert">{label('error')} <button onClick={()=>retry(n=>n+1)}>{label('retry')}</button></p>;
   if (!detail) return null;
   const d=detail;

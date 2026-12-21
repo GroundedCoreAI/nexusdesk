@@ -25,10 +25,12 @@ export function Simulation({
   app,
   version,
   disabled,
+  onOpen,
 }: {
   app: string;
   version: number | null;
   disabled: boolean;
+  onOpen?: () => void;
 }) {
   const path = '/service-apps/' + encodeURIComponent(app) + '/simulations';
   const workspace = currentWorkspace();
@@ -59,6 +61,7 @@ export function Simulation({
   const [error, setError] = useState('');
 
   async function prepare() {
+    onOpen?.();
     setOpen(true);
     setHistory(undefined);
     setGateway(false);
@@ -109,7 +112,14 @@ export function Simulation({
       <Modal
         width={760}
         open={open}
-        onCancel={() => setOpen(false)}
+        onCancel={() => {
+          setOpen(false);
+          setGateway(false);
+          setHistoryId('');
+          setHistory(undefined);
+          setResult(undefined);
+          setError('');
+        }}
         title={t('simulation.title')}
         footer={
           <Button
@@ -137,6 +147,8 @@ export function Simulation({
                   disabled={busy}
                   onChange={(v) => {
                     select(v);
+                    setGateway(false);
+                    setError('');
                     setResult(undefined);
                   }}
                   options={Object.entries(snapshot.scenarios).map(([value, key]) => ({
@@ -152,6 +164,7 @@ export function Simulation({
                 disabled={busy}
                 onChange={(e) => {
                   setGateway(e.target.checked);
+                  setError('');
                   setResult(undefined);
                 }}
               >

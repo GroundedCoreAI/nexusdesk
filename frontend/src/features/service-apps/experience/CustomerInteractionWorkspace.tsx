@@ -204,7 +204,13 @@ export function CustomerInteractionWorkspace({
     const [allowWrite, setAllowWrite] = useState(false);
     const [suggestionRound, setSuggestionRound] = useState(0);
     const [messages, setMessages] = useState<ChatMessage[]>([]);
-    const [input, setInput] = useState('');
+    const composerKey = JSON.stringify([currentWorkspace(), application.key, scope,
+        scope === 'published' ? application.published_version : application.draft_revision]);
+    const [drafts, setDrafts] = useState<Record<string, string>>({});
+    const input = drafts[composerKey] ?? '';
+    function setInput(value: string) {
+        setDrafts(current => ({ ...current, [composerKey]: value }));
+    }
     const [busy, setBusy] = useState(false);
     const [runs, setRuns] = useState<PreviewRun[]>([]);
     const [historyOpen, setHistoryOpen] = useState(false);
@@ -262,7 +268,6 @@ export function CustomerInteractionWorkspace({
             role: 'assistant',
             kind: 'welcome',
         }]);
-        setInput('');
         setBusy(false);
     }, [application.key, experience.welcome_text, scope]);
 
@@ -626,7 +631,10 @@ export function CustomerInteractionWorkspace({
             <div className="sa-cp-hero-controls">
                 <Segmented
                     value={scope}
-                    onChange={value => setScope(value as PreviewScope)}
+                    onChange={value => {
+                        setAllowWrite(false);
+                        setScope(value as PreviewScope);
+                    }}
                     options={[
                         { value: 'draft', label: `${say('草稿预览')} · r${application.draft_revision}` },
                         {
@@ -641,6 +649,7 @@ export function CustomerInteractionWorkspace({
                 {!readOnly && <Simulation
                     key={[currentWorkspace(),application.key,scope,application.draft_revision,application.published_version,dirty].join('/')}
                     app={application.key} version={scope==='draft'?null:application.published_version ?? null}
+                    onOpen={() => setAllowWrite(false)}
                     disabled={draftIsStale || !experienceReady || (scope==='published' && !application.published_version)}/>}
                 <div className="sa-cp-write-control">
                     <SafetyCertificateOutlined/>

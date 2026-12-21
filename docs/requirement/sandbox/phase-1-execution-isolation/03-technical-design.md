@@ -14,6 +14,10 @@
 
 > Revised · 2026-12-20 · Docker compatibility for OpenSandbox 1.3.1
 
+> Revised · 2026-12-21 · Server integration review
+
+Human run lists, detail, steps and trace require the same owner and workspace. Do not infer ownership for service-token or historical runs. Machine callers retain their existing scoped access to ownerless runs.
+
 ## Docker execution boundary
 
 Use the fixed `docker-server-proxy-v1` access profile. Docker rejects per-instance

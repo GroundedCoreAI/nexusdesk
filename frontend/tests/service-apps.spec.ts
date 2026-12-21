@@ -1460,3 +1460,70 @@ test('opens a seeded application with underscores and reloads its rules', async 
     await expect(page.getByRole('tab', { name: '业务规则', selected: true })).toBeVisible();
     await expect(page.locator('.sa-detail-title-line h2')).toHaveText('购物消费服务应用');
 });
+
+test('simulation preserves unsent preview drafts and resets external consent', async ({ page }, info) => {
+    const requests: string[] = [];
+    await mockConsole(page, requests, { rules: { ...detail.rules, preview_write_enabled: true } });
+    const base = '/service-apps/consumer-service/simulations';
+    const id = '429234a9-2687-4ac6-b046-826743410cb9';
+    const digest = 'sha256:' + 'b'.repeat(64);
+    const calls: string[] = [];
+    await page.route('**/api/v1' + base + '**', async route => {
+        const req = route.request();
+        const url = new URL(req.url());
+        if (url.pathname.endsWith('/snapshot')) {
+            const version = Number(url.searchParams.get('version')) || null;
+            return route.fulfill({ json: { version, digest, scenarios: { 'knowledge-v1': 'answers' } } });
+        }
+        if (url.pathname.endsWith('/steps')) {
+            return route.fulfill({ json: {
+                items: [{ step_seq: 1, step_id: id, facts: {}, kind: 'simulation.completed',
+                    created_at: '2026-12-20T12:00:00Z' }],
+                watermark: 1, next_after: 1, coverage: 'complete', has_more: false,
+            } });
+        }
+        calls.push(req.method());
+        expect(req.postDataJSON()).toEqual({
+            scenario: 'knowledge-v1', version: null, digest, mode: 'scripted', consent: false,
+        });
+        return route.fulfill({ json: {
+            ...req.postDataJSON(), status: 'completed', response: 'fixture',
+            effects: ['simulated_read'], simulation_id: id, steps_url: base + '/' + id + '/steps',
+        } });
+    });
+    await page.goto('/#/service-apps/consumer-service/experience');
+    const message = page.getByRole('textbox', { name: '客户消息' });
+    const open = page.getByRole('button', { name: '业务模拟' });
+    const consent = page.getByRole('checkbox', { name: /同意通过已审批/ });
+    const answer = '示例退货政策允许在 7 天内退货。';
+    const write = page.locator('.sa-cp-write-control').getByRole('switch');
+    await write.click();
+    await expect(write).toBeChecked();
+    await message.fill('未发送的草稿消息');
+    await open.click();
+    await page.getByRole('button', { name: '模拟一次' }).click();
+    await expect(page.getByText(answer)).toBeVisible();
+    await page.screenshot({ path: info.outputPath('simulation.png') });
+    await consent.check();
+    await expect(page.getByText(answer)).toHaveCount(0);
+    await page.keyboard.press('Escape');
+    await expect(write).not.toBeChecked();
+    await expect(message).toHaveValue('未发送的草稿消息');
+    await expect(page.locator('.sa-cp-canvas')).not.toContainText(answer);
+    await open.click();
+    await expect(consent).not.toBeChecked();
+    await expect(page.getByText(id)).toHaveCount(0);
+    await page.keyboard.press('Escape');
+    await page.getByText('发布版本 · v2', { exact: true }).click();
+    await expect(message).toHaveValue('');
+    await message.fill('发布版独立输入');
+    await open.click();
+    await expect(consent).not.toBeChecked();
+    await expect(page.getByText(answer)).toHaveCount(0);
+    await page.keyboard.press('Escape');
+    await page.getByText('草稿预览 · r3', { exact: true }).click();
+    await expect(message).toHaveValue('未发送的草稿消息');
+    await page.screenshot({ path: info.outputPath('preview.png') });
+    expect(calls).toEqual(['POST']);
+    expect(requests.filter(r => r.startsWith('POST ') && r.includes('/preview'))).toEqual([]);
+});

@@ -33,5 +33,10 @@ test('Run Inspector reads pinned history without live events and retains unlinke
     await expect(page.getByText('run.queued',{exact:true})).toHaveCount(1);
     await expect(page.getByText('knowledge.retrieved')).toBeVisible();
     await expect(page.getByText('下一轮读取结果')).toBeVisible();
+    await page.route('**/api/v1/observability/runs/**', route =>
+      route.fulfill({status:403,json:{detail:'OWNER_UNRESOLVED'}}));
+    await page.reload();
+    await expect(page.getByRole('alert')).toContainText('没有可验证的个人归属');
+    await expect(page.locator('[data-step]')).toHaveCount(0);
   } finally {await server.close();}
 });

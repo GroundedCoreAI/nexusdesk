@@ -157,14 +157,20 @@ class ObservabilityService:
     ):
         resolved = resolve_scope(tenant, scope)
         scope_sql, scope_params = scope_predicate(resolved, "r")
-        scope_sql += (
-            " AND (r.authorization_owner_id IS NULL OR "
-            "(r.authorization_owner_id=:bound_owner AND r.workspace_id=:bound_workspace))"
-        )
-        scope_params.update(
-            bound_owner=run_identity.principal_id if run_identity else None,
-            bound_workspace=run_identity.workspace_id if run_identity else None,
-        )
+        # Match verify_runtime_owner before counting or paginating. An unowned
+        # service run is never implicitly assigned to the first human reader.
+        if run_identity is None:
+            scope_sql += " AND r.authorization_owner_id IS NULL"
+        else:
+            scope_sql += (
+                " AND r.authorization_owner_id=:bound_owner"
+                " AND r.business_id=:bound_business AND r.workspace_id=:bound_workspace"
+            )
+            scope_params.update(
+                bound_owner=run_identity.principal_id,
+                bound_business=run_identity.business_id,
+                bound_workspace=run_identity.workspace_id,
+            )
         async with self.engine.connect() as c:
             total = await one(
                 c,

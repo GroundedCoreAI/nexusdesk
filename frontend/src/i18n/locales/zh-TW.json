@@ -1,4 +1,5 @@
 {
+  "runDetail.ownerUnavailable": "此執行沒有可驗證的個人歸屬，無法在個人工作階段中回放。請以本人帳號發起新的執行。",
   "simulation.knowledge-v1": "模擬知識查詢",
   "simulation.answer.knowledge-v1": "示例退貨政策允許在 7 天內退貨。",
   "simulation.answer.lookup-v1": "模擬訂單合計 2,500 分。",

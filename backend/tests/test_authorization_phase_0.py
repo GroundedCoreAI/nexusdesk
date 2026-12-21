@@ -894,3 +894,107 @@ async def test_restart_preserves_revoked_baseline(platform):
             ),
             {"tenant": settings.tenant_id},
         )
+
+
+@pytest.mark.postgres
+@pytest.mark.asyncio
+async def test_run_inspector_filters_unowned_runs_before_pagination(platform):
+    client, _, _ = platform
+    member = await invite(client, "inspector-owner", "operator")
+    _, human = await activate(client, "inspector-owner", member["temporary_password"])
+    human["X-Workspace-ID"] = "default"
+    path = "/api/v1/observability/runs"
+
+    async def submit(headers):
+        response = await client.post(
+            "/api/v1/runs",
+            json={"conversation_id": str(uuid4()), "message": "synthetic"},
+            headers=headers,
+        )
+        assert response.status_code == 202, response.text
+        return response.json()["id"]
+
+    owned = await submit(human)
+    machine = await submit({})
+    for headers, expected in [(human, owned), ({}, machine)]:
+        page = (await client.get(path + "?page_size=1", headers=headers)).json()
+        assert page["total"] == 1
+        assert [item["id"] for item in page["items"]] == [expected]
+        for view in ("detail", "steps", "trace"):
+            result = await client.get(f"{path}/{expected}/{view}", headers=headers)
+            assert result.status_code == 200, result.text
+    for view in ("detail", "steps", "trace"):
+        denied = await client.get(f"{path}/{machine}/{view}", headers=human)
+        assert denied.status_code == 403
+        assert denied.json()["detail"] == "OWNER_UNRESOLVED"
+        assert (await client.get(f"{path}/{owned}/{view}")).status_code == 403
+
+
+@pytest.mark.postgres
+@pytest.mark.asyncio
+async def test_human_replays_rejected_sandbox_tool(platform, monkeypatch):
+    """Only replace model inference. Exercise admission, the real tool guard and persisted replay."""
+    import json
+
+    from langchain_core.messages import AIMessage, ToolMessage
+    from test_access_control import login
+    from test_platform_postgres import execute_next
+
+    from agent_platform.applications.platform_runtime.runtime_factory import RuntimeFactory
+
+    client, services, settings = platform
+    name = "step-replay-owner"
+    member = await invite(client, name, "operator")
+    _, headers = await activate(client, name, member["temporary_password"])
+    headers["X-Workspace-ID"] = "default"
+    agent, _ = await create_agent(client, ["ticket_lookup"])
+    key = str(uuid4())
+    created = await client.post(
+        "/api/v1/conversations",
+        headers=headers,
+        json={"external_id": key, "agent_id": agent["id"]},
+    )
+    assert created.status_code == 201
+    sandbox = AsyncMock(side_effect=AssertionError("unauthorized dispatch"))
+    monkeypatch.setattr(services.groups.business.skill_sandbox, "submit", sandbox)
+
+    async def infer(messages):
+        if isinstance(messages[-1], ToolMessage):
+            assert json.loads(messages[-1].content)["ok"] is False
+            return AIMessage(content="Denied")
+        return AIMessage(
+            content="",
+            tool_calls=[
+                {"name": "sandbox_calculate", "args": {"items": [1250, 1250]}, "id": "probe"}
+            ],
+        )
+
+    model = SimpleNamespace(ainvoke=AsyncMock(side_effect=infer))
+    monkeypatch.setattr(RuntimeFactory, "bound_model", lambda *args, **kwargs: model)
+    accepted = await client.post(
+        "/api/v1/runs", headers=headers, json={"conversation_id": key, "message": "synthetic"}
+    )
+    assert accepted.status_code == 202
+    row = await execute_next(services, settings)
+    assert str(row["id"]) == accepted.json()["id"]
+    assert row["status"] == "completed", row["error_code"]
+    _, fresh = await login(client, name)
+    fresh["X-Workspace-ID"] = "default"
+    path = f"/api/v1/observability/runs/{row['id']}"
+    assert (await client.get(path + "/detail", headers=fresh)).status_code == 200
+    page = (await client.get(path + "/steps", headers=fresh)).json()
+    assert page["coverage"] == "complete"
+    items = page["items"]
+    assert [s["round"] for s in items if s["kind"] == "model.started"] == [1, 2]
+    assert [s["facts"]["ok"] for s in items if s["kind"] == "tool.completed"] == [False]
+    assert [s["kind"] for s in items if s["kind"].startswith("feedback.")] == [
+        "feedback.inserted",
+        "feedback.consumed",
+    ]
+    assert items[-1]["kind"] == "run.completed"
+    assert model.ainvoke.await_count == 2
+    sandbox.assert_not_awaited()
+    async with services.repository.engine.connect() as conn:
+        assert not await conn.scalar(
+            text("SELECT count(*) FROM sandbox_jobs WHERE tenant_id=:t"), {"t": settings.tenant_id}
+        )

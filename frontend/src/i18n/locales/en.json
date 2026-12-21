@@ -1,4 +1,5 @@
 {
+  "runDetail.ownerUnavailable": "This run has no verified user owner. To replay a run, start it from your own account.",
   "simulation.knowledge-v1": "Synthetic knowledge lookup",
   "simulation.answer.knowledge-v1": "The sample return policy allows seven days.",
   "simulation.answer.lookup-v1": "The sample order totals 2,500 cents.",

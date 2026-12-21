@@ -1,4 +1,5 @@
 {
+  "runDetail.ownerUnavailable": "此运行没有可验证的个人归属，无法在个人会话中回放。请用本人账号发起新的运行。",
   "simulation.knowledge-v1": "模拟知识查询",
   "simulation.answer.knowledge-v1": "示例退货政策允许在 7 天内退货。",
   "simulation.answer.lookup-v1": "模拟订单合计 2,500 分。",

@@ -1913,8 +1913,7 @@ async def unified_trace(rid: UUID, request: Request, user: ObservabilityRead):
     run = await repository.get(rid, user.tenant, request.state.business_scope)
     if run is None:
         raise DomainError("not_found", 404)
-    if run.get("authorization_owner_id") is not None:
-        await verify_runtime_owner(request, user.tenant, run)
+    await verify_runtime_owner(request, user.tenant, run)
     return await application(request).observability.trace(
         user.tenant, rid, scope=request.state.business_scope
     )

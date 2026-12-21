@@ -592,3 +592,45 @@ async def test_missing_simulated_response_never_reports_success(platform, monkey
     kinds = [item["kind"] for item in trace["items"]]
     assert "simulation.would_handoff" not in kinds
     assert kinds[-1] == "simulation.blocked"
+
+
+async def test_published_simulation_revocation_on_next_page(platform):
+    from test_access_control import activate, invite, login
+
+    client, _, _ = platform
+    agent, _ = await create_agent(client)
+    key = (await _create_application(client, agent))["key"]
+    await _add_handoff_skill(client, key)
+    await _publish(client, key)
+    path = f"/api/v1/service-apps/{key}/simulations"
+    name = "simulation-reviewer"
+    invited = await invite(client, name, "operator")
+    member = invited["member"]
+    _, headers = await activate(client, name, invited["temporary_password"])
+    headers["X-Workspace-ID"] = "default"
+    meta = await client.get(path + "/snapshot?version=1", headers=headers)
+    assert meta.status_code == 200, meta.text
+    body = {"version": 1, "digest": meta.json()["digest"], "scenario": "handoff-v1"}
+    result = await client.post(path, json=body, headers=headers)
+    assert result.status_code == 200, result.text
+    assert result.json()["status"] == "completed"
+    replay = "/api/v1" + result.json()["steps_url"]
+    first = await client.get(replay + "?limit=1", headers=headers)
+    assert first.status_code == 200 and first.json()["has_more"]
+    assert (await client.get(replay)).status_code == 404
+    changed = await client.patch(
+        "/api/v1/members/" + member["id"],
+        json={
+            "name": member["name"],
+            "role": "viewer",
+            "enabled": True,
+            "revision": member["revision"],
+        },
+    )
+    assert changed.status_code == 200, changed.text
+    _, reduced = await login(client, name)
+    reduced["X-Workspace-ID"] = "default"
+    params = {"after": first.json()["next_after"], "watermark": first.json()["watermark"]}
+    denied = await client.get(replay, params=params, headers=reduced)
+    assert denied.status_code == 403 and "items" not in denied.json()
+    assert (await client.get(path + "/snapshot?version=1", headers=reduced)).status_code == 403

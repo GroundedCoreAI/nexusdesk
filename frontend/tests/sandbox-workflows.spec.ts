@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test';
 import { createServer } from 'vite';
 
-test('Synthetic simulation, scoped replay and package test recovery stay separate', async ({ page }) => {
+test('Synthetic simulation, scoped replay and package test recovery stay separate', async ({ page }, info) => {
   const server = await createServer({
     server: { host: '127.0.0.1', port: 0, strictPort: false },
     plugins: [
@@ -96,6 +96,8 @@ test('Synthetic simulation, scoped replay and package test recovery stay separat
       await route.abort();
     });
     await page.goto(server.resolvedUrls!.local[0]);
+    await expect(page.getByRole('button', { name: '在沙箱中运行' })).toBeVisible();
+    await page.screenshot({ path: info.outputPath('separate-actions.png') });
     await page.getByRole('button', { name: '业务模拟' }).click();
     await page.getByRole('button', { name: '模拟一次' }).click();
     await expect(page.getByText('示例退货政策允许在 7 天内退货。')).toBeVisible();

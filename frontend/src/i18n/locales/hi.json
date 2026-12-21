@@ -1,4 +1,5 @@
 {
+  "runDetail.ownerUnavailable": "इस रन का सत्यापित उपयोगकर्ता नहीं है। रीप्ले के लिए अपने खाते से नया रन शुरू करें।",
   "simulation.knowledge-v1": "कृत्रिम ज्ञान खोज",
   "simulation.answer.knowledge-v1": "उदाहरण में सात दिनों के भीतर वापसी की अनुमति है।",
   "simulation.answer.lookup-v1": "उदाहरण ऑर्डर का कुल मूल्य 2,500 सेंट है।",

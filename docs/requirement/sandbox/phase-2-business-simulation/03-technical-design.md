@@ -9,6 +9,10 @@
 > Revised · 2026-12-19 · Add durable ReAct steps, sandbox diagnostics and historical replay.<br>
 > Revised · 2026-12-19 · Use one Phase 1 migration and a separate resource for simulation steps. See the [task breakdown](08-implementation-breakdown.md).
 
+> Revised · 2026-12-21 · Server integration review
+
+Keep the preview composer separate for each draft and published target. Closing simulation or changing the scenario clears external-call consent. Test revocation with the original actor on a published simulation. Custom roles do not gain live execution rights.
+
 ## Change map
 
 Backend paths are relative to `backend/src/agent_platform/`.

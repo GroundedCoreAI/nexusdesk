@@ -1634,8 +1634,12 @@ async def test_worker_private_steps_reopen(database, orchestrated):
             result = await steps.page(conn, steps.Origin.run(final), 0, 100, None)
         assert result["coverage"] == "complete"
         assert "private-" not in str(result)
-        assert calls == ["two", "one"]
         items = result["items"]
+        assert [s["round"] for s in items if s["kind"] == "model.started"] == [1, 2]
+        async with reader.begin() as conn:
+            replay = await steps.page(conn, steps.Origin.run(final), 0, 100, result["watermark"])
+        assert replay["items"] == items
+        assert calls == ["two", "one"]
         assert [s["tool_index"] for s in items if s["kind"] == "tool.completed"] == [2, 1]
         for kind in ("tool.requested", "feedback.inserted", "feedback.consumed"):
             assert [s["tool_index"] for s in items if s["kind"] == kind] == [1, 2]
