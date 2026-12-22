@@ -47,6 +47,8 @@
     "处理资料",
     "复核内容"
   ],
+  "actualPrompt": "实际提示词",
+  "noPrompt": "暂无提示词记录",
   "copy": "复制",
   "copied": "已复制",
   "retryAnswer": "重新生成",

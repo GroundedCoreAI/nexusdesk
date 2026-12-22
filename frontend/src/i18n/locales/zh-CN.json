@@ -348,6 +348,8 @@
   "runDetail.tool": "工具调用",
   "runDetail.model": "模型调用",
   "runDetail.retry": "重新加载",
+  "runDetail.actualPrompt": "实际提示词",
+  "runDetail.noPrompt": "暂无提示词记录",
   "runDetail.error": "运行详情加载失败",
   "runDetail.latest": "最近200条事件",
   "managed.nomatch": "没有匹配的参数",

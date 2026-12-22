@@ -85,7 +85,7 @@ export function EmployeeDirectory({ onSelect, readOnly }: { readOnly: boolean; o
   </>;
 }
 
-export function EmployeeChat({ assistantMode=false, autoSend=false, agentId, agent: selected, onUpdated, initialFiles, onBack, onConsumed, initialDraft = '' }: { assistantMode?:boolean; autoSend?:boolean; onUpdated: () => void; onConsumed: () => void; initialDraft?: string; agentId: string; agent?: Agent; initialFiles: Material[]; onBack: () => void }) {
+export function EmployeeChat({ canViewPrompt, assistantMode=false, autoSend=false, agentId, agent: selected, onUpdated, initialFiles, onBack, onConsumed, initialDraft = '' }: { canViewPrompt?:boolean; assistantMode?:boolean; autoSend?:boolean; onUpdated: () => void; onConsumed: () => void; initialDraft?: string; agentId: string; agent?: Agent; initialFiles: Material[]; onBack: () => void }) {
   const storageId = assistantMode ? 'assistant:'+agentId : agentId;
   const fresh = useRef(autoSend);
   const [conversation, setConversation] = useState(() => {
@@ -431,7 +431,7 @@ export function EmployeeChat({ assistantMode=false, autoSend=false, agentId, age
         <h3>{name}</h3>
         {panel===latestRun && (busy || steps.length>0)
           ? <ExecutionSummary steps={steps} status={busy || elapsed ? stage : copy.executionUnknown} elapsed={elapsed} start={busy ? startedAt : undefined}/>
-          : <RunHistory key={panel} cid={conversation.id} runId={panel}/>}
+          : <RunHistory canViewPrompt={canViewPrompt} key={panel} cid={conversation.id} runId={panel}/>}
       </>}
     </dialog>
     <div ref={readingPane} className="messages" onScroll={e=>{

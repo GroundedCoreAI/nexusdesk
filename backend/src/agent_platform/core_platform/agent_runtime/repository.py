@@ -1,6 +1,6 @@
 import asyncio
 import json
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from uuid import UUID, uuid4
@@ -102,7 +102,14 @@ class EngineSessionBinding:
 
 
 class RunRepository:
-    def __init__(self, engine, hooks: RuntimePersistenceHooks):
+    def __init__(
+        self,
+        engine,
+        hooks: RuntimePersistenceHooks,
+        *,
+        prepare_config: Callable[[dict, str], dict] | None = None,
+    ):
+        self.prepare_config = prepare_config
         # Required, not defaulted: Core cannot persist a conversation or dispatch
         # memory work by itself, so the composition root must supply an adapter.
         self.engine = engine
@@ -315,6 +322,8 @@ class RunRepository:
                 lineage = await build_lineage(
                     conn, run_id, conversation.get("channel"), identity, origin
                 )
+                if self.prepare_config:
+                    config = self.prepare_config(config, lineage["entry_point"])
                 observed_revision = None
                 if identity:
                     observed_revision = (

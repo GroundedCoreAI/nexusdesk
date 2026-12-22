@@ -28,7 +28,24 @@ export function ExecutionSummary({steps, status, elapsed, start}: {
   </>;
 }
 
-export function RunHistory({cid,runId}:{cid:string;runId:string}) {
+function SystemPrompt({runId}:{runId:string}) {
+  const {data,notice}=useResource<{prompt:string|null}>('/runs/'+encodeURIComponent(runId)+'/system-prompt');
+  const [feedback,setFeedback]=useState('');
+  if (!data) return notice;
+  const prompt=data.prompt;
+  if (!prompt) return <p>{c.noPrompt}</p>;
+  return <>
+    <button type="button" onClick={async()=>{
+      try { await navigator.clipboard.writeText(prompt); setFeedback(c.copied); }
+      catch { setFeedback(c.copyError); }
+    }}>{c.copy}</button>
+    <span role="status">{feedback}</span>
+    <pre>{prompt}</pre>
+  </>;
+}
+
+export function RunHistory({cid,runId,canViewPrompt}:{cid:string;runId:string;canViewPrompt?:boolean}) {
+  const [open,setOpen]=useState(false);
   const {data,notice,refresh}=useResource<{items:Step[]}>(
     '/conversations/'+cid+'/workspace-steps?run_id='+encodeURIComponent(runId));
   const steps=data?.items.filter(item=>item.run_id===runId).reverse() ?? [];
@@ -42,6 +59,10 @@ export function RunHistory({cid,runId}:{cid:string;runId:string}) {
     {data && !last && <p>{c.emptySteps}</p>}
     {last && <ExecutionSummary steps={steps} status={stepLabel(last)}
       elapsed={duration>=0 ? (duration/1000).toFixed(1)+' s' : undefined}/>}
+    {canViewPrompt && <details className="run-system-prompt" onToggle={event=>setOpen(event.currentTarget.open)}>
+      <summary>{c.actualPrompt}</summary>
+      {open && <SystemPrompt runId={runId}/>}
+    </details>}
     <button onClick={refresh}>{c.refresh}</button>
   </>;
 }

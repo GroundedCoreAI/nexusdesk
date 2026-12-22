@@ -16,6 +16,7 @@ from agent_platform.core_platform.agent_execution.events.replay import (
     retention_gap,
     sse_payload,
 )
+from agent_platform.core_platform.agent_execution.security.redaction import SecretRedactor
 from agent_platform.core_platform.agent_runtime.schemas import (
     TERMINAL,
     BusyError,
@@ -114,6 +115,20 @@ async def start_run(body: RunRequest, request: Request, tenant: Annotated[str, D
         raise HTTPException(
             429, "runtime_capacity_exceeded", headers={"Retry-After": "2"}
         ) from None
+
+
+@router.get(
+    "/runs/{run_id}/system-prompt", dependencies=[Depends(require_permission("agent.manage"))]
+)
+async def get_run_prompt(
+    run_id: UUID, request: Request, response: Response, tenant: Annotated[str, Depends(authorize)]
+) -> dict[str, str | None]:
+    row = await get_run(run_id, request, tenant)
+    response.headers["Cache-Control"] = "no-store"
+    prompt = (row["config"].get("agent") or {}).get("run_system_prompt")
+    if not row.get("started_at") or not prompt:
+        return {"prompt": None}
+    return {"prompt": SecretRedactor().redact_text(prompt, max_chars=100_000)}
 
 
 @router.get("/runs/{run_id}", response_model=RunView)

@@ -2,7 +2,7 @@ import { scopedHeaders } from '../api/consoleScope';
 import { RunOverview } from './RunOverview';
 import { StatusLabel } from './StatusLabel';
 import { t, dateTime, errorText } from '../../i18n/index';
-import { message } from 'antd';
+import { message, Typography } from 'antd';
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { api, token } from '../api/client';
 export const AccessContext = createContext({ admin: false, operator: false, permissions: [] as readonly string[] });
@@ -415,7 +415,22 @@ export function Trace({ runId }: {
     return <RunTrace key={runId} runId={runId}/>;
 }
 
+function SystemPrompt({ runId }: { runId: string }) {
+    const [open, setOpen] = useState(false);
+    const { data, error, loading } = useResource<{ prompt: string | null }>(
+        open ? '/runs/' + encodeURIComponent(runId) + '/system-prompt' : null,
+    );
+    return <details className="run-system-prompt" onToggle={event => setOpen(event.currentTarget.open)}>
+        <summary>{t('runDetail.actualPrompt')}</summary>
+        {open && (error ? <Alert error={error}/> : loading || !data ? t('managed.loading') :
+            data.prompt ? <Typography.Paragraph copyable={{ text: data.prompt }}>
+                {data.prompt}
+            </Typography.Paragraph> : t('runDetail.noPrompt'))}
+    </details>;
+}
+
 function RunTrace({runId}:{runId:string|null}) {
+    const { permissions } = useAccess();
     const { events, rounds, tools, error, finished } = useRunStream(runId);
     const [filter,setFilter]=useState('');
     if (!runId)
@@ -426,7 +441,9 @@ function RunTrace({runId}:{runId:string|null}) {
     const modelMs = rounds.reduce((sum, r) => sum + (r.durationMs || 0), 0);
     const toolMs = tools.reduce((sum, x) => sum + (x.durationMs || 0), 0);
     const tokens = rounds.reduce((sum, r) => sum + (r.tokens || 0), 0);
-    return <div className="trace"><RunOverview key={runId} id={runId} events={events} finished={finished}/><Alert error={error}/>
+    return <div className="trace"><RunOverview key={runId} id={runId} events={events} finished={finished}/>
+    {permissions.includes('agent.manage') && <SystemPrompt runId={runId}/>}
+    <Alert error={error}/>
     {(rounds.length > 0 || tools.length > 0) && <div className="trace-summary"><div className="trace-totals"><span>{t("共 {{v0}} 轮", { v0: rounds.length })}</span><span className="mono">{t("模型 {{v0}}", { v0: seconds(modelMs) })}</span><span className="mono">{t("工具 {{v0}}", { v0: seconds(toolMs) })}</span>{tokens > 0 && <span className="mono">{tokens.toLocaleString()} tokens</span>}</div>
     {rounds.map(r => <div key={r.round} className={`trace-verdict ${r.toolCalls ? 'is-preamble' : 'is-answer'}`}><strong>{t("第 {{v0}} 轮", { v0: r.round })}</strong><Badge value={r.toolCalls ? t("过程") : t("最终回答")}/><span className="mono muted">{seconds(r.durationMs)}</span>{r.firstTokenMs != null && <span className="mono muted">{t("首字 {{v0}}", { v0: `${r.firstTokenMs}ms` })}</span>}{r.toolCalls ? <span className="muted">{t("调用 {{v0}} 个工具", { v0: r.toolCalls })}</span> : null}{r.tokens ? <span className="mono muted">{r.tokens.toLocaleString()} tokens</span> : null}</div>)}
     {tools.map((x, i) => <div key={`${x.callId}-${i}`} className="trace-verdict"><Badge value={x.ok ? t("成功") : t("失败")}/><span className="mono">{x.name}</span><span className="mono muted">{seconds(x.durationMs)}</span>{x.error && <small className="error-text">{x.error}</small>}</div>)}

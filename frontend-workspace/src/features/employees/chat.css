@@ -116,3 +116,10 @@
 @media(max-width:1100px) {
   .main .conversation .chat-details {position:fixed;inset:0 0 0 auto;box-shadow:-12px 0 36px #18355d1a}
 }
+
+.run-system-prompt { margin-block: 12px; min-width: 0; }
+.run-system-prompt summary { cursor: pointer; font-weight: 600; }
+.run-system-prompt .ant-typography, .run-system-prompt pre {
+  margin: 8px 0; padding: 12px; background: #f5f7fa; border-radius: 8px;
+  white-space: pre-wrap; overflow-wrap: anywhere; max-height: 360px; overflow: auto;
+}
