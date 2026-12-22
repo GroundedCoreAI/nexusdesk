@@ -12,6 +12,7 @@ interface Call {
   tool_version?:number; status:string; error_code?:string; duration_ms?:number;
 }
 interface Detail {
+  service_actor?: string;
   id:string; status:string; engine?:string; protocol?:string; agent_version?:number;
   created_at:string; started_at?:string; finished_at?:string; error_code?:string;
   has_prompt:boolean|null; skills:{id:string;version:number}[]|null;
@@ -35,7 +36,8 @@ export function RunOverview({id,events,finished}:{id:string;events:EventRow[];fi
   const [detail,setDetail]=useState<Detail>();
   const [failed,setFailed]=useState<'ownerUnavailable' | 'error'>();
   const [revision,retry]=useState(0);
-  const page=useExecutionSteps('/observability/runs/'+id+'/steps',finished,revision);
+  const terminal = finished || (detail?.id === id && ['completed','failed','cancelled'].includes(detail.status));
+  const page=useExecutionSteps('/observability/runs/'+id+'/steps',terminal,revision);
   useEffect(()=>{
     const controller=new AbortController();
     let timer:number|undefined;
@@ -91,6 +93,7 @@ export function RunOverview({id,events,finished}:{id:string;events:EventRow[];fi
       {trace && <Typography.Text copyable={{text:trace}}>Trace ID · {trace}</Typography.Text>}
     </div>
     {d.error_code && <p role="alert" className="error-text">{d.error_code}</p>}
+    {d.service_actor && <p>{label('serviceActor')} · <code>{d.service_actor}</code></p>}
     <div className="run-metrics">{metrics.map(([key,value])=><div key={key}><small>{label(key)}</small><b>{value}</b></div>)}</div>
     <div className="run-identity">{Object.entries({input:'input_tokens',output:'output_tokens',cache:'cached_input_tokens',reasoning:'reasoning_output_tokens'}).map(([key,field])=>
       usage[field]!=null && <span key={key}>{label(key)} · {usage[field].toLocaleString()}</span>)}</div>

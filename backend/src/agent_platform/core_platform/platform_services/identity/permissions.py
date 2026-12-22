@@ -72,6 +72,8 @@ PERMISSIONS = {
     "application.read": "View service applications",
     "application.manage": "Configure service applications",
     "application.publish": "Publish and roll back service applications",
+    "application.simulation.run": "Run published scripted simulations",
+    "application.simulation.read": "Read own published simulation steps",
     "application.run": "Run service application sessions and previews",
     "open-platform.read": "View open platform integrations",
     "open-platform.manage": "Configure open platform integrations",
@@ -112,6 +114,8 @@ DELEGABLE_ACTIONS = frozenset(
         "team.read",
         "team.task.read",
         "application.experience.read",
+        "application.simulation.run",
+        "application.simulation.read",
         "metric.read",
     }
 )
@@ -198,6 +202,8 @@ _OPERATOR = _VIEWER | {
     "team.task.submit",
     "team.task.control",
     "team.task.review",
+    "application.simulation.run",
+    "application.simulation.read",
     "application.run",
     "runtime.run",
 }

@@ -26,7 +26,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from agent_platform.applications.platform_runtime import team_dispatch
 from agent_platform.applications.platform_runtime.api.authorization import (
     runtime_identity,
-    verify_runtime_owner,
+    verify_observation,
 )
 from agent_platform.applications.platform_runtime.api.deps import (
     application,
@@ -1885,7 +1885,7 @@ async def run_detail(rid: UUID, request: Request, user: ObservabilityRead) -> di
     )
     if run is None:
         raise DomainError("not_found", 404)
-    await verify_runtime_owner(request, user.tenant, run)
+    await verify_observation(request, user, run)
     return await application(request).observability.run_detail(user.tenant, run)
 
 
@@ -1903,7 +1903,7 @@ async def run_steps(
     )
     if run is None:
         raise DomainError("not_found", 404)
-    await verify_runtime_owner(request, user.tenant, run)
+    await verify_observation(request, user, run)
     return await application(request).observability.run_steps(run, after, limit, watermark)
 
 
@@ -1913,7 +1913,17 @@ async def unified_trace(rid: UUID, request: Request, user: ObservabilityRead):
     run = await repository.get(rid, user.tenant, request.state.business_scope)
     if run is None:
         raise DomainError("not_found", 404)
-    await verify_runtime_owner(request, user.tenant, run)
+    await verify_observation(request, user, run)
+    if user.user_id and run["config"].get("service_actor"):
+        # The owner trace includes raw configuration and tool records.
+        detail = await application(request).observability.run_detail(user.tenant, run)
+        return {
+            "id": rid,
+            "status": detail["status"],
+            "service_actor": detail["service_actor"],
+            "model_calls": detail["models"],
+            "tool_calls": detail["tools"],
+        }
     return await application(request).observability.trace(
         user.tenant, rid, scope=request.state.business_scope
     )
@@ -1932,6 +1942,7 @@ async def runs(
         page_size,
         scope=request.state.business_scope,
         run_identity=runtime_identity(request, user),
+        audit_services=user.can("audit.read"),
     )
 
 

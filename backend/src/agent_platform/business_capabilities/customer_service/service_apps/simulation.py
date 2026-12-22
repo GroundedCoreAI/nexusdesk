@@ -265,6 +265,8 @@ async def replay(service, scope, key, user, rid: UUID, after, limit, watermark):
         if not resource or not resource.startswith(str(app["id"]) + "|"):
             raise DomainError("RESOURCE_UNAVAILABLE", 404)
         _, version, digest, scenario, mode = resource.split("|")
+        if mode != "scripted" and not user.can("application.run"):
+            raise DomainError("RESOURCE_UNAVAILABLE", 404)
         if scenario not in FIXTURES or not user.can(FIXTURES[scenario].permission):
             raise DomainError("RESOURCE_UNAVAILABLE", 404)
         if version == "0" and not user.can("application.manage"):

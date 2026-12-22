@@ -1,5 +1,7 @@
 # Server integration follow-up
 
+> Historical decisions for 15e09306. For subsequent application changes use the [updated retest procedure](phase-3-application-retest/06-test-report.md).
+
 > Engineering verification · 2026-12-21 · Findings F1–F6 from the 2026-12-20 server test of 590ebe5e.
 > The original QA result remains conditional. These checks do not grant execution.
 

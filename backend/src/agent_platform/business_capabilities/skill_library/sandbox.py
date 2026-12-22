@@ -231,6 +231,11 @@ class SkillSandbox:
         if len(grants) != 1:
             return None
         grant = grants[0]
+        pin = agent.get("sandbox_pin")
+        if pin is not None and any(
+            pin.get(key) != grant.get(key) for key in ("skill", "revision", "digest")
+        ):
+            return None
         if not all(
             grant.get(k)
             for k in ("skill", "revision", "digest", "qualification", "image", "endpoint")

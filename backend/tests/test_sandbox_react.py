@@ -78,6 +78,10 @@ async def test_react_sandbox_authorization_and_feedback(monkeypatch, granted):
     legacy = dict(settings.skill_sandbox_approvals[0])
     legacy.pop("access_profile")
     settings.skill_sandbox_approvals.append(legacy)
+    pin = {k: grant[k] for k in ("skill", "revision", "digest")}
+    row["config"]["agent"]["sandbox_pin"] = {**pin, "revision": 2}
+    assert service.handler(row) is None
+    row["config"]["agent"]["sandbox_pin"] = pin
     handler = service.handler(row)
     assert handler is not None
     policy = SimpleNamespace(

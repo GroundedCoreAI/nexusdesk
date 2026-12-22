@@ -153,7 +153,14 @@ class ObservabilityService:
             return result
 
     async def runs(
-        self, tenant, page=1, page_size=10, scope=None, *, run_identity: RunIdentity | None = None
+        self,
+        tenant,
+        page=1,
+        page_size=10,
+        scope=None,
+        *,
+        run_identity: RunIdentity | None = None,
+        audit_services: bool = False,
     ):
         resolved = resolve_scope(tenant, scope)
         scope_sql, scope_params = scope_predicate(resolved, "r")
@@ -162,8 +169,11 @@ class ObservabilityService:
         if run_identity is None:
             scope_sql += " AND r.authorization_owner_id IS NULL"
         else:
+            ownership = "r.authorization_owner_id=:bound_owner"
+            if audit_services:
+                ownership += " OR (r.authorization_owner_id IS NULL AND r.config->>'service_actor' IS NOT NULL)"
             scope_sql += (
-                " AND r.authorization_owner_id=:bound_owner"
+                " AND (" + ownership + ")"
                 " AND r.business_id=:bound_business AND r.workspace_id=:bound_workspace"
             )
             scope_params.update(
@@ -182,6 +192,7 @@ class ObservabilityService:
             items = await many(
                 c,
                 """SELECT r.id,r.conversation_id,r.status,r.error_code,r.created_at,r.started_at,
+                r.config->>'service_actor' AS service_actor,
                 r.finished_at,"""
                 + TTFC_EXPRESSION
                 + """ AS ttfc_ms
@@ -658,6 +669,8 @@ class ObservabilityService:
                 **params,
             )
             result = run_metadata(run, (terminal or {}).get("usage"))
+            if actor := run["config"].get("service_actor"):
+                result["service_actor"] = actor
             result["timeline"] = await many(
                 c,
                 """SELECT e.seq,e.type,e.created_at,e.trace_id,e.source

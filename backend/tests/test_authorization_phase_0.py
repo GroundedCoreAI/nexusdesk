@@ -899,7 +899,7 @@ async def test_restart_preserves_revoked_baseline(platform):
 @pytest.mark.postgres
 @pytest.mark.asyncio
 async def test_run_inspector_filters_unowned_runs_before_pagination(platform):
-    client, _, _ = platform
+    client, services, settings = platform
     member = await invite(client, "inspector-owner", "operator")
     _, human = await activate(client, "inspector-owner", member["temporary_password"])
     human["X-Workspace-ID"] = "default"
@@ -914,15 +914,30 @@ async def test_run_inspector_filters_unowned_runs_before_pagination(platform):
         assert response.status_code == 202, response.text
         return response.json()["id"]
 
+    admin = await invite(client, "machine-auditor", "admin")
+    _, auditor = await activate(client, "machine-auditor", admin["temporary_password"])
+    auditor["X-Workspace-ID"] = "default"
     owned = await submit(human)
     machine = await submit({})
-    for headers, expected in [(human, owned), ({}, machine)]:
+    for headers, expected in [(human, owned), ({}, machine), (auditor, machine)]:
         page = (await client.get(path + "?page_size=1", headers=headers)).json()
         assert page["total"] == 1
         assert [item["id"] for item in page["items"]] == [expected]
         for view in ("detail", "steps", "trace"):
             result = await client.get(f"{path}/{expected}/{view}", headers=headers)
             assert result.status_code == 200, result.text
+    assert set(result.json()) == {"id", "status", "service_actor", "model_calls", "tool_calls"}
+    assert result.json()["service_actor"] == "service_token:admin"
+    async with services.repository.engine.connect() as conn:
+        logged = await conn.scalars(
+            text("""SELECT decision->>'view' FROM authorization_decision_records
+                WHERE tenant_id=:tenant AND decision->>'run_id'=:rid
+                AND decision->>'reason_code'='MACHINE_RUN_AUDIT'"""),
+            {"tenant": settings.tenant_id, "rid": machine},
+        )
+        assert set(logged) == {"detail", "trace", "steps"}
+    assert (await client.post(f"/api/v1/runs/{machine}/cancel", headers=auditor)).status_code == 403
+    assert (await client.get(f"{path}/{owned}/detail", headers=auditor)).status_code == 403
     for view in ("detail", "steps", "trace"):
         denied = await client.get(f"{path}/{machine}/{view}", headers=human)
         assert denied.status_code == 403
@@ -998,3 +1013,58 @@ async def test_human_replays_rejected_sandbox_tool(platform, monkeypatch):
         assert not await conn.scalar(
             text("SELECT count(*) FROM sandbox_jobs WHERE tenant_id=:t"), {"t": settings.tenant_id}
         )
+
+
+@pytest.mark.postgres
+@pytest.mark.asyncio
+async def test_demo_replay_with_published_ticket_tool(platform):
+    from test_platform_postgres import execute_next
+
+    client, services, settings = platform
+    member = await invite(client, "demo-replay", "operator")
+    _, headers = await activate(client, "demo-replay", member["temporary_password"])
+    headers["X-Workspace-ID"] = "default"
+    agent, _ = await create_agent(client, ["ticket_lookup"])
+    key = str(uuid4())
+    created = await client.post(
+        "/api/v1/conversations", headers=headers, json={"external_id": key, "agent_id": agent["id"]}
+    )
+    assert created.status_code == 201
+    accepted = await client.post(
+        "/api/v1/runs", headers=headers, json={"conversation_id": key, "message": "/demo-replay"}
+    )
+    assert accepted.status_code == 202
+    row = await execute_next(services, settings)
+    assert row["status"] == "completed", row["error_code"]
+    page = await client.get(f"/api/v1/observability/runs/{row['id']}/steps", headers=headers)
+    items = page.json()["items"]
+    assert [s["round"] for s in items if s["kind"] == "model.started"] == [1, 2], items
+    assert {"tool.completed", "feedback.inserted", "feedback.consumed", "run.completed"} <= {
+        s["kind"] for s in items
+    }
+    # Verify the success branch against a real, conversation-scoped synthetic record.
+    assert [s["facts"]["ok"] for s in items if s["kind"] == "tool.completed"] == [False]
+    proposal = await services.groups.business.customer.propose(
+        settings.tenant_id,
+        row["conversation_id"],
+        row["id"],
+        TicketProposal(title="Replay fixture", description="Synthetic scoped lookup"),
+    )
+    approved = await client.post(
+        f"/api/v1/actions/{proposal['action_id']}/decision", json={"approve": True}
+    )
+    assert approved.status_code == 200, approved.text
+    followup = await client.post(
+        "/api/v1/runs",
+        headers=headers,
+        json={"conversation_id": key, "message": "lookup ticket " + approved.json()["id"]},
+    )
+    assert followup.status_code == 202, followup.text
+    completed = await execute_next(services, settings)
+    assert completed["status"] == "completed"
+    history = await client.get(
+        f"/api/v1/observability/runs/{completed['id']}/steps", headers=headers
+    )
+    steps = history.json()["items"]
+    assert [s["facts"]["ok"] for s in steps if s["kind"] == "tool.completed"] == [True]
+    assert [s["round"] for s in steps if s["kind"] == "model.started"] == [1, 2]

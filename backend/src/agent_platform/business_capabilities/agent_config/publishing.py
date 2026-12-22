@@ -10,7 +10,9 @@ from __future__ import annotations
 import json
 
 from agent_platform.business_capabilities.skill_library.agent_bindings import (
-    employee_prompt,
+    SkillEngine,
+    instruction_prompt,
+    resolve_skill_refs,
     validate_skill_bindings,
 )
 from agent_platform.core_platform.platform_services.persistence.store import (
@@ -186,12 +188,22 @@ class PublishingMixin:
         config = self.parse_config(row["config"])
         self.validate_execution(config)
         await self.validate_model(tenant, config, c)
+        refs = await resolve_skill_refs(c, tenant, aid, config)
+        package = next((item for item in refs if item["package_id"]), None)
+        pins = {}
+        if package and SkillEngine.for_employee(config) == SkillEngine.REACT:
+            pins["sandbox_pin"] = {
+                "skill": package["skill_key"],
+                "revision": package["version"],
+                "digest": package["digest"],
+            }
         return {
+            **pins,
             "id": str(aid),
             "version": row["published_version"],
             "config": {
                 **config.model_dump(mode="json"),
-                "system_prompt": await employee_prompt(c, tenant, aid, config),
+                "system_prompt": instruction_prompt(config.system_prompt, refs),
             },
             "tools": specs,
             # Rides along with the run config so the runtime can keep example

@@ -19,6 +19,7 @@ import {
     type Run,
     type Summary,
 } from '../../shared/api/client';
+import { RunOverview } from '../../shared/components/RunOverview';
 import { Alert, Badge, Panel, Trace, time, useAccess, useAction, useResource } from '../../shared/components/ui';
 import { ExecutionGovernancePanel } from './ExecutionGovernancePanel';
 
@@ -275,7 +276,8 @@ export function ObservabilityPage() {
     const [memoryWindow, setMemoryWindow] = useState(24);
     const memory = useResource<MemorySummary>(`/observability/memory?window_hours=${memoryWindow}`, 5000);
     const memoryAlerts = useResource<MemoryAlert[]>(`/observability/memory/alerts?window_hours=${memoryWindow}`, 5000);
-    const [selected, setSelected] = useState<string | null>(null);
+    const [selection, setSelection] = useState<Run | null>(null);
+    const selected = selection?.id ?? null;
     const gateways = useResource<GatewaySummary>('/observability/gateways', 5000);
     const correlation = useResource<Record<string, unknown>>(selected ? `/observability/runs/${selected}/trace` : null);
     // Page-local tabs only (R-7): hashRouter and the global navigation stay
@@ -287,7 +289,8 @@ export function ObservabilityPage() {
         {
             title: t("运行"), dataIndex: 'id', width: 150,
             render: (id: string, run) => <>
-                <button className="text-button mono" onClick={() => setSelected(id)}>{id.slice(0, 8)}</button>
+                <button className="text-button mono" onClick={() => setSelection(run)}>{id.slice(0, 8)}</button>
+                {run.service_actor && <><br/><small>{run.service_actor}</small></>}
                 {run.error_code && <><br/><small className="error-text">{run.error_code}</small></>}
             </>,
         },
@@ -497,7 +500,10 @@ export function ObservabilityPage() {
                     })}/>
             </Panel>
             <Panel title={t("运行详情")}>
-                <Trace runId={selected}/>
+                {selection?.service_actor
+                    ? <RunOverview key={selection.id} id={selection.id} events={[]}
+                        finished={!['running', 'queued'].includes(selection.status)} />
+                    : <Trace runId={selected}/>}
                 {correlation.data && <details><summary>{t("模型与工具调用关联")}</summary><pre>{JSON.stringify(correlation.data, null, 2)}</pre></details>}
             </Panel>
         </div>

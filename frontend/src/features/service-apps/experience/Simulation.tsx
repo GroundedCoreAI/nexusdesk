@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Alert, Button, Checkbox, Input, Modal, Select, Space, Tag } from 'antd';
+import { Alert, Button, Checkbox, Input, InputNumber, Modal, Select, Space, Tag } from 'antd';
 import { api, post } from '../../../shared/api/client';
 import { currentWorkspace } from '../../../shared/api/consoleScope';
 import { DiagnosticTimeline } from '../../../shared/components/ExecutionSteps';
@@ -21,16 +21,42 @@ interface Result extends Snapshot {
   reason: string | null;
 }
 
+export function PublishedRehearsal({ permissions }: { permissions: readonly string[] }) {
+  const [app, setApp] = useState('');
+  const [version, setVersion] = useState<number | null>(1);
+  const canRun = permissions.includes('application.simulation.run');
+  const canRead = permissions.includes('application.simulation.read');
+  if ((!canRun && !canRead) || permissions.includes('application.run')) return null;
+  return <section className="ui-card-surface ep-panel">
+    <h2 className="ep-panel-title">{t('simulation.title')}</h2>
+    <Space wrap>
+      <Input value={app} onChange={event => setApp(event.target.value.trim())}
+        aria-label={t('应用标识')} placeholder={t('应用标识')} />
+      <InputNumber value={version} onChange={setVersion} min={1} max={2147483647}
+        precision={0} aria-label={t('发布版本')} prefix="v" />
+      <Simulation key={JSON.stringify([app, version, canRun, canRead])} app={app}
+        version={version} disabled={!version || !/^[a-z0-9-]+$/.test(app)}
+        scriptedOnly canRun={canRun} canRead={canRead}/>
+    </Space>
+  </section>;
+}
+
 export function Simulation({
   app,
   version,
   disabled,
   onOpen,
+  scriptedOnly = false,
+  canRun = true,
+  canRead = true,
 }: {
   app: string;
   version: number | null;
   disabled: boolean;
   onOpen?: () => void;
+  scriptedOnly?: boolean;
+  canRun?: boolean;
+  canRead?: boolean;
 }) {
   const path = '/service-apps/' + encodeURIComponent(app) + '/simulations';
   const workspace = currentWorkspace();
@@ -121,7 +147,7 @@ export function Simulation({
           setError('');
         }}
         title={t('simulation.title')}
-        footer={
+        footer={canRun &&
           <Button
             type="primary"
             loading={busy}
@@ -159,7 +185,7 @@ export function Simulation({
               ) : (
                 <Alert type="warning" title={t('simulation.empty')} />
               )}
-              <Checkbox
+              {!scriptedOnly && <Checkbox
                 checked={gateway}
                 disabled={busy}
                 onChange={(e) => {
@@ -169,10 +195,10 @@ export function Simulation({
                 }}
               >
                 {t('simulation.consent')}
-              </Checkbox>
+              </Checkbox>}
             </>
           )}
-          <Space.Compact style={{ width: '100%' }}>
+          {canRead && <Space.Compact style={{ width: '100%' }}>
             <Input
               placeholder={t('simulation.id')}
               aria-label={t('simulation.id')}
@@ -189,7 +215,7 @@ export function Simulation({
             >
               {t('simulation.replay')}
             </Button>
-          </Space.Compact>
+          </Space.Compact>}
           {history && (
             <section>
               <strong>
@@ -219,7 +245,7 @@ export function Simulation({
                   {result.mode === 'scripted' ? t('simulation.answer.' + result.scenario) : result.response}
                 </p>
               )}
-              <DiagnosticTimeline key={result.simulation_id} path={result.steps_url} />
+              {canRead && <DiagnosticTimeline key={result.simulation_id} path={result.steps_url} />}
             </>
           )}
         </Space>

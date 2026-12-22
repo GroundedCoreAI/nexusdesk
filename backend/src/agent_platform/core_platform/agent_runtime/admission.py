@@ -139,6 +139,8 @@ class RuntimeAdmission:
                 if conversation:
                     check_row_owner(identity, conversation)
                 snapshot = dict(self.snapshot)
+                if principal and principal.auth_source in {"service_token", "service_credential"}:
+                    snapshot["service_actor"] = f"{principal.auth_source}:{principal.actor}"
                 if selected is not None:
                     if conversation and conversation["agent_id"]:
                         raise DomainError("PROFILE_DENY", 404)

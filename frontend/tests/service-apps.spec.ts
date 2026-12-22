@@ -1527,3 +1527,37 @@ test('simulation preserves unsent preview drafts and resets external consent', a
     expect(calls).toEqual(['POST']);
     expect(requests.filter(r => r.startsWith('POST ') && r.includes('/preview'))).toEqual([]);
 });
+
+test('business workspace selection survives navigation and refresh', async ({page}, info) => {
+    await mockConsole(page);
+    await page.route('**/api/v1/authorization/workspace/menu-access', route => route.fulfill({
+        json: {items: ['overview', 'service-apps'].map(id => ({id, allowed: true}))},
+    }));
+    await page.route('**/simulations/snapshot*', route => route.fulfill({
+        json: {digest: 'sha256:'+'b'.repeat(64), version:null, scenarios:{'knowledge-v1':'answers'}},
+    }));
+    const scopes: string[] = [];
+    await page.route('**/api/v1/me', async route => {
+        const workspace = route.request().headers()['x-workspace-id'];
+        if (workspace) scopes.push(workspace);
+        await route.fulfill({ json: {
+            tenant: 'qa', role: 'admin', actor: 'qa', auth_source: 'local',
+            permissions: ['role.manage'], can_operate: true,
+            eligible_workspaces: ['default', 'sandbox-test'].map(workspace_id => ({
+                business_id: 'customer-service', workspace_id, name: workspace_id,
+            })),
+        } });
+    });
+    await page.goto('/#/service-apps');
+    const picker = page.getByTestId('active-workspace');
+    await picker.click();
+    await page.locator('.ant-select-item-option').filter({hasText:'sandbox-test'}).click();
+    await expect.poll(() => scopes.at(-1)).toBe('sandbox-test');
+    await page.goto('/#/service-apps/consumer-service/experience');
+    await page.reload();
+    await expect(picker).toContainText('sandbox-test');
+    const request = page.waitForRequest(req => req.url().includes('/simulations/snapshot'));
+    await page.getByRole('button', { name: '业务模拟' }).click();
+    expect((await request).headers()['x-workspace-id']).toBe('sandbox-test');
+    await page.screenshot({path:info.outputPath('workspace.png')});
+});

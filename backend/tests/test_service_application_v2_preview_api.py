@@ -634,3 +634,62 @@ async def test_published_simulation_revocation_on_next_page(platform):
     denied = await client.get(replay, params=params, headers=reduced)
     assert denied.status_code == 403 and "items" not in denied.json()
     assert (await client.get(path + "/snapshot?version=1", headers=reduced)).status_code == 403
+
+
+async def test_custom_role_published_rehearsal_only(platform):
+    from test_access_control import activate, invite
+
+    client, services, settings = platform
+    agent, _ = await create_agent(client)
+    key = (await _create_application(client, agent))["key"]
+    await _add_handoff_skill(client, key)
+    await _publish(client, key)
+    name = "qa-rehearsal"
+    member = await invite(client, name, "viewer")
+    _, headers = await activate(client, name, member["temporary_password"])
+    headers["X-Workspace-ID"] = "default"
+    params = {"rid": uuid4(), "tenant": settings.tenant_id, "uid": member["member"]["id"]}
+    async with services.repository.engine.begin() as c:
+        await c.execute(text("DELETE FROM role_memberships WHERE user_id=:uid"), params)
+        await c.execute(
+            text("INSERT INTO roles(id,tenant_id,name) VALUES(:rid,:tenant,'QA')"), params
+        )
+        await c.execute(
+            text(
+                "INSERT INTO role_memberships(role_id,user_id,business_id,workspace_id) VALUES (:rid,:uid,'customer-service','default')"
+            ),
+            params,
+        )
+        for code in ("application.simulation.run", "application.simulation.read", "handoff.manage"):
+            await c.execute(
+                text(
+                    "INSERT INTO role_actions(role_id,business_id,workspace_id,action_code) VALUES (:rid,'customer-service','default',:code)"
+                ),
+                {**params, "code": code},
+            )
+    path = f"/api/v1/service-apps/{key}/simulations"
+    meta = await client.get(path + "/snapshot?version=1", headers=headers)
+    assert meta.status_code == 200, meta.text
+    assert (await client.get(path + "/snapshot", headers=headers)).status_code == 404
+    body = {"version": 1, "digest": meta.json()["digest"], "scenario": "handoff-v1"}
+    assert (
+        await client.post(path, json={**body, "mode": "gateway"}, headers=headers)
+    ).status_code == 403
+    result = await client.post(path, json=body, headers=headers)
+    assert result.status_code == 200, result.text
+    replay = "/api/v1" + result.json()["steps_url"]
+    page = await client.get(replay + "?limit=1", headers=headers)
+    assert page.status_code == 200 and page.json()["has_more"]
+    async with services.repository.engine.begin() as c:
+        await c.execute(
+            text(
+                "DELETE FROM role_actions WHERE role_id=:rid AND action_code='application.simulation.read'"
+            ),
+            params,
+        )
+    denied = await client.get(
+        replay,
+        params={"after": page.json()["next_after"], "watermark": page.json()["watermark"]},
+        headers=headers,
+    )
+    assert denied.status_code == 403

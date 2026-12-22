@@ -287,9 +287,11 @@ function Shell({ reset }: {
         <ConsoleSearch items={[...searchItems.values()]} onNavigate={id => navigate(id as Page)} />
       </div>
       <div className="console-header-actions console-frame-actions">
-        {!permissionShell && workspaces.length > 1 && <Select aria-label={t('workspaceAuthorization.workspaceName')}
-          value={currentWorkspace()} style={{width: mobile ? 100 : 152}}
-          options={workspaces.map(row => ({value: row.workspace_id, label: row.name}))}
+        {workspaces.length > 1 && <Select aria-label={t('workspaceAuthorization.activeWorkspace')}
+          data-testid="active-workspace" showSearch={{optionFilterProp:'label'}}
+          prefix={mobile ? undefined : t('workspaceAuthorization.activeWorkspace')}
+          value={currentWorkspace()} style={{width: mobile ? 124 : 238}}
+          options={workspaces.map(row => ({value: row.workspace_id, label: row.name === row.workspace_id ? row.name : row.name + ' · ' + row.workspace_id}))}
           onChange={workspace => {
             if (leaveGuard.current && !leaveGuard.current('/overview')) return;
             selectWorkspace(workspace);

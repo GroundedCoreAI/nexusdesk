@@ -233,7 +233,7 @@ class SkillLibraryService:
     async def employee_options(
         self, tenant: str, *, scope: BusinessScope | None, engine: SkillEngine = SkillEngine.REACT
     ) -> list[dict]:
-        from .agent_bindings import ELIGIBLE, VERSION_JOIN
+        from .agent_bindings import ELIGIBLE, PACKAGE_JOIN, VERSION_JOIN
 
         base, params = _scope_sql(persisted_scope(tenant, scope), "s")
         async with self.engine.connect() as connection:
@@ -242,11 +242,14 @@ class SkillLibraryService:
                 "SELECT s.id,s.name,s.skill_key AS key,s.published_version AS version, "
                 "CASE WHEN v.package_id IS NULL THEN 'instruction' ELSE 'package' END AS resource_type FROM skills s "
                 + VERSION_JOIN
+                + PACKAGE_JOIN
                 + " WHERE "
                 + base
                 + " AND v.version=s.published_version AND "
                 + ELIGIBLE
-                + " AND (v.package_id IS NULL OR :allow_packages) ORDER BY s.name,s.id",
+                + " AND (v.package_id IS NULL OR :allow_packages OR "
+                "(:react AND pkg.entrypoint='scripts/main.py')) ORDER BY s.name,s.id",
+                react=engine == SkillEngine.REACT,
                 allow_packages=engine.supports_packages,
                 tenant=tenant,
                 **params,

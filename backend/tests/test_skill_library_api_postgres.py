@@ -2722,3 +2722,44 @@ async def test_sandbox_package_pinned(skill_platform, package_storage, monkeypat
     assert (await service.jobs.get(origin, rid))["total_cents"] == 2500
     with pytest.raises(DomainError):
         await service.submit(origin, body.model_copy(update={"revision": body.revision + 1}), None)
+
+
+async def test_react_script_binding(skill_platform, package_storage, monkeypatch, tmp_path):
+
+    from test_agent_config_execution_compat import _snapshot, _update_and_publish
+    from test_platform_postgres import create_agent
+
+    client, services, settings = skill_platform
+    agent, body = await create_agent(client, publish=False)
+    config = body["config"]
+    skill = await create_with_definition(
+        client,
+        make_definition(
+            instructions="Preserve source numbers.",
+            dependencies={
+                "model_profile_id": config["model_profile_id"],
+                "model_profile_version": 1,
+            },
+        ),
+    )
+    upload = await upload_package(client, skill["key"], EXECUTABLE_PACKAGE)
+    assert upload.status_code == 200, upload.text
+    skill = upload.json()
+    assert (await run_skill_test(client, skill, {}))["status"] == "passed"
+    result = await client.post(
+        f"/api/v1/skills/{skill['key']}/publish",
+        json={"revision": skill["draft_revision"], "bump": "minor", "release_notes": "Package"},
+    )
+    assert result.status_code == 200, result.text
+    path = "/api/v1/skills/options/agent-bindings"
+    options = (await client.get(path + "?engine=react")).json()
+    assert any(item["id"] == skill["id"] for item in options)
+    config["skill_refs"] = [{"id": skill["id"], "version": 1}]
+    await _update_and_publish(client, agent, config, 1)
+    snap = await _snapshot(services, settings.tenant_id, agent["id"])
+    assert snap["sandbox_pin"] == {
+        "skill": skill["key"],
+        "revision": 1,
+        "digest": skill["package"]["digest"],
+    }
+    assert snap["config"]["system_prompt"] == config["system_prompt"]

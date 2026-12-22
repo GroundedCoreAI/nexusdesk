@@ -124,3 +124,5 @@ Use the [SDK acceptance plan](phase-0-opensandbox-compatibility/05-acceptance-pl
 ## Development sequence update · 2026-12-20
 
 The owner requested implementation across phases before joint testing. Phase 0 qualification now gates real execution and release. Develop 1B–1D and 2 with synthetic fixtures, inert defaults and no production credentials. The original acceptance findings remain in force. Run focused checks during development and defer the combined environment exercise until the Linux candidate exists.
+
+[Application retest after the server review](phase-3-application-retest/01-business-goals.md)

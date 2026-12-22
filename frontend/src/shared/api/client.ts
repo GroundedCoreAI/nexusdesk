@@ -521,7 +521,7 @@ export interface ToolConnector { id: string; kind: ToolConnectorKind; name: stri
 /** `GET /agents/tool-catalog`: the connector axis the picker renders. */
 export interface ToolCatalog { limit: number; connectors: ToolConnector[] }
 export interface Conversation { application_id?: string | null; application_version?: number | null; deleted_agent?: { id: string; name: string; published_version: number | null } | null; source?: "business" | "playground"; channel?: "console" | "workspace" | "application" | "api" | null; last_message?: string | null; revision?: number; id: string; external_id: string; mode: string; agent_id: string | null; assigned_to: string | null; customer_id?: string | null; updated_at: string; run_count?: number; failed_count?: number; last_run_status?: string | null; last_engine_id?: string | null; last_engine_protocol?: string | null; session_mode?: string | null }
-export interface Run { id: string; conversation_id: string; status: string; error_code: string | null; created_at: string; output?: string; ttfc_ms?: number | null; duration?: number | null }
+export interface Run { id: string; service_actor?: string | null; conversation_id: string; status: string; error_code: string | null; created_at: string; output?: string; ttfc_ms?: number | null; duration?: number | null }
 export interface Message { id: string; seq: number; role: string; content: string; created_at: string; run_id?: string | null }
 export interface Action { id: string; status: string; payload: { title: string; description: string }; expires_at: string }
 export interface ConversationDetail extends Conversation { outcome?: { resolved: boolean; reason: string; rating: number | null } | null; messages: Message[]; runs: Run[]; actions: Action[] }

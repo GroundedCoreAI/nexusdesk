@@ -56,16 +56,18 @@ export function EmployeeSkills({ onLibrary, engine, pinned, value, disabled, onC
   const empty = !loading && !failed && options.length === 0;
   const packages = useResource<Option[]>(empty && engine === 'react' ? endpoint + '?engine=codex_cli' : null);
   const packageCount = packages.data?.filter(item => item.resource_type === 'package').length ?? 0;
-  const available = options.filter(item => !value.some(ref => ref.id === item.id));
+  const hasScript = engine === 'react' && pinned.rows.some(item => item.resource_type === 'package');
+  const available = options.filter(item => !value.some(ref => ref.id === item.id)
+    && !(hasScript && item.resource_type === 'package'));
   return <section id="agent-skills">
     <div className="agent-section-heading"><h2>{t('employeeDetail.skills')}</h2>
       <span className="agent-muted">{value.length} / 10</span></div>
-    <p className="agent-section-description">{engine === 'codex_cli' ? t('employeeDetail.cliSkills') : t('employeeDetail.skillsHint')}</p>
+    <p className="agent-section-description">{engine === 'codex_cli' ? t('employeeDetail.cliSkills') : engine === 'react' ? t('employeeDetail.reactSandbox') : t('employeeDetail.skillsHint')}</p>
     <div className="agent-setting-card">
       {failed ? <div role="alert">{t('employeeDetail.skillsFailed')}
         <Button type="link" onClick={() => setRevision(n => n+1)}>{t('重试加载')}</Button></div> :
         <Select className="employee-skill-picker" showSearch={{optionFilterProp:"label"}} value={null}
-          aria-label={t('employeeDetail.pickSkill')} placeholder={engine === 'codex_cli' ? t('employeeDetail.pickSkill') : t('employeeDetail.pickInstruction')}
+          aria-label={t('employeeDetail.pickSkill')} placeholder={engine !== 'codex_app_server' ? t('employeeDetail.pickSkill') : t('employeeDetail.pickInstruction')}
           loading={loading} disabled={disabled || loading || value.length >= 10}
           notFoundContent={t('employeeDetail.noSkill')}
           options={available.map(s => ({value:s.id,label:s.name+' · '+s.key+' · v'+s.version, item:s}))}
@@ -77,7 +79,7 @@ export function EmployeeSkills({ onLibrary, engine, pinned, value, disabled, onC
             if (item) onChange([...value,{id,version:item.version}]);
           }}/>}
       {empty && <p className="agent-muted" role="status">
-        {engine === 'react' ? t('employeeDetail.noInstruction') : t('employeeDetail.noSkill')}
+        {t('employeeDetail.noSkill')}
         {packageCount > 0 && t('employeeDetail.packageCount {{v0}}', {v0:packageCount})}
         <Button type="link" size="small" onClick={onLibrary}>{t('skill.catalog.title')}</Button>
       </p>}

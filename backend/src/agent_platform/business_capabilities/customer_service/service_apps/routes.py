@@ -3,7 +3,7 @@
 from typing import Annotated, Any, Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Query, Request, Response
+from fastapi import APIRouter, Depends, Query, Request, Response
 from pydantic import BaseModel, ConfigDict, Field
 
 from agent_platform.business_capabilities.customer_service.service_apps.models import (
@@ -11,6 +11,7 @@ from agent_platform.business_capabilities.customer_service.service_apps.models i
 )
 from agent_platform.core_platform.platform_services.identity.access import (
     Principal,
+    require_permission,
 )
 from agent_platform.core_platform.platform_services.identity.guards import (
     ApplicationExperienceRead,
@@ -917,11 +918,27 @@ __all__ = [
 ]
 
 
+SimulationRun = Annotated[
+    Principal, Depends(require_permission("application.simulation.run", "application.run"))
+]
+SimulationRead = Annotated[
+    Principal, Depends(require_permission("application.simulation.read", "application.run"))
+]
+SimulationAccess = Annotated[
+    Principal,
+    Depends(
+        require_permission(
+            "application.simulation.read", "application.simulation.run", "application.run"
+        )
+    ),
+]
+
+
 @router.get("/{key}/simulations/snapshot")
 async def simulation_snapshot(
     key: str,
     request: Request,
-    user: ApplicationRun,
+    user: SimulationAccess,
     version: int | None = Query(None, ge=1, le=2147483647),
 ):
     await _legacy_experience_editor(request, user, key)
@@ -932,10 +949,12 @@ async def simulation_snapshot(
 
 @router.post("/{key}/simulations")
 async def run_simulation(
-    key: str, request: Request, user: ApplicationRun, body: simulation.SimulationInput
+    key: str, request: Request, user: SimulationRun, body: simulation.SimulationInput
 ):
     await _legacy_experience_editor(request, user, key)
     _, scope = _experience_auth(request, user)
+    if not user.can("application.run") and body.mode != "scripted":
+        raise DomainError("insufficient_permission", 403)
     return await simulation.simulate(_applications(request), scope, key, user, body)
 
 
@@ -945,7 +964,7 @@ async def simulation_steps(
     rid: UUID,
     request: Request,
     response: Response,
-    user: ApplicationRun,
+    user: SimulationRead,
     after: int = Query(0, ge=0, le=2**63 - 1),
     limit: int = Query(100, ge=1, le=200),
     watermark: int | None = Query(None, ge=0, le=2**63 - 1),
