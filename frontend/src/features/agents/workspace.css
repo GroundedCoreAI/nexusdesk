@@ -256,7 +256,8 @@
   font-weight: 600;
   white-space: nowrap;
 }
-.agent-config-tabs > button:hover { color: var(--sk-blue); }
+.agent-config-tabs > button:disabled { opacity: 0.45; cursor: not-allowed; }
+.agent-config-tabs > button:enabled:hover { color: var(--sk-blue); }
 .agent-config-tabs > button[aria-current] { color: var(--sk-blue); border-bottom-color: var(--sk-blue); }
 .agent-config-tabs > button:focus-visible { outline-offset: -3px; }
 .agent-editor-workspace .agent-splitter { position:relative; padding:8px 10px 10px; }
