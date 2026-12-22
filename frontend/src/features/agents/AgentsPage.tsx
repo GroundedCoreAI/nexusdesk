@@ -644,7 +644,7 @@ export function AgentsPage({ onWorkspaceChange, onGuardChange, onConfigureModels
         </Button>}
 {!wizard && <><Button icon={<HistoryOutlined aria-hidden/>} disabled={!selected} onClick={() => setHistory(true)}>{t("版本历史")}</Button><Button icon={<SaveOutlined aria-hidden/>} disabled={!admin || selected?.archived} loading={action.busy} onClick={() => submit()}>{t("保存草稿")}</Button><Button type="primary" icon={<SendOutlined aria-hidden/>} disabled={formDisabled} loading={action.busy} onClick={() => submit(true)}>{t("发布")}</Button></>}</Space></header>
     {!wizard && selected && <nav className="agent-config-tabs employee-detail-tabs" aria-label={t('employeeDetail.navigation')}>
-      {employeeTabs.map(([section, label]) => <button type="button" key={section}
+      {employeeTabs.map(([section, label]) => <button type="button" key={section} disabled={section === 'memory'}
         aria-current={view === section ? 'page' : undefined} onClick={() => setView(section)}>{label}</button>)}
     </nav>}
     {view === 'overview' && selected && <div className="employee-overview">

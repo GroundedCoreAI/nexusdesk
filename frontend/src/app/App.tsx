@@ -133,8 +133,9 @@ function Shell({ reset }: {
     const workspaces = eligibleScopes(me.data?.eligible_workspaces);
     const menu = useMenuAccess(page, navigation.path, me.data);
     const router = { ...navigation, path: menu.path };
-    const visible = (id: string) => !!me.data && (id !== 'system-settings' || canManageSettings)
-      && (menu.enabled ? menu.visible(id) : admin || id !== 'extensions');
+    const canShow = (id: string, check: (id: string) => boolean) => !!me.data && (id !== 'system-settings' || canManageSettings)
+      && (menu.enabled ? check(id) : admin || id !== 'extensions');
+    const visible = (id: string) => canShow(id, menu.visible);
     const openShortcuts = page === 'overview' && menu.enabled && !menu.pending && !menu.failed
         && !visible('overview') && visible('enterprise');
     useEffect(() => {
@@ -227,6 +228,11 @@ function Shell({ reset }: {
     // The immersive shells (skills / workspace pages) share one chrome theme.
     const workspaceShell = ['overview', 'enterprise', 'finance', 'sales', 'development'].includes(page);
     const serviceApplicationWorkspace = page === 'service-apps' && /^\/service-apps\/(?!standards(?:\/|$))[a-z0-9-]+(?:\/(?:overview|agent|experience|skills|rules|conversations|release))?$/.test(router.path);
+    const sidebarKey = JSON.stringify(['console-nav', me.data?.tenant, me.data?.actor, space]);
+    const [searchTarget, setSearchTarget] = useState<{ id: string }>();
+    useEffect(() => {
+      if (searchTarget) setSearchTarget(undefined);
+    }, [searchTarget]);
     const searchItems = new Map<string, ConsoleSearchItem>();
     for (const targetSpace of [space, 'customer-service'] as const) {
       for (const section of getConsoleSections({ admin, space: targetSpace, visible, extensionGroups, labelFor })) {
@@ -259,10 +265,14 @@ function Shell({ reset }: {
     {mobile && !collapsed && <button type="button" className="console-sidebar-mask" aria-label={t("收起导航")} onClick={() => setCollapsed(true)}/>}
     <Layout.Sider className="console-sider" theme="dark" width={184} collapsedWidth={mobile ? 0 : 72} collapsed={collapsed} breakpoint="lg" onBreakpoint={setCollapsed} trigger={null}>
       <ConsoleSidebar
+        key={sidebarKey}
+        storageKey={sidebarKey}
+        searchTarget={searchTarget}
         page={permissionShell && admin ? 'authz-' + selectedPermission : page}
         admin={admin}
         systemName={systemSettings.name}
-        visible={visible}
+        ready={!!me.data && (!menu.enabled || menu.sidebarReady)}
+        visible={id => canShow(id, menu.sidebarVisible)}
         showVersion={systemSettings.showVersion}
         collapsed={collapsed}
         mobile={mobile}
@@ -286,7 +296,11 @@ function Shell({ reset }: {
         {!permissionShell && !searchHeader && !serviceAppsShell && <div className="console-frame-title"><h1>{labelFor(page)}</h1>
           {headerDescription[page] && <p>{headerDescription[page]}</p>}
         </div>}
-        <ConsoleSearch items={[...searchItems.values()]} onNavigate={id => navigate(id as Page)} />
+        <ConsoleSearch items={[...searchItems.values()]} onNavigate={id => {
+          navigate(id as Page);
+          setSearchTarget({ id });
+          if (!mobile) setCollapsed(false);
+        }} />
       </div>
       <div className="console-header-actions console-frame-actions">
         {!permissionShell && workspaces.length > 1 && <Select aria-label={t('workspaceAuthorization.workspaceName')}

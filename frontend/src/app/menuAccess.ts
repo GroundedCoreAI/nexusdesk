@@ -55,12 +55,16 @@ export function useMenuAccess(page: string, path: string, identity: Identity | n
   const current = state?.identity === identity && state?.page === page ? state : undefined;
   const items = current?.data?.items;
   const failed = !!current?.failed || (!!current && !Array.isArray(items));
+  // Keep the navigation tree stable while the new page awaits its own decision.
+  const sidebarItems = state?.identity === identity ? state.data?.items : undefined;
+  const sidebarVisible = (id: string) => ['finance', 'sales', 'development'].includes(id)
+    || (Array.isArray(sidebarItems) && sidebarItems.some(item => item.id === id && item.allowed === true));
   const visible = (id: string) => {
     if (['finance', 'sales', 'development'].includes(id)) return true;
     return !failed && !!items?.some(item => item.id === id && item.allowed === true);
   };
   return {
-    enabled, visible, failed, pending: enabled && !current,
+    enabled, visible, sidebarVisible, sidebarReady: Array.isArray(sidebarItems), failed, pending: enabled && !current,
     refreshing: enabled && !!current && (busy || current.path !== path),
     path: current?.path ?? path, retry: () => setRetry(n => n + 1),
   };
