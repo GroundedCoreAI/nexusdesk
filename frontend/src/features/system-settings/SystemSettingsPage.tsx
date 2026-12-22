@@ -107,10 +107,6 @@ export function SystemSettingsPage({ value, version, onReload, onSave, onNavigat
   </section>;
 
   return <div className="ss-page">
-    <div className="ss-title"><span className="ss-icon"><SettingOutlined /></span><div>
-      <div className="ss-crumb">{t('系统管理')} <span aria-hidden>›</span> {label('title')}</div>
-      <h1>{label('title')}</h1><p>{label('subtitle')}</p>
-    </div></div>
     <div className="ss-layout">
       <nav className="ss-nav" aria-label={label('title')}>
         {sections.map(({ id, icon: Icon }) => <button key={id} type="button" aria-current={active === id ? 'page' : undefined} onClick={() => setActive(id)}><Icon />{id === 'engines' ? t('employeeDetail.engine') : ['conversation','memory','monitor','retention','skill'].includes(id) ? t('managed.' + id) : label(id)}</button>)}
