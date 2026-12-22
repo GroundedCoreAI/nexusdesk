@@ -66,8 +66,9 @@ export function Dispatch({initialFiles, id, operator, draft, changeDraft, onCrea
   const multi = mode !== 'single';
   const limit = multi ? 5000 : 8000;
   const selected = plan.map(item => team.members.find(m => m.agent_id === item.agent_id));
-  const used = lengthWithFiles(draft, files);
-  const valid = !reading && operator && eligible(team) && draft.trim() && used <= limit &&
+  const used = Array.from(draft).length;
+  const tooLong = used > limit || lengthWithFiles(draft, files) > (multi ? 192000 : 200000);
+  const valid = !reading && operator && eligible(team) && draft.trim() && !tooLong &&
     (!multi || (plan.length && plan.every((item,i) => item.instruction.trim() && selected[i] && eligible(selected[i]))));
   function toggle(agent_id: string, checked: boolean) {
     setPlan(checked ? [...plan, {agent_id, instruction: ''}] : plan.filter(a => a.agent_id !== agent_id));
@@ -124,8 +125,8 @@ export function Dispatch({initialFiles, id, operator, draft, changeDraft, onCrea
             onChange={e => setPlan(plan.map(a => a === item ? {...a, instruction: e.target.value} : a))}/>
           <button type="button" aria-label={c.remove} onClick={() => toggle(item.agent_id,false)}>×</button>
         </label>)}
-        <Materials files={files} change={setFiles} reading={reading} setReading={setReading}/>
-        {used > limit && <p role="alert">{c.tooLong}</p>}
+        <Materials team files={files} change={setFiles} reading={reading} setReading={setReading}/>
+        {tooLong && <p role="alert">{c.tooLong}</p>}
         <div className="composer">
           <textarea aria-label={c.prompt} placeholder={c.prompt} maxLength={limit} value={draft} onChange={e => changeDraft(e.target.value)}/>
           <div className="composer-tools"><span>{used} / {limit}</span>

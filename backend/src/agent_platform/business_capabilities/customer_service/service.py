@@ -171,6 +171,8 @@ class CustomerService:
             )
             check_row_owner(run_identity, conv)
             await personal_assistant.validate_session(c, self.settings, run_identity, conv)
+            if len(message) > 8000 and conv.get("channel") != "workspace":
+                raise DomainError("invalid_message_length", 422)
             conversation_application_id = conv.get("application_id")
             conversation_application_version = conv.get("application_version")
             if application_context is None and (

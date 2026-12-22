@@ -77,6 +77,7 @@
   "declined": "已拒绝",
   "approved": "已提交创建请求",
   "copyError": "复制失败，请手动选择文字。",
+  "modelLimit": "超出当前模型输入容量，请精简附件或开启新会话后重试。",
   "overflow": "需求与附件合计超过 8,000 字。",
   "cancelled": "本次生成已停止",
   "retryFailed": "重新发送",

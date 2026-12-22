@@ -4,7 +4,7 @@ import {
   request, agentCatalog, conversationHistory, createConversation, sendMessage, storedConversation,
   storeConversation, streamRunEvents, type Agent, type AgentPage, type HistoryItem,
 } from '../../shared/api/client';
-import { Materials, withFiles, type Material } from '../dispatch/Delivery';
+import { ChatContent, Materials, withFiles, chatLimit, useChatPaste, type Material } from '../dispatch/Delivery';
 import { Answer, ReviewActions } from './ConversationTools';
 import { RunHistory, ExecutionSummary, LiveDuration } from './RunDetails';
 import { WorkPanel, Timeline, SaveLink, DocumentCard, stepLabel, type Step } from './WorkPanel';
@@ -139,7 +139,9 @@ export function EmployeeChat({ canViewPrompt, assistantMode=false, autoSend=fals
   const [stopping,setStopping] = useState(false);
   const bottom = useRef<HTMLDivElement>(null);
   const follow = useRef(true);
-  const used = Array.from(withFiles(draft,files)).length;
+  const used = Array.from(draft).length;
+  const limit = chatLimit(draft,files);
+  const paste = useChatPaste(files,setFiles,reading);
   const [messages, setMessages] = useState<HistoryItem[]>([]);
   const [hasMore,setHasMore] = useState(false);
   const [pending, setPending] = useState('');
@@ -218,7 +220,7 @@ export function EmployeeChat({ canViewPrompt, assistantMode=false, autoSend=fals
 
   async function submit(retry?:string) {
     const content = retry ?? withFiles(draft,files);
-    if (reading || (!retry && (!draft.trim() || used>8000))) return;
+    if (reading || (!retry && (!draft.trim() || !!limit))) return;
     if (!content || stream.current || loading) return;
     const controller = new AbortController();
     stream.current = controller;
@@ -276,6 +278,7 @@ export function EmployeeChat({ canViewPrompt, assistantMode=false, autoSend=fals
         return;
       }
       if (!retry) {
+        paste.clear();
         setDraft('');
         setFiles([]);
         onConsumed();
@@ -287,6 +290,7 @@ export function EmployeeChat({ canViewPrompt, assistantMode=false, autoSend=fals
         setStartedAt(started);
         let completed = false;
         let cancelled = false;
+        let tooLarge = false;
         await streamRunEvents(result.run.id, 0, controller.signal, event => {
           const data=event.data;
           const step:Step={
@@ -303,6 +307,7 @@ export function EmployeeChat({ canViewPrompt, assistantMode=false, autoSend=fals
             if (terminal) setElapsed(((performance.now()-started)/1000).toFixed(1)+' s');
             setSteps(previous=>[...previous.slice(-99),step]);
           }
+          if (event.type==='run.failed' && data.error_code==='model_input_too_large') tooLarge=true;
           if (event.type === 'run.cancelled') cancelled=true;
           if (event.type === 'model.delta' && typeof event.data.text === 'string') {
             enqueue(event.data.text);
@@ -312,7 +317,10 @@ export function EmployeeChat({ canViewPrompt, assistantMode=false, autoSend=fals
         setRun('');
         if (cancelled) setError(copy.cancelled);
         else if (completed) completedRun = result.run.id;
-        else setError(copy.runError);
+        else if (tooLarge) {
+          setError(copy.modelLimit);
+          if (!retry) { setDraft(draft); setFiles(files); }
+        } else setError(copy.runError);
       }
     } catch {
       if (!controller.signal.aborted) setError(attempted ? copy.sendError : copy.createError);
@@ -473,10 +481,10 @@ export function EmployeeChat({ canViewPrompt, assistantMode=false, autoSend=fals
           {message.run_id && executionButton(message.run_id)}
           </Answer>
           {conversation && <DocumentCard cid={conversation.id} message={message}/>}</> :
-            <><p style={{whiteSpace:'pre-wrap'}}>{message.content}</p>
+            <><ChatContent content={message.content}/>
               {conversation && message.role==='user' && <SaveLink cid={conversation.id} message={message}/>}</>}</div>
       </div>)}
-      {pending && <p className="pending">{pending}</p>}
+      {pending && <div className="pending"><ChatContent content={pending}/></div>}
       {answer && <div className="message">
         <span className="avatar"><RobotOutlined /></span>
         <div><strong>{name}</strong><p className="typing">{answer}</p></div>
@@ -499,13 +507,14 @@ export function EmployeeChat({ canViewPrompt, assistantMode=false, autoSend=fals
             event.preventDefault();
             event.currentTarget.form?.requestSubmit();
           }
-        }} maxLength={8000} disabled={busy}
+        }} onPaste={paste.onPaste} disabled={busy}
         value={draft} onChange={event => setDraft(event.target.value)} />
-      {!busy && <Materials files={files} change={setFiles} reading={reading} setReading={setReading}/>}
-      {used>8000 && <p role="alert">{copy.overflow}</p>}
+      {!busy && <Materials chat files={files} change={next=>{paste.clear();setFiles(next);}} reading={reading} setReading={setReading}/>}
+      {paste.notice && <small role="status">{paste.notice}</small>}
+      {limit && <p role="alert">{limit}</p>}
       <div className="composer-tools">{used>=7200 && <small>{used} / 8000</small>}
         {run ? <button type="button" className="send" disabled={stopping} onClick={()=>void stop()}>{copy.stop}</button>
-          : <button aria-label={copy.send} title={copy.send} className="primary send" disabled={busy || reading || loading || used>8000 || !draft.trim()}><ArrowUpOutlined/></button>}
+          : <button aria-label={copy.send} title={copy.send} className="primary send" disabled={busy || reading || loading || !!limit || !draft.trim()}><ArrowUpOutlined/></button>}
       </div>
     </form>
     </div>

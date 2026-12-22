@@ -164,3 +164,63 @@ test('execution drawer follows a live run through failure without a reply',async
   await panel.getByRole('button',{name:'关闭'}).click();
   await expect(page.getByRole('button',{name:/执行失败/})).toBeVisible();
 });
+
+test('long paste keeps the request and sends complete reference text', async ({page})=>{
+  const posts=await setup(page,true);
+  const box=page.locator('textarea').first();
+  const text='甲'.repeat(8000)+'尾';
+  const paste=(value:string)=>box.evaluate((el,value)=>{
+    const clipboardData=new DataTransfer();
+    clipboardData.setData('text/plain',value);
+    return el.dispatchEvent(new ClipboardEvent('paste',{clipboardData,bubbles:true,cancelable:true}));
+  },value);
+  await box.fill('总结');
+  expect(await paste('甲'.repeat(7998))).toBe(true);
+  expect(await paste(text)).toBe(false);
+  await expect(box).toHaveValue('总结');
+  await expect(page.locator('.ws-files .ws-row summary')).toContainText('粘贴内容_001.txt');
+  await expect(page.getByText('2 / 8000',{exact:true})).toBeVisible();
+  await page.locator('button.send').first().click();
+  await expect.poll(()=>posts.some(value=>value.includes(text))).toBe(true);
+  await expect(page.locator('.rich table')).toBeVisible();
+  await box.fill('继续');
+  await paste('甲'.repeat(7999));
+  await paste(text);
+  await paste(text);
+  await paste(text);
+  await expect(page.locator('.ws-files .ws-row summary')).toHaveCount(3);
+  await expect(page.getByText(/已有 3 份附件/)).toBeVisible();
+  await expect(box).toHaveValue('继续');
+});
+
+test('workspace reads UTF-8 source, subtitles and data without executing markup', async ({page})=>{
+  const posts=await setup(page,true);
+  const input=page.locator('input[type=file]');
+  const file=(name:string,text:string)=>({name,mimeType:'text/plain',buffer:Buffer.from(text)});
+  await input.setInputFiles(file('unknown.exe','invalid'));
+  await expect(page.getByRole('alert')).toContainText('不支持此文件类型');
+  const html='<b id="unsafe-markup">示例</b>';
+  await input.setInputFiles([file('page.HTML',html),file('字幕.srt','00:01 字幕内容'),file('data.yaml','key: value')]);
+  const files=page.locator('.ws-files .ws-row');
+  await expect(files).toHaveCount(3);
+  await files.first().locator('summary').click();
+  await expect(files.first()).toContainText(html);
+  await expect(page.locator('#unsafe-markup')).toHaveCount(0);
+  await page.locator('textarea').fill('检查文件');
+  await page.locator('button.send').first().click();
+  await expect.poll(()=>posts.some(p=>p.includes('page.HTML.txt') && p.includes('字幕内容') && p.includes('key: value'))).toBe(true);
+});
+
+test('model capacity failure restores the request and its reference',async ({page})=>{
+  await setup(page,true);
+  await page.route('**/runs/*/events*',route=>route.fulfill({contentType:'text/event-stream',
+    body:'id: 1\nevent: run.failed\ndata: {"error_code":"model_input_too_large"}\n\n'}));
+  await page.route('**/conversations/*/history*',route=>route.fulfill({json:{items:[]}}));
+  await page.locator('textarea').fill('核对附件');
+  await page.locator('input[type=file]').setInputFiles({name:'记录.txt',mimeType:'text/plain',buffer:Buffer.from('甲'.repeat(9000))});
+  await expect(page.locator('.ws-files .ws-row')).toHaveCount(1);
+  await page.locator('textarea').press('Enter');
+  await expect(page.getByText(/超出当前模型输入容量/)).toBeVisible();
+  await expect(page.locator('textarea')).toHaveValue('核对附件');
+  await expect(page.locator('.ws-files .ws-row')).toContainText('记录.txt');
+});

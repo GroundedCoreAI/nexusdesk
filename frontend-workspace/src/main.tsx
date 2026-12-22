@@ -12,7 +12,7 @@ import { CommentOutlined, LogoutOutlined } from '@ant-design/icons';
 import { EmployeeChat, EmployeeDirectory } from './features/employees/EmployeeDirectory';
 import { request, type Agent, type Me } from './shared/api/client';
 import { Match } from './features/dispatch/Match';
-import { Materials, lengthWithFiles, type Material } from './features/dispatch/Delivery';
+import { Materials, chatLimit, useChatPaste, type Material } from './features/dispatch/Delivery';
 import { Dispatch, Teams } from './features/dispatch/Teams';
 import { Recent, Task, Inbox } from './features/dispatch/Tasks';
 import c from './features/dispatch/zh-CN.json';
@@ -49,7 +49,7 @@ function App({user, signOut}: {user: Me; signOut: () => Promise<void>}) {
   const [draft,setDraft] = useState('');
   const [files,setFiles] = useState<Material[]>([]);
   const [reading,setReading] = useState(false);
-  const resetDraft = () => { setDraft(''); setFiles([]); setReading(false); };
+  const resetDraft = () => { paste.clear(); setDraft(''); setFiles([]); setReading(false); };
   const [revision,setRevision] = useState(0);
   const activityKey = JSON.stringify(['workspace-activity',user.tenant,user.business_id,user.workspace_id,user.user_id || user.actor]);
   const [latest,setLatest] = useState('');
@@ -90,8 +90,10 @@ function App({user, signOut}: {user: Me; signOut: () => Promise<void>}) {
     }).catch(() => { /* Auto-match remains available when no assistant can be resolved. */ });
     return () => controller.abort();
   }, [home, canChat, homeRevision]);
+  const paste = useChatPaste(files,setFiles,reading);
+  const limit = chatLimit(draft,files);
   function startAssistant() {
-    if (!assistant || !canChat || reading || !draft.trim() || lengthWithFiles(draft,files)>8000) return;
+    if (!assistant || !canChat || reading || !draft.trim() || limit) return;
     setChatAgent(assistant);
     setLaunch(true);
     open('assistant-chat/'+assistant.id);
@@ -99,11 +101,11 @@ function App({user, signOut}: {user: Me; signOut: () => Promise<void>}) {
   const validId = (value: string) => /^[a-f0-9-]{36}$/i.test(value);
 
   function page() {
-    const used = lengthWithFiles(draft, files);
+    const used = Array.from(draft).length;
     if (home) return <section className="start">
       <div className="hero-mark"><Mark/></div><h1>{c.home}</h1><p>{assistant ? c.assistantSubtitle : c.subtitle}</p>
       <form className="composer" onSubmit={e => {e.preventDefault(); if (assistant) startAssistant(); else open('directory');}}>
-        <textarea aria-label={c.prompt} placeholder={c.prompt} maxLength={8000} disabled={!canChat}
+        <textarea aria-label={c.prompt} placeholder={c.prompt} onPaste={paste.onPaste} disabled={!canChat}
           onKeyDown={event => {
             if (!assistant || event.key !== 'Enter' || event.shiftKey ||
                 event.nativeEvent.isComposing || event.keyCode === 229) return;
@@ -117,10 +119,11 @@ function App({user, signOut}: {user: Me; signOut: () => Promise<void>}) {
               open('directory');
             } else setDraft(value);
           }}/>
-        {canChat && <Materials files={files} change={setFiles} reading={reading} setReading={setReading}/>}
+        {canChat && <Materials chat files={files} change={next=>{paste.clear();setFiles(next);}} reading={reading} setReading={setReading}/>}
         <small>{used} / 8000</small>
-        {used > 8000 && <p role="alert">{c.tooLong}</p>}
-        <Match assistant={assistant} clearAssistant={()=>setAssistant(undefined)} key={draft} draft={draft} chat={chat} open={open} disabled={!canChat || reading || used > 8000}/>
+        {paste.notice && <small role="status">{paste.notice}</small>}
+        {limit && <p role="alert">{limit}</p>}
+        <Match assistant={assistant} clearAssistant={()=>setAssistant(undefined)} key={draft} draft={draft} chat={chat} open={open} disabled={!canChat || reading || !!limit}/>
       </form>
       {canChat && <div className="suggestions">{c.quick.map(([name,prompt]) =>
         <button key={name} onClick={() => setDraft(prompt)}>{name}</button>)}</div>}

@@ -348,6 +348,8 @@
   "runDetail.tool": "Tool",
   "runDetail.model": "Model",
   "runDetail.retry": "Retry",
+  "model.inputCharLimit": "Maximum input characters",
+  "model.inputCharHint": "Use the model capacity. Republish the profile and update the employee binding after changes.",
   "runDetail.actualPrompt": "Actual system prompt",
   "runDetail.noPrompt": "No prompt recorded",
   "runDetail.error": "Details unavailable",

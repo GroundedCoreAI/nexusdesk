@@ -3,10 +3,11 @@
 import asyncio
 import json
 import logging
+import re
 from typing import Literal
 from uuid import UUID, uuid5
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 from sqlalchemy.exc import SQLAlchemyError
 
 from agent_platform.business_capabilities.agent_config import teams
@@ -43,15 +44,63 @@ class Search(Input):
     query: str = Field(default="", max_length=128)
 
 
+class DelegatedMaterial(teams.Material):
+    @field_validator("name", mode="before")
+    @classmethod
+    def normalize_name(cls, value: object) -> object:
+        if not isinstance(value, str):
+            return value
+        name = value.strip().replace("（", "(").replace("）", ")")
+        if name and not re.search(r"\.(txt|md|csv|json)$", name, re.IGNORECASE):
+            name += ".txt"
+        return name
+
+
+def argument_errors(exc: ValidationError) -> list[dict[str, str]]:
+    # Avoid echoing untrusted argument values or arbitrary extra-field names.
+    fields = {
+        "materials",
+        "name",
+        "text",
+        "task",
+        "employee_id",
+        "team_id",
+        "expected_output",
+        "assignments",
+        "mode",
+        "query",
+        "task_id",
+        "agent_id",
+        "instruction",
+    }
+    result = []
+    for issue in exc.errors(include_input=False, include_context=False, include_url=False)[:5]:
+        loc = issue["loc"]
+        path = ".".join(str(x) if isinstance(x, int) or x in fields else "?" for x in loc)
+        reason = issue["msg"]
+        if loc and loc[0] == "materials" and issue["type"] == "value_error":
+            reason = "Use a simple filename (txt/md/csv/json) and nonblank text without NUL."
+        result.append({"field": path or "arguments", "reason": reason})
+    return result
+
+
 class Employee(Input):
-    materials: list[teams.Material] = Field(default_factory=list, max_length=3)
+    materials: list[DelegatedMaterial] = Field(
+        default_factory=list,
+        max_length=3,
+        description="Up to 3 named text files, 100000 characters each. Prefer short relevant excerpts. Use simple .txt, .md, .csv or .json filenames.",
+    )
     employee_id: UUID
     task: str = Field(min_length=1, max_length=6000)
     expected_output: str = Field(default="", max_length=500)
 
 
 class Team(Input):
-    materials: list[teams.Material] = Field(default_factory=list, max_length=3)
+    materials: list[DelegatedMaterial] = Field(
+        default_factory=list,
+        max_length=3,
+        description="Up to 3 named text files, 100000 characters each. Prefer short relevant excerpts. Use simple .txt, .md, .csv or .json filenames.",
+    )
     team_id: UUID
     task: str = Field(min_length=1, max_length=5000)
     mode: Literal["single", "serial", "parallel"] = "single"
@@ -216,8 +265,8 @@ class DelegationTools:
                 "execution_status": "succeeded",
                 "effect": "read" if name.startswith(("search", "get")) else "write",
             }
-        except ValidationError:
-            return {"ok": False, "error": "invalid_arguments"}
+        except ValidationError as exc:
+            return {"ok": False, "error": "invalid_arguments", "details": argument_errors(exc)}
         except DomainError as exc:
             return {"ok": False, "error": exc.code}
         except (BusyError, CapacityError):
@@ -316,7 +365,7 @@ class DelegationTools:
                 "\nExpected output: " + body.expected_output if body.expected_output else ""
             )
             msg = teams.execution_text(msg, body.model_dump(mode="json")["materials"])
-            if len(msg) > 8000:
+            if len(msg) > teams.RUN_CHARS:
                 raise DomainError("delegation_task_too_long", 422)
             rid = await team_dispatch.enqueue(
                 self.services,

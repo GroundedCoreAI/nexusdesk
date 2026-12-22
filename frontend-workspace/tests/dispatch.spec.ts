@@ -237,7 +237,7 @@ test('attach UTF-8 file, preview and download after refresh',async ({page})=>{
   await file.setInputFiles({name:'bad.exe',mimeType:'text/plain',buffer:Buffer.from('sample')});
   await expect(page.getByRole('alert')).toBeVisible();
   await file.setInputFiles({name:'报告.md',mimeType:'text/markdown',buffer:Buffer.from('样例材料')});
-  await expect(page.locator('summary')).toHaveText('报告.md');
+  await expect(page.locator('.ws-files .ws-row summary')).toHaveText('报告.md');
   await page.locator('textarea').fill('总结');
   await page.getByText('确认委派').click();
   await expect(page.getByText('任务附件')).toBeVisible();
