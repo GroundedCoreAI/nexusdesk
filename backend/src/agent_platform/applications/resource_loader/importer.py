@@ -393,6 +393,7 @@ async def import_employees(
                 continue
 
             config = AgentConfig(
+                resource_mode=person.get("resource_mode", "manual"),
                 system_prompt=person["instructions"],
                 engine=EngineIdentity(
                     engine_id="react", protocol_id="native", adapter_version="v1"
@@ -1035,6 +1036,40 @@ WHERE id=:id AND tenant_id=:t AND business_id=:b AND workspace_id=:w AND enabled
     return result
 
 
+async def bind_system_assistant(engine, settings, scope, actor, people, ids) -> dict:
+    """Bind the bundled system assistant when the workspace has no binding yet."""
+    from agent_platform.core_platform.platform_services.persistence.store import DomainError
+    from agent_platform.core_platform.platform_services.platform_settings import managed
+
+    targets = [person for person in people if person.get("system_assistant")]
+    if not targets:
+        return {}
+    person = targets[0]
+    aid = ids.get(person["key"])
+    if not aid:
+        return {"skipped": person["key"], "reason": "assistant_unavailable"}
+    async with engine.connect() as c:
+        current = await managed.read_group(c, settings, "general", scope)
+    existing = current["values"].get("assistantAgentId")
+    if existing:
+        return {"preserved": True, "assistantAgentId": existing}
+    try:
+        await managed.change(
+            engine,
+            settings,
+            "general",
+            actor,
+            current["version"],
+            "update",
+            {"assistantAgentId": str(aid)},
+            None,
+            scope=scope,
+        )
+    except DomainError as exc:
+        return {"failed": [{"key": person["key"], "error": exc.code, "status": exc.status}]}
+    return {"bound": person["key"], "assistantAgentId": str(aid)}
+
+
 # ---------------------------------------------------------------------------
 # Entry point
 # ---------------------------------------------------------------------------
@@ -1094,6 +1129,9 @@ async def import_all(
             )
             report["teams"] = team_result = await import_teams(
                 engine, tenant, scope, team_specs, employees["ids"]
+            )
+            report["assistant"] = await bind_system_assistant(
+                engine, settings, scope, actor, people, employees["ids"]
             )
             report["knowledge"] = knowledge_result = await import_knowledge(
                 groups_.business.knowledge,

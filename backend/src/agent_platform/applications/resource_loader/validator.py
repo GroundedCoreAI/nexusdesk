@@ -197,7 +197,10 @@ def validate(root=ROOT):
     _check_skill_checksums(skills_dir, entries)
 
     employee_keys = {p["key"] for p in people}
-    assert len(people) == len(employee_keys) == 25
+    assert len(people) == len(employee_keys) == 26
+    assistants = [p for p in people if p.get("system_assistant")]
+    assert len(assistants) <= 1
+    assert all(p.get("resource_mode") == "global" for p in assistants)
     assert len(teams) == len({t["key"] for t in teams}) == 10
     for p in people:
         assert set(p["skill_keys"]) <= set(skill_keys)
