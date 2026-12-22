@@ -1,7 +1,7 @@
 {
   "version": "3.3.0",
   "source": "official",
-  "employees": 25,
+  "employees": 26,
   "teams": 10,
   "skills": 18,
   "base_commit": "c19d7a24db17496c65a2efa6881fedc9e47d55b4",
