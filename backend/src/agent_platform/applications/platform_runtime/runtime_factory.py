@@ -136,6 +136,40 @@ class _ToolLimit:
         await self._leave()
 
 
+def assemble_prompt(base: str, snapshot: Mapping) -> str:
+    languages = {
+        "auto": "Match the language of the user's latest message.",
+        "zh-CN": "Reply in Simplified Chinese.",
+        "zh-TW": "Reply in Traditional Chinese.",
+        "en": "Reply in English.",
+        "hi": "Reply in Hindi using the Devanagari script.",
+    }
+    language_rule = languages[snapshot["config"].get("reply_language", "auto")]
+    return (
+        base
+        + "\n"
+        + snapshot["config"]["system_prompt"]
+        + "\nResponse language policy (takes precedence over other language preferences in this prompt): "
+        + language_rule
+        + " Preserve proper names, identifiers and quoted source text when appropriate."
+    )
+
+
+def freeze_prompt(base: str, config: dict, entry: str) -> dict:
+    agent = config.get("agent")
+    if not agent or not agent.get("config", {}).get("system_prompt"):
+        return config
+    if entry == "customer_service":
+        base += (
+            "\n仅通过提供的工具查询业务数据。不得执行退款等外部写入操作。"
+            "propose_ticket 只拟定工单，须等待客服确认；只有系统确认后才可声称工单已创建。"
+        )
+    engine = agent["config"].get("engine") or {}
+    if engine.get("engine_id", "react") != "react":
+        return config
+    return {**config, "agent": {**agent, "run_system_prompt": assemble_prompt(base, agent)}}
+
+
 class RuntimeFactory:
     """Build one Runtime instance from a run snapshot and explicit bindings."""
 
@@ -187,22 +221,10 @@ class RuntimeFactory:
         return self.models[key]
 
     def effective(self, snapshot):
-        languages = {
-            "auto": "Match the language of the user's latest message.",
-            "zh-CN": "Reply in Simplified Chinese.",
-            "zh-TW": "Reply in Traditional Chinese.",
-            "en": "Reply in English.",
-            "hi": "Reply in Hindi using the Devanagari script.",
-        }
-        language_rule = languages[snapshot["config"].get("reply_language", "auto")]
         return effective(self.settings).model_copy(
             update={
-                "system_prompt": self.settings.system_prompt
-                + "\n"
-                + snapshot["config"]["system_prompt"]
-                + "\nResponse language policy (takes precedence over other language preferences in this prompt): "
-                + language_rule
-                + " Preserve proper names, identifiers and quoted source text when appropriate.",
+                "system_prompt": snapshot.get("run_system_prompt")
+                or assemble_prompt(self.settings.system_prompt, snapshot),
                 "max_model_rounds": self.bindings.policy.check_rounds(
                     snapshot["config"]["max_model_rounds"], effective(self.settings)
                 ),

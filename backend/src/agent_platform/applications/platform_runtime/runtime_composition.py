@@ -197,7 +197,7 @@ from agent_platform.extension_contracts import (
 from .knowledge_run_guard import KnowledgeRunGuard
 from .platform_services import PlatformServices
 from .react_adapter_factory import ReactAdapterFactory
-from .runtime_factory import RuntimeFactory
+from .runtime_factory import RuntimeFactory, freeze_prompt
 from .runtime_hooks import BusinessRuntimePersistenceHooks
 from .service_groups import (
     PlatformServiceGroups,
@@ -1467,7 +1467,13 @@ async def runtime_services(
             )
             model = build_model(settings, [])
             runtime = RuntimeEngine(model, tools, settings)
-            repository = RunRepository(engine, BusinessRuntimePersistenceHooks())
+            repository = RunRepository(
+                engine,
+                BusinessRuntimePersistenceHooks(),
+                prepare_config=lambda config, entry: freeze_prompt(
+                    settings.system_prompt, config, entry
+                ),
+            )
             platform = PlatformServices(
                 engine,
                 repository,

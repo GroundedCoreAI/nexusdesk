@@ -348,6 +348,8 @@
   "runDetail.tool": "टूल",
   "runDetail.model": "मॉडल",
   "runDetail.retry": "पुनःप्रयास",
+  "runDetail.actualPrompt": "वास्तविक सिस्टम प्रॉम्प्ट",
+  "runDetail.noPrompt": "कोई प्रॉम्प्ट दर्ज नहीं है",
   "runDetail.error": "विवरण अनुपलब्ध",
   "runDetail.latest": "नवीनतम 200 घटनाएँ",
   "managed.nomatch": "कोई सेटिंग नहीं मिली",

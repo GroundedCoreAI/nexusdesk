@@ -134,12 +134,12 @@ function App({user, signOut}: {user: Me; signOut: () => Promise<void>}) {
       </div>
       {id === 'teams' ? <Teams/> : <EmployeeDirectory onSelect={chat} readOnly={!canChat}/>}
     </section>;
-    if (route === 'assistant-chat' && validId(id) && canChat) return <EmployeeChat
+    if (route === 'assistant-chat' && validId(id) && canChat) return <EmployeeChat canViewPrompt={user.permissions.includes('agent.manage')}
       key={'assistant:'+id} agentId={id} assistantMode autoSend={launch}
       agent={chatAgent?.id === id ? chatAgent : undefined}
       initialFiles={launch ? files : []} initialDraft={launch ? draft : ''}
       onUpdated={()=>setRecent(v=>v+1)} onConsumed={()=>{setLaunch(false);resetDraft();}} onBack={()=>open('')}/>;
-    if (route === 'employee-chat' && validId(id) && canChat) return <EmployeeChat key={id+':'+thread} onUpdated={()=>setRecent(v=>v+1)} agentId={id}
+    if (route === 'employee-chat' && validId(id) && canChat) return <EmployeeChat canViewPrompt={user.permissions.includes('agent.manage')} key={id+':'+thread} onUpdated={()=>setRecent(v=>v+1)} agentId={id}
       agent={chatAgent?.id === id ? chatAgent : undefined} initialFiles={chatAgent?.id === id ? files : []} initialDraft={chatAgent?.id === id ? draft : ''}
       onConsumed={resetDraft} onBack={() => open('directory')}/>;
     if (route === 'teams' && validId(id)) return <Dispatch key={id} id={id} operator={canDispatch}
