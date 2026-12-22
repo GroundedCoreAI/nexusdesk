@@ -1,5 +1,6 @@
 """Exercise real SDK request options against an in-process double."""
 
+import asyncio
 import secrets
 import time
 from datetime import UTC, datetime, timedelta
@@ -21,7 +22,9 @@ from agent_platform.core_platform.platform_services.platform_settings.settings i
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("case", ["success", "foreign", "oversize", "invalid"])
+@pytest.mark.parametrize(
+    "case", ["success", "foreign", "oversize", "invalid", "cancel", "cancel_foreign"]
+)
 async def test_adapter_contract(monkeypatch, case):
     settings = Settings(
         opensandbox_endpoint="https://fixture.invalid",
@@ -44,7 +47,7 @@ async def test_adapter_contract(monkeypatch, case):
             id=box.id,
             created_at=now,
             expires_at=now + timedelta(seconds=90),
-            metadata={"correlation_id": "other" if case == "foreign" else token.hex},
+            metadata={"correlation_id": "other" if case.endswith("foreign") else token.hex},
             image=SimpleNamespace(image=adapter.image),
         )
     )
@@ -66,7 +69,13 @@ async def test_adapter_contract(monkeypatch, case):
     monkeypatch.setattr(Sandbox, "create", create)
     stage = AsyncMock()
     call = adapter.execute(token, b"fixture", [1250, 1250], time.monotonic() + 65, stage)
-    if case == "success":
+    if case.startswith("cancel"):
+        stage.side_effect = [asyncio.CancelledError(), None]
+        with pytest.raises(asyncio.CancelledError):
+            await call
+        box.get_info.assert_awaited_once()
+        box.files.write_file.assert_not_called()
+    elif case == "success":
         assert await call == 2500
     else:
         with pytest.raises(ValueError):
@@ -74,7 +83,7 @@ async def test_adapter_contract(monkeypatch, case):
     assert create.await_count == 1
     assert create.await_args.kwargs["secure_access"] is False
     assert create.await_args.kwargs["connection_config"].use_server_proxy is True
-    if case == "foreign":
+    if case.endswith("foreign"):
         box.destroy.assert_not_called()
         box.close.assert_awaited_once()
         box.commands.run.assert_not_called()

@@ -81,14 +81,18 @@ class OpenSandboxClient:
             ready_timeout=timedelta(seconds=20),
             connection_config=self.config(),
         )
-        owned = False
+
+        def matches(info) -> bool:
+            return (
+                info.id == box.id and (info.metadata or {}).get("correlation_id") == correlation.hex
+            )
+
+        owned = None
         cancelled = False
         try:
             await stage("created", box.id)
             info = await box.get_info()
-            owned = (
-                info.id == box.id and (info.metadata or {}).get("correlation_id") == correlation.hex
-            )
+            owned = matches(info)
             if (
                 not owned
                 or not info.image
@@ -153,10 +157,16 @@ class OpenSandboxClient:
                 finally:
                     remaining = max(0, deadline - time.monotonic())
                     async with asyncio.timeout(min(self.cleanup_timeout, remaining)):
-                        if owned:
-                            await box.destroy()
-                        else:
-                            await box.close()
+                        # A cancellation during the created callback can precede
+                        # the ownership check. Never destroy an unverified handle.
+                        try:
+                            if owned is None:
+                                owned = matches(await box.get_info())
+                            if owned:
+                                await box.destroy()
+                        finally:
+                            if not owned:
+                                await box.close()
             except Exception:
                 if not cancelled:
                     raise

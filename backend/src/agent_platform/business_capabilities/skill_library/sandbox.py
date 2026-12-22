@@ -80,25 +80,48 @@ class SkillSandbox:
             self._jobs = Jobs(self.engine, OpenSandboxClient(self.settings))
         return self._jobs
 
-    def grants(self, origin: steps.Origin, agent: dict | None) -> list[dict]:
+    def _matching_approvals(self, scope: BusinessScope, actor: str, origin: str) -> list[dict]:
         target = {
-            "tenant": origin.tenant_id,
-            "business": origin.business_id,
-            "workspace": origin.workspace_id,
-            "actor": origin.actor,
-            "origin": origin.origin,
+            "tenant": scope.tenant_id,
+            "business": scope.business_id,
+            "workspace": scope.workspace_id,
+            "actor": actor,
+            "origin": origin,
             "image": self.settings.opensandbox_image,
             "access_profile": "docker-server-proxy-v1",
             "qualification": self.settings.opensandbox_qualification,
             "endpoint": self.settings.opensandbox_endpoint,
         }
-        if agent:
-            target.update(agent_id=str(agent["id"]), agent_version=agent["version"])
+        if self.settings.skill_sandbox_backend != "opensandbox" or not all(target.values()):
+            return []
         return [
             g
             for g in self.settings.skill_sandbox_approvals
             if all(g.get(k) == v for k, v in target.items())
         ]
+
+    def grants(self, origin: steps.Origin, agent: dict | None) -> list[dict]:
+        scope = BusinessScope(
+            tenant_id=origin.tenant_id,
+            business_id=origin.business_id,
+            workspace_id=origin.workspace_id,
+        )
+        matches = self._matching_approvals(scope, origin.actor, origin.origin)
+        if agent is None:
+            return matches
+        return [
+            g
+            for g in matches
+            if g.get("agent_id") == str(agent["id"]) and g.get("agent_version") == agent["version"]
+        ]
+
+    def approved_actor(self, scope: BusinessScope, actor: str) -> bool:
+        """Limit new calculation grants to an explicitly reviewed live-run user."""
+        required = ("agent_id", "agent_version", "skill", "revision", "digest")
+        return any(
+            all(g.get(k) for k in required)
+            for g in self._matching_approvals(scope, actor, "live_run")
+        )
 
     async def submit(
         self, origin: steps.Origin, body: Submission, identity, run: dict | None = None
@@ -232,7 +255,7 @@ class SkillSandbox:
             return None
         grant = grants[0]
         pin = agent.get("sandbox_pin")
-        if pin is not None and any(
+        if not isinstance(pin, dict) or any(
             pin.get(key) != grant.get(key) for key in ("skill", "revision", "digest")
         ):
             return None

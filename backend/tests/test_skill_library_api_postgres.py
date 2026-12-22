@@ -2701,6 +2701,9 @@ async def test_sandbox_package_pinned(skill_platform, package_storage, monkeypat
             execute=execute, inspect=inspect, image="test", deployment=settings.tenant_id
         ),
     )
+    settings.opensandbox_image = "fixture.invalid/python@sha256:" + "a" * 64
+    settings.opensandbox_endpoint = "https://fixture.invalid"
+    settings.opensandbox_qualification = "b" * 64
     settings.skill_sandbox_approvals = [
         {
             "tenant": origin.tenant_id,

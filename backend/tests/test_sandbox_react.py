@@ -22,7 +22,7 @@ from agent_platform.core_platform.platform_services.integrations.business_tools.
     PlatformTools,
 )
 from agent_platform.core_platform.platform_services.platform_settings.settings import Settings
-from agent_platform.extension_contracts import PolicyDecision
+from agent_platform.core_platform.policy_harness.service import ExecutionPolicy
 
 
 @pytest.mark.asyncio
@@ -75,6 +75,7 @@ async def test_react_sandbox_authorization_and_feedback(monkeypatch, granted):
     settings.skill_sandbox_approvals = [grant]
     assert service.handler(row) is None
     settings.skill_sandbox_approvals = [{**grant, "agent_version": 1}]
+    assert service.handler(row) is None
     legacy = dict(settings.skill_sandbox_approvals[0])
     legacy.pop("access_profile")
     settings.skill_sandbox_approvals.append(legacy)
@@ -84,9 +85,8 @@ async def test_react_sandbox_authorization_and_feedback(monkeypatch, granted):
     row["config"]["agent"]["sandbox_pin"] = pin
     handler = service.handler(row)
     assert handler is not None
-    policy = SimpleNamespace(
-        evaluate_tool=AsyncMock(return_value=PolicyDecision(effect="allow", reason_code="test"))
-    )
+    registry = SimpleNamespace(enabled=AsyncMock(return_value=False))
+    policy = ExecutionPolicy(registry)
     bindings = SimpleNamespace(
         settings=settings,
         engine=object(),
@@ -145,6 +145,73 @@ async def test_react_sandbox_authorization_and_feedback(monkeypatch, granted):
     engine = RuntimeEngine(SimpleNamespace(ainvoke=ask), tools, settings)
     for _ in range(2):
         await engine.run("demo", [], emit)
+    registry.enabled.assert_not_awaited()
     assert len(seen) == (2 if granted else 0)
     assert len(set(seen)) == int(granted)
     assert "1250" not in str([data.get("args") for kind, data in events if kind == "tool.started"])
+
+
+@pytest.mark.asyncio
+async def test_calculation_grant_requires_reviewed_actor_independent_of_knowledge(monkeypatch):
+    from agent_platform.core_platform.authorization.repository import GrantInput
+    from agent_platform.core_platform.platform_services.persistence.store import DomainError
+    from agent_platform.extension_contracts import BusinessScope
+
+    actor = str(uuid4())
+    scope = BusinessScope(tenant_id="example", business_id="customer-service", workspace_id="test")
+    settings = Settings(
+        tenant_id="example",
+        opensandbox_endpoint="https://fixture.invalid",
+        opensandbox_qualification="b" * 64,
+        opensandbox_image="fixture.invalid/python@sha256:" + "a" * 64,
+    )
+    approval = {
+        "tenant": scope.tenant_id,
+        "business": scope.business_id,
+        "workspace": scope.workspace_id,
+        "actor": actor,
+        "origin": "live_run",
+        "endpoint": settings.opensandbox_endpoint,
+        "access_profile": "docker-server-proxy-v1",
+        "qualification": settings.opensandbox_qualification,
+        "image": settings.opensandbox_image,
+        "skill": "sum",
+        "revision": 1,
+        "digest": "sha256:" + "c" * 64,
+        "agent_id": str(uuid4()),
+        "agent_version": 1,
+    }
+    service = SkillSandbox(None, settings)
+    repo = GrantRepository(None, approved_calculator=service.approved_actor)
+    monkeypatch.setattr(repo, "_role", AsyncMock(return_value="admin"))
+    grant = GrantInput(
+        subject_type="USER",
+        subject_id=actor,
+        resource_id="tool:skill.calculate",
+        resource_version="v1",
+        effect="ALLOW",
+        reason="TEST",
+        effective_at=datetime.now(UTC),
+    )
+    with pytest.raises(DomainError):
+        await GrantRepository(None, tool_pilot_scope=scope).validate_grant(None, scope, grant)
+    for changes in (
+        {"origin": "skill_test"},
+        {"actor": str(uuid4())},
+        {"workspace": "other"},
+        {"agent_id": None},
+        {"qualification": "c" * 64},
+        {"business": "other"},
+        {"tenant": "other"},
+    ):
+        settings.skill_sandbox_approvals = [{**approval, **changes}]
+        with pytest.raises(DomainError):
+            await repo.validate_grant(None, scope, grant)
+    settings.skill_sandbox_approvals = [approval]
+    assert await repo.validate_grant(None, scope, grant) == grant
+    with pytest.raises(DomainError):
+        await repo.validate_grant(
+            None, scope, grant.model_copy(update={"resource_id": "tool:knowledge.search"})
+        )
+    with pytest.raises(DomainError):
+        await repo.validate_grant(None, scope, grant.model_copy(update={"subject_type": "ROLE"}))
