@@ -61,7 +61,8 @@ async def finish(runtime, row, output):
     )
 
 
-async def test_employee_and_resume(platform):
+@pytest.mark.parametrize("long_file", [False, True])
+async def test_employee_and_resume(platform, long_file):
     _, runtime, settings = platform
     parent, tools, other, _ = await prepare(platform)
     assert (await tools.execute("search_employees", {}))["data"] == [
@@ -70,7 +71,12 @@ async def test_employee_and_resume(platform):
     args = {
         "employee_id": other["id"],
         "task": "Check totals",
-        "materials": [{"name": "input.csv", "text": "total,42"}],
+        "materials": [
+            {
+                "name": "规划文档-第一部分（一至三章）" if long_file else "input.csv",
+                "text": ("甲" * 10000 if long_file else "") + "total,42",
+            }
+        ],
     }
     assert not (await tools.execute("delegate_employee", {**args, "parent_run_id": str(uuid4())}))[
         "ok"
@@ -95,6 +101,9 @@ async def test_employee_and_resume(platform):
     assert (await get())["config"]["delegation_phase"] == "waiting"
     child = await claim_next(runtime, settings)
     assert "total,42" in child["input"]
+    if long_file:
+        assert "规划文档-第一部分(一至三章).txt" in child["input"]
+        assert "甲" * 10000 in child["input"]
     assert child["config"]["lineage"]["parent_run_id"] == str(parent["id"])
     assert not delegation.enabled(child)
     await finish(runtime, child, "Total is 42")

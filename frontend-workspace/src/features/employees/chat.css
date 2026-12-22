@@ -123,3 +123,5 @@
   margin: 8px 0; padding: 12px; background: #f5f7fa; border-radius: 8px;
   white-space: pre-wrap; overflow-wrap: anywhere; max-height: 360px; overflow: auto;
 }
+
+.ws-files .chat-reference { max-height: 16rem; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }

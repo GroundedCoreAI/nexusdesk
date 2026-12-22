@@ -142,6 +142,11 @@ function ResourceFields({ kind, editor, onChange, connections, models }: {
     </>}
     {kind === 'models' && <>
       <Field label={t("供应商连接")}><select required value={String(draft.connection_id ?? '')} onChange={e => onChange(pretty({ ...draft, connection_id: e.target.value, model_name: '' }))}><option value="">{t("选择连接")}</option>{connections.map(row => <option key={row.id} value={row.id}>{row.name}{!row.enabled && t("（已停用）")}</option>)}</select></Field>
+      <Field label={t("model.inputCharLimit")}>
+        <input type="number" required min={1} max={200000} value={String(draft.max_input_chars ?? 32000)}
+          onChange={e => update('max_input_chars', e.target.value === '' ? '' : Number(e.target.value))}/>
+        <small>{t("model.inputCharHint")}</small>
+      </Field>
       <ProviderModelField key={String(draft.connection_id || '')} connection={connections.find(row => row.id === draft.connection_id)} value={String(draft.model_name ?? '')} onChange={value => update('model_name', value)} />
       <div><span className="label">{t("模型能力")}</span><div className="checks">{Object.entries(operations()).map(([key, label]) => <label key={key}><input type="checkbox" checked={Array.isArray(draft.operations) && draft.operations.includes(key)} onChange={e => update('operations', e.target.checked ? [...(Array.isArray(draft.operations) ? draft.operations : []), key] : (Array.isArray(draft.operations) ? draft.operations : []).filter(value => value !== key))}/>{label}</label>)}</div></div>
       <label className="check"><input type="checkbox" checked={draft.tool_calling === true} onChange={e => update('tool_calling', e.target.checked)}/>{t("支持工具调用")}</label>

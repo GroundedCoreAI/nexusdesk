@@ -348,6 +348,8 @@
   "runDetail.tool": "工具调用",
   "runDetail.model": "模型调用",
   "runDetail.retry": "重新加载",
+  "model.inputCharLimit": "模型输入字符上限",
+  "model.inputCharHint": "按模型实际容量设置。修改后需重新发布模型方案，并更新员工绑定版本。",
   "runDetail.actualPrompt": "实际提示词",
   "runDetail.noPrompt": "暂无提示词记录",
   "runDetail.error": "运行详情加载失败",

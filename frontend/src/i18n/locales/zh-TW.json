@@ -348,6 +348,8 @@
   "runDetail.tool": "工具呼叫",
   "runDetail.model": "模型呼叫",
   "runDetail.retry": "重新載入",
+  "model.inputCharLimit": "模型輸入字元上限",
+  "model.inputCharHint": "依模型實際容量設定。修改後需重新發布模型方案，並更新員工綁定版本。",
   "runDetail.actualPrompt": "實際提示詞",
   "runDetail.noPrompt": "暫無提示詞記錄",
   "runDetail.error": "無法載入詳情",

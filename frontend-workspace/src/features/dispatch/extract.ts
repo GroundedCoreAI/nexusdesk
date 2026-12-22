@@ -58,11 +58,11 @@ async function ocr(file:File) {
   finally { await worker.terminate(); }
 }
 
-export async function extract(file:File) {
+export async function extract(file:File, chat=false) {
   if (file.size > 8_000_000) throw Error();
   if (/\.pdf$/i.test(file.name)) return pdf(file);
   if (/\.(png|jpe?g)$/i.test(file.name)) return ocr(file);
   if (/\.(docx|xlsx)$/i.test(file.name)) return office(file,/\.docx$/i.test(file.name));
-  if (file.size > 32000) throw Error();
+  if (file.size > (chat ? 400000 : 32000)) throw Error();
   return new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}).decode(await file.arrayBuffer());
 }

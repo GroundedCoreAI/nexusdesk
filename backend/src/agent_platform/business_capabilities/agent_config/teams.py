@@ -82,10 +82,14 @@ class Assignment(TeamInput):
     instruction: str = Field(min_length=1, max_length=1000)
 
 
+MATERIAL_CHARS = 100_000
+RUN_CHARS = 200_000
+
+
 class Material(BaseModel):
     model_config = ConfigDict(extra="forbid")
     name: str = Field(min_length=1, max_length=96)
-    text: str = Field(min_length=1, max_length=8000)
+    text: str = Field(min_length=1, max_length=MATERIAL_CHARS)
 
     @model_validator(mode="after")
     def validate_text(self):

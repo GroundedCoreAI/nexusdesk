@@ -24,6 +24,7 @@ from agent_platform.applications.platform_runtime.api.deps import (
 )
 from agent_platform.applications.platform_runtime.api.schemas import (
     ConversationInput,
+    ConversationMessage,
     ConversationTransition,
     DecisionInput,
     EnabledInput,
@@ -418,7 +419,7 @@ async def routing_summary(
 
 
 @router.post("/conversations/{cid}/messages", status_code=202)
-async def message(cid: UUID, body: MessageInput, request: Request, user: ConversationWriter):
+async def message(cid: UUID, body: ConversationMessage, request: Request, user: ConversationWriter):
     await verify_conversation_access(request, user, cid)
     identity = runtime_identity(request, user)
     if identity:
