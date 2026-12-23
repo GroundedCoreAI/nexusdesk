@@ -68,7 +68,12 @@ async def _platform_session():
                 headers={"Authorization": "Bearer platform-admin"},
             ) as client:
                 started = True
-                yield client, app.state.runtime, settings
+                try:
+                    yield client, app.state.runtime, settings
+                finally:
+                    # Signal both pools before lifespan cancels and joins their supervisors.
+                    # A worker finishing an inbound delivery must not resume polling.
+                    await app.state.runtime.groups.business.channels.stop()
     finally:
         # Lifespan shutdown joins the delegation, team and channel loops. Otherwise
         # a summary run can be inserted between deleting runs and conversations.

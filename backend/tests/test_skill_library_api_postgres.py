@@ -614,6 +614,7 @@ async def test_p2_ut_14_write_action_live_test_blocked_with_no_outbound_call(
     assert await fetch_versions(services, settings.tenant_id, skill["id"]) == []
 
 
+@pytest.mark.pg_skills
 async def test_p2_ut_19_readiness_missing_model_blocks_publish(skill_platform):
     """P2-UT-19: missing model names the failed check/destination and blocks publish."""
 
@@ -652,6 +653,7 @@ async def test_p2_ut_19_readiness_missing_model_blocks_publish(skill_platform):
     assert await fetch_versions(services, settings.tenant_id, skill["id"]) == []
 
 
+@pytest.mark.pg_skills
 async def test_p2_ut_19_readiness_missing_knowledge_base_blocks_publish(
     skill_platform,
 ):
@@ -689,6 +691,7 @@ async def test_p2_ut_19_readiness_missing_knowledge_base_blocks_publish(
     assert await fetch_versions(services, settings.tenant_id, skill["id"]) == []
 
 
+@pytest.mark.pg_skills
 async def test_p2_ut_19_readiness_disabled_model_blocks_publish(skill_platform):
     """P2-UT-19: disabled model reports model_resource_disabled and blocks publish."""
 
@@ -735,6 +738,7 @@ async def test_p2_ut_19_readiness_disabled_model_blocks_publish(skill_platform):
     assert await fetch_versions(services, settings.tenant_id, skill["id"]) == []
 
 
+@pytest.mark.pg_skills
 async def test_p2_ut_19_readiness_missing_tool_blocks_publish(skill_platform):
     """P2-UT-19: missing tool reports its exact name and blocks publish."""
 
@@ -1115,6 +1119,7 @@ async def test_p2_ut_25_ai_generated_unsafe_definition_fields_are_rejected(
     assert count == 0
 
 
+@pytest.mark.pg_skills
 async def test_classification_is_derived_and_relabellable(skill_platform):
     client, _, _ = skill_platform
     money = make_definition(
@@ -1156,6 +1161,7 @@ async def test_classification_is_derived_and_relabellable(skill_platform):
     assert body["risk_computed"] == "r3"
 
 
+@pytest.mark.pg_skills
 async def test_catalog_filters_by_risk_and_weight(skill_platform):
     client, _, _ = skill_platform
     low = await create_with_definition(client, make_definition(instructions="Say hello"))
@@ -1258,6 +1264,7 @@ async def upload_package(client, key, content, filename="skill.zip"):
     )
 
 
+@pytest.mark.pg_skills
 async def test_package_upload_binds_and_classifies(skill_platform, package_storage):
     client, _, _ = skill_platform
     skill = await create_professional(client, "Look up an order")
@@ -1310,6 +1317,7 @@ async def test_executable_package_is_flagged_not_blocked(skill_platform, package
     assert "code" in body["data_scope"]
 
 
+@pytest.mark.pg_skills
 async def test_saving_a_draft_keeps_the_artefact_weight(skill_platform, package_storage):
     client, _, _ = skill_platform
     skill = await create_professional(client, "Run the lookup script")
@@ -1338,6 +1346,7 @@ async def test_replacing_a_package_leaves_one_row_and_one_object(skill_platform,
     assert len(package_storage.objects) == 1
 
 
+@pytest.mark.pg_skills
 async def test_package_manifest_endpoint_and_detach(skill_platform, package_storage):
     client, _, _ = skill_platform
     skill = await create_professional(client, "Look up an order")
@@ -1387,6 +1396,7 @@ async def import_package(client, content: bytes, filename="order-skill.zip"):
     )
 
 
+@pytest.mark.pg_skills
 async def test_import_creates_skill_from_the_archive(skill_platform, package_storage):
     client, _, _ = skill_platform
 
@@ -1426,6 +1436,7 @@ async def test_import_creates_skill_from_the_archive(skill_platform, package_sto
     ]
 
 
+@pytest.mark.pg_skills
 async def test_import_suffixes_a_taken_key_instead_of_failing(skill_platform, package_storage):
     client, _, _ = skill_platform
 
@@ -1453,6 +1464,7 @@ async def test_import_rejection_creates_nothing(skill_platform, package_storage)
     assert package_storage.objects == {}
 
 
+@pytest.mark.pg_skills
 async def test_import_accepts_long_instructions_within_limit(skill_platform, package_storage):
     """Bundled skills such as skill-creator have ~33k characters of body text."""
     client, _, _ = skill_platform
@@ -1464,6 +1476,7 @@ async def test_import_accepts_long_instructions_within_limit(skill_platform, pac
     assert len(package_storage.objects) == 1
 
 
+@pytest.mark.pg_skills
 async def test_import_refuses_to_truncate_long_instructions(skill_platform, package_storage):
     client, _, _ = skill_platform
     body = b"# " + b"x" * 45_000 + b"\n"
@@ -1474,6 +1487,7 @@ async def test_import_refuses_to_truncate_long_instructions(skill_platform, pack
     assert package_storage.objects == {}
 
 
+@pytest.mark.pg_skills
 async def test_catalog_overview_reports_usage_and_rating(skill_platform):
     """Headline numbers must be derived from recorded behaviour, not stored."""
 
@@ -1558,6 +1572,7 @@ async def test_catalog_overview_reports_usage_and_rating(skill_platform):
     assert (await client.get("/api/v1/skills/overview", headers=viewer)).status_code == 200
 
 
+@pytest.mark.pg_skills
 async def test_catalog_pagination_and_server_side_sort(skill_platform):
     """The catalogue pages in SQL, so it must also order in SQL.
 
@@ -2554,6 +2569,7 @@ async def test_employee_binds_published_instruction_and_keeps_original_release(s
     assert invalid.json()["detail"] == "agent_skill_unavailable"
 
 
+@pytest.mark.pg_skills
 async def test_employee_package_options_by_engine(
     skill_platform, package_storage, monkeypatch, tmp_path
 ):

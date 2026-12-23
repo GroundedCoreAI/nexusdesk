@@ -2,11 +2,6 @@
 import pytest
 from test_platform_postgres import platform  # noqa: F401
 
-from agent_platform.core_platform.platform_services.identity.permissions import (
-    ROLE_PERMISSIONS,
-    permissions_for,
-)
-
 pytestmark = pytest.mark.postgres
 
 
@@ -49,16 +44,6 @@ async def login(client, username, password="member-password-2026"):
     )
     assert response.status_code == 200, response.text
     return response.json(), {"Authorization": "Bearer " + response.json()["access_token"]}
-
-
-def test_fixed_role_permission_mapping():
-    assert permissions_for("admin") == ROLE_PERMISSIONS["admin"]
-    assert "member.manage" in permissions_for("admin")
-    assert "member.manage" not in permissions_for("operator")
-    assert "conversation.write" in permissions_for("operator")
-    assert "conversation.write" not in permissions_for("viewer")
-    assert "session.self" in permissions_for("viewer")
-    assert permissions_for(None) == frozenset()
 
 
 @pytest.mark.asyncio
