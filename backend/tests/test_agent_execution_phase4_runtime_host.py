@@ -12,6 +12,7 @@ import ast
 import asyncio
 import json
 import os
+import re
 import uuid
 from pathlib import Path
 
@@ -296,8 +297,16 @@ def test_public_serialization_never_leaks_os_identity(host_database, tmp_path):
         for name, payload in dumps.items():
             parsed = json.loads(payload) if name != "events" else payload
             text = json.dumps(parsed, default=str)
+            # A short container PID can occur inside an unrelated UUID. Keep
+            # checking raw fields and embedded diagnostic strings outside UUIDs.
+            without_uuids = re.sub(
+                r"\b[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}\b", "", text, flags=re.IGNORECASE
+            )
             for token in secretish:
-                assert token not in text, name
+                if token.isdecimal():
+                    assert not re.search(rf"(?<!\d){token}(?!\d)", without_uuids), name
+                else:
+                    assert token not in text, name
             assert "start_token" not in text
             assert "pgid" not in text
             assert str(root) not in text
@@ -415,5 +424,79 @@ def test_disabled_host_still_recovers_existing_records(host_database, tmp_path):
 
         with pytest.raises(HostAdmissionError):
             await disabled.start(spec, run_id=run_id, tenant_id=TENANT, working_dir=working)
+
+    _drive(host_database, flow)
+
+
+@pytest.mark.postgres
+def test_peer_recovery_requires_stale_heartbeat_expired_lease_and_exclusive_claim(
+    host_database, tmp_path
+):
+    from sqlalchemy import text
+
+    from agent_platform.core_platform.agent_execution.host.host_models import (
+        REASON_RECOVERY_TERMINATED,
+    )
+
+    async def flow(engine):
+        run_id = await _make_run(engine, TENANT)
+        owner, peer, other = [
+            _host(engine, host_id="shared-host", boot=boot) for boot in ("live", "peer", "other")
+        ]
+        await owner.registry.heartbeat()
+        managed = await owner.start(
+            make_spec("sleep", "30"), run_id=run_id, tenant_id=TENANT, working_dir=tmp_path
+        )
+        try:
+            assert (await peer.reconcile()).terminated == 0
+            assert process_identity.process_alive(managed.os_pid)
+            record = await owner.registry.fetch_one(managed.managed_id)
+            assert record.managed.cancel_requested_at_posix is None
+
+            async def age_owner():
+                async with engine.begin() as conn:
+                    await conn.execute(
+                        text("""UPDATE runtime_host_instances
+                        SET heartbeat_at=now()-interval '31 seconds'
+                        WHERE host_id='shared-host' AND host_instance_id='live'""")
+                    )
+
+            await age_owner()
+            async with engine.begin() as conn:
+                await conn.execute(
+                    text("""UPDATE runtime_runs SET lease_until=now()+interval '1 minute'
+                    WHERE id=:id"""),
+                    {"id": run_id},
+                )
+            assert (await peer.reconcile()).terminated == 0
+            assert process_identity.process_alive(managed.os_pid)
+
+            async with engine.begin() as conn:
+                await conn.execute(
+                    text("""UPDATE runtime_runs SET lease_until=now()-interval '1 second'
+                    WHERE id=:id"""),
+                    {"id": run_id},
+                )
+            await owner.registry.heartbeat()
+            assert (await peer.reconcile()).terminated == 0
+            await age_owner()
+            async with peer.registry.recovery_claim(record) as first:
+                assert first is not None
+                async with other.registry.recovery_claim(record) as second:
+                    assert second is None
+
+            results = await asyncio.gather(peer.reconcile(), other.reconcile())
+            assert sum(r.terminated for r in results) == 1
+            async with engine.connect() as conn:
+                reason = await conn.scalar(
+                    text("""SELECT last_error_code FROM runtime_host_processes
+                    WHERE run_id=:id"""),
+                    {"id": run_id},
+                )
+            assert reason == REASON_RECOVERY_TERMINATED
+            async with other.registry.recovery_claim(record) as stale:
+                assert stale is None
+        finally:
+            await owner.close()
 
     _drive(host_database, flow)

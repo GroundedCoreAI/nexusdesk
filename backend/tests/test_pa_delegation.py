@@ -149,7 +149,14 @@ async def test_parent_cancel(platform):
     final = await repo.get(parent["id"], settings.tenant_id)
     assert final["status"] == "cancelled"
     child = UUID(final["config"]["delegations"][0]["run_id"])
-    assert (await repo.get(child, settings.tenant_id))["status"] == "cancelled"
+    row = await repo.get(child, settings.tenant_id)
+    assert row["status"] == "cancelled"
+    from agent_platform.core_platform.platform_services.observability.service import (
+        ObservabilityService,
+    )
+
+    detail = await ObservabilityService(repo.engine).run_detail(settings.tenant_id, row)
+    assert detail["termination_reason"] == "parent"
 
 
 @pytest.mark.parametrize("mode", ["single", "serial", "parallel"])

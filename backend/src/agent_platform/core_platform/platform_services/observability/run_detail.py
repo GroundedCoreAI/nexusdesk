@@ -21,6 +21,26 @@ def tokens(usage: dict | None) -> dict:
     return result
 
 
+def termination_reason(process: dict | None, origin: str | None) -> str | None:
+    """Project only confirmed causes, never raw host diagnostics or identifiers."""
+    row = process or {}
+    cause = {
+        "runtime_host_recovery_terminated": "recovered",
+        "runtime_host_wall_timeout": "timeout",
+        "runtime_host_resource_exceeded": "resource",
+        "runtime_host_output_limit_exceeded": "resource",
+    }.get(row.get("last_error_code"))
+    if cause:
+        return cause
+    if origin in ("user", "parent"):
+        return origin
+    if row.get("last_error_code") == "runtime_host_cancelled":
+        return "cancelled"
+    if row.get("exit_code") and not row.get("last_error_code"):
+        return "abnormal"
+    return None
+
+
 def run_metadata(run: dict, usage: dict | None) -> dict:
     agent = (run.get("config") or {}).get("agent") or {}
     config = agent.get("config") or {}

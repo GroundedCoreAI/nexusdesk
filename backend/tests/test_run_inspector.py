@@ -28,3 +28,24 @@ def test_run_metadata_excludes_payloads_and_distinguishes_legacy_runs():
     assert row["engine"] == "codex" and row["agent_version"] == 2 and row["has_prompt"]
     assert row["skills"] == [{"id": "s", "version": 1}]
     assert "private" not in str(row)
+
+
+def test_termination_reason_is_bounded_and_preserves_unknowns():
+    from agent_platform.core_platform.platform_services.observability.run_detail import (
+        termination_reason,
+    )
+
+    assert termination_reason(None, "user") == "user"
+    assert termination_reason(None, "parent") == "parent"
+    assert termination_reason(None, "private") is None
+    assert termination_reason({"last_error_code": "private"}, None) is None
+    assert termination_reason({"exit_code": 1}, None) == "abnormal"
+    assert termination_reason({"exit_code": 0}, None) is None
+    for code, reason in [
+        ("recovery_terminated", "recovered"),
+        ("wall_timeout", "timeout"),
+        ("resource_exceeded", "resource"),
+        ("output_limit_exceeded", "resource"),
+        ("cancelled", "cancelled"),
+    ]:
+        assert termination_reason({"last_error_code": "runtime_host_" + code}, None) == reason

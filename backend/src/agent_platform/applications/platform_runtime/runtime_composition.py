@@ -1018,6 +1018,7 @@ class ExecutionRuntimeSubsystem:
         is built admission-closed and this coroutine is the only place that
         opens it, so no new claim is admitted before it returns.
         """
+        await self.registry.heartbeat()
         await self.host.reconcile()
         await self._sweep_once()
         await self.recover_runs()
@@ -1064,6 +1065,7 @@ class ExecutionRuntimeSubsystem:
     def start(self) -> None:
         """Spawn the reconcile and cleanup interval loops (never blocking)."""
         self._tasks = [
+            asyncio.create_task(self._heartbeat_loop(), name="execution-runtime-heartbeat"),
             asyncio.create_task(self._reconcile_loop(), name="execution-runtime-reconcile"),
             asyncio.create_task(self._cleanup_loop(), name="execution-workdir-cleanup"),
         ]
@@ -1100,6 +1102,15 @@ class ExecutionRuntimeSubsystem:
         remaining = await self.host.close()
         if remaining:
             logger.error("execution runtime shutdown left %s active groups", remaining)
+
+    async def _heartbeat_loop(self) -> None:
+        # Independent of slow process drains and the configurable reconciliation interval.
+        while True:
+            await asyncio.sleep(5)
+            try:
+                await self.registry.heartbeat()
+            except (SQLAlchemyError, PostgresError, OSError, TimeoutError):
+                logger.warning("execution instance heartbeat deferred")
 
     async def _reconcile_loop(self) -> None:
         # Stalled-reconcile alert (P4-UT-22) lives in ReconcileStallWatch so
@@ -1405,6 +1416,8 @@ class RuntimeServices:
 async def runtime_services(
     settings: Settings,
     trusted_extension_binder: TrustedExtensionBinder | None = None,
+    *,
+    manage_execution: bool = False,
 ) -> AsyncIterator[RuntimeServices]:
     """Assemble shared Runtime services for one business application.
 
@@ -1609,14 +1622,16 @@ async def runtime_services(
                 grant_ttl_seconds=settings.execution_credential_grant_ttl_seconds,
             )
             execution_redactor = SecretRedactor()
-            execution_runtime = _build_execution_runtime_subsystem(
-                settings,
-                engine,
-                repository=repository,
-                event_bus=platform.event_bus,
-                execution_broker=execution_broker,
-                execution_redactor=execution_redactor,
-            )
+            # Auxiliary workers share this composition but never own execution groups.
+            if manage_execution:
+                execution_runtime = _build_execution_runtime_subsystem(
+                    settings,
+                    engine,
+                    repository=repository,
+                    event_bus=platform.event_bus,
+                    execution_broker=execution_broker,
+                    execution_redactor=execution_redactor,
+                )
             # G3 (08 R-13/C5): a real WorkspaceAvailabilityPort is injected only
             # when a real workdir subsystem was actually assembled. This is a
             # code-level decision from the assembled object (R-44) -- never a

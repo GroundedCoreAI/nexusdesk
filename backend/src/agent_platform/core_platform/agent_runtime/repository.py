@@ -3,6 +3,7 @@ import json
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from typing import Literal
 from uuid import UUID, uuid4
 
 from sqlalchemy import text
@@ -1651,7 +1652,15 @@ class RunRepository:
             await self._event(conn, new_id, "run.queued", {})
             return dict(row)
 
-    async def cancel(self, run_id, tenant, scope: BusinessScope | None = None, *, connection=None):
+    async def cancel(
+        self,
+        run_id,
+        tenant,
+        scope: BusinessScope | None = None,
+        *,
+        connection=None,
+        source: Literal["user", "parent"] | None = None,
+    ):
         resolved_scope = resolve_scope(tenant, scope)
         scope_sql, scope_params = scope_predicate(resolved_scope)
         async with transaction(self.engine, connection) as conn:
@@ -1693,9 +1702,8 @@ class RunRepository:
                         {"id": run_id},
                     )
                     await self.hooks.on_finished(conn, row, "cancelled", None)
-                    await self._event(conn, run_id, "run.cancelled", {})
-                else:
-                    await self._event(conn, run_id, "run.cancel_requested", {})
+                event = "run.cancelled" if row["status"] == "queued" else "run.cancel_requested"
+                await self._event(conn, run_id, event, {"cancel_source": source} if source else {})
         if connection is not None:
             return await one(connection, "SELECT * FROM runtime_runs WHERE id=:id", id=run_id)
         return await self.get(run_id, tenant, resolved_scope)

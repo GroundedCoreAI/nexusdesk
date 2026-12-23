@@ -24,6 +24,8 @@ from pathlib import Path
 from typing import Any
 from uuid import UUID, uuid4
 
+from sqlalchemy.ext.asyncio import AsyncConnection
+
 from ..reliability.ownership import ExecutionOwnership
 from .host_models import (
     HOST_REASON_CODES,
@@ -31,6 +33,7 @@ from .host_models import (
     REASON_CLEANUP_FAILED,
     REASON_IDENTITY_MISMATCH,
     REASON_MANUAL_REMEDIATION,
+    REASON_RECOVERY_TERMINATED,
     REASON_SPAWN_FAILED,
     REASON_UNTRUSTED_TARGET,
     HostHealth,
@@ -434,17 +437,19 @@ class RuntimeHost:
             if row.host_instance_id == self._registry.host_instance_id:
                 skipped += 1  # current boot: supervised live work, not an orphan
                 continue
-            # A foreign-boot row must not keep an in-memory grant alive even
-            # when the process is already gone or the identity mismatches.
-            await self._revoke_grant(row.managed_id)
-            outcome = await self._decide(row)
-            if outcome == "terminate":
-                await self._terminate_row(row)
-                terminated += 1
-            elif outcome == "manual":
-                manual += 1
-            else:
-                absent += 1
+            async with self._registry.recovery_claim(row) as claim:
+                if claim is None:
+                    continue
+                current, connection = claim
+                await self._revoke_grant(current.managed_id)
+                outcome = await self._decide(current, connection)
+                if outcome == "terminate":
+                    await self._terminate_row(current, connection)
+                    terminated += 1
+                elif outcome == "manual":
+                    manual += 1
+                else:
+                    absent += 1
         self._last_reconcile_at = self._clock()
         self._recovery_terminated += terminated
         self._recovery_manual += manual
@@ -650,11 +655,12 @@ class RuntimeHost:
             ownership=ownership,
         )
 
-    async def _decide(self, row: ProcessRecordRow) -> str:
+    async def _decide(self, row: ProcessRecordRow, connection: AsyncConnection) -> str:
         """Apply the decision table with the injected probe; returns a kind."""
         managed = row.managed
         if managed.process_group_id is None or managed.os_pid is None:
             await self._registry.mark_state(
+                connection=connection,
                 managed_id=managed.managed_id,
                 from_states=("starting", "running"),
                 to_status="exited",
@@ -670,7 +676,8 @@ class RuntimeHost:
             alive=alive,
         )
         if decision.decision == "terminate":
-            await self._registry.mark_state(
+            claimed = await self._registry.mark_state(
+                connection=connection,
                 managed_id=managed.managed_id,
                 from_states=(
                     "starting",
@@ -682,9 +689,10 @@ class RuntimeHost:
                 to_status="orphaned",
                 cancel_requested=True,
             )
-            return "terminate"
+            return "terminate" if claimed else "manual"
         if decision.decision == "no_signal":
             await self._registry.mark_state(
+                connection=connection,
                 managed_id=managed.managed_id,
                 from_states=(
                     "starting",
@@ -714,6 +722,7 @@ class RuntimeHost:
             # Gone but the failure record stays alertable until manual close.
             return "manual"
         await self._registry.mark_state(
+            connection=connection,
             managed_id=managed.managed_id,
             from_states=("starting", "running", "terminating", "orphaned"),
             to_status="exited",
@@ -721,10 +730,11 @@ class RuntimeHost:
         )
         return "absent"
 
-    async def _terminate_row(self, row: ProcessRecordRow) -> None:
+    async def _terminate_row(self, row: ProcessRecordRow, connection: AsyncConnection) -> None:
         result = await self._supervisor.terminate_orphan(GroupHandle(row.managed))
         if result.final_state == "cleanup_failed":
             await self._registry.mark_state(
+                connection=connection,
                 managed_id=row.managed_id,
                 from_states=("orphaned", "terminating", "cleanup_failed"),
                 to_status="cleanup_failed",
@@ -733,12 +743,14 @@ class RuntimeHost:
             )
             return
         await self._registry.mark_state(
+            connection=connection,
             managed_id=row.managed_id,
             from_states=("orphaned", "terminating"),
             to_status="exited",
             exit_code=result.exit_code,
             term_signal=result.term_signal,
             metadata_merge={"recovery": "terminated"},
+            last_error_code=REASON_RECOVERY_TERMINATED,
         )
 
     # ------------------------------------------------------------------

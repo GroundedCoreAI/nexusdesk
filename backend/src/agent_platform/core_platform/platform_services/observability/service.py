@@ -633,7 +633,7 @@ class ObservabilityService:
             )
 
     async def run_detail(self, tenant: str, run: dict) -> dict:
-        from .run_detail import run_metadata
+        from .run_detail import run_metadata, termination_reason
 
         params = {"rid": run["id"], "tenant": tenant}
         async with self.engine.connect() as c:
@@ -646,6 +646,25 @@ class ObservabilityService:
                 **params,
             )
             result = run_metadata(run, (terminal or {}).get("usage"))
+            if run.get("status") in {"failed", "cancelled"}:
+                process = await one(
+                    c,
+                    """SELECT last_error_code, exit_code
+                    FROM runtime_host_processes WHERE tenant_id=:tenant AND run_id=:rid""",
+                    **params,
+                )
+                cancel = await one(
+                    c,
+                    """SELECT e.data->>'cancel_source' AS origin FROM runtime_events e
+                    JOIN runtime_runs r ON r.id=e.run_id
+                    WHERE r.tenant_id=:tenant AND e.run_id=:rid
+                    AND e.type IN ('run.cancelled','run.cancel_requested')
+                    AND e.data ? 'cancel_source' ORDER BY e.seq LIMIT 1""",
+                    **params,
+                )
+                reason = termination_reason(process, (cancel or {}).get("origin"))
+                if reason:
+                    result["termination_reason"] = reason
             result["timeline"] = await many(
                 c,
                 """SELECT e.seq,e.type,e.created_at,e.trace_id,e.source
