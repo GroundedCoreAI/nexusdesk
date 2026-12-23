@@ -681,6 +681,7 @@ async def test_cleanup_waits_for_delegation_workers(monkeypatch):
     running = set()
     stopped = set()
     cleanup_order = []
+    channel_shutdown = []
 
     def track(module):
         serve = module.serve
@@ -704,7 +705,16 @@ async def test_cleanup_waits_for_delegation_workers(monkeypatch):
     track(team_dispatch)
     monkeypatch.setattr(harness, "_cleanup_platform", observe)
     async with harness._platform_session() as session:
+        channels = session[1].groups.business.channels
+        stop = channels.stop
+
+        async def observe_stop():
+            channel_shutdown.append(stopped.copy())
+            await stop()
+
+        monkeypatch.setattr(channels, "stop", observe_stop)
         await prepare(session, document=b"Project 42")
         assert running == {delegation, team_dispatch}
         assert not stopped
+    assert channel_shutdown[0] == set()
     assert cleanup_order == [{delegation, team_dispatch}]
