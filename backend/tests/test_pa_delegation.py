@@ -673,3 +673,38 @@ async def test_delegate_implicit_and_empty_selection(platform, tmp_path):
             assert not source.parent.exists()
         await finish(runtime, child, "Done")
     await finish(runtime, parent, "Submitted")
+
+
+async def test_cleanup_waits_for_delegation_workers(monkeypatch):
+    import test_platform_postgres as harness
+
+    running = set()
+    stopped = set()
+    cleanup_order = []
+
+    def track(module):
+        serve = module.serve
+
+        async def tracked(services):
+            running.add(module)
+            try:
+                await serve(services)
+            finally:
+                stopped.add(module)
+
+        monkeypatch.setattr(module, "serve", tracked)
+
+    cleanup = harness._cleanup_platform
+
+    async def observe(settings):
+        cleanup_order.append(stopped.copy())
+        await cleanup(settings)
+
+    track(delegation)
+    track(team_dispatch)
+    monkeypatch.setattr(harness, "_cleanup_platform", observe)
+    async with harness._platform_session() as session:
+        await prepare(session, document=b"Project 42")
+        assert running == {delegation, team_dispatch}
+        assert not stopped
+    assert cleanup_order == [{delegation, team_dispatch}]
