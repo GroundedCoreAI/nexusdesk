@@ -41,7 +41,7 @@ docker run -d --name nexusdesk-demo --stop-timeout 75 -p 127.0.0.1:8080:8080 -v 
 
 登录账号 `admin` / `nexusdesk`（仅用于本地体验）。
 
-登录后，在同一浏览器打开 [Workspace 工作台](https://localhost:8080/workspace/)。如果修改过端口，请在控制台地址后追加 `/workspace/`。
+登录后，在同一浏览器访问 `https://localhost:8080/workspace/` 打开工作台。如果修改过端口，请在控制台地址后追加 `/workspace/`。
 
 ## 跑通第一个会话
 
