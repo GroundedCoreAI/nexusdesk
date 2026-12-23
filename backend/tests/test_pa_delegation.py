@@ -201,7 +201,7 @@ async def test_team_return(platform, monkeypatch, mode):
         if mode != "single"
         else [],
     }
-    if mode != "single":
+    if mode == "serial":
         args["attachment_ids"] = parent["config"]["attachment_ids"]
     receipt = await tools.execute("delegate_team", args)
     assert receipt["ok"], receipt
@@ -218,11 +218,11 @@ async def test_team_return(platform, monkeypatch, mode):
         assert line["parent_run_id"] == str(parent["id"]) and line["team_task_id"] == str(key["id"])
         assert line["invocation"] == ("team_summary" if index == 2 else "team_member")
         if mode != "single":
-            assert row["config"]["attachment_ids"] == args["attachment_ids"]
+            assert row["config"]["attachment_ids"] == parent["config"]["attachment_ids"]
             assert "Shared evidence" not in row["input"]
             reader = runtime.worker.runtime.tools_for_run(row, AsyncMock())
             result = await reader.execute(
-                "read_attachment", {"attachment_id": args["attachment_ids"][0]}
+                "read_attachment", {"attachment_id": parent["config"]["attachment_ids"][0]}
             )
             assert result["data"]["chunks"][0]["content"] == "Shared evidence"
         await finish(runtime, row, f"result {index}")
@@ -546,6 +546,12 @@ async def test_private_reference_delegation(platform):
     path = f"/api/v1/attachments/{aid}"
     assert (await client.get(path + "/download", headers=headers)).content == raw
     assert (await client.get(path + "/download", headers=foreign)).status_code == 404
+    denied_context = await client.put(
+        f"/api/v1/conversations/{parent['conversation_id']}/attachments",
+        headers=foreign,
+        json={"revision": 1, "attachment_ids": []},
+    )
+    assert denied_context.status_code in {403, 404}
     listing = await client.get("/api/v1/attachments", headers=headers, params={"q": "PLAN"})
     assert "no-store" in listing.headers["cache-control"]
     assert [item["id"] for item in listing.json()["items"]] == [aid]
@@ -570,3 +576,100 @@ async def test_private_reference_delegation(platform):
     assert (await client.get("/api/v1/attachments", headers=headers)).json()["items"] == []
     assert not (await reader.execute("read_attachment", {"attachment_id": aid}))["ok"]
     await finish(runtime, child, "done")
+
+
+async def test_follow_up_context_and_clear(platform):
+    client, runtime, settings = platform
+    parent, _, _, headers = await prepare(platform, document=b"Project 42")
+    aid = parent["config"]["attachment_ids"][0]
+    cid = parent["conversation_id"]
+    base = f"/api/v1/conversations/{cid}"
+    await finish(runtime, parent, "Done")
+
+    async def history():
+        response = await client.get(base + "/history", headers=headers)
+        assert response.status_code == 200, response.text
+        return response.json()["attachment_context"]
+
+    async def select(ids, revision):
+        return await client.put(
+            base + "/attachments",
+            headers=headers,
+            json={"attachment_ids": ids, "revision": revision},
+        )
+
+    assert (await history())["items"][0]["id"] == aid
+    fresh = await client.post(
+        "/api/v1/conversations",
+        headers=headers,
+        json={
+            "external_id": f"workspace-{uuid4()}",
+            "agent_id": parent["config"]["agent"]["id"],
+            "channel": "workspace",
+        },
+    )
+    assert fresh.status_code == 201, fresh.text
+    other = await client.get(f"/api/v1/conversations/{fresh.json()['id']}/history", headers=headers)
+    assert other.json()["attachment_context"] == {"revision": 0, "items": []}
+    # Emulate a conversation created before migration 0116.
+    async with runtime.repository.engine.begin() as c:
+        await c.execute(
+            text("DELETE FROM workspace_conversation_attachments WHERE conversation_id=:cid"),
+            {"cid": cid},
+        )
+    assert (await history())["revision"] == 0
+    response = await client.post(base + "/messages", headers=headers, json={"content": "Continue"})
+    assert response.status_code == 202, response.text
+    follow = await claim_next(runtime, settings)
+    assert follow["config"]["attachment_ids"] == [aid]
+    assert follow["input"] == "Continue"
+    await finish(runtime, follow, "Ready")
+    assert (await select([], 0)).status_code == 409
+    assert (await select([str(uuid4())], 1)).status_code == 404
+    assert (await select([], 1)).status_code == 200
+    stale = await client.post(
+        base + "/messages",
+        headers=headers,
+        json={"content": "Stale", "attachment_revision": 1, "attachment_ids": [aid]},
+    )
+    assert stale.status_code == 409, stale.text
+    assert (await history()) == {"revision": 2, "items": []}
+    assert (await client.get("/api/v1/attachments/" + aid, headers=headers)).status_code == 200
+    response = await client.post(
+        base + "/messages", headers=headers, json={"content": "No more files"}
+    )
+    assert response.status_code == 202, response.text
+    clean = await claim_next(runtime, settings)
+    assert not clean["config"].get("attachment_ids")
+    await finish(runtime, clean, "OK")
+    assert (await select([aid], 2)).status_code == 200
+    assert (await history())["items"][0]["id"] == aid
+    assert (await client.delete("/api/v1/attachments/" + aid, headers=headers)).status_code == 204
+    assert not (await history())["items"]
+
+
+async def test_delegate_implicit_and_empty_selection(platform, tmp_path):
+    import os
+
+    from agent_platform.applications.platform_runtime.attachment_inputs import stage_inputs
+
+    _, runtime, settings = platform
+    parent, tools, employee, _ = await prepare(platform, document=b"Project 42")
+    for include in [True, False]:
+        args = {"employee_id": employee["id"], "task": "Use inputs" if include else "Ignore inputs"}
+        if not include:
+            args["attachment_ids"] = []
+        receipt = await tools.execute("delegate_employee", args)
+        assert receipt["ok"], receipt
+        child = await claim_next(runtime, settings)
+        assert child["config"].get("attachment_ids", []) == (
+            parent["config"]["attachment_ids"] if include else []
+        )
+        if include and os.name == "posix":
+            async with stage_inputs(runtime.repository.engine, settings, child, tmp_path):
+                source = tmp_path / ".nexusdesk-inputs" / "input-01.txt"
+                assert source.read_bytes() == b"Project 42"
+                assert source.stat().st_mode & 0o777 == 0o400
+            assert not source.parent.exists()
+        await finish(runtime, child, "Done")
+    await finish(runtime, parent, "Submitted")

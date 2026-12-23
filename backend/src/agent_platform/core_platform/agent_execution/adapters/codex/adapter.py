@@ -31,6 +31,7 @@ defined semantic: an unencodable prompt is ``INVALID_REQUEST``.
 import asyncio
 import json
 from collections.abc import AsyncIterator, Awaitable, Callable, Mapping, Sequence
+from contextlib import AbstractAsyncContextManager, AsyncExitStack
 from pathlib import Path
 from uuid import UUID, uuid4
 
@@ -190,6 +191,7 @@ class CodexCliAdapter:
         prior_session: tuple[UUID, UUID] | None = None,
         initial_instructions: str | None = None,
         workspace_bridge: WorkspaceBridge | None = None,
+        prepare_inputs: Callable[[Path], AbstractAsyncContextManager[None]] | None = None,
         prepare_skills: Callable[[Path], Awaitable[None]] | None = None,
     ) -> None:
         self._host = host
@@ -210,6 +212,8 @@ class CodexCliAdapter:
         self._diagnostics = diagnostics
         self._persistent_session = persistent_session
         self._prior_session = prior_session
+        self._prepare_inputs = prepare_inputs
+        self._inputs = AsyncExitStack()
         self._prepare_skills = prepare_skills
         self._initial_instructions = initial_instructions
         self._workspace_bridge = workspace_bridge
@@ -263,6 +267,7 @@ class CodexCliAdapter:
         try:
             return await self._start(request)
         except BaseException:
+            await self._inputs.aclose()
             if self._workspace_bridge is not None:
                 await self._workspace_bridge.close()
             raise
@@ -358,6 +363,8 @@ class CodexCliAdapter:
         # ownership fault here is a WORKSPACE_ERROR before any Host call.
         try:
             private_home = ensure_private_engine_home(working_dir)
+            if self._prepare_inputs:
+                await self._inputs.enter_async_context(self._prepare_inputs(working_dir))
             # Q5: the deployment value is the single effective PATH. ``_path_env``
             # is injected by the composition root; the published path_env is only
             # a legacy fallback for callers that did not wire the setting.
@@ -500,7 +507,10 @@ class CodexCliAdapter:
             return
         if self._workspace_bridge:
             await self._workspace_bridge.close()
-        self._process_result = await self._host.cancel(self._managed_id)
+        try:
+            self._process_result = await self._host.cancel(self._managed_id)
+        finally:
+            await self._inputs.aclose()
 
     async def collect_result(self, handle: ExecutionHandle) -> ExecutionResult:
         """Collect the terminal result, validating the transcript first.
@@ -609,6 +619,7 @@ class CodexCliAdapter:
                 wall_seconds=self._wall_seconds(),
             )
         finally:
+            await self._inputs.aclose()
             if self._workspace_bridge:
                 await self._workspace_bridge.close()
         return self._process_result

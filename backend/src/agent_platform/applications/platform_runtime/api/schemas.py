@@ -107,7 +107,13 @@ class ReferenceText(BaseModel):
     text: str = Field(min_length=1, max_length=100_000)
 
 
+class ConversationFiles(Input):
+    revision: int = Field(ge=0)
+    attachment_ids: list[UUID] = Field(max_length=10)
+
+
 class ConversationMessage(Input):
+    attachment_revision: int | None = Field(None, ge=0)
     attachment_ids: list[UUID] = Field(default_factory=list, max_length=10)
     content: str = Field(min_length=1, max_length=200_000)
 

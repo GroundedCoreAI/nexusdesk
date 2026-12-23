@@ -1,4 +1,10 @@
 {
+  "contextFiles": "当前会话附件",
+  "removeContext": "移出会话",
+  "clearContext": "清空引用",
+  "contextHint": "后续消息会自动引用。移出会话不会删除原件。",
+  "contextError": "附件列表已变化或无法更新，请刷新后重新确认。",
+  "contextLimit": "会话附件加上新增附件不能超过 10 份或 100 MB。",
   "assistantChanged": "系统助手已更换，请返回新建工作重新选择。",
   "expand": "展开侧栏",
   "collapse": "收起侧栏",

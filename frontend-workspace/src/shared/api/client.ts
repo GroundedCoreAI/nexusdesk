@@ -240,7 +240,16 @@ export interface HistoryItem {
   created_at: string;
 }
 
+export interface FileContext {revision:number; items:RemoteFile[]}
+
+export function replaceFiles(cid:string, revision:number, ids:string[]) {
+  return request<FileContext>('/conversations/'+cid+'/attachments',{
+    method:'PUT',body:JSON.stringify({revision,attachment_ids:ids})
+  });
+}
+
 export interface HistoryPage {
+  attachment_context?:FileContext;
   items: HistoryItem[];
   has_more: boolean;
 }
@@ -257,10 +266,10 @@ export interface SendResult {
 }
 
 /** 202 Accepted. There is no idempotency key: a timeout must be resolved by reading history back. */
-export function sendMessage(conversationId: string, content: string, ids: string[] = []): Promise<SendResult> {
+export function sendMessage(conversationId: string, content: string, ids: string[] = [], revision?:number): Promise<SendResult> {
   return request<SendResult>(`/conversations/${conversationId}/messages`, {
     method: 'POST',
-    body: JSON.stringify({ content, ...(ids.length ? {attachment_ids: ids} : {}) }),
+    body: JSON.stringify({ content, attachment_revision:revision, ...(ids.length ? {attachment_ids: ids} : {}) }),
   });
 }
 

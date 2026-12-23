@@ -574,7 +574,7 @@ class ConversationService:
             conversation = required(
                 await one(
                     c,
-                    """SELECT authorization_owner_id,tenant_id,business_id,workspace_id FROM runtime_conversations
+                    """SELECT authorization_owner_id,tenant_id,business_id,workspace_id,channel FROM runtime_conversations
                     WHERE id=:id AND tenant_id=:t AND """
                     + scope_sql,
                     id=cid,
@@ -595,7 +595,12 @@ class ConversationService:
             from agent_platform.business_capabilities.attachments.service import history_files
 
             await history_files(c, run_identity, rows[:limit])
-            return {"items": list(reversed(rows[:limit])), "has_more": len(rows) > limit}
+            result = {"items": list(reversed(rows[:limit])), "has_more": len(rows) > limit}
+            if not before and run_identity and conversation["channel"] == "workspace":
+                from agent_platform.business_capabilities.attachments.conversation import context
+
+                result["attachment_context"] = await context(c, run_identity, cid)
+            return result
 
     async def create(
         self,

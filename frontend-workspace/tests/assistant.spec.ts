@@ -258,3 +258,56 @@ test('failed parse blocks send until retry and keeps original ID',async ({page})
   await expect.poll(()=>posts.some(p=>p.includes(id))).toBe(true);
   expect(attempts).toBe(1);
 });
+
+for (const width of [390,1440]) test('conversation file controls and editable presentation '+width,async ({page},testInfo)=>{
+  await page.setViewportSize({width,height:850});
+  const posts=await setup(page,true);
+  const file={id:randomUUID(),name:'项目简报.md',status:'ready',size_bytes:1024,chars:35};
+  const extra={...file,id:randomUUID(),name:'预算.md'};
+  let selection={revision:1,items:[file,extra]};
+  await page.route('**/attachments?*',route=>route.fulfill({json:{items:[file],has_more:false}}));
+  await page.route('**/conversations/*/history?*',route=>route.fulfill({json:{
+    attachment_context:selection,has_more:false,items:[
+      {id:'1',role:'user',content:'制作 PPT',attachments:[file]},
+      {id:'2',role:'assistant',content:'# 项目简报\n## 交付计划\n- 五月交付\n## 预算\n- 预算 42 万元'}
+    ]}}));
+  await page.route('**/conversations/*/attachments',route=>{
+    const body=route.request().postDataJSON();
+    expect(body.revision).toBe(selection.revision);
+    expect(route.request().method()).toBe('PUT');
+    selection={revision:selection.revision+1,items:selection.items.filter(f=>body.attachment_ids.includes(f.id))};
+    return route.fulfill({json:selection});
+  });
+  const button=(name:string)=>page.getByRole('button',{name,exact:true});
+  await button('从我的附件选择').click();
+  await page.getByRole('dialog').getByRole('searchbox').fill('简报');
+  await page.locator('.pick-row').click();
+  await page.locator('textarea').fill('制作 PPT');
+  await button('发送').click();
+  await expect(page.locator('.context-files')).toContainText('项目简报.md');
+  expect(JSON.parse(posts.at(-1)! as string).attachment_ids).toEqual([file.id]);
+  await page.reload();
+  await expect(page.locator('.context-files')).toContainText('预算.md');
+  await button('移出会话 预算.md').click();
+  await expect(page.locator('.context-files')).not.toContainText('预算.md');
+  await page.locator('textarea').fill('继续');
+  await button('发送消息').click();
+  await expect.poll(()=>posts.length).toBe(3);
+  expect(JSON.parse(posts.at(-1)! as string)).toEqual({content:'继续',attachment_revision:2});
+  await page.locator('.reply-card .exports summary').click();
+  const download=page.waitForEvent('download');
+  await button('PPTX').click();
+  const result=await download;
+  const target=testInfo.outputPath('slides.pptx');
+  await result.saveAs(target);
+  const {unzipSync,strFromU8}=await import('fflate');
+  const {readFileSync}=await import('node:fs');
+  const zip=unzipSync(readFileSync(target));
+  expect(strFromU8(zip['ppt/slides/slide3.xml'])).toContain('预算 42 万元');
+  await button('清空引用').click();
+  await expect(page.locator('.context-files')).toHaveCount(0);
+  await expect(page.locator('.attachment-card summary')).toContainText('项目简报.md');
+  await button('新会话').click();
+  await expect(page.locator('.context-files')).toHaveCount(0);
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+});
