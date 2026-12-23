@@ -431,6 +431,7 @@ async def message(cid: UUID, body: ConversationMessage, request: Request, user: 
         body.content,
         scope=request.state.business_scope,
         run_identity=identity,
+        **({"attachment_ids": body.attachment_ids} if body.attachment_ids else {}),
     )
     if isinstance(result, dict):
         rejected = result.get("rejected")

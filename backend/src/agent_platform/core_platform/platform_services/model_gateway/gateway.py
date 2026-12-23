@@ -21,6 +21,7 @@ from agent_platform.core_platform.platform_services.persistence.store import (
 
 from .adapters import demo, from_messages, invoke_http, stream_chat_http
 from .catalog import Catalog
+from .context_budget import fit_chat
 from .contracts import OPERATIONS, ChatRequest
 from .governance import Governance
 from .host_allowlist import HostAllowlistStore
@@ -316,6 +317,7 @@ class ModelGateway:
         emit=None,
         actor=None,
         access_key=None,
+        compact_context=False,
     ):
         snapshot = await self.catalog.resolve(tenant, profile_id, version)
         request = payload.model_dump(mode="json")
@@ -334,6 +336,9 @@ class ModelGateway:
             emitted = True
             await emit(delta)
 
+        budget = None
+        if compact_context and run_id and op == "chat":
+            request, budget = fit_chat(request, snapshot["routes"])
         for route in snapshot["routes"]:
             self.validate_request(route, request)
         media = {}
@@ -392,6 +397,7 @@ class ModelGateway:
                                 status = "completed"
                                 return {
                                     "call_id": call_id,
+                                    **({"context_budget": budget} if budget else {}),
                                     "attempt_id": attempt_id,
                                     "profile_id": profile_id,
                                     "profile_version": version,
@@ -570,6 +576,7 @@ class GatewayChatModel:
             version,
         )
         self.schemas, self.run_id = schemas, run_id
+        self.compact_context = False
 
     def _request(self, messages):
         return ChatRequest(messages=from_messages(messages), tools=self.schemas)
@@ -595,6 +602,11 @@ class GatewayChatModel:
             tool_calls=payload["tool_calls"],
             usage_metadata=metadata,
             response_metadata={
+                **(
+                    {"context_budget": result["context_budget"]}
+                    if "context_budget" in result
+                    else {}
+                ),
                 "gateway_call_id": str(result["call_id"]),
                 "model_name": result["model_name"],
             },
@@ -608,6 +620,7 @@ class GatewayChatModel:
                 self.version,
                 self._request(messages),
                 self.run_id,
+                **({"compact_context": True} if self.compact_context else {}),
             )
         except DomainError as exc:
             raise RuntimeFault(exc.code) from None
@@ -635,6 +648,7 @@ class GatewayChatModel:
                 self.version,
                 self._request(messages),
                 self.run_id,
+                **({"compact_context": True} if self.compact_context else {}),
                 emit=sink,
             )
         )

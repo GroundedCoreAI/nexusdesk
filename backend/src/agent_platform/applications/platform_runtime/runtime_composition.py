@@ -732,7 +732,8 @@ def _codex_adapters(
                 raise RuntimeError("missing scoped Skill provider")
             prepare_skills = codex_packages.bind(context.scope, snapshot)
         bridge = None
-        if snapshot.get("config", {}).get("resource_mode") == "global":
+        global_resources = snapshot.get("config", {}).get("resource_mode") == "global"
+        if global_resources or context.row.get("config", {}).get("attachment_ids"):
             from agent_platform.core_platform.agent_execution.adapters.codex.workspace_bridge import (
                 WorkspaceBridge,
             )
@@ -744,7 +745,16 @@ def _codex_adapters(
                 # Gateway decisions and operation records are persisted independently.
                 return None
 
-            bridge = WorkspaceBridge(runtime_factory.tools_for_run(context.row, discard_event))
+            if global_resources:
+                bridge = WorkspaceBridge(runtime_factory.tools_for_run(context.row, discard_event))
+            elif context.row.get("authorization_binding") and runtime_factory.delegation_services:
+                from .attachment_tools import AttachmentTools
+
+                bridge = WorkspaceBridge(
+                    AttachmentTools(
+                        None, runtime_factory.delegation_services.agents.engine, context.row
+                    )
+                )
         return CodexCliAdapter(
             runtime_host,
             workspace_bridge=bridge,

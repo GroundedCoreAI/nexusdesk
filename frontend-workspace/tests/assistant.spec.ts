@@ -1,4 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
+import {mockFiles} from './files';
 import { randomUUID } from 'node:crypto';
 
 async function setup(page:Page, bound=false) {
@@ -9,8 +10,10 @@ async function setup(page:Page, bound=false) {
   const actions=[{id:randomUUID(),kind:'create_ticket',status:'pending',
     expires_at:new Date(Date.now()+900000).toISOString(),payload:{title:'测试工单',description:'待处理'}}];
   await page.addInitScript(()=>sessionStorage.setItem('nexusdesk-workspace-token','test-session'));
+  const handleFile=mockFiles();
   await page.route('**/api/v1/**',route=>{
-    const req=route.request();
+    if(new URL(route.request().url()).pathname.startsWith('/api/v1/attachments')) return handleFile(route);
+    const req =route.request();
     const path=new URL(req.url()).pathname.slice(7);
     const send=(json:unknown)=>route.fulfill({json});
     if(req.method()==='POST') posts.push(req.postData() || path);
@@ -52,7 +55,8 @@ test('mobile recommendation, evidence, delivery and explicit ticket creation', a
   await page.keyboard.press('Escape');
   await page.locator('.reply-card summary').first().click();
   await expect(page.locator('.reply-card pre')).toContainText('检查完成');
-  expect(posts[1]).toContain('来源001');
+  expect(posts[1]).not.toContain('来源001');
+  expect(JSON.parse(posts[1]).attachment_ids).toHaveLength(1);
   expect(posts).toHaveLength(2);
   await expect(page.getByText('确认创建工单',{exact:true})).toBeVisible();
   expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(375);
@@ -68,11 +72,12 @@ test('mobile recommendation, evidence, delivery and explicit ticket creation', a
     const path=await file.path();
     await page.locator('input[type=file]').setInputFiles({name:file.suggestedFilename(),mimeType:'application/octet-stream',
       buffer:await (await import('node:fs/promises')).readFile(path)});
+    await page.locator('.attachment-card summary').last().click();
     await expect(page.locator('.ws-files .ws-text').last()).toContainText('服务');
   }
 });
 
-test('local PDF and image extraction',async ({page})=>{
+test('PDF and image original upload with local image OCR',async ({page})=>{
   test.setTimeout(90000);
   await setup(page);
   const sample=await page.context().newPage();
@@ -81,6 +86,7 @@ test('local PDF and image extraction',async ({page})=>{
   const image=await sample.locator('h1').screenshot();
   for(const [name,buffer] of [['report.pdf',pdf],['scan.png',image]] as const) {
     await page.locator('input[type=file]').setInputFiles({name,mimeType:name.endsWith('pdf')?'application/pdf':'image/png',buffer});
+    await page.locator('.attachment-card summary').filter({hasText:name}).click();
     await expect(page.locator('.ws-files .ws-text').nth(name==='report.pdf'?0:1)).toContainText('HELLO',{timeout:30000});
   }
 });
@@ -150,7 +156,9 @@ test('execution drawer follows a live run through failure without a reply',async
   await page.route('**/runs/*/events*',async route=>{
     await ready;
     await route.fulfill({contentType:'text/event-stream',
-      body:'id: 1\nevent: run.failed\ndata: {"secret":"hidden"}\n\n'});
+      body:'id: 1\nevent: model.completed\ndata: {"context_budget":{"input_chars":5412,"limit_chars":16000},"usage":{"total_tokens":2156}}\n\n'+
+        'id: 2\nevent: tool.completed\ndata: {"progress":{"file_index":2,"covered":7,"total":21}}\n\n'+
+        'id: 3\nevent: run.failed\ndata: {"secret":"hidden"}\n\n'});
   });
   await page.route('**/conversations/*/history*',route=>route.fulfill({json:{items:[]}}));
   await page.locator('textarea').fill('查询进度');
@@ -159,13 +167,16 @@ test('execution drawer follows a live run through failure without a reply',async
   const panel=page.getByRole('dialog',{name:'执行详情'});
   await expect(panel).toContainText('等待耗时');
   release();
+  await expect(panel).toContainText('5412/16000');
+  await expect(panel).toContainText('2156 Token');
+  await expect(panel).toContainText('7/21');
   await expect(panel).toContainText('执行失败');
   await expect(panel).not.toContainText('hidden');
   await panel.getByRole('button',{name:'关闭'}).click();
   await expect(page.getByRole('button',{name:/执行失败/})).toBeVisible();
 });
 
-test('long paste keeps the request and sends complete reference text', async ({page})=>{
+test('long paste keeps the request and sends a private reference', async ({page})=>{
   const posts=await setup(page,true);
   const box=page.locator('textarea').first();
   const text='甲'.repeat(8000)+'尾';
@@ -181,15 +192,16 @@ test('long paste keeps the request and sends complete reference text', async ({p
   await expect(page.locator('.ws-files .ws-row summary')).toContainText('粘贴内容_001.txt');
   await expect(page.getByText('2 / 8000',{exact:true})).toBeVisible();
   await page.locator('button.send').first().click();
-  await expect.poll(()=>posts.some(value=>value.includes(text))).toBe(true);
+  await expect.poll(()=>posts.some(value=>value.includes('attachment_ids'))).toBe(true);
+  expect(posts.some(value=>value.includes(text))).toBe(false);
   await expect(page.locator('.rich table')).toBeVisible();
   await box.fill('继续');
-  await paste('甲'.repeat(7999));
+  for(let i=1;i<=10;i++) {
+    await paste(text);
+    await expect(page.locator('.ws-files .ws-row summary')).toHaveCount(i);
+  }
   await paste(text);
-  await paste(text);
-  await paste(text);
-  await expect(page.locator('.ws-files .ws-row summary')).toHaveCount(3);
-  await expect(page.getByText(/已有 3 份附件/)).toBeVisible();
+  await expect(page.getByText(/已有 10 份附件/)).toBeVisible();
   await expect(box).toHaveValue('继续');
 });
 
@@ -208,7 +220,7 @@ test('workspace reads UTF-8 source, subtitles and data without executing markup'
   await expect(page.locator('#unsafe-markup')).toHaveCount(0);
   await page.locator('textarea').fill('检查文件');
   await page.locator('button.send').first().click();
-  await expect.poll(()=>posts.some(p=>p.includes('page.HTML.txt') && p.includes('字幕内容') && p.includes('key: value'))).toBe(true);
+  await expect.poll(()=>posts.some(p=>p.includes('attachment_ids') && JSON.parse(p).attachment_ids.length===3 && !p.includes('字幕内容'))).toBe(true);
 });
 
 test('model capacity failure restores the request and its reference',async ({page})=>{
@@ -219,8 +231,30 @@ test('model capacity failure restores the request and its reference',async ({pag
   await page.locator('textarea').fill('核对附件');
   await page.locator('input[type=file]').setInputFiles({name:'记录.txt',mimeType:'text/plain',buffer:Buffer.from('甲'.repeat(9000))});
   await expect(page.locator('.ws-files .ws-row')).toHaveCount(1);
+  await expect(page.locator('.attachment-card')).toContainText('已解析');
   await page.locator('textarea').press('Enter');
   await expect(page.getByText(/超出当前模型输入容量/)).toBeVisible();
   await expect(page.locator('textarea')).toHaveValue('核对附件');
   await expect(page.locator('.ws-files .ws-row')).toContainText('记录.txt');
+});
+
+
+test('failed parse blocks send until retry and keeps original ID',async ({page})=>{
+  const posts=await setup(page,true);
+  const id=randomUUID();
+  const file={id,name:'plan.txt',size_bytes:4};
+  let attempts=0;
+  await page.route('**/api/v1/attachments**',route=>{
+    const path=new URL(route.request().url()).pathname;
+    if(path.endsWith('/retry')) attempts++;
+    return route.fulfill({json:{...file,status:attempts?'ready':'failed',chars:4}});
+  });
+  await page.locator('textarea').fill('检查');
+  await page.locator('input[type=file]').setInputFiles({name:file.name,mimeType:'text/plain',buffer:Buffer.from('test')});
+  await expect(page.locator('button.send').first()).toBeDisabled();
+  await page.getByRole('button',{name:'重试解析'}).click();
+  await expect(page.locator('.attachment-card')).toContainText('已解析');
+  await page.locator('button.send').first().click();
+  await expect.poll(()=>posts.some(p=>p.includes(id))).toBe(true);
+  expect(attempts).toBe(1);
 });

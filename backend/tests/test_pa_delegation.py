@@ -14,7 +14,7 @@ platform = _platform
 pytestmark = [pytest.mark.asyncio, pytest.mark.postgres]
 
 
-async def prepare(platform):
+async def prepare(platform, *, document=None):
     client, runtime, settings = platform
     user = await invite(client, "assistant-user", "operator")
     _, headers = await activate(client, "assistant-user", user["temporary_password"])
@@ -35,10 +35,24 @@ async def prepare(platform):
         },
     )
     assert conv.status_code == 201, conv.text
+    payload = {"content": "Please get a report"}
+    if document:
+        uploaded = await client.post(
+            "/api/v1/attachments", params={"name": "plan.txt"}, headers=headers, content=document
+        )
+        assert uploaded.status_code == 202, uploaded.text
+        aid = uploaded.json()["id"]
+        for _ in range(100):
+            info = await client.get("/api/v1/attachments/" + aid, headers=headers)
+            if info.json()["status"] != "parsing":
+                break
+            await asyncio.sleep(0.1)
+        assert info.json()["status"] == "ready", info.text
+        payload["attachment_ids"] = [aid]
     posted = await client.post(
         f"/api/v1/conversations/{conv.json()['id']}/messages",
         headers=headers,
-        json={"content": "Please get a report"},
+        json=payload,
     )
     assert posted.status_code in {200, 202}, posted.text
     parent = await claim_next(runtime, settings)
@@ -142,7 +156,9 @@ async def test_parent_cancel(platform):
 async def test_team_return(platform, monkeypatch, mode):
     client, runtime, settings = platform
     second, _ = await create_agent(client)
-    parent, tools, first, _ = await prepare(platform)
+    parent, tools, first, _ = await prepare(
+        platform, document=b"Shared evidence" if mode != "single" else None
+    )
     people = [first, second]
     async with runtime.repository.engine.begin() as c:
         await c.execute(
@@ -178,6 +194,8 @@ async def test_team_return(platform, monkeypatch, mode):
         if mode != "single"
         else [],
     }
+    if mode != "single":
+        args["attachment_ids"] = parent["config"]["attachment_ids"]
     receipt = await tools.execute("delegate_team", args)
     assert receipt["ok"], receipt
     await finish(runtime, parent, "Started")
@@ -192,6 +210,14 @@ async def test_team_return(platform, monkeypatch, mode):
         line = row["config"]["lineage"]
         assert line["parent_run_id"] == str(parent["id"]) and line["team_task_id"] == str(key["id"])
         assert line["invocation"] == ("team_summary" if index == 2 else "team_member")
+        if mode != "single":
+            assert row["config"]["attachment_ids"] == args["attachment_ids"]
+            assert "Shared evidence" not in row["input"]
+            reader = runtime.worker.runtime.tools_for_run(row, AsyncMock())
+            result = await reader.execute(
+                "read_attachment", {"attachment_id": args["attachment_ids"][0]}
+            )
+            assert result["data"]["chunks"][0]["content"] == "Shared evidence"
         await finish(runtime, row, f"result {index}")
         if mode == "serial" or (mode == "parallel" and index == 1):
             await team_dispatch.advance(runtime.groups.business, key)
@@ -499,3 +525,41 @@ async def test_scoped_role_revocation_blocks_existing_assistant(platform):
 )
 async def test_delegation_actions(operation, team, required):
     assert delegation.required_actions(operation, team) == required
+
+
+async def test_private_reference_delegation(platform):
+    client, runtime, settings = platform
+    user = await invite(client, "other-owner", "operator")
+    _, foreign = await activate(client, "other-owner", user["temporary_password"])
+    foreign["X-Workspace-ID"] = "default"
+    raw = ("甲" * 49990 + "预算 42").encode()
+    parent, tools, other, headers = await prepare(platform, document=raw)
+    aid = parent["config"]["attachment_ids"][0]
+    assert parent["input"] == "Please get a report"
+    path = f"/api/v1/attachments/{aid}"
+    assert (await client.get(path + "/download", headers=headers)).content == raw
+    assert (await client.get(path + "/download", headers=foreign)).status_code == 404
+    listing = await client.get("/api/v1/attachments", headers=headers, params={"q": "PLAN"})
+    assert "no-store" in listing.headers["cache-control"]
+    assert [item["id"] for item in listing.json()["items"]] == [aid]
+    assert (await client.get("/api/v1/attachments", headers=foreign)).json()["items"] == []
+    history = await client.get(
+        f"/api/v1/conversations/{parent['conversation_id']}/history", headers=headers
+    )
+    assert history.json()["items"][0]["attachments"][0]["id"] == aid
+    args = {"employee_id": other["id"], "task": "Check totals", "attachment_ids": [aid]}
+    denied = await tools.execute("delegate_employee", {**args, "attachment_ids": [str(uuid4())]})
+    assert not denied["ok"] and denied["error"] == "attachment_denied", denied
+    delegated = await tools.execute("delegate_employee", args)
+    assert delegated["ok"], delegated
+    await finish(runtime, parent, "Scheduled")
+    child = await claim_next(runtime, settings)
+    assert child["input"] == "Check totals"
+    reader = runtime.worker.runtime.tools_for_run(child, AsyncMock())
+    assert (await reader.execute("list_attachments", {}))["data"][0]["id"] == aid
+    result = await reader.execute("search_attachment", {"attachment_id": aid, "query": "预算"})
+    assert "预算 42" in result["data"]["chunks"][0]["content"]
+    assert (await client.delete(path, headers=headers)).status_code == 204
+    assert (await client.get("/api/v1/attachments", headers=headers)).json()["items"] == []
+    assert not (await reader.execute("read_attachment", {"attachment_id": aid}))["ok"]
+    await finish(runtime, child, "done")

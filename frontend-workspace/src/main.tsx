@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
-import { MenuOutlined, TeamOutlined, CheckSquareOutlined, FolderOpenOutlined, SettingOutlined, UserOutlined, PlusOutlined, BellOutlined } from '@ant-design/icons';
+import { AttachmentLibrary } from './features/dispatch/AttachmentLibrary';
+import { PaperClipOutlined, MenuOutlined, TeamOutlined, CheckSquareOutlined, FolderOpenOutlined, SettingOutlined, UserOutlined, PlusOutlined, BellOutlined } from '@ant-design/icons';
 import { createRoot } from 'react-dom/client';
 import brandGlyph from '../../frontend/public/images/nexusdesk-mark.png';
 import '../../frontend/src/styles/typography-tokens.css';
@@ -27,6 +28,7 @@ function App({user, signOut}: {user: Me; signOut: () => Promise<void>}) {
   const currentUserName = user.name || user.actor;
   const canChat = user.permissions.includes('runtime.run');
   const canDispatch = user.permissions.includes('team.task.submit');
+  const canFiles = canDispatch || user.permissions.includes('conversation.write');
   const canControl = user.permissions.includes('team.task.control');
   const canReview = user.permissions.includes('team.task.review');
   const [signingOut, setSigningOut] = useState(false);
@@ -90,7 +92,7 @@ function App({user, signOut}: {user: Me; signOut: () => Promise<void>}) {
     }).catch(() => { /* Auto-match remains available when no assistant can be resolved. */ });
     return () => controller.abort();
   }, [home, canChat, homeRevision]);
-  const paste = useChatPaste(files,setFiles,reading);
+  const paste = useChatPaste(files,setFiles,reading,setReading);
   const limit = chatLimit(draft,files);
   function startAssistant() {
     if (!assistant || !canChat || reading || !draft.trim() || limit) return;
@@ -148,6 +150,7 @@ function App({user, signOut}: {user: Me; signOut: () => Promise<void>}) {
     if (route === 'teams' && validId(id)) return <Dispatch key={id} id={id} operator={canDispatch}
       initialFiles={files} draft={draft} changeDraft={setDraft} onCreated={() => {resetDraft(); changed();}}/>;
     if (route === 'work' && validId(id) && validId(task)) return <Task key={path} team={id} id={task} canControl={canControl} canReview={canReview} changed={changed}/>;
+    if (route === 'attachments' && canFiles) return <AttachmentLibrary key={activityKey}/>;
     if (route === 'history') return <History operator={canChat}/>;
     if (route === 'inbox' || route === 'results') return <Inbox operator={canChat} key={route} results={route === 'results'}/>;
     return <section className="page"><p>{c.missing}</p><a href="#/">{c.newWork}</a></section>;
@@ -165,6 +168,7 @@ function App({user, signOut}: {user: Me; signOut: () => Promise<void>}) {
         <button className={route==='history'?'selected':''} onClick={()=>{setChatAgent(undefined);open('history');}}><CommentOutlined aria-hidden="true"/> {c.history}</button>
         <button className={['inbox','work'].includes(route) ? 'selected' : ''} onClick={() => open('inbox')}><CheckSquareOutlined aria-hidden="true"/> {c.inbox}</button>
         <button className={route === 'results' ? 'selected' : ''} onClick={() => open('results')}><FolderOpenOutlined aria-hidden="true"/> {c.results}</button>
+        {canFiles && <button className={route==='attachments'?'selected':''} onClick={()=>open('attachments')}><PaperClipOutlined aria-hidden="true"/> {c.library}</button>}
       </nav>
       {canChat && route!=='history' && <RecentChats key={route+recent} resume={chat=>{
         setChatAgent(current=>current?.id===chat.agent_id ? current : undefined);

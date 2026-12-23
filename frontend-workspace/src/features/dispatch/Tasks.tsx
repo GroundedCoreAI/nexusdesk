@@ -4,6 +4,7 @@ import { Materials, Review, saveText, type WorkTask, type Delivery } from './Del
 import { useEffect, useState } from 'react';
 import { FileTextOutlined } from '@ant-design/icons';
 import { eligible, reason, taskUrl, useMutation, useResource, type TeamDetail, type TeamTask } from './api';
+import {TaskFile} from './Attachment';
 import c from './zh-CN.json';
 
 type Summary = Pick<TeamTask,'id'|'mode'|'agent_name'|'status'|'created_at'> & {
@@ -160,6 +161,8 @@ export function Task({team, id, canControl, canReview, changed}: {team: string; 
         <div className="ws-text">{task.output}</div>
       </div>}
       <Materials files={task.materials || []}/>
+      {!!task.attachment_ids?.length && <h2>{c.materials}</h2>}
+      {task.attachment_ids?.map(id=><TaskFile id={id} key={id}/>)}
       {task.failure && <p role="alert">{reason(task.failure)}</p>}
       {!!task.steps.length && <div className="ws-box">
         <h2>{c.progress} · {task.steps.filter(s => s.status === 'completed').length} / {task.steps.length}</h2>

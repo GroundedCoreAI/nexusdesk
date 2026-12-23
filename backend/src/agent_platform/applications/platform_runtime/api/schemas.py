@@ -108,6 +108,7 @@ class ReferenceText(BaseModel):
 
 
 class ConversationMessage(Input):
+    attachment_ids: list[UUID] = Field(default_factory=list, max_length=10)
     content: str = Field(min_length=1, max_length=200_000)
 
     @field_validator("content")

@@ -455,6 +455,7 @@ class Settings(BaseSettings):
     model_credential_key_file: Path = Path("data/credentials/master.key")
     model_gateway_media_bytes: int = Field(default=5_000_000, ge=1024, le=25_000_000)
     model_gateway_response_bytes: int = Field(default=10_000_000, ge=1024, le=50_000_000)
+    attachment_retention_days: int = Field(default=30, ge=1, le=3650)
     knowledge_upload_bytes: int = Field(default=20_000_000, ge=1024, le=100_000_000)
     knowledge_extracted_chars: int = Field(default=2_000_000, ge=200_000, le=10_000_000)
     # Optional directory containing declarative external capability manifests.

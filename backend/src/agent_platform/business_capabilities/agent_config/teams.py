@@ -113,6 +113,7 @@ def execution_text(content, materials):
 
 
 class TeamTaskInput(TeamInput):
+    attachment_ids: list[UUID] = Field(default_factory=list, max_length=10)
     materials: list[Material] = Field(default_factory=list, max_length=3)
     id: UUID
     content: str = Field(min_length=1, max_length=8000)
@@ -132,7 +133,7 @@ class TeamTaskInput(TeamInput):
 
 
 _SCOPE = "tenant_id=:tenant AND business_id=:business AND workspace_id=:workspace"
-_TASK_FIELDS = "t.id,t.content,t.materials,t.delivery,t.reviews,t.revised_id,t.agent_name,t.run_id,t.created_at,CASE WHEN t.delivered_output IS NOT NULL THEN 'completed' ELSE r.status END AS status,coalesce(t.delivered_output,r.output) AS output,r.conversation_id,t.plan,t.pending,t.deadline_at,t.timeout_minutes,t.stop_reason,t.previous_id,t.operation,t.executor_id,r.error_code,r.cancel_requested"
+_TASK_FIELDS = "t.id,t.content,t.materials,t.attachment_ids,t.delivery,t.reviews,t.revised_id,t.agent_name,t.run_id,t.created_at,CASE WHEN t.delivered_output IS NOT NULL THEN 'completed' ELSE r.status END AS status,coalesce(t.delivered_output,r.output) AS output,r.conversation_id,t.plan,t.pending,t.deadline_at,t.timeout_minutes,t.stop_reason,t.previous_id,t.operation,t.executor_id,r.error_code,r.cancel_requested"
 
 
 def scope_params(scope: BusinessScope) -> dict[str, str]:
@@ -511,7 +512,7 @@ async def task_page(
         SELECT t.team_id,t.id,t.created_by,a.name AS team_name,t.created_at,t.agent_name,
             t.created_by=:actor AS mine,t.operation,t.previous_id,
             CASE WHEN t.created_by=:actor THEN t.delivery END AS delivery,
-            CASE WHEN t.created_by=:actor THEN jsonb_array_length(t.materials) END AS file_count,
+            CASE WHEN t.created_by=:actor THEN jsonb_array_length(t.materials)+cardinality(t.attachment_ids) END AS file_count,
             CASE WHEN t.created_by=:actor THEN left(t.content,120) END AS preview,
             CASE WHEN t.created_by=:actor AND :status='completed'
                 THEN left(coalesce(t.delivered_output,r.output),180) END AS output_preview,
@@ -540,6 +541,10 @@ async def task_page(
             (strpos(lower(t.content),lower(:q))>0 OR strpos(lower(a.name),lower(:q))>0
              OR (:status='completed' AND strpos(lower(coalesce(t.delivered_output,r.output)),lower(:q))>0)
              OR strpos(lower(t.agent_name),lower(:q))>0 OR CAST(t.id AS text)=:q
+             OR EXISTS (SELECT 1 FROM workspace_attachments wa
+                WHERE wa.id=ANY(t.attachment_ids) AND wa.tenant_id=a.tenant_id
+                  AND wa.business_id=a.business_id AND wa.workspace_id=a.workspace_id
+                  AND wa.status='ready' AND strpos(lower(wa.name),lower(:q))>0)
              OR EXISTS (SELECT 1 FROM jsonb_array_elements(t.materials) f
                 WHERE strpos(lower(f->>'name'),lower(:q))>0))))
           AND (:employee='' OR strpos(lower(t.agent_name),lower(:employee))>0 OR EXISTS(

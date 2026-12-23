@@ -4,7 +4,8 @@ import {
   request, agentCatalog, conversationHistory, createConversation, sendMessage, storedConversation,
   storeConversation, streamRunEvents, type Agent, type AgentPage, type HistoryItem,
 } from '../../shared/api/client';
-import { ChatContent, Materials, withFiles, chatLimit, useChatPaste, type Material } from '../dispatch/Delivery';
+import {Attachment,total} from '../dispatch/Attachment';
+import { ChatContent, Materials, attachmentIds, chatLimit, useChatPaste, type Material } from '../dispatch/Delivery';
 import { Answer, ReviewActions } from './ConversationTools';
 import { RunHistory, ExecutionSummary, LiveDuration } from './RunDetails';
 import { WorkPanel, Timeline, SaveLink, DocumentCard, stepLabel, type Step } from './WorkPanel';
@@ -141,7 +142,7 @@ export function EmployeeChat({ canViewPrompt, assistantMode=false, autoSend=fals
   const follow = useRef(true);
   const used = Array.from(draft).length;
   const limit = chatLimit(draft,files);
-  const paste = useChatPaste(files,setFiles,reading);
+  const paste = useChatPaste(files,setFiles,reading,setReading);
   const [messages, setMessages] = useState<HistoryItem[]>([]);
   const [hasMore,setHasMore] = useState(false);
   const [pending, setPending] = useState('');
@@ -219,7 +220,8 @@ export function EmployeeChat({ canViewPrompt, assistantMode=false, autoSend=fals
   }
 
   async function submit(retry?:string) {
-    const content = retry ?? withFiles(draft,files);
+    const content = retry ?? draft.trim();
+    const ids = retry ? (messages.at(-2)?.attachments||[]).map(f=>f.id) : attachmentIds(files);
     if (reading || (!retry && (!draft.trim() || !!limit))) return;
     if (!content || stream.current || loading) return;
     const controller = new AbortController();
@@ -271,7 +273,7 @@ export function EmployeeChat({ canViewPrompt, assistantMode=false, autoSend=fals
       }
       attempted = true;
       setPending(content);
-      const result = await sendMessage(current.id, content);
+      const result = await sendMessage(current.id, content, ids);
       if (controller.signal.aborted) return;
       if (result.rejected) {
         setError(copy.failedSend);
@@ -297,6 +299,10 @@ export function EmployeeChat({ canViewPrompt, assistantMode=false, autoSend=fals
             type:event.type,
             name:typeof data.name==='string'?data.name:undefined,
             duration_ms:typeof data.duration_ms==='number'?data.duration_ms:undefined,
+            progress:data.progress,
+            context_budget:data.context_budget,
+            total_tokens:typeof data.usage==='object' && data.usage && 'total_tokens' in data.usage
+              ? data.usage.total_tokens : undefined,
             result_chars:typeof data.result_chars==='number'?data.result_chars:undefined,
             ok:typeof data.ok==='boolean'?data.ok:undefined,
           };
@@ -482,6 +488,9 @@ export function EmployeeChat({ canViewPrompt, assistantMode=false, autoSend=fals
           </Answer>
           {conversation && <DocumentCard cid={conversation.id} message={message}/>}</> :
             <><ChatContent content={message.content}/>
+              {message.attachments?.map(file=><Attachment key={file.id} file={file}
+                disabled={busy||reading||files.length>=10||files.some(f=>f.id===file.id)||total(files)+file.size_bytes>100*1024**2}
+                reuse={()=>setFiles(current=>[...current,file])}/>)}
               {conversation && message.role==='user' && <SaveLink cid={conversation.id} message={message}/>}</>}</div>
       </div>)}
       {pending && <div className="pending"><ChatContent content={pending}/></div>}

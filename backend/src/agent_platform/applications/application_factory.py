@@ -30,6 +30,9 @@ from agent_platform.applications.customer_service.role_console_routes import (
     router as role_console_router,
 )
 from agent_platform.applications.platform_runtime import delegation, team_dispatch
+from agent_platform.applications.platform_runtime.api.attachment_routes import (
+    router as attachment_router,
+)
 from agent_platform.applications.platform_runtime.api.execution_credentials import (
     router as execution_credential_router,
 )
@@ -52,6 +55,7 @@ from agent_platform.applications.security_audit import (
     sanitized_body_paths,
     sanitized_error_types,
 )
+from agent_platform.business_capabilities.attachments import ingestion as attachment_worker
 from agent_platform.business_capabilities.knowledge.bootstrap import embedded_knowledge_worker
 from agent_platform.business_capabilities.memory.bootstrap import embedded_memory_worker
 from agent_platform.core_platform.agent_runtime.schemas import BusyError, CapacityError
@@ -270,6 +274,9 @@ def create_app(
             knowledge_task = (
                 asyncio.create_task(knowledge_worker.serve()) if knowledge_worker else None
             )
+            attachment_task = asyncio.create_task(
+                attachment_worker.serve(business.agents.engine, settings)
+            )
             team_task = asyncio.create_task(team_dispatch.serve(business))
             delegation_task = asyncio.create_task(delegation.serve(business))
             webhook_task = asyncio.create_task(application.open_platform.webhooks.serve())
@@ -305,9 +312,12 @@ def create_app(
                 yield
             finally:
                 application.open_platform.webhooks.stopping.set()
+                attachment_task.cancel()
                 team_task.cancel()
                 delegation_task.cancel()
-                await asyncio.gather(team_task, delegation_task, return_exceptions=True)
+                await asyncio.gather(
+                    attachment_task, team_task, delegation_task, return_exceptions=True
+                )
                 webhook_task.cancel()
                 await asyncio.gather(webhook_task, return_exceptions=True)
                 heartbeat_task.cancel()
@@ -440,6 +450,7 @@ def create_app(
     app.include_router(gateway_management_router, prefix="/api/v1")
     app.include_router(model_router, prefix="/api/v1")
     app.include_router(settings_router, prefix="/api/v1")
+    app.include_router(attachment_router, prefix="/api/v1")
     app.include_router(platform_router, prefix="/api/v1")
     app.include_router(platform_ingress, prefix="/api/v1")
     app.include_router(notifications_router, prefix="/api/v1")
