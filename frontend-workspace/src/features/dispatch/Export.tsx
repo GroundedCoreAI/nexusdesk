@@ -3,6 +3,7 @@ import { saveText } from './Delivery';
 import c from './zh-CN.json';
 
 async function documentFile(text:string, format:string) {
+  if (format === 'pptx') return (await import('./presentation')).presentation(text);
   if (format === 'docx') {
     const {Document,Paragraph,Packer} = await import('docx');
     const doc = new Document({sections:[{children:text.split('\n').map(line=>new Paragraph(line))}]});
@@ -44,7 +45,7 @@ export function Export({text}:{text:string}) {
   return <details className="exports"><summary>{c.exports}</summary>
     <div className="actions">
       <button onClick={()=>saveText(c.sheet+'.md',text)}>MD</button>
-      {['docx','xlsx'].map(f=><button key={f} onClick={()=>void download(f)}>{f.toUpperCase()}</button>)}
+      {['docx','xlsx','pptx'].map(f=><button key={f} onClick={()=>void download(f)}>{f.toUpperCase()}</button>)}
       <button onClick={print}>{c.print}</button>
     </div>{error && <p role="alert">{c.exportError}</p>}
   </details>;

@@ -1,4 +1,6 @@
 {
+  "pickFile": "从我的附件选择",
+  "selectedFile": "已引用",
   "library": "我的附件",
   "libraryHint": "仅显示你在当前工作区上传且尚未过期的附件。展开已解析的文件可预览文字。",
   "fileSearch": "搜索文件名",

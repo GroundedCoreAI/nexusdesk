@@ -23,6 +23,7 @@ from agent_platform.applications.platform_runtime.api.deps import (
     business,
 )
 from agent_platform.applications.platform_runtime.api.schemas import (
+    ConversationFiles,
     ConversationInput,
     ConversationMessage,
     ConversationTransition,
@@ -418,6 +419,19 @@ async def routing_summary(
     )
 
 
+@router.put("/conversations/{cid}/attachments")
+async def update_conversation_files(
+    cid: UUID, body: ConversationFiles, request: Request, user: ConversationWriter
+) -> dict:
+    from agent_platform.business_capabilities.attachments.conversation import replace
+
+    await verify_conversation_access(request, user, cid)
+    async with request.app.state.runtime.repository.engine.begin() as c:
+        return await replace(
+            c, runtime_identity(request, user), cid, body.attachment_ids, body.revision
+        )
+
+
 @router.post("/conversations/{cid}/messages", status_code=202)
 async def message(cid: UUID, body: ConversationMessage, request: Request, user: ConversationWriter):
     await verify_conversation_access(request, user, cid)
@@ -432,6 +446,11 @@ async def message(cid: UUID, body: ConversationMessage, request: Request, user: 
         scope=request.state.business_scope,
         run_identity=identity,
         **({"attachment_ids": body.attachment_ids} if body.attachment_ids else {}),
+        **(
+            {"attachment_revision": body.attachment_revision}
+            if body.attachment_revision is not None
+            else {}
+        ),
     )
     if isinstance(result, dict):
         rejected = result.get("rejected")

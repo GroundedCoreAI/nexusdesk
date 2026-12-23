@@ -1,7 +1,7 @@
 import { useLayoutEffect, useEffect, useRef, useState } from 'react';
 import { HistoryOutlined, RobotOutlined, SafetyCertificateOutlined, SearchOutlined, ArrowLeftOutlined, ArrowUpOutlined, ArrowDownOutlined, InfoCircleOutlined, CloseOutlined } from '@ant-design/icons';
 import {
-  request, agentCatalog, conversationHistory, createConversation, sendMessage, storedConversation,
+  replaceFiles, type FileContext, ApiError, request, agentCatalog, conversationHistory, createConversation, sendMessage, storedConversation,
   storeConversation, streamRunEvents, type Agent, type AgentPage, type HistoryItem,
 } from '../../shared/api/client';
 import {Attachment,total} from '../dispatch/Attachment';
@@ -134,6 +134,19 @@ export function EmployeeChat({ canViewPrompt, assistantMode=false, autoSend=fals
     }
   },[draft]);
   const [files,setFiles] = useState(initialFiles);
+  const [selection,setSelection]=useState<FileContext>();
+  const activeFiles=selection?.items ?? [];
+  const allFiles=[...activeFiles,...files.filter(f=>!activeFiles.some(item=>item.id===f.id))];
+  async function removeReference(id?:string) {
+    if(!conversation || !selection || reading || busy) return;
+    setReading(true);
+    setError('');
+    try {
+      const ids=id?activeFiles.filter(f=>f.id!==id).map(f=>f.id):[];
+      setSelection(await replaceFiles(conversation.id,selection.revision,ids));
+    } catch {setError(copy.contextError);}
+    finally {setReading(false);}
+  }
   const [reading,setReading] = useState(false);
   const [stage,setStage] = useState('');
   const [run,setRun] = useState('');
@@ -141,7 +154,7 @@ export function EmployeeChat({ canViewPrompt, assistantMode=false, autoSend=fals
   const bottom = useRef<HTMLDivElement>(null);
   const follow = useRef(true);
   const used = Array.from(draft).length;
-  const limit = chatLimit(draft,files);
+  const limit = allFiles.length>10||total(allFiles)>100*1024**2?copy.contextLimit:chatLimit(draft,files);
   const paste = useChatPaste(files,setFiles,reading,setReading);
   const [messages, setMessages] = useState<HistoryItem[]>([]);
   const [hasMore,setHasMore] = useState(false);
@@ -157,7 +170,7 @@ export function EmployeeChat({ canViewPrompt, assistantMode=false, autoSend=fals
     if (previous?.agentId !== agentId) return;
     let active = true;
     void conversationHistory(previous.id).then(
-      history => { if (active) {setMessages(history.items);setHasMore(history.has_more);} },
+      history => { if (active) {setSelection(history.attachment_context);setMessages(history.items);setHasMore(history.has_more);} },
       () => { if (active) setError(copy.historyError); },
     ).finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
@@ -193,6 +206,7 @@ export function EmployeeChat({ canViewPrompt, assistantMode=false, autoSend=fals
     setAway(false);
     follow.current=true;
     setConversation(null);
+    setSelection(undefined);
     setFiles([]);
     onConsumed();
     setHasMore(false);
@@ -221,7 +235,7 @@ export function EmployeeChat({ canViewPrompt, assistantMode=false, autoSend=fals
 
   async function submit(retry?:string) {
     const content = retry ?? draft.trim();
-    const ids = retry ? (messages.at(-2)?.attachments||[]).map(f=>f.id) : attachmentIds(files);
+    const ids = retry ? [] : attachmentIds(files);
     if (reading || (!retry && (!draft.trim() || !!limit))) return;
     if (!content || stream.current || loading) return;
     const controller = new AbortController();
@@ -273,7 +287,7 @@ export function EmployeeChat({ canViewPrompt, assistantMode=false, autoSend=fals
       }
       attempted = true;
       setPending(content);
-      const result = await sendMessage(current.id, content, ids);
+      const result = await sendMessage(current.id, content, ids, selection?.revision);
       if (controller.signal.aborted) return;
       if (result.rejected) {
         setError(copy.failedSend);
@@ -328,8 +342,9 @@ export function EmployeeChat({ canViewPrompt, assistantMode=false, autoSend=fals
           if (!retry) { setDraft(draft); setFiles(files); }
         } else setError(copy.runError);
       }
-    } catch {
-      if (!controller.signal.aborted) setError(attempted ? copy.sendError : copy.createError);
+    } catch (err) {
+      if (!controller.signal.aborted) setError(err instanceof ApiError && err.code==='attachment_context_changed'
+        ?copy.contextError:attempted ? copy.sendError : copy.createError);
     } finally {
       if (!controller.signal.aborted) {
         if (current && attempted) {
@@ -347,6 +362,7 @@ export function EmployeeChat({ canViewPrompt, assistantMode=false, autoSend=fals
             }
             if (controller.signal.aborted) return;
             onUpdated();
+            setSelection(history.attachment_context);
             setMessages(history.items);
             setHasMore(history.has_more);
             setAnswer('');
@@ -489,7 +505,7 @@ export function EmployeeChat({ canViewPrompt, assistantMode=false, autoSend=fals
           {conversation && <DocumentCard cid={conversation.id} message={message}/>}</> :
             <><ChatContent content={message.content}/>
               {message.attachments?.map(file=><Attachment key={file.id} file={file}
-                disabled={busy||reading||files.length>=10||files.some(f=>f.id===file.id)||total(files)+file.size_bytes>100*1024**2}
+                disabled={busy||reading||allFiles.length>=10||allFiles.some(f=>f.id===file.id)||total(allFiles)+file.size_bytes>100*1024**2}
                 reuse={()=>setFiles(current=>[...current,file])}/>)}
               {conversation && message.role==='user' && <SaveLink cid={conversation.id} message={message}/>}</>}</div>
       </div>)}
@@ -510,6 +526,17 @@ export function EmployeeChat({ canViewPrompt, assistantMode=false, autoSend=fals
     <div className="composer-wrap">
     {away && messages.length>0 && <button className="jump" title={copy.bottom} onClick={()=>bottom.current?.scrollIntoView({block:'nearest'})}><ArrowDownOutlined/></button>}
     <form className="composer" onSubmit={event => { event.preventDefault(); void submit(); }}>
+      {activeFiles.length>0 && <div className="context-files">
+        <header><strong>{copy.contextFiles} · {activeFiles.length}</strong>
+          <button type="button" disabled={busy||reading} onClick={()=>void removeReference()}>{copy.clearContext}</button>
+        </header>
+        <div className="context-items">{activeFiles.map(file=><span key={file.id}>
+          <b title={file.name}>{file.name}</b><small>{Math.ceil(file.size_bytes/1024)} KB</small>
+          <button type="button" disabled={busy||reading} aria-label={copy.removeContext+' '+file.name}
+            title={copy.removeContext} onClick={()=>void removeReference(file.id)}>×</button>
+        </span>)}</div>
+        <small>{copy.contextHint}</small>
+      </div>}
       <textarea ref={input} rows={1} title={copy.keyboard} aria-label={copy.message} placeholder={copy.to.replace('{name}',name)}
         onKeyDown={event=>{
           if (event.key==='Enter' && !event.shiftKey && !event.nativeEvent.isComposing && event.keyCode!==229) {
@@ -518,7 +545,7 @@ export function EmployeeChat({ canViewPrompt, assistantMode=false, autoSend=fals
           }
         }} onPaste={paste.onPaste} disabled={busy}
         value={draft} onChange={event => setDraft(event.target.value)} />
-      {!busy && <Materials chat files={files} change={next=>{paste.clear();setFiles(next);}} reading={reading} setReading={setReading}/>}
+      {!busy && <Materials chat context={activeFiles} files={files} change={next=>{paste.clear();setFiles(next);}} reading={reading} setReading={setReading}/>}
       {paste.notice && <small role="status">{paste.notice}</small>}
       {limit && <p role="alert">{limit}</p>}
       <div className="composer-tools">{used>=7200 && <small>{used} / 8000</small>}

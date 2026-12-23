@@ -361,9 +361,9 @@ test('workspace links save requests and replies, inspect steps and reopen source
   await page.getByText('保存到工作成果').click();
   await expect(page.locator('.save-link:disabled')).toHaveCount(2);
   await page.getByText('工作详情').click();
-  await expect(page.locator('dialog')).toContainText('45 ms');
-  await expect(page.locator('dialog')).toContainText('调用失败');
-  await expect(page.locator('dialog')).not.toContainText('private');
+  await expect(page.getByRole('dialog',{name:'工作详情'})).toContainText('45 ms');
+  await expect(page.getByRole('dialog',{name:'工作详情'})).toContainText('调用失败');
+  await expect(page.getByRole('dialog',{name:'工作详情'})).not.toContainText('private');
   await page.keyboard.press('Escape');
   await page.locator('nav').getByText('我的工作').click();
   await expect(page.locator('.work-links')).toContainText('整理订单');

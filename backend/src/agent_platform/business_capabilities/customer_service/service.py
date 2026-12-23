@@ -152,6 +152,7 @@ class CustomerService:
         *,
         run_identity: RunIdentity | None = None,
         attachment_ids=(),
+        attachment_revision: int | None = None,
     ):
         resolved = resolve_scope(tenant, scope)
         scope_sql, scope_params = scope_predicate(resolved)
@@ -286,10 +287,17 @@ class CustomerService:
                 run_identity,
             )
 
-            if attachment_ids:
-                from agent_platform.business_capabilities.attachments.service import bind
+            if (
+                conv.get("channel") == "workspace"
+                and not application_context
+                and result.get("run")
+                and (run_identity or attachment_ids)
+            ):
+                from agent_platform.business_capabilities.attachments.conversation import bind_turn
 
-                await bind(c, run_identity, result["run"]["id"], attachment_ids)
+                await bind_turn(
+                    c, run_identity, cid, result["run"]["id"], attachment_ids, attachment_revision
+                )
             return result
 
     async def _record_decision(self, conn, decision: RoutingDecision) -> bool:

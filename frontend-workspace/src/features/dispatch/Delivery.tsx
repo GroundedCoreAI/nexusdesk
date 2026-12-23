@@ -1,4 +1,5 @@
 import { type ClipboardEvent, useEffect, useRef, useState } from 'react';
+import { FilePicker } from './FilePicker';
 import { PaperClipOutlined } from '@ant-design/icons';
 import { eligible, reason, taskUrl, useMutation, useResource, type TeamTask, type TeamDetail } from './api';
 import {Attachment,total,upload} from './Attachment';
@@ -98,7 +99,8 @@ export function chatLimit(draft:string, files:Material[]) {
   return files.length && lengthWithFiles(draft,files)>200000 ? c.chatLimit : '';
 }
 
-export function Materials({files,change,reading,setReading,chat=false,team=false}: {
+export function Materials({files,change,reading,setReading,chat=false,team=false,context=[]}: {
+  context?:RemoteFile[];
   chat?:boolean; team?:boolean;
   files:Material[]; change?:(files:Material[])=>void; reading?:boolean; setReading?:(value:boolean)=>void;
 }) {
@@ -116,7 +118,7 @@ export function Materials({files,change,reading,setReading,chat=false,team=false
     setError('');
     try {
       const all = [...files];
-      if (all.length + selected.length > 10 || total(all)+selected.reduce((n,f)=>n+f.size,0)>100*1024**2) throw Error();
+      if (context.length + all.length + selected.length > 10 || total(context)+total(all)+selected.reduce((n,f)=>n+f.size,0)>100*1024**2) throw Error();
       for (const file of selected) {
         const extension = file.name.slice(file.name.lastIndexOf('.')+1).toLowerCase();
         if (!formats.has(extension)) {
@@ -142,9 +144,10 @@ export function Materials({files,change,reading,setReading,chat=false,team=false
   if (!change && !files.length) return null;
   return <div className="ws-box ws-files">
     {change ? <>
+      {chat && <FilePicker files={[...context,...files]} disabled={reading} onPick={file=>change([...files,file])}/>}
       <input type="file" hidden ref={input} multiple accept={fileAccept}
         onChange={e => {void add(Array.from(e.target.files || [])); e.target.value='';}}/>
-      <button type="button" title={team ? c.teamFileTip : chat ? c.chatFileTip : c.fileTip} disabled={reading || files.length >= 10} onClick={() => input.current?.click()}>
+      <button type="button" title={team ? c.teamFileTip : chat ? c.chatFileTip : c.fileTip} disabled={reading || files.length + context.length >= 10} onClick={() => input.current?.click()}>
         <PaperClipOutlined aria-hidden="true"/>{reading ? c.extracting : c.upload}
       </button> <small className={files.length || reading ? undefined : "file-hint"}>{team ? c.teamFileTip : chat ? c.chatFileTip : c.fileTip}</small>
       <details className="ws-format-list">
