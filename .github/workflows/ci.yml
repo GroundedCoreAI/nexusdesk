@@ -22,9 +22,11 @@ on:
   pull_request:
     branches: [main, integration]
   workflow_dispatch:
+  schedule:
+    - cron: "17 18 * * *"  # 02:17 Asia/Shanghai on the default branch
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: true
 
 permissions:
@@ -50,6 +52,10 @@ permissions:
 # runs always verify everything.
 jobs:
   changes:
+    permissions:
+      contents: read
+      pull-requests: read
+      actions: read
     name: Detect changed areas
     runs-on: ubuntu-latest
     outputs:
@@ -60,6 +66,7 @@ jobs:
       - name: Detect changed areas
         id: detect
         env:
+          FILE_COUNT: ${{ github.event.pull_request.changed_files }}
           GH_TOKEN: ${{ github.token }}
           EVENT_NAME: ${{ github.event_name }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
@@ -74,7 +81,7 @@ jobs:
             backend=true
             frontend=true
           else
-            if files=$(gh api "repos/$REPO/pulls/$PR_NUMBER/files" \
+            if [[ "$FILE_COUNT" =~ ^[0-9]+$ && "$FILE_COUNT" -lt 3000 ]] && files=$(gh api "repos/$REPO/pulls/$PR_NUMBER/files" \
                           --paginate --jq '.[] | .filename, (.previous_filename // empty)' 2>/dev/null); then
               # Match the console inputs copied by the workspace-build stage.
               workspace=false
@@ -85,10 +92,10 @@ jobs:
               fi
               backend=false
               frontend=false
-              if printf '%s\n' "$files" | grep -Eq '^(backend/|scripts/|\.github/workflows/ci\.yml)'; then
+              if grep -Eq '^(backend/|scripts/|\.github/workflows/ci\.yml)' <<< "$files"; then
                 backend=true
               fi
-              if printf '%s\n' "$files" | grep -Eq '^(frontend/|sdk/javascript/|\.github/workflows/ci\.yml)'; then
+              if grep -Eq '^(frontend/|sdk/javascript/|\.github/workflows/ci\.yml)' <<< "$files"; then
                 frontend=true
               fi
             else
@@ -102,6 +109,44 @@ jobs:
           echo "frontend=$frontend" >> "$GITHUB_OUTPUT"
           echo "workspace=$workspace" >> "$GITHUB_OUTPUT"
           echo "changed areas: backend=$backend frontend=$frontend workspace=$workspace"
+
+      - uses: actions/checkout@v4
+        if: steps.detect.outputs.backend == 'true'
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Prepare shared PostgreSQL selection and timings
+        if: steps.detect.outputs.backend == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          root=$(mktemp -d)
+          echo "PG_PLAN=$root/pg-plan" >> "$GITHUB_ENV"
+          # Inspect both sides of renames. Only narrow a verified PR merge tree.
+          if [[ "$GITHUB_EVENT_NAME" == pull_request && -n "$BASE_SHA" && -n "$HEAD_SHA" ]] &&
+             [[ "$(git rev-parse HEAD^1)" == "$BASE_SHA" && "$(git rev-parse HEAD^2)" == "$HEAD_SHA" ]]; then
+            git diff --no-renames -z --name-only HEAD^1 HEAD > "$root/paths" || rm -f "$root/paths"
+          fi
+          # Read timings from one successful integration push, never from a PR.
+          if previous=$(gh run list --workflow ci.yml --branch integration --event push \
+              --status success --limit 1 --json databaseId --jq '.[0].databaseId // empty') &&
+              [[ -n "$previous" ]] && gh run download "$previous" --pattern 'pg-times-*' --dir "$root/history"; then
+            echo "Using PostgreSQL history from $previous"
+          else
+            echo "No prior timings available; using equal initial weights."
+          fi
+          python3 backend/tests/pg_ci.py "$root"
+      - uses: actions/upload-artifact@v4
+        if: steps.detect.outputs.backend == 'true'
+        with:
+          name: pg-plan
+          path: ${{ env.PG_PLAN }}
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 7
 
   backend-lint:
     name: Backend lint (ruff + architecture)
@@ -231,9 +276,10 @@ jobs:
         run: uv run pytest -q -m "not postgres"
 
   backend-test-postgres:
-    # Four parallel shards (pytest-split, count-based). Each shard job gets its
+    # Four parallel shards weighted by historical durations. Each shard job gets its
     # own Postgres service, so no cross-shard DB interference; migration tests
     # use randomly named disposable databases and are shard-safe as well.
+    timeout-minutes: 20
     name: Backend tests (postgres ${{ matrix.group }}/${{ strategy.job-total }})
     runs-on: ubuntu-latest
     needs: changes
@@ -291,10 +337,29 @@ jobs:
         # Required before pytest: the database fixtures expect a migrated schema.
         run: uv run alembic upgrade head
 
+      - uses: actions/download-artifact@v4
+        if: needs.changes.outputs.backend == 'true' || github.event_name != 'pull_request'
+        with:
+          name: pg-plan
+          path: backend/pg-plan
       - name: Test
         if: needs.changes.outputs.backend == 'true' || github.event_name != 'pull_request'
         working-directory: backend
-        run: uv run pytest -q -m postgres --splits ${{ strategy.job-total }} --group ${{ matrix.group }}
+        run: |
+          marker=$(cat pg-plan/marker.txt)
+          echo "Postgres filter: $marker"
+          uv run pytest --rootdir=. -v -m "$marker" --splits ${{ strategy.job-total }} --group ${{ matrix.group }} \
+            --splitting-algorithm least_duration --durations-path pg-plan/times.json \
+            --store-durations --clean-durations --durations=15 \
+            --timeout=180 --timeout-method=thread -o faulthandler_timeout=120
+      - uses: actions/upload-artifact@v4
+        if: success() && github.event_name == 'push' && github.ref == 'refs/heads/integration'
+        with:
+          name: pg-times-${{ matrix.group }}
+          path: backend/pg-plan/times.json
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 14
 
   frontend:
     name: Frontend (i18n + typecheck + build)

@@ -101,6 +101,7 @@ def tool_names(tools):
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.pg_memory
 async def test_p5_it_01_master_switch_off_disables_injection_and_extract(platform):
     client, services, settings = platform
     engine, tenant = services.repository.engine, settings.tenant_id
@@ -138,6 +139,7 @@ async def test_p5_it_01_master_switch_off_disables_injection_and_extract(platfor
     assert refused == {"ok": False, "error": "memory_search_unavailable"}
 
 
+@pytest.mark.pg_memory
 async def test_p5_it_02_read_only_injects_but_never_writes(platform):
     client, services, settings = platform
     engine, tenant = services.repository.engine, settings.tenant_id
@@ -166,6 +168,7 @@ async def test_p5_it_02_read_only_injects_but_never_writes(platform):
     assert {item["key"] for item in await items_of(engine, tenant, customer_id)} == {"name"}
 
 
+@pytest.mark.pg_memory
 async def test_p5_it_03_review_routes_high_confidence_to_pending(platform):
     client, services, settings = platform
     engine, tenant = services.repository.engine, settings.tenant_id
@@ -227,6 +230,7 @@ async def test_p5_it_04_review_snapshot_survives_later_config_change(platform):
     assert len(items) == 1 and items[0]["status"] == "pending"
 
 
+@pytest.mark.pg_memory
 async def test_p5_it_05_inject_cap_bounds_prompt_items(platform):
     client, services, settings = platform
     engine, tenant = services.repository.engine, settings.tenant_id
@@ -254,6 +258,7 @@ async def test_p5_it_05_inject_cap_bounds_prompt_items(platform):
     assert len([line for line in injection.splitlines() if line.startswith("- ")]) == 2
 
 
+@pytest.mark.pg_memory
 async def test_types_filter_drops_disallowed_extracted_types(platform):
     _client, services, settings = platform
     engine, tenant = services.repository.engine, settings.tenant_id
@@ -277,6 +282,7 @@ async def test_types_filter_drops_disallowed_extracted_types(platform):
     assert {item["key"] for item in await items_of(engine, tenant, customer_id)} == {"name"}
 
 
+@pytest.mark.pg_memory
 async def test_p5_it_06_search_limit_clamps_and_switch_unregisters(platform):
     """C-4: the effective search limit tightens the model-supplied one; with
     search off the tool is not registered and a direct call is refused."""
@@ -296,6 +302,7 @@ async def test_p5_it_06_search_limit_clamps_and_switch_unregisters(platform):
     assert refused == {"ok": False, "error": "memory_search_unavailable"}
 
 
+@pytest.mark.pg_memory
 async def test_p5_it_07_event_written_but_not_injected_without_event_type(platform):
     """D3: the event write path is independent of the agent types (global event
     switch on → still written), while injection follows "event" in types."""
@@ -376,6 +383,7 @@ async def test_p5_it_08_inflight_run_keeps_submit_time_snapshot(platform):
     assert new_snapshot["memory_read_enabled"] is False
 
 
+@pytest.mark.pg_memory
 async def test_p5_it_09_default_injection_is_byte_identical_to_phase2_fixture(platform):
     """AC-9: under the all-default (Phase 5) config the rendered injection is
     byte-identical to the Phase 2 fixture."""
@@ -466,6 +474,7 @@ async def test_p5_api_01_config_save_read_roundtrip_and_rbac(platform):
     ).status_code == 401
 
 
+@pytest.mark.pg_memory
 async def test_p5_api_02_invalid_config_returns_422(platform):
     client, _, _ = platform
     # Only lower-bound/enum/type violations are rejected; the error detail
@@ -493,6 +502,7 @@ async def test_p5_api_02_invalid_config_returns_422(platform):
     assert response.json()["draft"]["memory_inject_max_items"] == 999
 
 
+@pytest.mark.pg_memory
 async def test_p5_api_03_caps_endpoint_matches_settings(platform):
     client, _, settings = platform
     settings.memory_inject_max_items = 30

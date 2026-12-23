@@ -88,6 +88,7 @@ async def test_copy_library_shares_document_but_owns_chunks_and_delete_preserves
 
 @pytest.mark.asyncio
 @pytest.mark.postgres
+@pytest.mark.pg_knowledge
 async def test_semantic_preview_cache_reused_for_pages_and_save(platform):
     import asyncio
     from unittest.mock import AsyncMock
@@ -142,6 +143,7 @@ async def test_semantic_preview_cache_reused_for_pages_and_save(platform):
 
 @pytest.mark.asyncio
 @pytest.mark.postgres
+@pytest.mark.pg_knowledge
 async def test_paginated_chunks_preview_and_partial_save(platform):
     client, services, settings = platform
     content = "\n\n".join(f"Section {i}: " + "content " * 100 for i in range(65))
@@ -352,6 +354,7 @@ async def test_workspace_import_applies_explicit_policy_and_creates_draft_link(p
 
 @pytest.mark.asyncio
 @pytest.mark.postgres
+@pytest.mark.pg_knowledge
 async def test_knowledge_library_create_persists_metadata_and_chunking(platform):
     client, _, _ = platform
     created = await client.post(
@@ -374,6 +377,7 @@ async def test_knowledge_library_create_persists_metadata_and_chunking(platform)
 
 @pytest.mark.asyncio
 @pytest.mark.postgres
+@pytest.mark.pg_knowledge
 async def test_document_center_rename_and_delete_folder(platform):
     client, _, _ = platform
     root = ROOT + "/folders"
@@ -558,6 +562,7 @@ async def test_live_vector_publication_and_agent_retrieval(platform):
 
 @pytest.mark.asyncio
 @pytest.mark.postgres
+@pytest.mark.pg_knowledge
 async def test_draft_index_builds_after_upload_and_chunk_edit_without_publishing(platform):
     from test_model_gateway import setup
 
@@ -662,6 +667,7 @@ async def test_draft_index_builds_after_upload_and_chunk_edit_without_publishing
 
 @pytest.mark.asyncio
 @pytest.mark.postgres
+@pytest.mark.pg_knowledge
 async def test_legacy_library_gets_default_embedding_without_changing_explicit_keyword_library(
     platform,
 ):

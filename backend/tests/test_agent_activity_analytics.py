@@ -76,6 +76,7 @@ async def _seed_runs(engine, tenant, agent_id, rows):
     return run_id if len(rows) == 1 else None
 
 
+@pytest.mark.pg_analytics
 async def test_only_finished_business_runs_are_counted(platform):
     client, runtime, settings = platform
     agent, _ = await create_agent(client)
@@ -111,6 +112,7 @@ async def test_only_finished_business_runs_are_counted(platform):
     assert summary["avg_duration"] == pytest.approx(4.0)
 
 
+@pytest.mark.pg_analytics
 async def test_empty_window_reports_no_rates_instead_of_zero(platform):
     client, runtime, settings = platform
     agent, _ = await create_agent(client)
@@ -132,6 +134,7 @@ async def test_empty_window_reports_no_rates_instead_of_zero(platform):
     }
 
 
+@pytest.mark.pg_analytics
 async def test_previous_window_and_deltas(platform):
     client, runtime, settings = platform
     agent, _ = await create_agent(client)
@@ -164,6 +167,7 @@ async def test_previous_window_and_deltas(platform):
     assert payload["deltas"]["error_rate"] == pytest.approx(-30.0)
 
 
+@pytest.mark.pg_analytics
 async def test_trend_is_dense_and_day_aligned(platform):
     client, runtime, settings = platform
     agent, _ = await create_agent(client)
@@ -186,6 +190,7 @@ async def test_trend_is_dense_and_day_aligned(platform):
     assert payload["window"]["end"] == payload["trend"][-1]["day"]
 
 
+@pytest.mark.pg_analytics
 async def test_custom_range_overrides_days(platform):
     client, runtime, settings = platform
     agent, _ = await create_agent(client)
@@ -211,6 +216,7 @@ async def test_custom_range_overrides_days(platform):
     assert single["window"]["days"] == 1 and single["summary"]["total"] == 1
 
 
+@pytest.mark.pg_analytics
 async def test_range_limits_are_enforced(platform):
     client, _, _ = platform
     agent, _ = await create_agent(client)
@@ -229,6 +235,7 @@ async def test_range_limits_are_enforced(platform):
     assert (await client.get(endpoint, params={"start": "not-a-date", "end": today.isoformat()})).status_code == 400
 
 
+@pytest.mark.pg_analytics
 async def test_run_list_still_pages_over_the_same_window(platform):
     """The paged list keeps its own contract: it lists every run in the window."""
     client, runtime, settings = platform

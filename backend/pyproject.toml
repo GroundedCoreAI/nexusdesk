@@ -38,6 +38,7 @@ dev = [
     "pytest-asyncio>=1.4.0",
     "pytest-cov>=6,<8",
     "pytest-split>=0.11.0",
+    "pytest-timeout>=2.4,<3",
 ]
 
 [tool.hatch.build.targets.wheel]
@@ -45,7 +46,13 @@ packages = ["src/agent_platform"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-markers = ["postgres: integration tests requiring TEST_DATABASE_URL"]
+markers = [
+    "postgres: integration tests requiring TEST_DATABASE_URL",
+    "pg_analytics: optional activity analytics scenarios on unrelated PRs",
+    "pg_memory: optional memory scenarios on unrelated PRs",
+    "pg_knowledge: optional knowledge workspace scenarios on unrelated PRs",
+    "pg_skills: optional skill library scenarios on unrelated PRs",
+]
 
 [tool.ruff]
 line-length = 100

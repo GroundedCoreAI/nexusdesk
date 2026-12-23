@@ -360,6 +360,7 @@ async def test_p3_ut_11_vector_store_applies_same_filters(platform):
     assert [hit["key"] for hit in hits] == ["ticket:TK-100:resolved"]
 
 
+@pytest.mark.pg_memory
 async def test_p3_ut_09_search_limit_clamped_to_configured_max(platform):
     _client, services, settings = platform
     engine, tenant = services.repository.engine, settings.tenant_id
@@ -465,6 +466,7 @@ async def items_by_key(engine, tenant, customer_id):
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.pg_memory
 async def test_p3_it_01_ticket_lifecycle_writes_event_memory(platform):
     client, services, settings = platform
     engine, tenant = services.repository.engine, settings.tenant_id
@@ -539,6 +541,7 @@ async def test_p3_it_01_ticket_lifecycle_writes_event_memory(platform):
     ]
 
 
+@pytest.mark.pg_memory
 async def test_p3_it_02_event_write_is_asynchronous(platform):
     """The synchronous ticket path only INSERTs memory_tasks (pending); the
     memory rows appear only after the task executes (non-functional)."""
@@ -553,6 +556,7 @@ async def test_p3_it_02_event_write_is_asynchronous(platform):
     assert len(await items_by_key(engine, tenant, customer_id)) == 2
 
 
+@pytest.mark.pg_memory
 async def test_p3_it_03_customerless_ticket_produces_no_event(platform):
     from test_platform_postgres import conversation, create_agent, execute_next
 
@@ -586,6 +590,7 @@ async def test_p3_it_03_customerless_ticket_produces_no_event(platform):
     assert await event_tasks(engine, tenant) == []  # no dispatch, nothing to run
 
 
+@pytest.mark.pg_memory
 async def test_p3_it_04_commitment_remark_entry(platform):
     client, services, settings = platform
     engine, tenant = services.repository.engine, settings.tenant_id
@@ -688,6 +693,7 @@ def injected_text(model):
     return "\n".join(message.content for message in model.seen[0] if message.type == "system")
 
 
+@pytest.mark.pg_memory
 async def test_p3_it_05_pending_events_injected_then_cleared_on_resolve(platform):
     client, services, settings = platform
     engine = services.repository.engine
@@ -720,6 +726,7 @@ async def test_p3_it_05_pending_events_injected_then_cleared_on_resolve(platform
     assert "【待跟进事项】" not in injected_text(capture)
 
 
+@pytest.mark.pg_memory
 async def test_p3_it_05_injection_capped_at_five_newest_first(platform):
     client, services, settings = platform
     engine, tenant = services.repository.engine, settings.tenant_id
@@ -818,6 +825,7 @@ async def seed_resolution_event(
     return item_id
 
 
+@pytest.mark.pg_memory
 async def test_p3_it_06_memory_search_tool_end_to_end(platform):
     """Phase 0 prevents unreviewed memory search from dispatching in a live run."""
     from test_platform_postgres import conversation, execute_next
@@ -871,6 +879,7 @@ async def test_p3_it_06_memory_search_tool_end_to_end(platform):
     assert answers and all("更换主板" not in answer for answer in answers), answers
 
 
+@pytest.mark.pg_memory
 async def test_p3_it_07_dual_mode_retrieval_equivalence(platform):
     """The same query finds the target event in text mode and (when the
     column exists) vector mode (AC-4)."""
@@ -904,6 +913,7 @@ async def test_p3_it_07_dual_mode_retrieval_equivalence(platform):
     assert vector_hits and vector_hits[0]["key"] == "ticket:TK-100:resolved"
 
 
+@pytest.mark.pg_memory
 async def test_p3_it_08_recency_orders_equal_relevance_hits(platform):
     """AC-4b: equal-relevance events rank by recency (3d before 150d); the
     half-life setting shifts scores per the shared formula.
@@ -969,6 +979,7 @@ def make_maintenance_worker(services, settings, store=None):
     )
 
 
+@pytest.mark.pg_memory
 async def test_p3_it_09_ttl_pass_soft_expires_and_hides(platform):
     _client, services, settings = platform
     engine, tenant = services.repository.engine, settings.tenant_id
@@ -1016,6 +1027,7 @@ async def test_p3_it_09_ttl_pass_soft_expires_and_hides(platform):
     assert [row["key"] for row in pending] == ["commitment:9"]
 
 
+@pytest.mark.pg_memory
 async def test_p3_it_10_embedding_failure_marks_then_retry_clears(platform):
     """Embedding outage: items still write, embedding_failed=true, keyword
     search keeps working; the maintenance retry clears the flag on recovery
@@ -1066,6 +1078,7 @@ async def test_p3_it_10_embedding_failure_marks_then_retry_clears(platform):
     assert row["embedding_failed"] is False and row["embedding"] is not None
 
 
+@pytest.mark.pg_memory
 async def test_p3_it_10_event_writer_survives_embedding_outage(platform):
     """Through the real pipeline: a failing embedding provider never fails
     the event_write task itself — rows land keyword-searchable (non-functional
@@ -1084,6 +1097,7 @@ async def test_p3_it_10_event_writer_survives_embedding_outage(platform):
     assert created["status"] == "active" and created["embedding_failed"] is True
 
 
+@pytest.mark.pg_memory
 async def test_p3_cm_02_embedding_usage_lands_in_gateway_calls(platform):
     """Embedding goes through the model gateway (actor='memory') and meters
     into gateway_calls like every other model call."""
@@ -1158,6 +1172,7 @@ async def test_p3_cm_03_event_task_failure_backoff_and_audit(platform):
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.pg_memory
 async def test_p3_it_12_vector_search_p99_under_300ms(platform):
     import time as _time
 
