@@ -1,6 +1,7 @@
 """P6/G5 tests: Broker reference lane, closed env-key binding, secret-free audit."""
 
 import asyncio
+from contextlib import asynccontextmanager
 from pathlib import Path
 from types import SimpleNamespace
 from uuid import uuid4
@@ -179,7 +180,8 @@ def test_legacy_callers_keep_the_original_credential_slot():
     assert _CANARY not in repr(bound)
 
 
-def test_reconcile_revokes_a_foreign_boot_grant():
+@pytest.mark.parametrize("claimed", [False, True])
+def test_reconcile_revokes_a_foreign_boot_grant(claimed: bool):
     revoked: list = []
 
     class _Broker:
@@ -188,6 +190,10 @@ def test_reconcile_revokes_a_foreign_boot_grant():
 
     class _Registry:
         host_instance_id = "boot-current"
+
+        @asynccontextmanager
+        async def recovery_claim(self, row):
+            yield (row, None) if claimed else None
 
         async def fetch_pending(self, *, batch_size):
             return [
@@ -214,16 +220,16 @@ def test_reconcile_revokes_a_foreign_boot_grant():
         secret=_CANARY,
     )
 
-    async def _decide(row):
+    async def _decide(row, connection):
         return "terminate"
 
-    async def _terminate_row(row):
+    async def _terminate_row(row, connection):
         return None
 
     host._decide = _decide
     host._terminate_row = _terminate_row
     summary = asyncio.run(host.reconcile(batch_size=1))
 
-    assert summary.terminated == 1
-    assert revoked == [grant_id]
-    assert managed_id not in host._grants
+    assert summary.terminated == int(claimed)
+    assert revoked == ([grant_id] if claimed else [])
+    assert (managed_id in host._grants) is not claimed
