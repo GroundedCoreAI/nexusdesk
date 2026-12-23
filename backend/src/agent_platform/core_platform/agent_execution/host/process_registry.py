@@ -13,7 +13,8 @@ path that scans host processes on failure (never blind-scan, 02 FR-4).
 
 import json
 import logging
-from collections.abc import Sequence
+from collections.abc import AsyncIterator, Sequence
+from contextlib import asynccontextmanager, nullcontext
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from time import time
@@ -21,6 +22,7 @@ from uuid import UUID
 
 from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
+from sqlalchemy.ext.asyncio import AsyncConnection
 
 from ..reliability.ownership import (
     ExecutionOwnership,
@@ -294,6 +296,7 @@ class ProcessRegistry:
         exit_code: int | None = None,
         term_signal: int | None = None,
         last_error_code: str | None = None,
+        connection: AsyncConnection | None = None,
         cancel_requested: bool = False,
         cleanup_deadline_posix: float | None = None,
         metadata_merge: dict | None = None,
@@ -333,7 +336,9 @@ class ProcessRegistry:
                 " AND r.owner=:owner AND r.lease_epoch=:lease_epoch)"
             )
         try:
-            async with self._engine.begin() as conn:
+            async with (
+                nullcontext(connection) if connection is not None else self._engine.begin()
+            ) as conn:
                 result = await conn.execute(
                     text(
                         "UPDATE runtime_host_processes"
@@ -406,6 +411,79 @@ class ProcessRegistry:
     # ------------------------------------------------------------------
     # Reads
     # ------------------------------------------------------------------
+
+    async def heartbeat(self) -> None:
+        """Register this boot before admission, then renew with the database clock."""
+        async with self._engine.begin() as conn:
+            await conn.execute(
+                text("""INSERT INTO runtime_host_instances (host_id, host_instance_id)
+                    VALUES (:host, :boot)
+                    ON CONFLICT (host_id, host_instance_id)
+                    DO UPDATE SET heartbeat_at=clock_timestamp()"""),
+                {"host": self._host_id, "boot": self._host_instance_id},
+            )
+            await conn.execute(
+                text("""DELETE FROM runtime_host_instances WHERE host_id=:host
+                    AND heartbeat_at < clock_timestamp() - interval '1 day'"""),
+                {"host": self._host_id},
+            )
+
+    @asynccontextmanager
+    async def recovery_claim(
+        self, candidate: ProcessRecordRow
+    ) -> AsyncIterator[tuple[ProcessRecordRow, AsyncConnection] | None]:
+        """The batch scan has already committed. Fence the actual decision and signal."""
+        params = {
+            "host": self._host_id,
+            "boot": candidate.host_instance_id,
+            "id": candidate.managed_id,
+            "run": candidate.managed.run_id,
+        }
+        if candidate.host_instance_id == self._host_instance_id:
+            yield None
+            return
+        async with self._engine.begin() as conn:
+            # A locked or leased run is never a recovery candidate. Hold both rows
+            # until the bounded supervisor call and the final state write finish.
+            run = await conn.scalar(
+                text("""SELECT id FROM runtime_runs
+                WHERE id=:run AND (lease_until IS NULL OR lease_until <= clock_timestamp())
+                FOR UPDATE SKIP LOCKED"""),
+                params,
+            )
+            if run is None:
+                yield None
+                return
+            row = (
+                (
+                    await conn.execute(
+                        text(
+                            _SELECT_COLUMNS
+                            + """
+                WHERE id=:id AND host_id=:host AND host_instance_id=:boot
+                AND run_id=:run AND status <> 'exited' FOR UPDATE SKIP LOCKED"""
+                        ),
+                        params,
+                    )
+                )
+                .mappings()
+                .first()
+            )
+            if row is None:
+                yield None
+                return
+            # The shared lock orders recovery against concurrent renewals. Legacy
+            # pre-0115 rows have no heartbeat and still require the lease and PID checks.
+            live = await conn.scalar(
+                text("""SELECT heartbeat_at > clock_timestamp() - interval '30 seconds'
+                FROM runtime_host_instances WHERE host_id=:host AND host_instance_id=:boot
+                FOR SHARE"""),
+                params,
+            )
+            if live:
+                yield None
+                return
+            yield self._to_row(row), conn
 
     async def fetch_pending(
         self,

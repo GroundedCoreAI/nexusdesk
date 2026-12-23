@@ -238,7 +238,7 @@ async def stop(services, c, scope, actor, item):
         )
     else:
         await services.submission.repository.cancel(
-            UUID(item["run_id"]), scope.tenant_id, scope, connection=c
+            UUID(item["run_id"]), scope.tenant_id, scope, connection=c, source="parent"
         )
 
 

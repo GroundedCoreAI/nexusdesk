@@ -188,6 +188,10 @@ async def test_subsystem_starts_and_stops_outbox_and_retention_loops():
 
     class Registry:
         host_id = "host"
+        beats = 0
+
+        async def heartbeat(self):
+            self.beats += 1
 
     class Workspace:
         async def sweep_expired(self):
@@ -210,7 +214,8 @@ async def test_subsystem_starts_and_stops_outbox_and_retention_loops():
     )
     await subsystem.recover_on_startup()
     subsystem.start()
-    assert len(subsystem._tasks) == 4
+    assert subsystem.registry.beats == 1
+    assert len(subsystem._tasks) == 5
     assert await subsystem.operational_stats() == {"outbox_pending": 4, "retention_enabled": 1}
     await subsystem.aclose()
     assert subsystem._tasks == []

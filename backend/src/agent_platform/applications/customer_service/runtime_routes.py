@@ -153,7 +153,7 @@ async def cancel_run(run_id: UUID, request: Request, tenant: Annotated[str, Depe
     if existing is None:
         raise HTTPException(404, "run_not_found")
     await verify_runtime_owner(request, tenant, existing)
-    row = await repository.cancel(run_id, tenant, request.state.business_scope)
+    row = await repository.cancel(run_id, tenant, request.state.business_scope, source="user")
     if row is None:
         raise HTTPException(404, "run_not_found")
     return row

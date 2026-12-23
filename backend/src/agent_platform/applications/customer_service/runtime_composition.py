@@ -21,12 +21,15 @@ from .trusted_extensions import register_trusted_external_bindings
 
 
 @asynccontextmanager
-async def runtime_services(settings: Settings) -> AsyncIterator[RuntimeServices]:
+async def runtime_services(
+    settings: Settings, *, manage_execution: bool = False
+) -> AsyncIterator[RuntimeServices]:
     """Build shared services with customer-service trusted extensions."""
 
     async with _runtime_services(
         settings,
         trusted_extension_binder=register_trusted_external_bindings,
+        manage_execution=manage_execution,
     ) as services:
         yield services
 

@@ -323,7 +323,9 @@ async def stop(
             return
         raise DomainError("ai_team_task_finished", 409)
     for run in active:
-        await services.submission.repository.cancel(run["id"], scope.tenant_id, scope, connection=c)
+        await services.submission.repository.cancel(
+            run["id"], scope.tenant_id, scope, connection=c, source="parent"
+        )
     await execute(
         c,
         """UPDATE ai_team_tasks SET pending=false,stop_reason=:reason

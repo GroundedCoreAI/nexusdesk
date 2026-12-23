@@ -225,6 +225,7 @@ def create_app(
         async with runtime_services(
             settings,
             trusted_extension_binder=business_registry.bind_extensions,
+            manage_execution=settings.embedded_worker,
         ) as services:
             app.state.runtime = services
             app.state.business_registry = business_registry
