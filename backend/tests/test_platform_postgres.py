@@ -180,6 +180,10 @@ async def platform():
                         {"t": settings.tenant_id},
                     )
                     await c.execute(
+                        text("DELETE FROM workspace_attachments WHERE tenant_id=:t"),
+                        {"t": settings.tenant_id},
+                    )
+                    await c.execute(
                         text("DELETE FROM runtime_conversations WHERE tenant_id=:t"),
                         {"t": settings.tenant_id},
                     )

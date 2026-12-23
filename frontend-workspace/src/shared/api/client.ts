@@ -103,6 +103,7 @@ export async function request<T>(path: string, init: RequestInit = {}): Promise<
   if (response.status === 401 && credential && token() === credential) onUnauthorized();
   if (response.status === 204) return undefined as T;
 
+  if (response.ok && response.headers.get('content-type')?.startsWith('application/octet-stream')) return await response.blob() as T;
   const text = await response.text();
   let payload: unknown = null;
   if (text) {
@@ -220,7 +221,17 @@ export function createConversation(agentId: string): Promise<Conversation> {
   });
 }
 
+export interface RemoteFile {
+  id: string;
+  name: string;
+  size_bytes: number;
+  status: 'parsing' | 'ready' | 'failed';
+  chars?: number;
+  error?: string;
+}
+
 export interface HistoryItem {
+  attachments?: RemoteFile[];
   seq: number;
   id: string;
   role: string;
@@ -246,10 +257,10 @@ export interface SendResult {
 }
 
 /** 202 Accepted. There is no idempotency key: a timeout must be resolved by reading history back. */
-export function sendMessage(conversationId: string, content: string): Promise<SendResult> {
+export function sendMessage(conversationId: string, content: string, ids: string[] = []): Promise<SendResult> {
   return request<SendResult>(`/conversations/${conversationId}/messages`, {
     method: 'POST',
-    body: JSON.stringify({ content }),
+    body: JSON.stringify({ content, ...(ids.length ? {attachment_ids: ids} : {}) }),
   });
 }
 

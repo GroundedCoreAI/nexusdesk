@@ -1133,6 +1133,7 @@ async def control_team_task(
             id=body.id,
             content=body.content if body.action == "revise" else previous["content"],
             materials=previous["materials"],
+            attachment_ids=previous.get("attachment_ids", []),
             timeout_minutes=previous["timeout_minutes"],
             mode=previous["mode"],
             assignments=[

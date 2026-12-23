@@ -1,4 +1,4 @@
-import { Materials, lengthWithFiles, type Material } from './Delivery';
+import { Materials, ready, attachmentIds, lengthWithFiles, type Material } from './Delivery';
 import { useState } from 'react';
 import { SearchOutlined, TeamOutlined } from '@ant-design/icons';
 import { Availability, eligible, useMutation, useResource, type Assignment, type DispatchMode, type TeamDetail, type TeamSummary } from './api';
@@ -68,7 +68,7 @@ export function Dispatch({initialFiles, id, operator, draft, changeDraft, onCrea
   const selected = plan.map(item => team.members.find(m => m.agent_id === item.agent_id));
   const used = Array.from(draft).length;
   const tooLong = used > limit || lengthWithFiles(draft, files) > (multi ? 192000 : 200000);
-  const valid = !reading && operator && eligible(team) && draft.trim() && !tooLong &&
+  const valid = ready(files) && !reading && operator && eligible(team) && draft.trim() && !tooLong &&
     (!multi || (plan.length && plan.every((item,i) => item.instruction.trim() && selected[i] && eligible(selected[i]))));
   function toggle(agent_id: string, checked: boolean) {
     setPlan(checked ? [...plan, {agent_id, instruction: ''}] : plan.filter(a => a.agent_id !== agent_id));
@@ -98,7 +98,7 @@ export function Dispatch({initialFiles, id, operator, draft, changeDraft, onCrea
     <form onSubmit={e => {
       e.preventDefault();
       if (!valid || busy) return;
-      void submit({materials: files, content: draft.trim(), team_revision: team.revision, timeout_minutes: Number(minutes), mode,
+      void submit({materials: [], attachment_ids: attachmentIds(files), content: draft.trim(), team_revision: team.revision, timeout_minutes: Number(minutes), mode,
         assignments: multi ? plan.map(a => ({...a, instruction: a.instruction.trim()})) : []});
     }}>
       <fieldset disabled={busy || !operator} className="ws-form">

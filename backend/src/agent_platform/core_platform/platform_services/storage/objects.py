@@ -120,7 +120,7 @@ class S3Archive:
         except BotoCoreError:
             raise DomainError("s3_unavailable", 503) from None
 
-    async def delete(self, key) -> None:
+    async def delete(self, key, *, strict: bool = False) -> None:
         if self._local:
             await asyncio.to_thread(self._local_path(key).unlink, missing_ok=True)
             return
@@ -136,6 +136,8 @@ class S3Archive:
         try:
             await asyncio.to_thread(remove)
         except (ClientError, BotoCoreError):
+            if strict:
+                raise
             # Deletion of an immutable, digest-addressed object is best effort:
             # a leftover blob is garbage, never a correctness problem.
             return

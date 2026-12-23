@@ -151,6 +151,7 @@ class CustomerService:
         application_context: ApplicationRuntimeContext | None = None,
         *,
         run_identity: RunIdentity | None = None,
+        attachment_ids=(),
     ):
         resolved = resolve_scope(tenant, scope)
         scope_sql, scope_params = scope_predicate(resolved)
@@ -263,7 +264,14 @@ class CustomerService:
                 else:
                     application_context = selected
             await self._record_decision(c, ingress.decision)
-            return await self._apply_decision(
+            if attachment_ids and (
+                conv.get("channel") != "workspace"
+                or application_context
+                or len(message) > 8000
+                or ingress.decision.action != "submit_agent_run"
+            ):
+                raise DomainError("attachments_require_workspace_run", 422)
+            result = await self._apply_decision(
                 c,
                 conv,
                 ingress.decision,
@@ -277,6 +285,12 @@ class CustomerService:
                 application_context,
                 run_identity,
             )
+
+            if attachment_ids:
+                from agent_platform.business_capabilities.attachments.service import bind
+
+                await bind(c, run_identity, result["run"]["id"], attachment_ids)
+            return result
 
     async def _record_decision(self, conn, decision: RoutingDecision) -> bool:
         if not self.routing_settings.trace_enabled:

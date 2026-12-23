@@ -33,6 +33,27 @@ def _clip(value, limit: int = 800) -> str:
     return text if len(text) <= limit else text[:limit] + "…"
 
 
+def _budget_metrics(raw: object) -> dict[str, int]:
+    if not isinstance(raw, dict):
+        return {}
+    return {
+        key: value
+        for key, value in raw.items()
+        if key
+        in {
+            "limit_chars",
+            "input_chars",
+            "original_chars",
+            "request_chars",
+            "original_request_chars",
+            "compressed_messages",
+            "removed_messages",
+        }
+        and type(value) is int
+        and value >= 0
+    }
+
+
 class RuntimeEngine:
     def __init__(
         self,
@@ -42,10 +63,12 @@ class RuntimeEngine:
         *,
         history_metadata: Callable[[], dict[str, object]] | None = None,
         trace_tool_arguments: bool = True,
+        on_tool_round: Callable[[AIMessage, int], None] | None = None,
     ):
         self.model, self.tools, self.settings = model, tools, settings
         self.history_metadata = history_metadata
         self.trace_tool_arguments = trace_tool_arguments
+        self.on_tool_round = on_tool_round
         graph = StateGraph(RunState)
         graph.add_node("model", self._model)
         graph.add_node("tools", self._tools)
@@ -108,12 +131,14 @@ class RuntimeEngine:
             raise RuntimeFault("empty_model_response")
         if len(output) > 64000:
             raise RuntimeFault("model_output_too_large")
+        budget = _budget_metrics(reply.response_metadata.get("context_budget"))
         await emit(
             "model.completed",
             {
                 "round": state["rounds"] + 1,
                 "tool_calls": len(reply.tool_calls),
                 "usage": reply.usage_metadata or {},
+                **({"context_budget": budget} if budget else {}),
                 "gateway_call_id": reply.response_metadata.get("gateway_call_id"),
                 # Milliseconds from model.started to the first visible character, or
                 # null when the round produced no text at all (a pure tool call).
@@ -133,6 +158,10 @@ class RuntimeEngine:
     async def _tools(self, state, config):
         emit = config["configurable"]["emit"]
         calls = state["messages"][-1].tool_calls
+        if self.on_tool_round:
+            self.on_tool_round(
+                state["messages"][-1], self.settings.max_model_rounds - state["rounds"]
+            )
         signatures = list(state["signatures"])
         for call in calls:
             signature = json.dumps([call["name"], call["args"]], sort_keys=True)
@@ -155,6 +184,30 @@ class RuntimeEngine:
             tool_started = time.monotonic()
             result = await self.tools.execute(call["name"], call["args"])
             content = json.dumps(result, ensure_ascii=False, default=to_jsonable_python)
+            data = result.get("data")
+            progress = data.get("progress") if isinstance(data, dict) else None
+            counters = (
+                {
+                    k: v
+                    for k, v in progress.items()
+                    if k
+                    in {
+                        "file_index",
+                        "rounds_left",
+                        "covered",
+                        "total",
+                        "first",
+                        "last",
+                        "first_missing",
+                        "returned",
+                        "complete",
+                    }
+                    and type(v) in (int, bool)
+                    and 0 <= v <= 20000
+                }
+                if isinstance(progress, dict)
+                else {}
+            )
             await emit(
                 "tool.completed",
                 {
@@ -172,6 +225,7 @@ class RuntimeEngine:
                     "duration_ms": int((time.monotonic() - tool_started) * 1000),
                     # Result size explains jumps in the next round's input tokens.
                     "result_chars": len(content),
+                    **({"progress": counters} if counters else {}),
                 },
             )
             return ToolMessage(content=content, tool_call_id=call["id"])

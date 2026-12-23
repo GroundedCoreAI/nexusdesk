@@ -1,4 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
+import {mockFiles} from './files';
 import { randomUUID } from 'node:crypto';
 
 const id = randomUUID();
@@ -15,10 +16,12 @@ async function setup(page: Page, role = 'operator', disabled = false, actions?: 
   const calls: Record<string,unknown>[] = [];
   const current = disabled ? {...team,...blocked} : team;
   const state = {status:'running',fail:false,output:'',requests:0,mode:'single',delivery:'pending',
-    reviews:[] as Record<string,unknown>[],materials:[] as {name:string;text:string}[]};
+    attachment_ids:[] as string[], reviews:[] as Record<string,unknown>[],materials:[] as {name:string;text:string}[]};
   await page.addInitScript(() => sessionStorage.setItem('nexusdesk-workspace-token','test-session'));
   page.on('dialog', dialog => dialog.accept());
+  const handleFile=mockFiles();
   await page.route('**/api/v1/**', async route => {
+    if(new URL(route.request().url()).pathname.startsWith('/api/v1/attachments')) return handleFile(route);
     const req = route.request();
     const path = new URL(req.url()).pathname.slice('/api/v1'.length);
     const send = (json: unknown) => route.fulfill({json});
@@ -31,7 +34,7 @@ async function setup(page: Page, role = 'operator', disabled = false, actions?: 
     if (path === '/conversations' && req.method()==='GET') return send({
       items:[{id:tid,agent_id:a,agent_name:'甲',preview:'上次对话',updated_at:new Date().toISOString()}],total:1,
     });
-    const task = {delivery:state.delivery,reviews:state.reviews,materials:state.materials,id:tid,team_id:id,team_name:team.name,agent_name:'甲',executor_id:a,mode:state.mode,mine:true,
+    const task = {delivery:state.delivery,attachment_ids:state.attachment_ids,reviews:state.reviews,materials:state.materials,id:tid,team_id:id,team_name:team.name,agent_name:'甲',executor_id:a,mode:state.mode,mine:true,
       status:state.status,steps:state.mode === 'single' ? [] : [
         {agent_id:b,agent_name:'乙',instruction:'检查',status:'completed',output:'检查通过'},
         {agent_id:a,agent_name:'甲',instruction:'分析',status:state.status},
@@ -46,6 +49,7 @@ async function setup(page: Page, role = 'operator', disabled = false, actions?: 
       expect(path).toBe('/ai-teams/' + id + '/tasks' + (body.action ? '/' + tid + '/control' : ''));
       if (state.fail) return route.abort();
       if (body.mode) state.mode = body.mode;
+      if(body.attachment_ids) state.attachment_ids=body.attachment_ids;
       if (body.materials) state.materials = body.materials;
       if (['approve','return','accept'].includes(body.action)) {
         state.delivery=body.action==='approve'?'approved':body.action==='return'?'returned':'accepted';
@@ -237,16 +241,17 @@ test('attach UTF-8 file, preview and download after refresh',async ({page})=>{
   await file.setInputFiles({name:'bad.exe',mimeType:'text/plain',buffer:Buffer.from('sample')});
   await expect(page.getByRole('alert')).toBeVisible();
   await file.setInputFiles({name:'报告.md',mimeType:'text/markdown',buffer:Buffer.from('样例材料')});
-  await expect(page.locator('.ws-files .ws-row summary')).toHaveText('报告.md');
+  await expect(page.locator('.ws-files .ws-row summary')).toContainText('报告.md');
   await page.locator('textarea').fill('总结');
   await page.getByText('确认委派').click();
   await expect(page.getByText('任务附件')).toBeVisible();
-  expect(calls[0].materials).toEqual([{name:'报告.md',text:'样例材料'}]);
+  expect(calls[0].materials).toEqual([]);
+  expect(calls[0].attachment_ids).toHaveLength(1);
   await page.reload();
   await page.locator('summary').click();
   await expect(page.getByText('样例材料')).toBeVisible();
   const download=page.waitForEvent('download');
-  await page.getByText('下载文本').click();
+  await page.getByText('下载原件').click();
   expect((await download).suggestedFilename()).toBe('报告.md');
 });
 
@@ -394,9 +399,11 @@ test('execution details switch by run and share the desktop work panel',async ({
   const ids=[randomUUID(),randomUUID()];
   await page.route('**/conversations/*/history*',r=>r.fulfill({json:{items:
     ids.map((run_id,i)=>({id:randomUUID(),run_id,role:'assistant',content:'答复 '+i}))}}));
-  await page.route('**/workspace-steps?*',r=>r.fulfill({json:{items:ids.map((run_id,i)=>({
-    run_id,type:'tool.completed',name:'lookup'+i,ok:true,args:'private',
-  }))}}));
+  await page.route('**/workspace-steps?*',r=>r.fulfill({json:{items:ids.flatMap((run_id,i)=>[
+    {run_id,type:'tool.completed',name:'lookup'+i,ok:true,args:'private',
+      progress:{covered:3,total:21,file_index:i+1}},
+    {run_id,type:'model.completed',context_budget:{input_chars:7210,limit_chars:16000,removed_messages:1},total_tokens:3456},
+  ])}}));
   await page.goto('./#/history');
   await page.getByText('继续对话').click();
   const buttons=page.getByRole('button',{name:'执行详情'});
@@ -405,6 +412,9 @@ test('execution details switch by run and share the desktop work panel',async ({
   const width=await messages.evaluate(el=>el.clientWidth);
   await buttons.first().click();
   await expect(dialog).toContainText('lookup0');
+  await expect(dialog).toContainText('3/21');
+  await expect(dialog).toContainText('7210/16000');
+  await expect(dialog).toContainText('3456 Token');
   await expect(dialog).not.toContainText('lookup1');
   expect(await messages.evaluate(el=>el.clientWidth)).toBeLessThan(width);
   expect((await messages.boundingBox())!.x+(await messages.boundingBox())!.width)

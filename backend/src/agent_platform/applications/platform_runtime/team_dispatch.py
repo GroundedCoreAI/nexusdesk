@@ -58,6 +58,7 @@ async def enqueue(
     message: str,
     *,
     origin: RunOrigin,
+    attachment_ids=(),
 ) -> UUID:
     conversation = await services.conversations.create(
         scope.tenant_id,
@@ -97,6 +98,10 @@ async def enqueue(
         c, conversation, snapshot, message, actor, identity, origin=origin
     )
     rid = run["id"]
+    if attachment_ids:
+        from agent_platform.business_capabilities.attachments.service import bind
+
+        await bind(c, identity, rid, attachment_ids)
     row = await one(
         c,
         """SELECT config->'agent' AS snapshot FROM runtime_runs
@@ -168,6 +173,8 @@ async def submit(
     existing = await teams.get_task(c, team["id"], body.id, actor)
     assignments = body.model_dump(mode="json")["assignments"]
     materials = body.model_dump(mode="json")["materials"]
+    if materials and body.attachment_ids:
+        raise DomainError("mixed_attachment_protocol", 422)
     message = teams.execution_text(body.content, materials)
     if len(body.content) > (8000 if body.mode == "single" else 5000) or len(message) > (
         teams.RUN_CHARS if body.mode == "single" else teams.RUN_CHARS - 8000
@@ -179,6 +186,7 @@ async def submit(
             existing["operation"] != operation
             or existing["previous_id"] != (previous["id"] if previous else None)
             or existing["timeout_minutes"] != body.timeout_minutes
+            or existing.get("attachment_ids", []) != body.attachment_ids
             or existing["materials"] != materials
             or existing["content"] != body.content
             or existing["mode"] != body.mode
@@ -206,6 +214,7 @@ async def submit(
             identity,
             people[default],
             message,
+            attachment_ids=body.attachment_ids,
             origin=RunOrigin("team", "team_member", team["id"], body.id, parent_run_id),
         )
     else:
@@ -242,16 +251,18 @@ async def submit(
                     identity,
                     people[UUID(step["agent_id"])],
                     prompt(message, step, []),
+                    attachment_ids=body.attachment_ids,
                     origin=RunOrigin("team", "team_member", team["id"], body.id, parent_run_id),
                 )
             )
     await execute(
         c,
-        """INSERT INTO ai_team_tasks(team_id,id,created_by,content,agent_name,run_id,plan,pending,deadline_at,timeout_minutes,previous_id,operation,executor_id,materials)
-        VALUES (:team,:id,:actor,:content,:agent,:run,CAST(:plan AS jsonb),:pending,now()+make_interval(mins=>:minutes),:minutes,:previous,:operation,:executor,CAST(:materials AS jsonb))""",
+        """INSERT INTO ai_team_tasks(team_id,id,created_by,content,agent_name,run_id,plan,pending,deadline_at,timeout_minutes,previous_id,operation,executor_id,materials,attachment_ids)
+        VALUES (:team,:id,:actor,:content,:agent,:run,CAST(:plan AS jsonb),:pending,now()+make_interval(mins=>:minutes),:minutes,:previous,:operation,:executor,CAST(:materials AS jsonb),CAST(:attachment_ids AS uuid[]))""",
         **key,
         content=body.content,
         materials=json.dumps(materials),
+        attachment_ids=body.attachment_ids,
         agent=people[default]["name"],
         run=rid,
         plan=json.dumps(plan) if plan else None,
@@ -338,7 +349,9 @@ async def advance(services: BusinessCapabilityServices, key: dict) -> None:
         where = " WHERE team_id=:team_id AND id=:id AND created_by=:created_by AND pending"
         row = await one(
             c,
-            "SELECT plan,content,materials,operation FROM ai_team_tasks" + where + " FOR UPDATE",
+            "SELECT plan,content,materials,attachment_ids,operation FROM ai_team_tasks"
+            + where
+            + " FOR UPDATE",
             **key,
         )
         if not row:
@@ -417,6 +430,7 @@ async def advance(services: BusinessCapabilityServices, key: dict) -> None:
                     identity,
                     people[UUID(step["agent_id"])],
                     message,
+                    attachment_ids=row.get("attachment_ids", []),
                     origin=RunOrigin(
                         "team",
                         "team_summary" if step is steps[-1] else "team_member",

@@ -310,14 +310,18 @@ class ConversationService:
                 """
                 SELECT e.run_id,e.seq,e.type,e.created_at,e.data->>'name' AS name,
                     e.data->'duration_ms' AS duration_ms,e.data->'ok' AS ok,
-                    e.data->'result_chars' AS result_chars
+                    e.data->'result_chars' AS result_chars,
+                    e.data->'progress' AS progress,
+                    e.data->'context_budget' AS context_budget,
+                    e.data->'usage'->'total_tokens' AS total_tokens
                 FROM runtime_events e JOIN runtime_runs r ON r.id=e.run_id
                 WHERE r.conversation_id=:cid AND r.tenant_id=:tenant AND """
                 + clause
                 + """
                 AND (CAST(:run_id AS uuid) IS NULL OR r.id=:run_id)
-                AND e.type IN ('tool.started','tool.completed','model.started','run.started',
+                AND (e.type IN ('tool.started','tool.completed','model.started','run.started',
                     'run.completed','run.failed','run.cancelled','run.queued','run.cancel_requested')
+                     OR (e.type='model.completed' AND e.data->'context_budget' IS NOT NULL))
                 ORDER BY r.created_at DESC,e.seq DESC LIMIT 100""",
                 run_id=run_id,
                 cid=cid,
@@ -588,6 +592,9 @@ class ConversationService:
                 before=before or 0,
                 lim=limit + 1,
             )
+            from agent_platform.business_capabilities.attachments.service import history_files
+
+            await history_files(c, run_identity, rows[:limit])
             return {"items": list(reversed(rows[:limit])), "has_more": len(rows) > limit}
 
     async def create(

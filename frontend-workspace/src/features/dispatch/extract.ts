@@ -59,7 +59,7 @@ async function ocr(file:File) {
 }
 
 export async function extract(file:File, chat=false) {
-  if (file.size > 8_000_000) throw Error();
+  if (file.size > (/\.(png|jpe?g)$/i.test(file.name) ? 20*1024**2 : 8_000_000)) throw Error();
   if (/\.pdf$/i.test(file.name)) return pdf(file);
   if (/\.(png|jpe?g)$/i.test(file.name)) return ocr(file);
   if (/\.(docx|xlsx)$/i.test(file.name)) return office(file,/\.docx$/i.test(file.name));

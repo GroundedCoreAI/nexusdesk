@@ -60,6 +60,7 @@ def argument_errors(exc: ValidationError) -> list[dict[str, str]]:
     # Avoid echoing untrusted argument values or arbitrary extra-field names.
     fields = {
         "materials",
+        "attachment_ids",
         "name",
         "text",
         "task",
@@ -85,6 +86,11 @@ def argument_errors(exc: ValidationError) -> list[dict[str, str]]:
 
 
 class Employee(Input):
+    attachment_ids: list[UUID] = Field(
+        default_factory=list,
+        max_length=10,
+        description="Pass selected IDs from list_attachments unchanged. Never copy their contents into materials.",
+    )
     materials: list[DelegatedMaterial] = Field(
         default_factory=list,
         max_length=3,
@@ -96,6 +102,11 @@ class Employee(Input):
 
 
 class Team(Input):
+    attachment_ids: list[UUID] = Field(
+        default_factory=list,
+        max_length=10,
+        description="Pass selected IDs from list_attachments unchanged. Never copy their contents into materials.",
+    )
     materials: list[DelegatedMaterial] = Field(
         default_factory=list,
         max_length=3,
@@ -238,6 +249,16 @@ class DelegationTools:
     def __init__(self, base, services, row):
         self.base, self.services, self.row = base, services, row
 
+    def _schema(self, model):
+        schema = model.model_json_schema()
+        if model in (Employee, Team):
+            if ((self.row or {}).get("config") or {}).get("attachment_ids"):
+                schema["properties"].pop("materials", None)
+                schema.get("$defs", {}).pop("DelegatedMaterial", None)
+            else:
+                schema["properties"].pop("attachment_ids", None)
+        return schema
+
     @property
     def schemas(self):
         return [s for s in self.base.schemas if s["function"]["name"] not in TOOLS] + [
@@ -246,7 +267,7 @@ class DelegationTools:
                 "function": {
                     "name": name,
                     "description": desc,
-                    "parameters": model.model_json_schema(),
+                    "parameters": self._schema(model),
                 },
             }
             for name, (model, desc) in TOOLS.items()
@@ -344,7 +365,16 @@ class DelegationTools:
                 )
                 return await result(c, scope, actor, item)
             return state
-        task_id = uuid5(binding.run_id, name + body.model_dump_json())
+        from agent_platform.business_capabilities.attachments.service import check_ids
+
+        check_ids(body.attachment_ids, parent["config"])
+        if parent["config"].get("attachment_ids") and body.materials:
+            raise DomainError("mixed_attachment_protocol", 422)
+        task_id = uuid5(
+            binding.run_id,
+            name
+            + body.model_dump_json(exclude={"attachment_ids"} if not body.attachment_ids else None),
+        )
         if any(x["id"] == str(task_id) for x in items):
             return {"task_id": str(task_id), "duplicate": True, "automatic_return": True}
         if len(items) >= 4:
@@ -375,6 +405,7 @@ class DelegationTools:
                 identity,
                 person,
                 msg,
+                attachment_ids=body.attachment_ids,
                 origin=RunOrigin("workspace_assistant", "delegation", parent_run_id=binding.run_id),
             )
             item.update(run_id=str(rid), employee_id=str(body.employee_id))
@@ -388,6 +419,7 @@ class DelegationTools:
                 content=body.task,
                 assignments=body.assignments,
                 materials=body.materials,
+                attachment_ids=body.attachment_ids,
             )
             await team_dispatch.submit(
                 self.services, c, scope, actor, identity, team, task, parent_run_id=binding.run_id

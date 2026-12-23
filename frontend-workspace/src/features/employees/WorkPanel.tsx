@@ -10,12 +10,42 @@ export interface Step {
   name?:string;
   duration_ms?:number;
   result_chars?:number;
+  progress?:unknown;
+  context_budget?:unknown;
+  total_tokens?:unknown;
   ok?:boolean;
   created_at?:string;
   run_id?:string;
 }
 
+function counter(record:unknown,key:string) {
+  if (!record || typeof record!=='object') return;
+  const value=(record as Record<string,unknown>)[key];
+  return typeof value==='number' && Number.isSafeInteger(value) && value>=0 ? value : undefined;
+}
+
+function StepMetrics({step}:{step:Step}) {
+  const covered=counter(step.progress,'covered');
+  const total=counter(step.progress,'total');
+  const file=counter(step.progress,'file_index');
+  const input=counter(step.context_budget,'input_chars');
+  const limit=counter(step.context_budget,'limit_chars');
+  const removed=counter(step.context_budget,'removed_messages') ?? 0;
+  const shortened=counter(step.context_budget,'compressed_messages') ?? 0;
+  if (step.type==='tool.completed' && file && covered!==undefined && total) {
+    return <small> · {c.attachmentIndex} {file} · {c.coverage} {covered}/{total} {c.chunks}</small>;
+  }
+  if (step.type==='model.completed' && input!==undefined && limit) {
+    return <small> · {c.contextInput} {input}/{limit} {c.chars}
+      {(removed>0 || shortened>0) && <> · {c.compacted}</>}
+      {typeof step.total_tokens==='number' && <> · {step.total_tokens} {c.tokens}</>}
+    </small>;
+  }
+  return null;
+}
+
 export function stepLabel(step:Step) {
+  if (step.type==='model.completed' && !step.context_budget) return '';
   if (step.type==='tool.completed' && step.ok===false) return c.stage['tool.failed'];
   return Object.hasOwn(c.stage,step.type) ? c.stage[step.type as keyof typeof c.stage] : '';
 }
@@ -36,6 +66,7 @@ export function Timeline({steps}:TimelineProps) {
         {stepLabel(step)} {step.type.startsWith('tool.') && <b>{step.name}</b>}
         {typeof step.duration_ms==='number' && <small> · {step.duration_ms} ms</small>}
         {typeof step.result_chars==='number' && <small> · {step.result_chars} {c.chars}</small>}
+        <StepMetrics step={step}/>
         {step.ok===false && <small> · {c.failedTool}</small>}
       </li>)}</ol>
     </section>)}
