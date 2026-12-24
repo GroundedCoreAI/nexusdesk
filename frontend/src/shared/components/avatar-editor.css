@@ -1,0 +1,102 @@
+.avatar-editor {
+  position: relative;
+  display: inline-grid;
+  flex: none;
+  --avatar-editor-badge: 20px;
+}
+.avatar-editor-trigger {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  margin: 0;
+  border: 0;
+  border-radius: inherit;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  appearance: none;
+  -webkit-tap-highlight-color: transparent;
+  transition: box-shadow .16s ease, transform .12s ease;
+}
+.avatar-editor-trigger:hover,
+.avatar-editor-trigger:focus-visible {
+  box-shadow: 0 0 0 2px rgba(9, 107, 250, .35);
+  outline: none;
+}
+.avatar-editor-trigger:active { transform: scale(.97); }
+.avatar-editor-face {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  border-radius: inherit;
+  color: inherit;
+  font-size: inherit;
+  transition: filter .16s ease;
+}
+.avatar-editor-trigger:hover .avatar-editor-face,
+.avatar-editor-trigger:focus-visible .avatar-editor-face { filter: brightness(.93); }
+.avatar-editor-face img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: inherit;
+}
+.avatar-editor-badge {
+  position: absolute;
+  right: -5px;
+  bottom: -5px;
+  z-index: 2;
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  width: var(--avatar-editor-badge);
+  height: var(--avatar-editor-badge);
+  border: 2px solid #fff;
+  border-radius: 50%;
+  background: #096bfa;
+  color: #fff;
+  font-size: 10px;
+  line-height: 1;
+  box-shadow: 0 2px 6px rgba(15, 23, 42, .22);
+  opacity: 0;
+  transform: scale(.5);
+  transform-origin: 100% 100%;
+  transition: opacity .16s ease, transform .16s ease;
+  pointer-events: none;
+}
+.avatar-editor-trigger:hover .avatar-editor-badge,
+.avatar-editor-trigger:focus-visible .avatar-editor-badge,
+.avatar-editor.is-busy .avatar-editor-badge {
+  opacity: 1;
+  transform: scale(1);
+}
+.avatar-editor.is-busy .avatar-editor-trigger { cursor: progress; }
+.avatar-editor.is-busy .avatar-editor-badge {
+  border-color: #dbe8ff;
+  background: #fff;
+  color: #096bfa;
+}
+@media (hover: none) {
+  .avatar-editor-badge { opacity: 1; transform: scale(1); }
+}
+
+/* Employee detail top bar */
+.agent-topbar-avatar {
+  width: 46px;
+  height: 46px;
+  border-radius: var(--sk-r-md, 10px);
+  background: linear-gradient(145deg, #54a6ff, var(--sk-blue, #096bfa));
+  color: #fff;
+  font-size: 24px;
+}
+/* Team detail hero is larger than the 46px top bar avatar */
+.et-icon.avatar-editor { --avatar-editor-badge: 24px; }
+.et-icon.avatar-editor .avatar-editor-badge { font-size: 12px; }
+.et-icon.avatar-editor > .avatar-editor-face { font-size: inherit; color: inherit; }

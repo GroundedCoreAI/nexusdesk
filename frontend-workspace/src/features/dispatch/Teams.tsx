@@ -1,6 +1,7 @@
 import { Materials, ready, attachmentIds, lengthWithFiles, type Material } from './Delivery';
 import { useState } from 'react';
 import { SearchOutlined, TeamOutlined } from '@ant-design/icons';
+import { EntityAvatar } from '../../shared/EntityAvatar';
 import { Availability, eligible, useMutation, useResource, type Assignment, type DispatchMode, type TeamDetail, type TeamSummary } from './api';
 import c from './zh-CN.json';
 
@@ -27,7 +28,7 @@ export function Teams() {
     {teams?.length === 0 && <p>{c.empty}</p>}
     <div className="cards">{teams?.map(team => <article className="ws-box ws-card" key={team.id}>
       <small>{categories(team).map(id => c.apps[id]).join(' · ')}</small>
-      <h2><TeamOutlined/> {team.name}</h2>
+      <h2><EntityAvatar className="ws-team-avatar" url={team.avatar_url} fallback={<TeamOutlined/>}/> {team.name}</h2>
       <p>{team.description || team.settings.duties.join(' · ')}</p>
       <div>{c.owner} · {team.owner_name || '—'}　{c.members} · {team.member_count}</div>
       <div>{c.executor} · {team.executor_name || '—'}</div>
@@ -75,7 +76,7 @@ export function Dispatch({initialFiles, id, operator, draft, changeDraft, onCrea
   }
   return <section className="page">
     <a className="ws-link" href="#/directory/teams">← {c.back}</a>
-    <div className="actions"><h1>{team.name}</h1><button disabled={busy} onClick={refresh}>{c.refresh}</button></div>
+    <div className="actions"><h1><EntityAvatar className="ws-team-avatar ws-team-avatar-lg" url={team.avatar_url} fallback={<TeamOutlined/>}/>{team.name}</h1><button disabled={busy} onClick={refresh}>{c.refresh}</button></div>
     <p>{team.description} {team.settings.duties.join(' · ')}</p>
     <p>{c.owner} · {team.owner_name || '—'}　{c.executor} · {team.executor_name}　<Availability entry={team}/></p>
     {team.demo_cases?.length && <div className="ws-box">
@@ -116,6 +117,7 @@ export function Dispatch({initialFiles, id, operator, draft, changeDraft, onCrea
             {multi && <input type="checkbox" checked={index >= 0}
               disabled={index < 0 && (!eligible(member) || plan.length >= 10)}
               onChange={e => toggle(member.agent_id, e.target.checked)}/>}
+            <EntityAvatar className="ws-member-avatar" url={member.avatar_url} fallback={Array.from(member.name || '?')[0]} />
             <strong>{member.name}</strong><span>{member.role} · {member.responsibility}</span><Availability entry={member}/>
           </label>;
         })}

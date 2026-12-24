@@ -68,7 +68,7 @@ from agent_platform.applications.security_audit import (
     CATEGORY_AGENT_SCOPE_NOT_FOUND,
     record_request_rejection,
 )
-from agent_platform.business_capabilities.agent_config import teams
+from agent_platform.business_capabilities.agent_config import avatars, teams
 from agent_platform.business_capabilities.agent_config.catalog import config_schema
 from agent_platform.business_capabilities.agent_config.service import (
     AgentDraft,
@@ -577,7 +577,11 @@ async def agents(
     q: str = Query(default="", max_length=100),
     include_archived: bool = False,
 ):
-    return await business(request).agents.list(user.tenant, q, include_archived)
+    rows = await business(request).agents.list(user.tenant, q, include_archived)
+    scope = persisted_scope(user.tenant, request.state.business_scope)
+    async with business(request).agents.engine.connect() as connection:
+        await avatars.attach(connection, scope, "agent", rows)
+    return rows
 
 
 @router.get("/agents/counts")
@@ -607,7 +611,7 @@ async def agent_catalog(
     team_id: UUID | None = None,
     archived_only: bool = False,
 ):
-    return await business(request).agents.catalog(
+    result = await business(request).agents.catalog(
         user.tenant,
         q,
         include_archived or archived_only,
@@ -622,6 +626,10 @@ async def agent_catalog(
         team_id=team_id,
         archived_only=archived_only,
     )
+    scope = persisted_scope(user.tenant, request.state.business_scope)
+    async with business(request).agents.engine.connect() as connection:
+        await avatars.attach(connection, scope, "agent", result["items"])
+    return result
 
 
 @router.get("/agents/catalog/filters")
@@ -971,6 +979,7 @@ async def list_ai_teams(request: Request, user: TeamRead) -> list[dict]:
         await team_dispatch.diagnose(business(request), connection, scope, people)
         for row in rows:
             teams.summarize(row, people)
+        await avatars.attach(connection, scope, "team", rows)
     for row in rows:
         row["mine"] = bool(user.user_id and str(row["owner_user_id"]) == user.user_id)
     return rows
@@ -980,7 +989,9 @@ async def list_ai_teams(request: Request, user: TeamRead) -> list[dict]:
 async def ai_team_options(request: Request, user: TeamManage) -> dict:
     scope = persisted_scope(user.tenant, request.state.business_scope)
     async with business(request).agents.engine.connect() as connection:
-        return await teams.team_options(connection, scope)
+        options = await teams.team_options(connection, scope)
+        await avatars.attach(connection, scope, "agent", options["agents"])
+        return options
 
 
 @router.post("/ai-teams", status_code=201)
@@ -998,6 +1009,8 @@ async def get_ai_team(team_id: UUID, request: Request, user: TeamRead) -> dict:
         people = {member["agent_id"]: member for member in detail["members"]}
         await team_dispatch.diagnose(business(request), connection, scope, people)
         teams.summarize(detail, people)
+        await avatars.attach(connection, scope, "team", [detail])
+        await avatars.attach(connection, scope, "agent", detail["members"], key="agent_id")
         return detail
 
 
@@ -1159,7 +1172,11 @@ async def control_team_task(
 
 @router.get("/agents/{aid}")
 async def agent_detail(aid: UUID, request: Request, user: AgentRead):
-    return await business(request).agents.get(user.tenant, aid)
+    row = await business(request).agents.get(user.tenant, aid)
+    scope = persisted_scope(user.tenant, request.state.business_scope)
+    async with business(request).agents.engine.connect() as connection:
+        await avatars.attach(connection, scope, "agent", [row])
+    return row
 
 
 ACTIVITY_MAX_DAYS = 90

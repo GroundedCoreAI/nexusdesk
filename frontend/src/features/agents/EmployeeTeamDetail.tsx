@@ -2,8 +2,10 @@ import { useRef, useState } from 'react';
 import { AppstoreOutlined, ArrowLeftOutlined, ClockCircleOutlined, EditOutlined, ProfileOutlined, TeamOutlined, UserOutlined } from '@ant-design/icons';
 import { Button, Descriptions, Form, Input, Radio, Select, Table, Tabs, Tag } from 'antd';
 import { dateTime, t } from '../../i18n/index';
-import { api, post } from '../../shared/api/client';
+import { api, post, type AvatarResult } from '../../shared/api/client';
 import { Alert, useAccess, useAction, useResource } from '../../shared/components/ui';
+import { AvatarImage } from '../../shared/components/AvatarImage';
+import { AvatarEditor } from '../../shared/components/AvatarEditor';
 import type { DispatchMode, TeamDetail, TeamTask } from './employeeTeamTypes';
 import { TeamTaskControls, readinessText } from './TeamTaskCenter';
 import './employee-team-detail.css';
@@ -119,17 +121,26 @@ function TeamTasks({ team, refresh }: { team: TeamDetail; refresh: () => Promise
   </article>;
 }
 
-export function EmployeeTeamDetail({ team: initial, apps, onBack, onEdit, startTasks }: {
+export function EmployeeTeamDetail({ team: initial, apps, onBack, onEdit, onAvatarChanged, startTasks }: {
   startTasks: boolean;
   team: TeamDetail;
   apps: string[];
   onBack: () => void;
   onEdit?: () => void;
+  onAvatarChanged?: () => void;
 }) {
   const [updated, setUpdated] = useState<TeamDetail>();
   const team = updated && updated.revision >= initial.revision ? updated : initial;
   async function refresh() {
     setUpdated(await api<TeamDetail>('/ai-teams/' + team.id));
+  }
+  function applyAvatar(result: AvatarResult) {
+    setUpdated(previous => ({
+      ...(previous && previous.revision >= initial.revision ? previous : initial),
+      avatar_url: result.avatar_url,
+      avatar_source: result.avatar_source,
+    }));
+    onAvatarChanged?.();
   }
   const app = team.settings.app_ids.map(id => apps[id]).join(' · ') || apps[4];
   const executor = team.members.find(member => member.agent_id === team.default_agent_id);
@@ -140,7 +151,7 @@ export function EmployeeTeamDetail({ team: initial, apps, onBack, onEdit, startT
     <Table<TeamDetail['members'][number]> rowKey="agent_id" dataSource={team.members} scroll={{ x: 620 }} pagination={false}
       columns={[
         { title: t('aiTeams.member'), dataIndex: 'name', render: (name: string, member) =>
-          <>{name}{member.agent_id === team.default_agent_id && <Tag color="blue">{t('aiTeams.executor')}</Tag>}</> },
+          <span className="etd-member"><span className="etd-member-avatar"><AvatarImage url={member.avatar_url} fallback={<UserOutlined/>}/></span>{name}{member.agent_id === team.default_agent_id && <Tag color="blue">{t('aiTeams.executor')}</Tag>}</span> },
         { title: t('aiTeams.role'), dataIndex: 'role' },
         { title: t('aiTeams.responsibility'), dataIndex: 'responsibility' },
         { title: t('aiTeams.engine'), render: (_, member) => <Tag color={available(member) ? 'green' : 'default'}>{member.engine_label || '—'} · {t(available(member) ? 'aiTeams.ready' : 'aiTeams.blocked')}</Tag> },
@@ -155,7 +166,7 @@ export function EmployeeTeamDetail({ team: initial, apps, onBack, onEdit, startT
       {onEdit && <Button icon={<EditOutlined/>} onClick={onEdit}>{t('aiTeams.edit')}</Button>}
     </div>
     <header className="et-hero etd-hero">
-      <div className="etd-identity"><span className="et-icon"><TeamOutlined/></span>
+      <div className="etd-identity"><AvatarEditor entity="team" id={team.id} url={team.avatar_url} source={team.avatar_source} className="et-icon" disabled={!onEdit} fallback={<TeamOutlined/>} onChanged={applyAvatar} />
         <div><h1>{team.name}</h1><p>{team.description}</p>
           <div className="etd-tags">{team.settings.duties.map(duty => <b key={duty}>{duty}</b>)}</div>
         </div>

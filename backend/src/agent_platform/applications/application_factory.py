@@ -33,6 +33,9 @@ from agent_platform.applications.platform_runtime import delegation, team_dispat
 from agent_platform.applications.platform_runtime.api.attachment_routes import (
     router as attachment_router,
 )
+from agent_platform.applications.platform_runtime.api.avatar_routes import (
+    router as avatar_router,
+)
 from agent_platform.applications.platform_runtime.api.execution_credentials import (
     router as execution_credential_router,
 )
@@ -452,6 +455,7 @@ def create_app(
     app.include_router(model_router, prefix="/api/v1")
     app.include_router(settings_router, prefix="/api/v1")
     app.include_router(attachment_router, prefix="/api/v1")
+    app.include_router(avatar_router, prefix="/api/v1")
     app.include_router(platform_router, prefix="/api/v1")
     app.include_router(platform_ingress, prefix="/api/v1")
     app.include_router(notifications_router, prefix="/api/v1")

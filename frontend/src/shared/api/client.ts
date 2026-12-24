@@ -511,7 +511,7 @@ export interface AgentProfile {
     work_scope: string | null;
     work_status?: 'working' | 'idle' | 'error' | null;
 }
-export interface Agent { team_names?: string[]; profile?: AgentProfile | null; work_enabled?: boolean; created_by?: string | null; industry?:string; tags?:string[]; is_example?:boolean; updated_at?: string; created_at?: string; id: string; name: string; description: string; draft: AgentConfig; draft_revision: number; published_version: number | null; archived?: boolean }
+export interface Agent { team_names?: string[]; profile?: AgentProfile | null; work_enabled?: boolean; created_by?: string | null; industry?:string; tags?:string[]; is_example?:boolean; updated_at?: string; created_at?: string; id: string; name: string; description: string; draft: AgentConfig; draft_revision: number; published_version: number | null; archived?: boolean; avatar_url?: string | null; avatar_source?: AvatarSource | null }
 export interface KnowledgeBase { id: string; name: string; document_count: number; enabled: boolean }
 export interface Tool { revision?: number; published_version?: number; id: string; name: string; enabled: boolean; source: string; display_name?: string | null; relative_path?: string | null; archived?: boolean; spec: Record<string, unknown> }
 /** Why a capability cannot be bound. The console owns the wording. */
@@ -1023,6 +1023,29 @@ export async function api<T>(path: string, options: RequestInit = {}): Promise<T
   if (!response.ok) return fail(response, credential);
   return response.status === 204 ? undefined as T : response.json() as Promise<T>;
 }
+export type AvatarSource = 'official' | 'upload';
+export interface AvatarResult { avatar_url: string | null; avatar_source: AvatarSource | null }
+
+/** Replace an employee/team avatar with a raw image upload (PNG, JPEG, WebP or SVG). */
+export async function uploadAvatar(entity: 'agent' | 'team', id: string, file: File): Promise<AvatarResult> {
+  const headers = scopedHeaders({ 'Content-Type': file.type || 'application/octet-stream' });
+  const credential = token();
+  if (credential) headers.set('Authorization', `Bearer ${credential}`);
+  const response = await fetch(`/api/v1/avatars/${entity}/${id}`, { method: 'PUT', headers, body: file });
+  if (!response.ok) return fail(response, credential);
+  return response.json() as Promise<AvatarResult>;
+}
+
+/** Drop the user upload so the bundled official avatar (if any) returns. */
+export async function resetAvatar(entity: 'agent' | 'team', id: string): Promise<AvatarResult> {
+  const headers = scopedHeaders();
+  const credential = token();
+  if (credential) headers.set('Authorization', `Bearer ${credential}`);
+  const response = await fetch(`/api/v1/avatars/${entity}/${id}`, { method: 'DELETE', headers });
+  if (!response.ok) return fail(response, credential);
+  return response.json() as Promise<AvatarResult>;
+}
+
 /** Authenticated binary upload. The body is the raw file, matching the API's streaming routes. */
 export async function upload<T>(path: string, file: File): Promise<T> {
   const headers = new Headers({ 'Content-Type': file.type || 'application/octet-stream' });

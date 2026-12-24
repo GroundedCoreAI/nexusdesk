@@ -4,10 +4,12 @@ import { StatusLabel } from '../../shared/components/StatusLabel';
 import {consoleTheme} from '../../styles/theme';
 import { t, number, dateTime, errorText } from '../../i18n/index';
 import { useEffect, useRef, useState } from 'react';
-import { Avatar, Button, Card, Checkbox, ConfigProvider, Descriptions, Drawer, Dropdown, Empty, Input, InputNumber, Modal, Pagination, Radio, Select, Space, Spin, Switch, Tag, Tooltip } from 'antd';
+import { Button, Card, Checkbox, ConfigProvider, Descriptions, Drawer, Dropdown, Empty, Input, InputNumber, Modal, Pagination, Radio, Select, Space, Spin, Switch, Tag, Tooltip } from 'antd';
 import { ArrowLeftOutlined, ClockCircleOutlined, EditOutlined, ExperimentOutlined, FullscreenExitOutlined, FullscreenOutlined, HistoryOutlined, MoreOutlined, PlusOutlined, ReloadOutlined, RobotOutlined, SaveOutlined, SendOutlined } from '@ant-design/icons';
-import { api, patch, post, put, currentReactBinding, engineUsesPlatformModel, normalizeExecutionForEngine, readExecution, type Agent, type AgentConfig, type AgentConfigSchema, type AgentProfile, type KnowledgeBase, type MemoryConfigCaps, type ReactExecutionConfig, type ToolCatalog } from '../../shared/api/client';
+import { api, patch, post, put, currentReactBinding, engineUsesPlatformModel, normalizeExecutionForEngine, readExecution, type Agent, type AgentConfig, type AgentConfigSchema, type AgentProfile, type AvatarResult, type KnowledgeBase, type MemoryConfigCaps, type ReactExecutionConfig, type ToolCatalog } from '../../shared/api/client';
 import { Alert, Field, time, toast, useAccess, useAction, useResource } from '../../shared/components/ui';
+import { AvatarImage } from '../../shared/components/AvatarImage';
+import { AvatarEditor } from '../../shared/components/AvatarEditor';
 import { useCatalogOptions } from '../models/useCatalogOptions';
 import { ConnectorBindings } from './ConnectorBindings';
 import { ConnectorPicker } from './ConnectorPicker';
@@ -253,6 +255,10 @@ export function AgentsPage({ onWorkspaceChange, onGuardChange, onConfigureModels
         e.preventDefault();
         e.returnValue = '';
     } }; window.addEventListener('beforeunload', listener); return () => window.removeEventListener('beforeunload', listener); }, [dirty, action.busy]);
+    function applyAvatar(result: AvatarResult) {
+        setSelected(previous => previous ? { ...previous, avatar_url: result.avatar_url, avatar_source: result.avatar_source } : previous);
+        rows.refresh();
+    }
     function apply(agent: Agent) { const draft = withRememberedBinding(agent.id, withConfigDefaults(agent.draft, configSchema.data)); setSelected(previous => previous?.id === agent.id ? { ...previous, ...agent } : agent); setName(agent.name); setDescription(agent.description); setDutiesDraft(null); setConfig(draft); setNameEditing(false); setPreset(null); setMemoryDraft(null); setSaved(JSON.stringify({ name: agent.name, description: agent.description, config: draft })); setSavedAt(agent.updated_at || ''); }
     function updateMemoryDraft(changes: Partial<ReturnType<typeof memorySettings>>) {
         setMemoryDraft(current => current && { ...current, ...changes });
@@ -566,7 +572,7 @@ export function AgentsPage({ onWorkspaceChange, onGuardChange, onConfigureModels
     {!admin && <p className="agent-muted">{t("当前为只读角色，可查看配置和对话记录。")}</p>}
     <Alert error={rows.error || action.error}/>{rows.error && <Button onClick={rows.refresh}>{t("重新加载")}</Button>}
     <Spin spinning={rows.loading}><div className="agent-card-grid">{displayedAgents.map((agent, index) => <Card key={agent.id} className={`agent-card ui-card-interactive ${agent.archived ? 'is-archived' : ''}`}>
-      <button className="agent-card-main" onClick={() => open(agent)} aria-label={t('employeeDetail.open {{v0}}', { v0: agent.name })}><span className={`agent-card-icon tone-${index % 4}`} aria-hidden="true"><RobotOutlined /></span><div className="agent-card-body"><div className="agent-card-title"><h2 title={agent.name}>{agent.name}</h2><span className="agent-card-badges">{cardPublishBadge(agent)}{workBadges(agent)}</span></div><p>{agent.profile?.job_description || t("这个员工还没有填写岗位职责")}</p></div></button>
+      <button className="agent-card-main" onClick={() => open(agent)} aria-label={t('employeeDetail.open {{v0}}', { v0: agent.name })}><span className={`agent-card-icon tone-${index % 4}`} aria-hidden="true"><AvatarImage url={agent.avatar_url} fallback={<RobotOutlined />} /></span><div className="agent-card-body"><div className="agent-card-title"><h2 title={agent.name}>{agent.name}</h2><span className="agent-card-badges">{cardPublishBadge(agent)}{workBadges(agent)}</span></div><p>{agent.profile?.job_description || t("这个员工还没有填写岗位职责")}</p></div></button>
       {(agent.profile?.employee_no || agent.profile?.job_title || agent.profile?.department_name || agent.team_names?.length) ? (
         <div className="agent-card-employee-meta">
           {[agent.profile?.employee_no, agent.profile?.job_title, agent.profile?.department_name, ...(agent.team_names ?? [])].filter(Boolean).join(' · ')}
@@ -628,7 +634,7 @@ export function AgentsPage({ onWorkspaceChange, onGuardChange, onConfigureModels
     <div className="employee-overview-back">
       <Button type="text" icon={<ArrowLeftOutlined />} onClick={back} disabled={action.busy}>{t("返回列表")}</Button>
     </div>
-    <header className="agent-topbar"><div className="agent-topbar-identity"><Avatar size={46} shape="square" icon={<RobotOutlined />} /><div className="agent-topbar-copy"><Space wrap size={6}>{nameEditing && !wizard && targetId !== 'new'
+    <header className="agent-topbar"><div className="agent-topbar-identity">{selected ? <AvatarEditor entity="agent" id={selected.id} url={selected.avatar_url} source={selected.avatar_source} className="agent-topbar-avatar" disabled={!admin || !!selected.archived || action.busy} fallback={<RobotOutlined />} onChanged={applyAvatar} /> : <span className="agent-topbar-avatar avatar-editor"><span className="avatar-editor-face"><RobotOutlined /></span></span>}<div className="agent-topbar-copy"><Space wrap size={6}>{nameEditing && !wizard && targetId !== 'new'
       ? <input ref={nameInput} className="agent-name-input" aria-label={t("Agent 名称")} required maxLength={100} value={name}
           onChange={e => setName(e.target.value)}
           onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); commitName(); } else if (e.key === 'Escape') { setName(selected?.name ?? ''); setNameEditing(false); } }}
