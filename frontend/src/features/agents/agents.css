@@ -203,3 +203,7 @@
 .agent-picker-body::-webkit-scrollbar{width:6px}
 .agent-picker-body::-webkit-scrollbar-thumb{background:#dcdee6;border-radius:3px}
 .agent-picker-modal .ant-modal-body{padding-top:12px}
+
+/* Entity avatar images fetched through the authenticated API. */
+.entity-avatar{display:block;width:100%;height:100%;border-radius:inherit;object-fit:cover}
+.agent-card-icon .entity-avatar,.et-icon .entity-avatar{width:100%;height:100%}

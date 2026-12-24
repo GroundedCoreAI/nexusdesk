@@ -5,6 +5,7 @@ import { employeeTeamCreatePath } from '../../app/hashRouter';
 import { t } from '../../i18n/index';
 import { post, put } from '../../shared/api/client';
 import { Alert, useAccess, useAction, useResource } from '../../shared/components/ui';
+import { AvatarImage } from '../../shared/components/AvatarImage';
 import { EmployeeTeamCreate } from './EmployeeTeamCreate';
 import { EmployeeTeamDetail } from './EmployeeTeamDetail';
 import type { TeamDetail, TeamDraft, TeamOptions, TeamSummary } from './employeeTeamTypes';
@@ -69,6 +70,7 @@ export function EmployeeTeamsPage({ route, onNavigate }: { route: string; onNavi
     if (detail.error) return <><Alert error={detail.error}/><Button onClick={back}>{t('返回列表')}</Button></>;
     if (!detail.data || detail.data.id !== activeId) return <Spin />;
     return <EmployeeTeamDetail key={activeId} team={detail.data} startTasks={route.endsWith('/tasks')} apps={apps} onBack={back}
+      onAvatarChanged={list.refresh}
       onEdit={admin ? () => { action.clear(); onNavigate('/employee-teams/' + activeId + '/edit'); } : undefined}/>;
   }
   const teams = list.data ?? [];
@@ -118,7 +120,7 @@ export function EmployeeTeamsPage({ route, onNavigate }: { route: string; onNavi
           {visibleTeams.map(team => {
             const Icon = icons[team.settings.icon] ?? TeamOutlined;
             return <article key={team.id} className="et-team" onClick={() => openTeam(team.id)}>
-              <div className="et-team-top"><span className="et-icon"><Icon /></span><div>
+              <div className="et-team-top"><span className="et-icon"><AvatarImage url={team.avatar_url} fallback={<Icon />} /></span><div>
                 <h2><button className="et-open" onClick={event => { event.stopPropagation(); openTeam(team.id); }}>{team.name}</button></h2>
                 <span className="et-app">{team.settings.app_ids.map(id => apps[id]).join(' · ') || apps[4]}</span>
               </div></div>

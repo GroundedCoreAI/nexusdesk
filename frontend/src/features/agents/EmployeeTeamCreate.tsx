@@ -48,11 +48,13 @@ export function EmployeeTeamCreate({ apps, options, initial, busy, error, onCanc
     responsibility: (agent.job_description ?? '').slice(0, 100),
     tag: [agent.employee_no, agent.engine_label || t('aiTeams.unknown'), !agent.executor_eligible && !isReception(agent.id) && t('aiTeams.blocked')].filter(Boolean).join(' · '),
     available: agent.executor_eligible || isReception(agent.id),
+    avatar_url: agent.avatar_url,
   }));
   const [selection, setSelection] = useState<MemberSelection>({
     members: initial?.members.map(member => ({
       id: member.agent_id, name: member.name, role: member.role, responsibility: member.responsibility,
       tag: member.engine_label || t('aiTeams.unknown'), available: member.executor_eligible || isReception(member.agent_id),
+      avatar_url: member.avatar_url,
     })) ?? [],
     executor: initial?.default_agent_id ?? '',
   });

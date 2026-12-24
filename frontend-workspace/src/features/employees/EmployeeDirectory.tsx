@@ -4,6 +4,7 @@ import {
   replaceFiles, type FileContext, ApiError, request, agentCatalog, conversationHistory, createConversation, sendMessage, storedConversation,
   storeConversation, streamRunEvents, type Agent, type AgentPage, type HistoryItem,
 } from '../../shared/api/client';
+import { EntityAvatar } from '../../shared/EntityAvatar';
 import {Attachment,total,upload} from '../dispatch/Attachment';
 import { ChatContent, attachmentIds, chatLimit, fileAccept, formats, useChatPaste, type Material } from '../dispatch/Delivery';
 import { ComposerFiles } from '../dispatch/ComposerFiles';
@@ -25,7 +26,7 @@ function EmployeeCard({ agent, onSelect, readOnly }: { readOnly: boolean; agent:
   const Icon = /法务|合规/.test(agent.name + (agent.profile?.job_title || '')) ? SafetyCertificateOutlined : RobotOutlined;
 
   return <article className="panel person employee-card">
-    <span className="avatar" aria-hidden="true"><Icon /></span>
+    <EntityAvatar className="avatar" url={agent.avatar_url} fallback={<Icon />} />
     <div className="employee-card-copy">
       <h2 className="heading" title={agent.name}>{agent.name}</h2>
       {description && <p title={description}>{description}</p>}
@@ -490,7 +491,7 @@ export function EmployeeChat({ canViewPrompt, assistantMode=false, autoSend=fals
   return <section className={panel ? 'conversation inspecting' : 'conversation'}>
     <header>
       <button title={copy.back} aria-label={copy.back} onClick={onBack}><ArrowLeftOutlined/></button>
-      <span className="avatar">{Array.from(name)[0]}</span>
+      <EntityAvatar className="avatar" url={agent?.avatar_url} fallback={Array.from(name)[0]} />
       <h1><button title={copy.info} onClick={()=>{setPanel(panel==='work' ? null : 'work');}}>{name} <InfoCircleOutlined/></button></h1>
       {agent && <small>{agent.work_enabled===false ? copy.disabled : agent.profile?.work_status==='working' ? copy.working : copy.available}</small>}
       <button className="work-open" onClick={()=>{setPanel(panel==='work' ? null : 'work');}}>{copy.panel}</button>
@@ -535,7 +536,7 @@ export function EmployeeChat({ canViewPrompt, assistantMode=false, autoSend=fals
       setAway(true);
     }}>
       {!loading && !busy && !error && !pending && messages.length===0 && <section className="welcome-agent">
-        <span className="avatar"><RobotOutlined/></span>
+        <EntityAvatar className="avatar" url={agent?.avatar_url} fallback={<RobotOutlined/>} />
         <h2>{agent?.profile?.job_title || name}</h2>
         {(agent?.profile?.job_description || agent?.description) &&
           <p><strong>{copy.skills} · </strong>{agent?.profile?.job_description || agent?.description}</p>}
@@ -546,7 +547,7 @@ export function EmployeeChat({ canViewPrompt, assistantMode=false, autoSend=fals
       {hasMore && <button disabled={busy || loading} onClick={()=>{follow.current=false;void earlier();}}>{copy.earlier}</button>}
       {loading && <p role="status">{copy.loading}</p>}
       {messages.map(message => <div className={message.role==='user'?'message mine':'message'} key={message.id}>
-        {message.role!=='user' && <span className="avatar">{Array.from(name)[0]}</span>}
+        {message.role!=='user' && <EntityAvatar className="avatar" url={agent?.avatar_url} fallback={Array.from(name)[0]} />}
         <div><strong>{message.role === 'user' ? copy.you : name}</strong>
           {message.created_at && <time title={new Date(message.created_at).toLocaleString()}>{new Date(message.created_at).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'})}</time>}
           {message.role==='assistant' ? <><Answer text={message.content}>
@@ -568,7 +569,7 @@ export function EmployeeChat({ canViewPrompt, assistantMode=false, autoSend=fals
       </div>)}
       {pending && <div className="pending"><ChatContent content={pending}/></div>}
       {answer && <div className="message">
-        <span className="avatar"><RobotOutlined /></span>
+        <EntityAvatar className="avatar" url={agent?.avatar_url} fallback={<RobotOutlined />} />
         <div><strong>{name}</strong><p className="typing">{answer}</p></div>
       </div>}
       {latestRun && !messages.some(m=>m.role==='assistant' && m.run_id===latestRun) &&
