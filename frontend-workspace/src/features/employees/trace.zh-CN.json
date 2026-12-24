@@ -1,4 +1,12 @@
 {
+  "activity": "最近执行动态",
+  "kindLabel": {
+    "command_execution":"命令执行","file_change":"文件修改","web_search":"网络搜索",
+    "mcp_tool_call":"MCP 工具调用","reasoning":"推理摘要","todo_list":"执行计划",
+    "agent_message":"阶段性输出","error":"错误","turn":"执行轮次","message":"消息",
+    "model":"模型调用","tool":"工具调用","knowledge":"知识检索","item":"执行步骤"
+  },
+  "phaseLabel":{"started":"开始","updated":"更新","completed":"完成","failed":"失败","retrieved":"已检索"},
   "title": "调用链",
   "resources": "资源",
   "events": "事件",

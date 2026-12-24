@@ -69,6 +69,7 @@ async def snapshot(c, root, permissions, timeout_seconds):
             "truncated": any(len(row[k] or "") > 16000 for k in ("input", "output")),
             "attachment_count": len(row["attachments"] or []),
             "demo": False,
+            "activity": [],
             "resources": [],
             "last_event": row["latest"] or row["started_at"] or row["created_at"],
         }
@@ -87,6 +88,40 @@ async def snapshot(c, root, permissions, timeout_seconds):
         actor="enterprise:" + str(params["owner"]),
         **params,
     )
+    # Project only public categories, never command arguments or provider text.
+    activity = await many(
+        c,
+        """
+        SELECT r.id, e.seq, e.created_at, e.type, e.kind
+        FROM unnest(CAST(:ids AS uuid[])) AS r(id)
+        CROSS JOIN LATERAL (
+            SELECT seq, created_at, type, data->'item'->>'type' AS kind
+            FROM runtime_events WHERE run_id=r.id AND type IN (
+                'codex.item.started','codex.item.updated','codex.item.completed',
+                'codex.turn.started','codex.turn.completed','codex.turn.failed',
+                'codex.message.completed','model.started','model.completed',
+                'tool.started','tool.completed','knowledge.retrieved')
+            ORDER BY seq DESC LIMIT 30
+        ) e ORDER BY r.id,e.seq
+        """,
+        ids=ids,
+    )
+    for event in activity:
+        category, phase = event["type"].removeprefix("codex.").rsplit(".", 1)
+        if category == "item" and event["kind"] in {
+            "command_execution",
+            "file_change",
+            "mcp_tool_call",
+            "web_search",
+            "reasoning",
+            "todo_list",
+            "agent_message",
+            "error",
+        }:
+            category = event["kind"]
+        nodes[event["id"]]["activity"].append(
+            {"seq": event["seq"], "at": event["created_at"], "kind": category, "phase": phase}
+        )
     events = await many(
         c,
         """

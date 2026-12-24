@@ -58,7 +58,7 @@ from .process_registry import (
     RegistryUnavailableError,
     orphan_decision,
 )
-from .process_runner import ProcessRunner, StartedProcess, UntrustedTargetError
+from .process_runner import ProcessRunner, StartedProcess, StreamPump, UntrustedTargetError
 from .process_supervisor import GroupHandle, ProcessSupervisor, SupervisorStateError
 from .sandbox_provider import SandboxPolicyError
 
@@ -371,6 +371,9 @@ class RuntimeHost:
         if issued_grant is not None:
             self._grants[record_id] = issued_grant
         return started.managed
+
+    def output_pump(self, managed_id: UUID) -> StreamPump:
+        return self._require_tracked(managed_id).started.pump
 
     async def wait(
         self,

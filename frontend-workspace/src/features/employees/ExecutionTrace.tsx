@@ -53,6 +53,15 @@ function Detail({entry}:DetailProps) {
   return <section className="trace-detail" aria-label={c.details}>
     <h3>{entry.name || c.unknown}</h3>
     {node && <>
+      {!!node.activity?.length && <>
+        <h3>{c.activity}</h3>
+        <ol className="trace-activity">
+          {node.activity.slice().reverse().map(e=><li key={e.seq}>
+            <time dateTime={e.at}>{new Date(e.at).toLocaleTimeString()}</time>
+            {' '}{label(c.kindLabel,e.kind,c.unknown)} · {label(c.phaseLabel,e.phase,c.unknown)}
+          </li>)}
+        </ol>
+      </>}
       <dl>
         <dt>{c.status}</dt><dd>{label(c.state,node.status)}</dd>
         <dt>{c.deliveryTitle}</dt><dd>{label(c.delivery,node.delivery,c.unknown)}</dd>
@@ -105,7 +114,10 @@ export function ExecutionTrace({runId,children}:ExecutionTraceProps) {
       <RobotOutlined/>
       <span><strong>{node.name || c.employee}{node.version && ' · v'+node.version}</strong>
         <small>{[label(c.role,node.role,c.employee),node.engine,
-          node.elapsed_ms!=null && duration(node.elapsed_ms)].filter(Boolean).join(' · ')}</small></span>
+          node.elapsed_ms!=null && duration(node.elapsed_ms)].filter(Boolean).join(' · ')}</small>
+        {node.activity?.slice(-1).map(e=><small key={e.seq}>
+          {label(c.kindLabel,e.kind,c.unknown)} · {label(c.phaseLabel,e.phase,c.unknown)}
+        </small>)}</span>
       <span data-state={node.demo?'demo':node.status}>
         {node.demo ? c.delivery.demo : node.waiting ? c.state.waiting : label(c.state,node.status)}
       </span>
