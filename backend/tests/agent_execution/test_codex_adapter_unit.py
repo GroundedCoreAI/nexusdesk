@@ -815,7 +815,8 @@ def test_workspace_bridge_lifetime(tmp_path, monkeypatch, finish):
     asyncio.run(scenario())
 
 
-def test_live_stdout_precedes_exit():
+@pytest.mark.parametrize("close_early", [False, True])
+def test_live_stdout_precedes_exit(close_early):
     import sys
 
     from agent_platform.core_platform.agent_execution.host.process_runner import StreamPump
@@ -862,8 +863,14 @@ print('{"type":"turn.completed"}', end='')""",
             first = await asyncio.wait_for(anext(stream), 5)
             assert first.event_type == "codex.turn.started"
             assert host.process.returncode is None
+            if close_early:
+                await asyncio.wait_for(stream.aclose(), 2)
+                assert not host.pump.stop_requested.is_set()
             host.process.stdin.write(b"ok\n")
-            assert [e.sequence async for e in stream] == [2]
+            if close_early:
+                assert (await adapter.collect_result(handle)).status == "completed"
+            else:
+                assert [e.sequence async for e in stream] == [2]
         finally:
             host.process.stdin.close()
             await host.process.wait()

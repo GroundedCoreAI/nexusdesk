@@ -301,6 +301,7 @@ def test_cancellation_terminates_the_real_process_group(codex_database, tmp_path
 
         result = await adapter.collect_result(handle)
         assert result.status == "cancelled"
+        assert (await adapter.collect_outcome(handle)).status == "cancelled"
         assert result.output is None
         assert result.error is None
         # No survivor: the Host reaped the group and closed its record.

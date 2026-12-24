@@ -499,10 +499,12 @@ class CodexCliAdapter:
                         yield bytes(pending)
                     return
                 await recorder.changed.wait()
-        finally:
-            if not waiter.done():
-                pump.stop_requested.set()
+        except asyncio.CancelledError:
+            # Closing a reader after one event must still allow collect_outcome.
+            # Only task cancellation or an explicit abort should stop the process.
+            pump.stop_requested.set()
             await asyncio.shield(waiter)
+            raise
 
     async def _stream(self, handle: ExecutionHandle) -> AsyncIterator[AgentEvent]:
         self._execution_for(handle)
@@ -528,6 +530,8 @@ class CodexCliAdapter:
                     ):
                         yield event
         except AdapterExecutionError:
+            if self._live_wait is not None and not self._live_wait.done():
+                await self.cancel(handle)
             # A malformed native line is a protocol failure of this execution:
             # remember it so the terminal collection reports failure instead of
             # the exit-code-zero "completed" reading.
@@ -598,6 +602,8 @@ class CodexCliAdapter:
     async def collect_outcome(self, handle: ExecutionHandle) -> ExecutionOutcome:
         """Private collection: completed outcomes always carry Memory history."""
         result = await self.collect_result(handle)
+        if result.status == "cancelled":
+            return ExecutionOutcome.from_result(result)
         if result.status != "completed":
             return ExecutionOutcome.from_result(result, legacy_error_code=self._legacy_code(result))
         if self._persistent_session and self._saved_storage_key is None:
