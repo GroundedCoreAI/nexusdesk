@@ -7,6 +7,8 @@ import {
 import {Attachment,total} from '../dispatch/Attachment';
 import { ChatContent, Materials, attachmentIds, chatLimit, useChatPaste, type Material } from '../dispatch/Delivery';
 import { Answer, ReviewActions } from './ConversationTools';
+import { ExecutionTrace } from './ExecutionTrace';
+import traceCopy from './trace.zh-CN.json';
 import { RunHistory, ExecutionSummary, LiveDuration } from './RunDetails';
 import { WorkPanel, Timeline, SaveLink, DocumentCard, stepLabel, type Step } from './WorkPanel';
 import copy from './zh-CN.json';
@@ -104,6 +106,7 @@ export function EmployeeChat({ canViewPrompt, assistantMode=false, autoSend=fals
     }).catch(()=>{/* Keep the saved name when the catalog is unavailable. */});
     return ()=>{active=false;};
   },[selected,savedName,agentId]);
+  const [wide,setWide]=useState(false);
   const [panel,setPanel]=useState<string | null>(null);
   const [latestRun,setLatestRun]=useState('');
   const [elapsed,setElapsed]=useState('');
@@ -388,6 +391,7 @@ export function EmployeeChat({ canViewPrompt, assistantMode=false, autoSend=fals
   }, []);
 
   useLayoutEffect(()=>{
+    setWide(false);
     if (!panel) return;
     const dialog=details.current!;
     const narrow=window.matchMedia('(max-width: 1100px)');
@@ -444,9 +448,11 @@ export function EmployeeChat({ canViewPrompt, assistantMode=false, autoSend=fals
       </button>
     </header>
     <dialog ref={details} id="chat-details" onCancel={()=>setPanel(null)}
-      className="employee-info chat-details" aria-label={panel==='work'?copy.panel:copy.execution}>
+      className={wide && panel!=='work' ? 'employee-info chat-details trace-wide' : 'employee-info chat-details'} aria-label={panel==='work'?copy.panel:copy.execution}>
       <div className="detail-heading">
         <h2>{panel==='work'?copy.panel:copy.execution}</h2>
+        {panel && panel!=='work' && <button type="button" className="trace-expand" aria-pressed={wide}
+          onClick={()=>setWide(!wide)}>{wide ? traceCopy.compact : traceCopy.wide}</button>}
         <button aria-label={copy.close} onClick={()=>setPanel(null)}><CloseOutlined/></button>
       </div>
       {panel==='work' ? <>
@@ -457,12 +463,12 @@ export function EmployeeChat({ canViewPrompt, assistantMode=false, autoSend=fals
         <p>{agent?.team_names?.join(' · ')}</p>
         {panel && busy && <Timeline steps={steps}/>}
         {panel && conversation && <WorkPanel key={conversation.id+String(busy)} cid={conversation.id}/>}
-      </> : panel && conversation && <>
+      </> : panel && conversation && <ExecutionTrace key={panel} runId={panel}>
         <h3>{name}</h3>
         {panel===latestRun && (busy || steps.length>0)
           ? <ExecutionSummary steps={steps} status={busy || elapsed ? stage : copy.executionUnknown} elapsed={elapsed} start={busy ? startedAt : undefined}/>
           : <RunHistory canViewPrompt={canViewPrompt} key={panel} cid={conversation.id} runId={panel}/>}
-      </>}
+      </ExecutionTrace>}
     </dialog>
     <div ref={readingPane} className="messages" onScroll={e=>{
       const el=e.currentTarget;

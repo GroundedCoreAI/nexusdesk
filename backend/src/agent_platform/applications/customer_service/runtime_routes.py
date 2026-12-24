@@ -142,6 +142,34 @@ async def get_run(run_id: UUID, request: Request, tenant: Annotated[str, Depends
     return row
 
 
+@router.get("/runs/{run_id}/trace")
+async def run_trace(
+    run_id: UUID, request: Request, response: Response, tenant: Annotated[str, Depends(authorize)]
+):
+    from agent_platform.core_platform.platform_services.platform_settings.managed import effective
+
+    from .execution_trace import snapshot
+
+    row = await get_run(run_id, request, tenant)
+    lineage = row["config"].get("lineage") or {}
+    if not row.get("authorization_owner_id") or lineage.get("entry_point") not in {
+        "workspace_assistant",
+        "workspace_employee",
+        "team",
+    }:
+        raise HTTPException(404, "run_not_found")
+    response.headers["Cache-Control"] = "private, no-store"
+    runtime = request.app.state.runtime
+    async with runtime.repository.engine.connect() as conn:
+        await conn.execute(text("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY"))
+        return await snapshot(
+            conn,
+            row,
+            request.state.principal.permissions,
+            effective(request.app.state.settings).run_timeout_seconds,
+        )
+
+
 @router.post(
     "/runs/{run_id}/cancel",
     response_model=RunView,

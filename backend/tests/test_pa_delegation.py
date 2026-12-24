@@ -77,8 +77,8 @@ async def finish(runtime, row, output):
 
 @pytest.mark.parametrize("long_file", [False, True])
 async def test_employee_and_resume(platform, long_file):
-    _, runtime, settings = platform
-    parent, tools, other, _ = await prepare(platform)
+    client, runtime, settings = platform
+    parent, tools, other, headers = await prepare(platform)
     assert (await tools.execute("search_employees", {}))["data"] == [
         {"id": other["id"], "name": other["name"], "description": other["description"]}
     ]
@@ -118,6 +118,11 @@ async def test_employee_and_resume(platform, long_file):
     if long_file:
         assert "规划文档-第一部分(一至三章).txt" in child["input"]
         assert "甲" * 10000 in child["input"]
+    active = await client.get(f"/api/v1/runs/{parent['id']}/trace", headers=headers)
+    assert active.status_code == 200, active.text[:300]
+    assert "no-store" in active.headers["cache-control"]
+    assert active.json()["nodes"][1]["status"] == "running"
+    assert "Check totals" in active.json()["nodes"][1]["input"]
     assert child["config"]["lineage"]["parent_run_id"] == str(parent["id"])
     assert not delegation.enabled(child)
     await finish(runtime, child, "Total is 42")
@@ -132,6 +137,13 @@ async def test_employee_and_resume(platform, long_file):
         "delegation_phase"
     )
     assert final["config"]["delegation_phase"] == "settled"
+    history = await client.get(f"/api/v1/runs/{parent['id']}/trace", headers=headers)
+    assert [node["output"] for node in history.json()["nodes"]] == [
+        "Report: 42",
+        "Total is 42",
+        "Report: 42",
+    ]
+    assert "system_prompt" not in history.text
     assert not await repo.claim(runtime.worker.owner, 30, settings.tenant_id)
 
 
@@ -163,7 +175,7 @@ async def test_parent_cancel(platform):
 async def test_team_return(platform, monkeypatch, mode):
     client, runtime, settings = platform
     second, _ = await create_agent(client)
-    parent, tools, first, _ = await prepare(
+    parent, tools, first, headers = await prepare(
         platform, document=b"Shared evidence" if mode != "single" else None
     )
     people = [first, second]
@@ -234,6 +246,12 @@ async def test_team_return(platform, monkeypatch, mode):
     await finish(runtime, summary, "All done")
     await delegation.reconcile(runtime.groups.business)
     assert (await runtime.repository.get(parent["id"], settings.tenant_id))["output"] == "All done"
+    response = await client.get(f"/api/v1/runs/{parent['id']}/trace", headers=headers)
+    assert response.status_code == 200, response.text[:300]
+    trace = response.json()
+    assert trace["teams"][0]["mode"] == mode
+    assert trace["teams"][0]["output"] == ("result 0" if mode == "single" else "result 2")
+    assert sum(bool(n["team"]) for n in trace["nodes"]) == (1 if mode == "single" else 3)
 
 
 async def test_worker_roundtrip(platform, monkeypatch):
@@ -542,6 +560,23 @@ async def test_private_reference_delegation(platform):
     raw = ("甲" * 49990 + "预算 42").encode()
     parent, tools, other, headers = await prepare(platform, document=raw)
     aid = parent["config"]["attachment_ids"][0]
+    denied = await client.get(f"/api/v1/runs/{parent['id']}/trace", headers=foreign)
+    assert denied.status_code in {403, 404}
+    trace_url = f"/api/v1/runs/{parent['id']}/trace"
+    async with runtime.repository.engine.begin() as c:
+        await runtime.repository._event(
+            c,
+            parent["id"],
+            "knowledge.retrieved",
+            {
+                "query": "api_key=private-value",
+                "sources": [{"document_id": str(uuid4()), "excerpt": "private-chunk"}],
+            },
+        )
+    snapshot = await client.get(trace_url, headers=headers)
+    assert snapshot.status_code == 200
+    assert "private-value" not in snapshot.text and "private-chunk" not in snapshot.text
+    assert snapshot.json()["nodes"][0]["resources"][0]["kind"] == "attachment"
     assert parent["input"] == "Please get a report"
     path = f"/api/v1/attachments/{aid}"
     assert (await client.get(path + "/download", headers=headers)).content == raw

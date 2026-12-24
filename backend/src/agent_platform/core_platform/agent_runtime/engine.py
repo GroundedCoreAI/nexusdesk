@@ -83,7 +83,13 @@ class RuntimeEngine:
             raise RuntimeFault("model_round_limit")
         round_no = state["rounds"] + 1
         started = time.monotonic()
-        await emit("model.started", {"round": round_no})
+        await emit(
+            "model.started",
+            {
+                "round": round_no,
+                **({"demo": True} if getattr(self.model, "is_demo", False) is True else {}),
+            },
+        )
         # Time to the first visible character of this round. Recorded so the console
         # can report how long a customer waited for the answer to start, which is
         # what the typewriter effect is really for.
