@@ -813,3 +813,67 @@ def test_workspace_bridge_lifetime(tmp_path, monkeypatch, finish):
         bridge.close.assert_awaited_once()
 
     asyncio.run(scenario())
+
+
+@pytest.mark.parametrize("close_early", [False, True])
+def test_live_stdout_precedes_exit(close_early):
+    import sys
+
+    from agent_platform.core_platform.agent_execution.host.process_runner import StreamPump
+
+    class LiveHost(StubHost):
+        def output_pump(self, managed_id):
+            return self.pump
+
+        async def wait(self, managed_id, **kwargs):
+            await self.process.wait()
+            await self.pump.drain()
+            return _process_result(stdout=self.pump.stdout.payload())
+
+    async def scenario():
+        host = LiveHost()
+        adapter = _adapter(host)
+        from agent_platform.core_platform.agent_execution.contracts import ExecutionHandle
+
+        adapter._request = _request()
+        adapter._managed_id = uuid4()
+        handle = ExecutionHandle(
+            execution_id=adapter._request.execution_id,
+            engine_id=adapter.engine_id,
+            protocol_id=adapter.protocol_id,
+            adapter_version=adapter.adapter_version,
+            provider_session_id=str(adapter._managed_id),
+            process_id=None,
+        )
+        host.process = await asyncio.create_subprocess_exec(
+            sys.executable,
+            "-u",
+            "-c",
+            """print('{"type":"turn.started"}')
+input()
+print('{"type":"turn.completed"}', end='')""",
+            stdin=asyncio.subprocess.PIPE,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE,
+        )
+        host.pump = StreamPump(host.process, 4096)
+        host.pump.start()
+        try:
+            stream = adapter.stream_events(handle)
+            first = await asyncio.wait_for(anext(stream), 5)
+            assert first.event_type == "codex.turn.started"
+            assert host.process.returncode is None
+            if close_early:
+                await asyncio.wait_for(stream.aclose(), 2)
+                assert not host.pump.stop_requested.is_set()
+            host.process.stdin.write(b"ok\n")
+            if close_early:
+                assert (await adapter.collect_result(handle)).status == "completed"
+            else:
+                assert [e.sequence async for e in stream] == [2]
+        finally:
+            host.process.stdin.close()
+            await host.process.wait()
+            await host.pump.aclose()
+
+    asyncio.run(scenario())

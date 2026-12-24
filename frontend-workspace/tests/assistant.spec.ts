@@ -316,6 +316,12 @@ for (const width of [390,1440]) test('execution trace follows team delivery '+wi
   await page.setViewportSize({width,height:860});
   await setup(page,true);
   let polls=0;
+  let subscribed=false;
+  await page.route('**/runs/worker/events?after=4',async route=>{
+    subscribed=true;
+    await route.fulfill({contentType:'text/event-stream',
+      body:'id: 5\nevent: codex.item.started\ndata: {}\n\n'});
+  });
   await page.route('**/runs/*/trace',route=>{
     const id=new URL(route.request().url()).pathname.split('/').at(-2);
     const done=++polls>1;
@@ -323,7 +329,9 @@ for (const width of [390,1440]) test('execution trace follows team delivery '+wi
     return route.fulfill({json:{trace_id:id,delivery:done?'demo':'pending',
       teams:[{id:'team',name:'制作团队',mode:'parallel',input:'团队需求',output:done?'确认收到':null}],
       nodes:[{...common,id,name:'系统助手',resources:[],waiting:!done},
-        {...common,id:'worker',team:'team',name:'文档专员',input:'生成三页',output:done?'演示回执':null,
+        {...common,id:'worker',team:'team',event_seq:4,
+          activity:[{seq:4,at:'2026-01-01T10:00:00Z',kind:'command_execution',phase:'started'}],
+          name:'文档专员',input:'生成三页',output:done?'演示回执':null,
           demo:done,resources:[{kind:'knowledge',name:'产品资料',hits:3},{kind:'skill',name:'排版',status:'injected'}]}]}});
   });
   await page.locator('textarea').fill('制作简报');
@@ -337,6 +345,7 @@ for (const width of [390,1440]) test('execution trace follows team delivery '+wi
   await expect(panel).toContainText('团队需求');
   await panel.getByText('文档专员',{exact:true}).click();
   await expect(panel).toContainText('生成三页');
+  await expect(panel).toContainText('命令执行');
   await expect(panel).toContainText('演示回执');
   await expect(panel).toContainText('演示响应，未实际交付');
   await panel.getByRole('button',{name:'资源',exact:true}).click();
@@ -344,5 +353,6 @@ for (const width of [390,1440]) test('execution trace follows team delivery '+wi
   await expect(panel).toContainText('产品资料');
   await expect(panel).not.toContainText('排版');
   expect(await panel.evaluate(el=>el.scrollWidth<=el.clientWidth+1)).toBe(true);
+  expect(subscribed).toBe(true);
   expect(polls).toBe(2);
 });

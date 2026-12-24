@@ -31,7 +31,7 @@ defined semantic: an unencodable prompt is ``INVALID_REQUEST``.
 import asyncio
 import json
 from collections.abc import AsyncIterator, Awaitable, Callable, Mapping, Sequence
-from contextlib import AbstractAsyncContextManager, AsyncExitStack
+from contextlib import AbstractAsyncContextManager, AsyncExitStack, aclosing
 from pathlib import Path
 from uuid import UUID, uuid4
 
@@ -235,6 +235,8 @@ class CodexCliAdapter:
         # result, so a second call would raise SupervisorStateError. The first
         # terminal observation is cached here and every later read serves it.
         self._process_result: ProcessResult | None = None
+        self._live_wait: asyncio.Task[ProcessResult] | None = None
+        self._stop_stream: asyncio.Event | None = None
         self._native_session_id: UUID | None = None
         self._terminal: ExecutionResult | None = None
         self._stream_claimed = False
@@ -466,9 +468,46 @@ class CodexCliAdapter:
         self._stream_claimed = True
         return self._stream(handle)
 
+    async def _lines(self, handle: ExecutionHandle) -> AsyncIterator[bytes]:
+        if self._process_result is not None or not hasattr(self._host, "output_pump"):
+            for line in (await self._wait(handle)).stdout.splitlines():
+                yield line
+            return
+        assert self._managed_id is not None
+        pump = self._host.output_pump(self._managed_id)
+        recorder = pump.stdout
+        self._stop_stream = pump.stop_requested
+        waiter = asyncio.create_task(self._wait(handle))
+        self._live_wait = waiter
+        waiter.add_done_callback(lambda _: recorder.changed.set())
+        pending = bytearray()
+        cursor = 0
+        try:
+            while True:
+                recorder.changed.clear()
+                while cursor < len(recorder.chunks):
+                    parts = recorder.chunks[cursor].split(b"\n")
+                    cursor += 1
+                    for part in parts[:-1]:
+                        pending.extend(part)
+                        yield bytes(pending)
+                        pending.clear()
+                    pending.extend(parts[-1])
+                if waiter.done():
+                    result = waiter.result()
+                    if pending and not result.stdout_truncated:
+                        yield bytes(pending)
+                    return
+                await recorder.changed.wait()
+        except asyncio.CancelledError:
+            # Closing a reader after one event must still allow collect_outcome.
+            # Only task cancellation or an explicit abort should stop the process.
+            pump.stop_requested.set()
+            await asyncio.shield(waiter)
+            raise
+
     async def _stream(self, handle: ExecutionHandle) -> AsyncIterator[AgentEvent]:
         self._execution_for(handle)
-        result = await self._wait(handle)
         mapper = CodexEventMapper(
             execution_id=handle.execution_id,
             engine_id=self.engine_id,
@@ -481,15 +520,18 @@ class CodexCliAdapter:
             diagnostics=self._diagnostics,
         )
         try:
-            for line in result.stdout.splitlines():
-                if not line.strip():
-                    continue
-                for event in mapper.map_lines(
-                    (line,),
-                    max_line_bytes=self._resource_policy.output_max_bytes_per_stream,
-                ):
-                    yield event
+            async with aclosing(self._lines(handle)) as lines:
+                async for line in lines:
+                    if not line.strip():
+                        continue
+                    for event in mapper.map_lines(
+                        (line,),
+                        max_line_bytes=self._resource_policy.output_max_bytes_per_stream,
+                    ):
+                        yield event
         except AdapterExecutionError:
+            if self._live_wait is not None and not self._live_wait.done():
+                await self.cancel(handle)
             # A malformed native line is a protocol failure of this execution:
             # remember it so the terminal collection reports failure instead of
             # the exit-code-zero "completed" reading.
@@ -504,6 +546,10 @@ class CodexCliAdapter:
         """Idempotent: a terminal observation is returned unchanged."""
         self._execution_for(handle)
         if self._process_result is not None or self._managed_id is None:
+            return
+        if self._live_wait is not None and self._stop_stream is not None:
+            self._stop_stream.set()
+            await asyncio.shield(self._live_wait)
             return
         if self._workspace_bridge:
             await self._workspace_bridge.close()
@@ -556,6 +602,8 @@ class CodexCliAdapter:
     async def collect_outcome(self, handle: ExecutionHandle) -> ExecutionOutcome:
         """Private collection: completed outcomes always carry Memory history."""
         result = await self.collect_result(handle)
+        if result.status == "cancelled":
+            return ExecutionOutcome.from_result(result)
         if result.status != "completed":
             return ExecutionOutcome.from_result(result, legacy_error_code=self._legacy_code(result))
         if self._persistent_session and self._saved_storage_key is None:
@@ -611,6 +659,8 @@ class CodexCliAdapter:
     async def _wait(self, handle: ExecutionHandle) -> ProcessResult:
         if self._process_result is not None:
             return self._process_result
+        if self._live_wait is not None and self._live_wait is not asyncio.current_task():
+            return await asyncio.shield(self._live_wait)
         if self._managed_id is None:
             raise _configuration_error(ExecutionErrorCode.INVALID_HANDLE)
         try:

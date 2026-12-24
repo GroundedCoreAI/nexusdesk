@@ -107,7 +107,9 @@ class TrustedTargetDescriptor:
         if self.fixed_suffix:
             suffix_length = len(self.fixed_suffix)
             if parameters[-suffix_length:] != self.fixed_suffix:
-                raise UntrustedTargetError("argv suffix is not the fixed target", self.executable_id)
+                raise UntrustedTargetError(
+                    "argv suffix is not the fixed target", self.executable_id
+                )
             parameters = parameters[:-suffix_length]
         if len(parameters) < self.min_parameters:
             raise UntrustedTargetError("too few parameters", self.executable_id)
@@ -143,6 +145,7 @@ class _StreamRecorder:
 
     def __init__(self, max_bytes: int) -> None:
         self.max_bytes = max_bytes
+        self.changed = asyncio.Event()
         self.chunks: list[bytes] = []
         self.total = 0
         self.truncated = False
@@ -160,6 +163,7 @@ class _StreamRecorder:
             self.truncated = True
             self.overflowed.set()
             return False
+        self.changed.set()
         self.chunks.append(data)
         self.total += len(data)
         return True
@@ -172,6 +176,7 @@ class StreamPump:
     """Bounded non-blocking pumps for stdout/stderr of one started process."""
 
     def __init__(self, process: asyncio.subprocess.Process, max_bytes_per_stream: int) -> None:
+        self.stop_requested = asyncio.Event()
         self.stdout = _StreamRecorder(max_bytes_per_stream)
         self.stderr = _StreamRecorder(max_bytes_per_stream)
         self._tasks: tuple[asyncio.Task[None], ...] = ()
