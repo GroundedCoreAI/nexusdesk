@@ -21,7 +21,7 @@ export interface CodexExecutionConfig {
   version: string;
   executable: string;
   timeout_seconds: number;
-  approval_mode: 'never';
+  approval_mode: 'never' | 'on-request';
   sandbox_mode: 'read-only';
   credential_ref: string | null;
   path_env: string;
@@ -147,6 +147,7 @@ export interface AgentConfigSchema {
       | null;
     allowed_versions: string[];
     persistent_sessions?: boolean;
+    app_server?: boolean;
   };
   groups: Array<{ key: 'behavior' | 'execution' | 'memory'; label_key: string; order: number }>;
   fields: AgentConfigFieldSpec[];
@@ -214,7 +215,8 @@ export function readExecution(config: AgentConfig): ExecutionView {
   }
   return {
     engine,
-    engineKnown: SUPPORTED_ENGINES.some(item => item.engine_id === engine.engine_id && item.protocol_id === engine.protocol_id && item.adapter_version === engine.adapter_version),
+    engineKnown: (engine.engine_id === 'codex' && engine.protocol_id === 'app_server'
+      && engine.adapter_version === 'v1' && config.codex?.protocol === 'app_server') || SUPPORTED_ENGINES.some(item => item.engine_id === engine.engine_id && item.protocol_id === engine.protocol_id && item.adapter_version === engine.adapter_version),
     react: engine.engine_id === 'react' ? merged as unknown as ReactExecutionConfig : null,
     codex: engine.engine_id === 'codex' ? (config.codex ?? { ...DEFAULT_CODEX }) : null,
     disabledCapabilities: config.disabled_capabilities ? [...config.disabled_capabilities] : [],
@@ -383,7 +385,8 @@ export function normalizeExecutionForEngine(config: AgentConfig, allowedCodexVer
     // one) with the first allowed version. Copy the block rather than mutating
     // it: `next` is only a shallow clone of `config`.
     if (allowedCodexVersions?.length)
-      next.codex = { ...next.codex, version: allowedCodexVersions[0] };
+      next.codex = { ...next.codex, version: next.codex.protocol === 'app_server'
+        ? '0.177.0' : allowedCodexVersions[0] };
     // Issue #166: `credential_ref` is now a validated selection from the
     // credentials library, not a free-text UUID. Preserve it exactly (the server
     // canonicalizes it against the record at publish time) and preserve the

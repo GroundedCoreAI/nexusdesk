@@ -519,7 +519,7 @@ class RunRepository:
         async with self.engine.begin() as conn:
             conversation = await one(
                 conn,
-                """SELECT c.id,c.authorization_owner_id
+                """SELECT c.id,c.authorization_owner_id,c.session_execution_config#>>'{engine,protocol_id}' AS protocol
                 FROM runtime_runs r JOIN runtime_conversations c
                   ON c.id=r.conversation_id AND c.tenant_id=r.tenant_id
                   AND c.business_id=r.business_id AND c.workspace_id=r.workspace_id
@@ -547,11 +547,13 @@ class RunRepository:
                 raise DomainError("persistent_session_claim_invalid", 409)
             binding = await one(
                 conn,
-                """SELECT storage_key,engine_session_id,status FROM runtime_engine_sessions
+                """SELECT storage_key,engine_session_id,status,updated_at<now()-interval '24 hours' AS expired FROM runtime_engine_sessions
                 WHERE conversation_id=:id AND status<>'closed'""",
                 id=conversation["id"],
             )
             if binding is not None:
+                if conversation["protocol"] == "app_server" and binding["expired"]:
+                    raise DomainError("persistent_session_expired", 409)
                 if binding["status"] != "ready":
                     raise DomainError("persistent_session_recovery_required", 409)
                 return EngineSessionBinding(

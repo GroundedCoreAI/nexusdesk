@@ -63,6 +63,7 @@ from agent_platform.applications.platform_runtime.team_health import (
 from agent_platform.applications.platform_runtime.worker_probe import (
     has_verified_runtime_worker,
     runtime_worker_probes,
+    validation_workers_ready,
 )
 from agent_platform.applications.security_audit import (
     CATEGORY_AGENT_SCOPE_NOT_FOUND,
@@ -702,6 +703,10 @@ async def execution_adapters(request: Request, user: ExecutionManage):
                 )
                 is None
             )
+        if available and descriptor.protocol_id == "app_server":
+            available = await validation_workers_ready(
+                runtime(request).engine, settings, user.tenant
+            )
         entries.append(
             {
                 "engine_id": descriptor.engine_id,
@@ -744,6 +749,15 @@ async def agent_config_schema(request: Request, user: AgentRead):
             "unavailable_reason": reason,
             "allowed_versions": list(settings.codex_allowed_versions) if reason is None else [],
             "persistent_sessions": reason is None,
+            **(
+                {"app_server": True}
+                if reason is None
+                and await validation_workers_ready(runtime(request).engine, settings, user.tenant)
+                and _adapter_registered(
+                    business(request).agents.adapter_registry, "codex", "app_server", "v1"
+                )
+                else {}
+            ),
         },
     }
 
@@ -1506,6 +1520,9 @@ async def publish(aid: UUID, body: RevisionInput, request: Request, user: AgentP
         aid,
         body.revision,
         persistent_cli_unavailable_reason=reason,
+        app_server_ready=await validation_workers_ready(
+            runtime(request).engine, settings, user.tenant
+        ),
     )
 
 

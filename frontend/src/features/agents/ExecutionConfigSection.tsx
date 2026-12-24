@@ -157,7 +157,9 @@ export function ExecutionConfigSection({ pinned, config, onChange, agentId, canE
     const rounds = schema?.fields.find(field => field.name === 'max_model_rounds');
     const roundsMin = rounds?.constraints.minimum ?? 1;
     const roundsMax = rounds?.constraints.maximum ?? 30;
-    const codexReadOnly = !canEdit || busy || !codexAvailable;
+    const appServer = view.codex?.protocol === 'app_server';
+    const validation = schema?.codex?.app_server === true;
+    const codexReadOnly = !canEdit || busy || !codexAvailable || (appServer && !validation);
     const codexCliSelected = view.codex?.protocol === 'cli_exec';
 
     // Q2/Q3/Q5: neither the credential UUID nor the child PATH is a customer
@@ -228,7 +230,7 @@ export function ExecutionConfigSection({ pinned, config, onChange, agentId, canE
     const profilesLoaded = !!profiles && !!gatewayModels.data && !!gatewayConnections.data;
     const engineOptions = SUPPORTED_ENGINES.map(item => ({
         value: item.engine_id,
-        label: engineLabel(item.engine_id),
+        label: item.engine_id === 'codex' && appServer ? 'Codex App Server' : engineLabel(item.engine_id),
         disabled: item.engine_id === 'codex' && (!codexAvailable || !profileChoices.length),
     }));
     const savePaths = locateExecutionErrors(saveError || '');
@@ -310,12 +312,46 @@ export function ExecutionConfigSection({ pinned, config, onChange, agentId, canE
         <p>{t('employeeDetail.switchHint')}</p>
         <ul>{packages.map(item => <li key={item.id}>{item.name} · v{item.version}</li>)}</ul>
       </Modal>
+      {view.codex && (validation || appServer) && <>
+        <Field label={t('employeeDetail.codexProtocol')}>
+          <Select aria-label={t('employeeDetail.codexProtocol')} value={view.codex.protocol}
+            disabled={!canEdit || busy || !codexAvailable}
+            options={[{value:'cli_exec',label:t('Codex CLI')},
+              {value:'app_server',label:'Codex App Server',disabled:!validation || !pinned.complete || packages.length>0}]}
+            onChange={protocol => onChange({
+              ...patchCodexConfig(config,{protocol,approval_mode:'never',version:protocol==='app_server'?'0.177.0':schema?.codex?.allowed_versions[0] ?? ''}),
+              engine:{...view.engine,protocol_id:protocol},
+            })}/>
+        </Field>
+        {appServer && <>
+          <p className="agent-execution-hint">{t('employeeDetail.codexTrial')}</p>
+          <Field label={t('employeeDetail.codexApproval')}>
+            <Select aria-label={t('employeeDetail.codexApproval')} value={view.codex.approval_mode}
+              disabled={codexReadOnly || view.disabledCapabilities.includes('human_approval')}
+              options={[{value:'never',label:t('employeeDetail.codexNever')},
+                {value:'on-request',label:t('employeeDetail.codexOnce')}]}
+              onChange={approval_mode=>onChange(patchCodexConfig(config,{approval_mode}))}/>
+          </Field>
+          <Field label={t('employeeDetail.codexInteractive')}>
+            <input type="checkbox" aria-label={t('employeeDetail.codexInteractive')} disabled={codexReadOnly}
+              checked={!view.disabledCapabilities.includes('interactive_input')}
+              onChange={event=>onChange({...config,disabled_capabilities:event.target.checked
+                ? view.disabledCapabilities.filter(key=>key!=='interactive_input')
+                : [...view.disabledCapabilities,'interactive_input']})}/>
+          </Field>
+          <Field label={t('employeeDetail.codexTimeout')}>
+            <InputNumber aria-label={t('employeeDetail.codexTimeout')} min={1} max={600} precision={0}
+              value={view.codex.timeout_seconds} disabled={codexReadOnly}
+              onChange={value=>onChange(patchCodexConfig(config,{timeout_seconds:value || 600}))}/>
+          </Field>
+        </>}
+      </>}
       <Field label={t('会话模式')}>
         <Select
           aria-label={t('会话模式')}
-          value={codexCliSelected ? view.codex?.session_mode ?? 'ephemeral' : undefined}
+          value={codexActive ? view.codex?.session_mode ?? 'ephemeral' : undefined}
           placeholder={t('Codex CLI')}
-          disabled={codexReadOnly || !codexCliSelected}
+          disabled={codexReadOnly || !codexActive}
           options={[
             { value: 'ephemeral', label: t('employeeDetail.codexEphemeral') },
             {
@@ -326,7 +362,7 @@ export function ExecutionConfigSection({ pinned, config, onChange, agentId, canE
             },
           ]}
           onChange={value => {
-            if (codexCliSelected && (value === 'ephemeral'
+            if (codexActive && (value === 'ephemeral'
               || (value === 'persistent' && schema?.codex?.persistent_sessions))) {
               onChange(patchCodexConfig(config, { session_mode: value }));
             }

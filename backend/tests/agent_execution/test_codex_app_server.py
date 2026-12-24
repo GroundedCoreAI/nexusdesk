@@ -6,7 +6,7 @@ import pytest
 
 from agent_platform.core_platform.agent_execution.adapters.codex.app_server import (
     AppServerProtocolError,
-    CodexAppServerAdapter,
+    AppServerRequestTracker,
     CodexAppServerProtocol,
     classify_message,
     decode_message,
@@ -139,14 +139,14 @@ def test_frames_are_private_and_never_carry_credentials() -> None:
     encoded = request.encode()
     assert b"deployment-ref" not in encoded
     assert b'"_token"' not in encoded
-    assert set(json.loads(encoded)) == {"jsonrpc", "id", "method", "params"}
+    assert set(json.loads(encoded)) == {"id", "method", "params"}
 
 
 def test_protocol_requires_the_app_server_configuration() -> None:
     with pytest.raises(ValueError, match="app_server protocol"):
         CodexAppServerProtocol(_config(CodexProtocol.CLI_EXEC))
     with pytest.raises(ValueError, match="app_server protocol"):
-        CodexAppServerAdapter(CodexConfig(version="0.169.0"))
+        AppServerRequestTracker(CodexConfig(version="0.169.0"))
 
 
 def test_bounded_method_length_is_enforced() -> None:
@@ -162,3 +162,35 @@ def test_disconnect_drops_waiters_without_inventing_responses() -> None:
     protocol.request("turn/start", {})
     protocol.disconnect()
     assert protocol.state.pending() == ()
+
+
+@pytest.mark.asyncio
+async def test_rpc_replies_are_correlated_and_server_requests_are_denied():
+    import asyncio
+    from uuid import uuid4
+
+    from agent_platform.core_platform.agent_execution.adapters.codex.app_server_transport import (
+        AppServerConnection,
+    )
+
+    sent = asyncio.Queue()
+
+    class Host:
+        async def write_frame(self, managed_id, frame):
+            await sent.put(json.loads(frame))
+
+    rpc = AppServerConnection(Host(), uuid4(), _config())
+
+    async def lines():
+        first, second = await sent.get(), await sent.get()
+        for request in [second, second, first]:
+            yield _frame({"id": request["id"], "result": {"method": request["method"]}})
+        yield _frame({"id": 0, "method": "item/commandExecution/requestApproval", "params": {}})
+
+    reader = asyncio.create_task(rpc.read(lines(), lambda *_: None))
+    results = await asyncio.wait_for(asyncio.gather(rpc.call("one", {}), rpc.call("two", {})), 2)
+    await reader
+    assert results == [{"method": "one"}, {"method": "two"}]
+    denial = sent.get_nowait()
+    assert denial["id"] == 0 and denial["error"]["code"] == -32601
+    assert not rpc.pending and not rpc.protocol.state.pending()

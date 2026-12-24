@@ -184,7 +184,7 @@ async def executors(
         reason = None
         if row["archived"] or not row["work_enabled"] or not row["published_version"]:
             reason = "ai_team_executor_unavailable"
-        elif protocol != "cli_exec":
+        elif protocol not in ("cli_exec", "app_server"):
             reason = "ai_team_codex_cli_required"
         row.update(
             engine_label=label, executor_eligible=reason is None, executor_block_reason=reason

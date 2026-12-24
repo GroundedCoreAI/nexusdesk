@@ -116,7 +116,10 @@ async def enqueue(
         not isinstance(snap, dict)
         or snap.get("id") != str(person["id"])
         or snap.get("version") != person["published_version"]
-        or (origin.team_id and teams.execution_protocol(snap.get("config")) != "cli_exec")
+        or (
+            origin.team_id
+            and teams.execution_protocol(snap.get("config")) not in ("cli_exec", "app_server")
+        )
     ):
         raise DomainError("ai_team_codex_cli_required", 409)
     return rid

@@ -88,7 +88,8 @@ async def _claim(repo, tenant, owner, *, conversation="f"):
     return claimed
 
 
-async def test_native_session_binding_is_committed_by_current_run_owner(repo):
+@pytest.mark.parametrize("protocol", ["cli_exec", "app_server"])
+async def test_native_session_binding_is_committed_by_current_run_owner(repo, protocol):
     repository, tenant, _ = repo
     owner = uuid4()
     claimed = await _claim(repository, tenant, owner)
@@ -100,7 +101,7 @@ async def test_native_session_binding_is_committed_by_current_run_owner(repo):
         business_id=claimed["business_id"],
         workspace_id=claimed["workspace_id"],
     )
-    engine = {"engine_id": "codex", "protocol_id": "cli_exec", "adapter_version": "v1"}
+    engine = {"engine_id": "codex", "protocol_id": protocol, "adapter_version": "v1"}
     pinned = {
         "agent_version": 1,
         "engine": engine,
@@ -191,6 +192,16 @@ async def test_native_session_binding_is_committed_by_current_run_owner(repo):
     )
     assert resumed.native_session_id == session_id
     assert resumed.storage_key == saved_storage_key
+    if protocol == "app_server":
+        async with repository.engine.begin() as conn:
+            await conn.execute(
+                text(
+                    "UPDATE runtime_engine_sessions SET updated_at=now()-interval '25 hours' WHERE conversation_id=:cid"
+                ),
+                {"cid": claimed["conversation_id"]},
+            )
+        with pytest.raises(DomainError, match="persistent_session_expired"):
+            await repository.prepare_engine_session(next_run["id"], owner, next_run["lease_epoch"])
 
 
 async def _takeover(repo, tenant, owner):

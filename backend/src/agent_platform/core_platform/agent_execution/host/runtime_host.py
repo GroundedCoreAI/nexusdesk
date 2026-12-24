@@ -372,6 +372,23 @@ class RuntimeHost:
             self._grants[record_id] = issued_grant
         return started.managed
 
+    def _duplex_writer(self, managed_id: UUID) -> asyncio.StreamWriter:
+        started = self._require_tracked(managed_id).started
+        if not started.spec.duplex or started.process.stdin is None:
+            raise BrokenPipeError("duplex input unavailable")
+        return started.process.stdin
+
+    async def write_frame(self, managed_id: UUID, frame: bytes) -> None:
+        """Write a bounded JSONL frame to a trusted duplex target."""
+        if not frame.endswith(b"\n") or frame.count(b"\n") != 1 or len(frame) > 1_048_576:
+            raise ValueError("invalid input frame")
+        writer = self._duplex_writer(managed_id)
+        writer.write(frame)
+        await asyncio.wait_for(writer.drain(), timeout=5)
+
+    def close_input(self, managed_id: UUID) -> None:
+        self._duplex_writer(managed_id).close()
+
     def output_pump(self, managed_id: UUID) -> StreamPump:
         return self._require_tracked(managed_id).started.pump
 

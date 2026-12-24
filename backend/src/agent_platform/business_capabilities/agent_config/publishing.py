@@ -58,6 +58,7 @@ class PublishingMixin:
         revision,
         *,
         connection=None,
+        app_server_ready: bool = False,
         persistent_cli_unavailable_reason: str | None = "persistent_session_disabled",
     ):
         scope_sql, scope_params = resource_scope_clause()
@@ -77,12 +78,19 @@ class PublishingMixin:
                 raise DomainError("draft_revision_conflict", 409)
             config = self.parse_config(agent["draft"])
             config = publication_config(config)
+            if (
+                config.codex
+                and config.codex.protocol.value == "app_server"
+                and (not app_server_ready or config.codex.version != "0.177.0")
+            ):
+                raise DomainError("codex_adapter_unavailable", 409)
             await validate_skill_bindings(c, tenant, aid, config)
-            if config.codex and config.codex.session_mode == "persistent":
-                if config.codex.protocol.value != "cli_exec":
-                    raise DomainError("persistent_session_protocol_unsupported", 409)
-                if persistent_cli_unavailable_reason:
-                    raise DomainError(persistent_cli_unavailable_reason, 409)
+            if (
+                config.codex
+                and config.codex.session_mode == "persistent"
+                and persistent_cli_unavailable_reason
+            ):
+                raise DomainError(persistent_cli_unavailable_reason, 409)
             self.validate_execution(config)
             await self.validate_model(tenant, config, c)
             # Issue #165 L1: validate the whole Codex credential chain before a

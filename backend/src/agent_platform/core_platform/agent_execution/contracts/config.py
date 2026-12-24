@@ -114,7 +114,7 @@ class CodexConfig(ExecutionContractModel):
     # Bounded by the Run deadline ceiling; the effective timeout is the minimum
     # of this value, the Run deadline and the Host wall ceiling.
     timeout_seconds: int = Field(default=600, gt=0, le=600)
-    approval_mode: Literal["never"] = "never"
+    approval_mode: Literal["never", "on-request"] = "never"
     sandbox_mode: Literal["read-only"] = "read-only"
     credential_ref: str | None = Field(default=None, min_length=1, max_length=256)
     # The one environment value this lane may contribute (08 R17): the installed
@@ -160,12 +160,11 @@ class CodexConfig(ExecutionContractModel):
             raise ValueError("executable must be a command name, not a path")
         return value
 
-    @field_validator("approval_mode", mode="before")
-    @classmethod
-    def stage_a_approval_mode_only(cls, value: object) -> object:
-        if value != "never":
+    @model_validator(mode="after")
+    def restrict_approvals(self) -> Self:
+        if self.protocol is CodexProtocol.CLI_EXEC and self.approval_mode != "never":
             raise ValueError("Stage A only supports approval_mode='never'")
-        return value
+        return self
 
     @field_validator("sandbox_mode", mode="before")
     @classmethod

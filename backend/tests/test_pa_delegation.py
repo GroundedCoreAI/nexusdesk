@@ -118,11 +118,36 @@ async def test_employee_and_resume(platform, long_file):
     if long_file:
         assert "规划文档-第一部分(一至三章).txt" in child["input"]
         assert "甲" * 10000 in child["input"]
+    for action in [
+        {"type": "todo_list", "items": [{"text": "Verify totals", "completed": False}]},
+        {"type": "command_execution", "command": "pytest --token private-option", "exit_code": 1},
+        {
+            "type": "file_change",
+            "changes": [
+                {"path": "/private/run/order.py", "kind": "update", "diff": "+private-diff\n-old"}
+            ],
+        },
+    ]:
+        await repo.append(
+            child["id"],
+            child["owner"],
+            "codex.item.completed",
+            {"item": action},
+            lease_epoch=child["lease_epoch"],
+        )
     active = await client.get(f"/api/v1/runs/{parent['id']}/trace", headers=headers)
     assert active.status_code == 200, active.text[:300]
     assert "no-store" in active.headers["cache-control"]
     assert active.json()["nodes"][1]["status"] == "running"
     assert "Check totals" in active.json()["nodes"][1]["input"]
+    node = active.json()["nodes"][1]
+    assert node["plan"] == [{"step": "Verify totals", "status": "pending"}]
+    assert node["activity"][-2]["command"] == "pytest"
+    assert node["activity"][-2]["phase"] == "failed"
+    assert node["activity"][-1]["changes"] == [
+        {"path": "order.py", "kind": "update", "added": 1, "removed": 1}
+    ]
+    assert all(x not in active.text for x in ("private-option", "private-diff", "/private/run"))
     assert child["config"]["lineage"]["parent_run_id"] == str(parent["id"])
     assert not delegation.enabled(child)
     await finish(runtime, child, "Total is 42")
@@ -144,6 +169,11 @@ async def test_employee_and_resume(platform, long_file):
         "Report: 42",
     ]
     assert "system_prompt" not in history.text
+    feed = await asyncio.wait_for(
+        client.get(f"/api/v1/runs/{parent['id']}/trace/events", headers=headers), 5
+    )
+    assert feed.status_code == 200 and feed.text.count("event: trace.snapshot") == 1
+    assert "private-option" not in feed.text and "Verify totals" in feed.text
     assert not await repo.claim(runtime.worker.owner, 30, settings.tenant_id)
 
 
@@ -563,6 +593,9 @@ async def test_private_reference_delegation(platform):
     denied = await client.get(f"/api/v1/runs/{parent['id']}/trace", headers=foreign)
     assert denied.status_code in {403, 404}
     trace_url = f"/api/v1/runs/{parent['id']}/trace"
+    assert (
+        await client.get(trace_url + "/events", headers=foreign)
+    ).status_code == denied.status_code
     async with runtime.repository.engine.begin() as c:
         await runtime.repository._event(
             c,
@@ -753,3 +786,60 @@ async def test_cleanup_waits_for_delegation_workers(monkeypatch):
         assert not stopped
     assert channel_shutdown[0] == set()
     assert cleanup_order == [{delegation, team_dispatch}]
+
+
+async def test_turn_controls(platform):
+    from agent_platform.core_platform.agent_execution.reliability.ownership import (
+        ExecutionOwnership,
+    )
+    from agent_platform.core_platform.agent_runtime.controls import TurnMailbox, expire_controls
+
+    client, runtime, _ = platform
+    run, _, _, headers = await prepare(platform)
+    engine = runtime.repository.engine
+    box = TurnMailbox(engine, ExecutionOwnership(run["id"], run["owner"], run["lease_epoch"]))
+    turn = await box.create("channel", {"steer": True}, 60)
+    question = await box.create("input", {"question": "choose"}, 60)
+    path = f"/api/v1/runs/{run['id']}"
+    url = f"{path}/interactions/{question}/respond"
+    body = {
+        "turn": str(turn),
+        "client_id": str(uuid4()),
+        "decision": "answer",
+        "value": "private-answer",
+    }
+    assert (await client.get(path + "/interactions", headers=headers)).status_code == 200
+    assert (await client.post(url, json=body)).status_code in (403, 404)
+    assert (
+        await client.post(url, json={**body, "turn": str(uuid4())}, headers=headers)
+    ).status_code == 409
+    for _ in range(2):
+        response = await client.post(url, json=body, headers=headers)
+        assert response.status_code == 202, response.text
+    assert (
+        await client.post(url, json={**body, "client_id": str(uuid4())}, headers=headers)
+    ).status_code == 409
+    trace = await client.get(path + "/trace", headers=headers)
+    assert "private-answer" not in trace.text and str(question) in trace.text
+    assert (await box.claim())["answer"] == "private-answer"
+    assert await box.claim() is None
+    await box.settle(question, "delivered")
+    deny = await box.create("file", {"allow": False}, 60)
+    res = await client.post(
+        f"{path}/interactions/{deny}/respond",
+        headers=headers,
+        json={"turn": str(turn), "client_id": str(uuid4()), "decision": "approve_once"},
+    )
+    assert res.status_code == 409
+    steer = {**body, "client_id": str(uuid4()), "decision": "steer"}
+    assert (await client.post(path + "/steer", headers=headers, json=steer)).status_code == 202
+    await finish(runtime, run, "ok")
+    await expire_controls(engine)
+    assert (await client.post(path + "/steer", headers=headers, json=steer)).status_code == 409
+    async with engine.connect() as conn:
+        assert not (
+            await conn.execute(
+                text("SELECT 1 FROM runtime_controls WHERE run_id=:id AND answer IS NOT NULL"),
+                {"id": run["id"]},
+            )
+        ).first()

@@ -316,23 +316,52 @@ for (const width of [390,1440]) test('execution trace follows team delivery '+wi
   await page.setViewportSize({width,height:860});
   await setup(page,true);
   let polls=0;
-  let subscribed=false;
-  await page.route('**/runs/worker/events?after=4',async route=>{
-    subscribed=true;
-    await route.fulfill({contentType:'text/event-stream',
-      body:'id: 5\nevent: codex.item.started\ndata: {}\n\n'});
+  let subscriptions=0;
+  const commands:string[]=[];
+  await page.route('**/runs/worker/steer',route=>{
+    const body=route.request().postDataJSON();
+    commands.push(body.value);
+    expect(body.turn).toBe('current');
+    return route.fulfill({status:202,json:{state:'queued'}});
   });
-  await page.route('**/runs/*/trace',route=>{
-    const id=new URL(route.request().url()).pathname.split('/').at(-2);
-    const done=++polls>1;
+  await page.route('**/runs/worker/interactions/approval/respond',route=>{
+    commands.push(route.request().postDataJSON().decision);
+    return route.fulfill({status:409,json:{}});
+  });
+  function trace(id:string,done:boolean){
     const common={status:done?'completed':'running',attachment_count:1,elapsed_ms:800};
-    return route.fulfill({json:{trace_id:id,delivery:done?'demo':'pending',
+    return {trace_id:id,delivery:done?'demo':'pending',
       teams:[{id:'team',name:'制作团队',mode:'parallel',input:'团队需求',output:done?'确认收到':null}],
       nodes:[{...common,id,name:'系统助手',resources:[],waiting:!done},
-        {...common,id:'worker',team:'team',event_seq:4,
-          activity:[{seq:4,at:'2026-01-01T10:00:00Z',kind:'command_execution',phase:'started'}],
+        {...common,id:'worker',team:'team',event_seq:done?6:5,
+          controls:done?[]:[
+            {kind:'channel',id:'current',turn:'current',state:'open',display:{steer:true}},
+            {kind:'command',id:'approval',turn:'current',state:'pending',display:{command:'pwd',allow:true}},
+            {kind:'file',id:'write',turn:'current',state:'pending',display:{allow:false}},
+          ],
+          plan:[{step:'整理客户材料',status:done?'completed':'inProgress'}],
+          activity:[{seq:4,at:'2026-01-01T10:00:00Z',kind:'command_execution',phase:'completed',
+            command:'pytest',duration_ms:251,exit_code:0},
+            {seq:5,at:'2026-01-01T10:00:01Z',kind:'file_change',phase:'completed',
+              changes:[{kind:'update',path:'report.md',added:8,removed:2}]}],
           name:'文档专员',input:'生成三页',output:done?'演示回执':null,
-          demo:done,resources:[{kind:'knowledge',name:'产品资料',hits:3},{kind:'skill',name:'排版',status:'injected'}]}]}});
+          demo:done,resources:[{kind:'knowledge',name:'产品资料',hits:3},{kind:'skill',name:'排版',status:'injected'}]}]};
+  }
+  await page.route('**/runs/*/trace/events',async route=>{
+    subscriptions++;
+    const id=new URL(route.request().url()).pathname.split('/').at(-3)!;
+    const frame='event: trace.snapshot\ndata: '+JSON.stringify(trace(id,false))+'\n\n';
+    const preview={trace_id:id,text:{worker:'正在整理数据'}};
+    await route.fulfill({contentType:'text/event-stream',
+      body:frame+frame+'event: trace.preview\ndata: '+JSON.stringify(preview)+'\n\n'});
+  });
+  let finish!:()=>void;
+  const ready=new Promise<void>(resolve=>{finish=resolve;});
+  await page.route('**/runs/*/trace',async route=>{
+    polls++;
+    const id=new URL(route.request().url()).pathname.split('/').at(-2)!;
+    await ready;
+    return route.fulfill({json:trace(id,true)});
   });
   await page.locator('textarea').fill('制作简报');
   await page.locator('textarea').press('Enter');
@@ -346,6 +375,19 @@ for (const width of [390,1440]) test('execution trace follows team delivery '+wi
   await panel.getByText('文档专员',{exact:true}).click();
   await expect(panel).toContainText('生成三页');
   await expect(panel).toContainText('命令执行');
+  await expect(panel).toContainText('正在整理数据');
+  await expect(panel).toContainText('整理客户材料');
+  await panel.locator('.trace-controls textarea').fill('continue');
+  await panel.locator('.trace-controls').first().locator('button').first().click();
+  await panel.locator('.trace-controls').nth(1).locator('button').first().click();
+  await expect.poll(()=>commands).toEqual(['continue','approve_once']);
+  await expect(panel.locator('.trace-controls').last().locator('button')).toHaveCount(1);
+  await expect(panel.locator('.trace-activity li')).toHaveCount(2);
+  await expect(panel.locator('.trace-command')).toContainText('pytest');
+  await expect(panel.locator('.trace-change')).toContainText('report.md');
+  await expect(panel.locator('.trace-change')).toContainText('+8');
+  expect(await panel.evaluate(el=>el.scrollWidth<=el.clientWidth+1)).toBe(true);
+  finish();
   await expect(panel).toContainText('演示回执');
   await expect(panel).toContainText('演示响应，未实际交付');
   await panel.getByRole('button',{name:'资源',exact:true}).click();
@@ -353,6 +395,37 @@ for (const width of [390,1440]) test('execution trace follows team delivery '+wi
   await expect(panel).toContainText('产品资料');
   await expect(panel).not.toContainText('排版');
   expect(await panel.evaluate(el=>el.scrollWidth<=el.clientWidth+1)).toBe(true);
-  expect(subscribed).toBe(true);
-  expect(polls).toBe(2);
+  expect(subscriptions).toBe(1);
+  expect(polls).toBe(1);
+});
+
+test('one trace stream discovers five employees and stops on the final snapshot',async ({page})=>{
+  await setup(page,true);
+  let subscriptions=0;
+  let polls=0;
+  await page.route('**/runs/*/trace',route=>{polls++; return route.abort();});
+  await page.route('**/runs/*/trace/events',async route=>{
+    subscriptions++;
+    const id=new URL(route.request().url()).pathname.split('/').at(-3)!;
+    const frame=(count:number,done:boolean)=>{
+      const common={status:done?'completed':'running',attachment_count:0,resources:[],delivery:'text'};
+      const nodes=[{...common,id,name:'系统助手'},...Array.from({length:count},(_,i)=>({
+        ...common,id:'worker'+i,name:'分析员工'+i,engine:i%2?'react':'codex',
+        event_seq:done?4:3,output:done?'独立结果'+i:null,
+      }))];
+      return 'event: trace.snapshot\ndata: '+JSON.stringify({trace_id:id,nodes,teams:[]})+'\n\n';
+    };
+    await route.fulfill({contentType:'text/event-stream',body:frame(0,false)+frame(5,false)+frame(5,true)});
+  });
+  await page.locator('textarea').fill('并行分析');
+  await page.locator('textarea').press('Enter');
+  await expect(page.locator('.rich table')).toContainText('服务');
+  await page.getByRole('button',{name:/执行详情/}).click();
+  const panel=page.getByRole('dialog',{name:'执行详情'});
+  await expect(panel.locator('.trace-node')).toHaveCount(6);
+  await panel.getByText('分析员工4',{exact:true}).click();
+  await expect(panel).toContainText('独立结果4');
+  await expect(panel).not.toContainText('实时更新');
+  expect(subscriptions).toBe(1);
+  expect(polls).toBe(0);
 });

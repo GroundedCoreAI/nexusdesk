@@ -284,6 +284,7 @@ class Settings(BaseSettings):
     # ``codex_*`` family stays out of the runtime fingerprint so re-pinning a
     # version never fails queued Runs.
     codex_allowed_versions: tuple[str, ...] = ()
+    codex_validation_tenants: tuple[str, ...] = ()
     codex_trusted_tenants: tuple[str, ...] = ()
     # The only environment value the Codex lane contributes (Phase 5 08 R17).
     # The Host starts targets with an empty environment and the installed CLI is

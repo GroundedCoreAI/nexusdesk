@@ -3,6 +3,7 @@ import { ApartmentOutlined, RobotOutlined, TeamOutlined, NodeIndexOutlined } fro
 import {
   terminal, useExecutionTrace, type TraceNode, type TraceRecord, type TraceResource, type TraceTeam,
 } from './useExecutionTrace';
+import { ExecutionControls } from './ExecutionControls';
 import common from './zh-CN.json';
 import c from './trace.zh-CN.json';
 import './trace.css';
@@ -47,24 +48,61 @@ function Parameter({title,value}:ParameterProps) {
   </div>;
 }
 
+export interface ExecutionTimelineProps { node:TraceNode }
+function ExecutionTimeline({node}:ExecutionTimelineProps){
+  const plan=node.plan ?? [];
+  const completed=plan.filter(step=>step.status==='completed').length;
+  return <>
+    {plan.length>0 && <section className="trace-plan">
+      <h3>{c.plan} <small>{completed} / {plan.length}</small></h3>
+      <progress value={completed} max={plan.length} aria-label={c.plan}/>
+      <ol>{plan.map((step,index)=><li key={index} data-step={step.status}>
+        <span aria-hidden>{step.status==='completed'?'✓':step.status==='inProgress'?'●':'○'}</span>
+        <span>{step.step}</span><small>{c.stepState[step.status]}</small>
+      </li>)}</ol>
+    </section>}
+    {node.preview && !terminal(node) && <div className="trace-io trace-preview">
+      <h3>{c.preview}</h3><pre>{node.preview}</pre>
+    </div>}
+    {!!node.activity?.length && <>
+      <h3>{c.activity}</h3>
+      <ol className="trace-activity">
+        {node.activity.slice().reverse().map(e=><li key={e.seq} data-phase={e.phase}>
+          <div className="trace-activity-heading">
+            <time dateTime={e.at}>{new Date(e.at).toLocaleTimeString()}</time>
+            <strong>{label(c.kindLabel,e.kind,c.unknown)}</strong>
+            <small>{label(c.phaseLabel,e.phase,c.unknown)}</small>
+          </div>
+          {e.kind==='command_execution' && <div className="trace-command">
+            {e.command && <code>{e.command}</code>}
+            {e.exit_code!=null && <span>{c.exitCode} {e.exit_code}</span>}
+            {e.duration_ms!=null && <span>{duration(e.duration_ms)}</span>}
+          </div>}
+          {e.tool && <code>{e.tool}</code>}
+          {e.summary && <p>{e.summary}</p>}
+          {e.changes?.map((file,index)=><div className="trace-change" key={index}>
+            <small>{c.change[file.kind]}</small><code>{file.path}</code>
+            {file.added!=null && <span>+{file.added}</span>}
+            {file.removed!=null && <span>−{file.removed}</span>}
+          </div>)}
+        </li>)}
+      </ol>
+    </>}
+  </>;
+}
+
 export interface DetailProps { entry:TraceNode|TraceTeam }
 function Detail({entry}:DetailProps) {
   const node='resources' in entry ? entry : undefined;
   return <section className="trace-detail" aria-label={c.details}>
     <h3>{entry.name || c.unknown}</h3>
     {node && <>
-      {!!node.activity?.length && <>
-        <h3>{c.activity}</h3>
-        <ol className="trace-activity">
-          {node.activity.slice().reverse().map(e=><li key={e.seq}>
-            <time dateTime={e.at}>{new Date(e.at).toLocaleTimeString()}</time>
-            {' '}{label(c.kindLabel,e.kind,c.unknown)} · {label(c.phaseLabel,e.phase,c.unknown)}
-          </li>)}
-        </ol>
-      </>}
+      {!terminal(node) && node.controls?.map(item=><ExecutionControls key={item.id} run={node.id} item={item}/>)}
+      <ExecutionTimeline node={node}/>
       <dl>
         <dt>{c.status}</dt><dd>{label(c.state,node.status)}</dd>
         <dt>{c.deliveryTitle}</dt><dd>{label(c.delivery,node.delivery,c.unknown)}</dd>
+        {node.tokens!=null && <><dt>{c.tokens}</dt><dd>{node.tokens.toLocaleString()}</dd></>}
         <dt>{c.engine}</dt><dd>{node.engine || c.unknown}</dd>
         {node.started_at && <><dt>{c.start}</dt><dd>{new Date(node.started_at).toLocaleString()}</dd></>}
         {node.elapsed_ms!=null && <><dt>{c.timing}</dt><dd>{duration(node.elapsed_ms)}</dd></>}
@@ -119,7 +157,7 @@ export function ExecutionTrace({runId,children}:ExecutionTraceProps) {
           {label(c.kindLabel,e.kind,c.unknown)} · {label(c.phaseLabel,e.phase,c.unknown)}
         </small>)}</span>
       <span data-state={node.demo?'demo':node.status}>
-        {node.demo ? c.delivery.demo : node.waiting ? c.state.waiting : label(c.state,node.status)}
+        {node.controls?.some(item=>item.state==='pending') ? c.controls.pending : node.demo ? c.delivery.demo : node.waiting ? c.state.waiting : label(c.state,node.status)}
       </span>
     </button>;
   }

@@ -4,6 +4,8 @@ from uuid import UUID
 
 from fastapi import HTTPException
 
+from agent_platform.core_platform.agent_execution.adapters.codex.activity import activity_details
+from agent_platform.core_platform.agent_runtime.controls import controls_for_runs
 from agent_platform.core_platform.platform_services.persistence.store import many
 
 from .trace_diagnostics import diagnose
@@ -70,10 +72,14 @@ async def snapshot(c, root, permissions, timeout_seconds):
             "attachment_count": len(row["attachments"] or []),
             "demo": False,
             "activity": [],
+            "plan": [],
             "resources": [],
             "last_event": row["latest"] or row["started_at"] or row["created_at"],
         }
     ids = list(nodes)
+    if "runtime.run" in permissions:
+        for control in await controls_for_runs(c, ids):
+            nodes[control["run_id"]].setdefault("controls", []).append(dict(control))
     teams = await many(
         c,
         """
@@ -88,27 +94,34 @@ async def snapshot(c, root, permissions, timeout_seconds):
         actor="enterprise:" + str(params["owner"]),
         **params,
     )
-    # Project only public categories, never command arguments or provider text.
+    # Keep the latest plan even after its update leaves the activity window.
     activity = await many(
         c,
         """
-        SELECT r.id, e.seq, e.created_at, e.type, e.kind
+        SELECT r.id,e.seq,e.created_at,e.type,e.data->'item' AS item,e.data->'usage' AS usage
         FROM unnest(CAST(:ids AS uuid[])) AS r(id)
         CROSS JOIN LATERAL (
-            SELECT seq, created_at, type, data->'item'->>'type' AS kind
+            (SELECT seq, created_at, type, data
             FROM runtime_events WHERE run_id=r.id AND type IN (
                 'codex.item.started','codex.item.updated','codex.item.completed',
-                'codex.turn.started','codex.turn.completed','codex.turn.failed',
+                'codex.turn.started','codex.turn.completed','codex.turn.failed','codex.turn.interrupted',
                 'codex.message.completed','model.started','model.completed',
                 'tool.started','tool.completed','knowledge.retrieved')
-            ORDER BY seq DESC LIMIT 30
+            ORDER BY seq DESC LIMIT 30)
+            UNION ALL
+            (SELECT seq, created_at, type, data FROM runtime_events
+             WHERE run_id=r.id AND type IN ('codex.item.started','codex.item.updated','codex.item.completed')
+               AND data#>>'{item,type}'='todo_list' AND jsonb_typeof(data#>'{item,items}')='array'
+             ORDER BY seq DESC LIMIT 1)
         ) e ORDER BY r.id,e.seq
         """,
         ids=ids,
     )
     for event in activity:
         category, phase = event["type"].removeprefix("codex.").rsplit(".", 1)
-        if category == "item" and event["kind"] in {
+        node = nodes[event["id"]]
+        item = event["item"] if isinstance(event["item"], dict) else {}
+        if category == "item" and item.get("type") in (
             "command_execution",
             "file_change",
             "mcp_tool_call",
@@ -117,11 +130,34 @@ async def snapshot(c, root, permissions, timeout_seconds):
             "todo_list",
             "agent_message",
             "error",
-        }:
-            category = event["kind"]
-        nodes[event["id"]]["activity"].append(
-            {"seq": event["seq"], "at": event["created_at"], "kind": category, "phase": phase}
+        ):
+            category = item["type"]
+        if node["activity"] and node["activity"][-1]["seq"] == event["seq"]:
+            continue
+        detail = activity_details(item) if category == item.get("type") else {}
+        if category == "todo_list" and "items" in detail:
+            node["plan"] = [
+                {"step": safe(step["step"], 120), "status": step["status"]}
+                for step in detail.pop("items")
+            ]
+        if category == "turn" and isinstance(event["usage"], dict):
+            total = event["usage"].get("total_tokens")
+            if type(total) is int and 0 <= total < 2**53:
+                node["tokens"] = total
+        if detail.get("status") in ("failed", "declined") or category == "error":
+            phase = "failed"
+        if category == "command_execution" and detail.get("exit_code", 0) != 0:
+            phase = "failed"
+        node["activity"].append(
+            {
+                "seq": event["seq"],
+                "at": event["created_at"],
+                "kind": category,
+                "phase": phase,
+                **detail,
+            }
         )
+        node["activity"] = node["activity"][-30:]
     events = await many(
         c,
         """

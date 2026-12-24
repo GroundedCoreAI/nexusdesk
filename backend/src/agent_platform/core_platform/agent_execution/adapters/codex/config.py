@@ -3,12 +3,8 @@
 The publishable ``CodexConfig`` and ``CodexProtocol`` types live in ``contracts``
 so the registry and snapshots validate the exact same strict model without a
 contracts-to-adapters dependency. They are re-exported here for adapter callers.
-This module deliberately keeps Stage B hard-disabled at the gate level.
-
-There is no enable switch here on purpose. A deployment's authority to run Codex
-is expressed only through facts it has to state -- which versions are pinned and
-which tenants are trusted -- so "unconfigured" and "denied" are the same thing
-and cannot drift apart the way a switch and an allowlist can.
+Only an isolated validation composition can opt into App Server.
+Production settings deliberately have no switch until Stage B acceptance.
 """
 
 from pydantic import BaseModel, ConfigDict
@@ -46,6 +42,8 @@ class CodexStageGate(BaseModel):
 
     allowed_versions: tuple[str, ...] = ()
     trusted_tenants: tuple[str, ...] = ()
+    validation_tenants: tuple[str, ...] | None = None
+    app_server_validation: bool = False
 
     def denial(
         self,
@@ -60,10 +58,13 @@ class CodexStageGate(BaseModel):
             return GATE_DENIED_VERSION
         if not tenant_id or tenant_id not in self.trusted_tenants:
             return GATE_DENIED_TENANT
-        # Stage B has no implementation; the protocol is refused on its own
-        # merits rather than behind an operator switch that could unlock it.
-        if protocol is not CodexProtocol.CLI_EXEC:
-            return GATE_DENIED_PROTOCOL
+        if protocol is CodexProtocol.APP_SERVER:
+            if not self.app_server_validation:
+                return GATE_DENIED_PROTOCOL
+            if self.validation_tenants is not None and tenant_id not in self.validation_tenants:
+                return GATE_DENIED_TENANT
+            if version != "0.177.0":
+                return GATE_DENIED_VERSION
         return None
 
     def permits(self, protocol: CodexProtocol | str, *, version: str, tenant_id: str) -> bool:
@@ -78,7 +79,9 @@ class CodexStageGate(BaseModel):
         protocol = _protocol(protocol)
         if not self.allowed_versions or not self.trusted_tenants:
             return False
-        return protocol is CodexProtocol.CLI_EXEC
+        return protocol is CodexProtocol.CLI_EXEC or (
+            self.app_server_validation and "0.177.0" in self.allowed_versions
+        )
 
 
 __all__ = [

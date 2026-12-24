@@ -57,5 +57,29 @@
   .trace-branch:not(:empty) {margin-left:10px;padding-left:4px}
 }
 
-.trace-activity { max-height: 14rem; overflow: auto; padding-inline-start: 1.6rem; line-height: 1.8; }
-.trace-activity time { font-variant-numeric: tabular-nums; opacity: .75; margin-right: .4rem; }
+.trace-plan {padding:10px 12px;background:#f5f8fd;border:1px solid #dde7f5;border-radius:12px}
+.trace-view .trace-plan h3 {display:flex;align-items:center;justify-content:space-between;margin:0}
+.trace-plan progress {width:100%;height:6px;accent-color:#2461d8}
+.trace-plan ol,.trace-activity {padding:0;margin:4px 0;list-style:none}
+.trace-view .trace-plan li {display:grid;grid-template-columns:18px 1fr auto;gap:4px;align-items:baseline;padding:6px 0}
+.trace-plan [data-step=completed]>span:first-child {color:#087950}
+.trace-plan [data-step=inProgress] {color:#174ebe;font-weight:600}
+.trace-plan li:last-child,.trace-activity li:last-child {border:0}
+.trace-activity {max-height:22rem;overflow:auto;scrollbar-gutter:stable;padding-right:5px}
+.trace-activity-heading,.trace-command,.trace-change {display:flex;gap:8px;align-items:baseline;flex-wrap:wrap}
+.trace-activity-heading time {font-size:12px;color:#526481;font-variant-numeric:tabular-nums}
+.trace-activity-heading small {margin-left:auto}
+.trace-activity [data-phase=failed] small,.trace-change span:last-child {color:#ae3023}
+.trace-activity [data-phase=completed] .trace-activity-heading small,.trace-change span:first-of-type {color:#087950}
+.trace-command,.trace-change {font-size:13px;font-variant-numeric:tabular-nums;margin-top:5px}
+.trace-command:empty {display:none}
+.trace-command code,.trace-change code {background:#f1f4fa;padding:2px 6px;border-radius:4px;overflow-wrap:anywhere}
+.trace-change code {flex:1;min-width:5em}
+.trace-preview pre {max-height:10rem}
+
+.trace-controls { display:flex; flex-wrap:wrap; align-items:center; gap:8px; padding:12px; margin:8px 0; border:1px solid #8798b355; border-radius:10px; overflow-wrap:anywhere; }
+.trace-controls :is(strong, p, textarea) { flex:1 0 100%; min-width:0; margin:0; }
+.trace-controls textarea { box-sizing:border-box; resize:vertical; padding:8px; color:inherit; background:transparent; border:1px solid #8798b380; border-radius:6px; }
+.trace-controls button { border:1px solid #8798b380; background:transparent; color:inherit; padding:6px 10px; border-radius:6px; cursor:pointer; }
+.trace-controls button:disabled { opacity:.55; cursor:default; }
+.trace-controls button:hover:enabled { background:#8798b32b; }
