@@ -41,7 +41,7 @@ test('mobile recommendation, evidence, delivery and explicit ticket creation', a
   const posts=await setup(page);
   await page.locator('textarea').fill('复核分类和计数');
   await page.locator('input[type=file]').setInputFiles({name:'记录.txt',mimeType:'text/plain',buffer:Buffer.from('来源001')});
-  await page.getByText('自动匹配',{exact:true}).click();
+  await page.getByRole('button',{name:'自动匹配',exact:true}).click();
   await expect(page.locator('.recommend')).toContainText('苏晴');
   await page.getByText('确认人选，查看需求').click();
   await expect(page.locator('.welcome-agent')).toContainText('复核分类');
@@ -72,8 +72,9 @@ test('mobile recommendation, evidence, delivery and explicit ticket creation', a
     const path=await file.path();
     await page.locator('input[type=file]').setInputFiles({name:file.suggestedFilename(),mimeType:'application/octet-stream',
       buffer:await (await import('node:fs/promises')).readFile(path)});
-    await page.locator('.attachment-card summary').last().click();
-    await expect(page.locator('.ws-files .ws-text').last()).toContainText('服务');
+    await page.locator('.file-chip-main').last().click();
+    await page.locator('.file-panel .attachment-card summary').click();
+    await expect(page.locator('.file-panel .ws-text').last()).toContainText('服务');
   }
 });
 
@@ -86,8 +87,9 @@ test('PDF and image original upload with local image OCR',async ({page})=>{
   const image=await sample.locator('h1').screenshot();
   for(const [name,buffer] of [['report.pdf',pdf],['scan.png',image]] as const) {
     await page.locator('input[type=file]').setInputFiles({name,mimeType:name.endsWith('pdf')?'application/pdf':'image/png',buffer});
-    await page.locator('.attachment-card summary').filter({hasText:name}).click();
-    await expect(page.locator('.ws-files .ws-text').nth(name==='report.pdf'?0:1)).toContainText('HELLO',{timeout:30000});
+    await page.locator('.file-chip-main').filter({hasText:name}).click();
+    await page.locator('.file-panel .attachment-card summary').click();
+    await expect(page.locator('.file-panel .ws-text')).toContainText('HELLO',{timeout:30000});
   }
 });
 
@@ -119,7 +121,7 @@ test('stop requests cancellation of the active run',async ({page})=>{
     return route.fulfill({json:{status:'cancelled'}});
   });
   await page.locator('textarea').fill('复核分类');
-  await page.getByText('自动匹配',{exact:true}).click();
+  await page.getByRole('button',{name:'自动匹配',exact:true}).click();
   await page.getByText('确认人选，查看需求').click();
   await page.getByRole('button',{name:'发送消息'}).click();
   await page.getByText('停止生成').click();
@@ -189,8 +191,7 @@ test('long paste keeps the request and sends a private reference', async ({page}
   expect(await paste('甲'.repeat(7998))).toBe(true);
   expect(await paste(text)).toBe(false);
   await expect(box).toHaveValue('总结');
-  await expect(page.locator('.ws-files .ws-row summary')).toContainText('粘贴内容_001.txt');
-  await expect(page.getByText('2 / 8000',{exact:true})).toBeVisible();
+  await expect(page.locator('.file-chip-name').last()).toContainText('粘贴内容_001.txt');
   await page.locator('button.send').first().click();
   await expect.poll(()=>posts.some(value=>value.includes('attachment_ids'))).toBe(true);
   expect(posts.some(value=>value.includes(text))).toBe(false);
@@ -198,7 +199,7 @@ test('long paste keeps the request and sends a private reference', async ({page}
   await box.fill('继续');
   for(let i=1;i<=10;i++) {
     await paste(text);
-    await expect(page.locator('.ws-files .ws-row summary')).toHaveCount(i);
+    await expect(page.locator('.file-chip')).toHaveCount(i);
   }
   await paste(text);
   await expect(page.getByText(/已有 10 份附件/)).toBeVisible();
@@ -213,10 +214,11 @@ test('workspace reads UTF-8 source, subtitles and data without executing markup'
   await expect(page.getByRole('alert')).toContainText('不支持此文件类型');
   const html='<b id="unsafe-markup">示例</b>';
   await input.setInputFiles([file('page.HTML',html),file('字幕.srt','00:01 字幕内容'),file('data.yaml','key: value')]);
-  const files=page.locator('.ws-files .ws-row');
+  const files=page.locator('.file-chip');
   await expect(files).toHaveCount(3);
-  await files.first().locator('summary').click();
-  await expect(files.first()).toContainText(html);
+  await files.first().locator('.file-chip-main').click();
+  await page.locator('.file-panel .attachment-card summary').click();
+  await expect(page.locator('.file-panel')).toContainText(html);
   await expect(page.locator('#unsafe-markup')).toHaveCount(0);
   await page.locator('textarea').fill('检查文件');
   await page.locator('button.send').first().click();
@@ -230,12 +232,13 @@ test('model capacity failure restores the request and its reference',async ({pag
   await page.route('**/conversations/*/history*',route=>route.fulfill({json:{items:[]}}));
   await page.locator('textarea').fill('核对附件');
   await page.locator('input[type=file]').setInputFiles({name:'记录.txt',mimeType:'text/plain',buffer:Buffer.from('甲'.repeat(9000))});
-  await expect(page.locator('.ws-files .ws-row')).toHaveCount(1);
-  await expect(page.locator('.attachment-card')).toContainText('已解析');
+  await expect(page.locator('.file-chip')).toHaveCount(1);
+  await page.locator('.file-chip-main').first().click();
+  await expect(page.locator('.file-panel .attachment-card')).toContainText('已解析');
   await page.locator('textarea').press('Enter');
   await expect(page.getByText(/超出当前模型输入容量/)).toBeVisible();
   await expect(page.locator('textarea')).toHaveValue('核对附件');
-  await expect(page.locator('.ws-files .ws-row')).toContainText('记录.txt');
+  await expect(page.locator('.file-chip')).toContainText('记录.txt');
 });
 
 
@@ -252,8 +255,9 @@ test('failed parse blocks send until retry and keeps original ID',async ({page})
   await page.locator('textarea').fill('检查');
   await page.locator('input[type=file]').setInputFiles({name:file.name,mimeType:'text/plain',buffer:Buffer.from('test')});
   await expect(page.locator('button.send').first()).toBeDisabled();
+  await page.locator('.file-chip-main').click();
   await page.getByRole('button',{name:'重试解析'}).click();
-  await expect(page.locator('.attachment-card')).toContainText('已解析');
+  await expect(page.locator('.file-panel .attachment-card')).toContainText('已解析');
   await page.locator('button.send').first().click();
   await expect.poll(()=>posts.some(p=>p.includes(id))).toBe(true);
   expect(attempts).toBe(1);
@@ -279,7 +283,8 @@ for (const width of [390,1440]) test('conversation file controls and editable pr
     return route.fulfill({json:selection});
   });
   const button=(name:string)=>page.getByRole('button',{name,exact:true});
-  await button('从我的附件选择').click();
+  await page.locator('.composer-plus').click();
+  await page.getByRole('menuitem',{name:'从我的附件选择'}).click();
   await page.getByRole('dialog').getByRole('searchbox').fill('简报');
   await page.locator('.pick-row').click();
   await page.locator('textarea').fill('制作 PPT');

@@ -225,8 +225,6 @@
   "reviewTab": "待审核",
   "acceptTab": "待验收",
   "unsupportedFile": "不支持此文件类型，请查看支持的格式。",
-  "supportedFormats": "查看支持的文本格式",
-  "textFormats": "请使用 UTF-8 编码。代码和网页仅按原文读取，不执行。请先移除密钥等敏感信息。支持的扩展名有",
   "invalidName": "文件名仅支持文字、数字、空格、括号、点和短横线。",
   "auto": "自动匹配",
   "manual": "@ 选择执行者",

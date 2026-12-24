@@ -12,8 +12,8 @@ import { History, RecentChats } from './features/employees/History';
 import { CommentOutlined, LogoutOutlined } from '@ant-design/icons';
 import { EmployeeChat, EmployeeDirectory } from './features/employees/EmployeeDirectory';
 import { request, type Agent, type Me } from './shared/api/client';
-import { Match } from './features/dispatch/Match';
-import { Materials, chatLimit, useChatPaste, type Material } from './features/dispatch/Delivery';
+import { HomeComposer } from './features/dispatch/HomeComposer';
+import { chatLimit, useChatPaste, type Material } from './features/dispatch/Delivery';
 import { Dispatch, Teams } from './features/dispatch/Teams';
 import { Recent, Task, Inbox } from './features/dispatch/Tasks';
 import c from './features/dispatch/zh-CN.json';
@@ -103,30 +103,11 @@ function App({user, signOut}: {user: Me; signOut: () => Promise<void>}) {
   const validId = (value: string) => /^[a-f0-9-]{36}$/i.test(value);
 
   function page() {
-    const used = Array.from(draft).length;
     if (home) return <section className="start">
       <div className="hero-mark"><Mark/></div><h1>{c.home}</h1><p>{assistant ? c.assistantSubtitle : c.subtitle}</p>
-      <form className="composer" onSubmit={e => {e.preventDefault(); if (assistant) startAssistant(); else open('directory');}}>
-        <textarea aria-label={c.prompt} placeholder={c.prompt} onPaste={paste.onPaste} disabled={!canChat}
-          onKeyDown={event => {
-            if (!assistant || event.key !== 'Enter' || event.shiftKey ||
-                event.nativeEvent.isComposing || event.keyCode === 229) return;
-            event.preventDefault();
-            if (!event.repeat) event.currentTarget.form?.requestSubmit();
-          }}
-          value={draft} onChange={e => {
-            const value=e.target.value;
-            if (!reading && /(^|\s)@$/.test(value)) {
-              setDraft(value.slice(0,-1));
-              open('directory');
-            } else setDraft(value);
-          }}/>
-        {canChat && <Materials chat files={files} change={next=>{paste.clear();setFiles(next);}} reading={reading} setReading={setReading}/>}
-        <small>{used} / 8000</small>
-        {paste.notice && <small role="status">{paste.notice}</small>}
-        {limit && <p role="alert">{limit}</p>}
-        <Match assistant={assistant} clearAssistant={()=>setAssistant(undefined)} key={draft} draft={draft} chat={chat} open={open} disabled={!canChat || reading || !!limit}/>
-      </form>
+      <HomeComposer canChat={canChat} draft={draft} onDraftChange={setDraft}
+        files={files} onFilesChange={next=>{paste.clear();setFiles(next);}} reading={reading} setReading={setReading}
+        paste={paste} limit={limit} assistant={assistant} onStartAssistant={startAssistant} onChat={chat} open={open}/>
       {canChat && <div className="suggestions">{c.quick.map(([name,prompt]) =>
         <button key={name} onClick={() => setDraft(prompt)}>{name}</button>)}</div>}
     </section>;
