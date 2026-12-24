@@ -37,6 +37,22 @@ export function History({operator}:{operator:boolean}) {
 
 export interface RecentChatsProps { resume:(chat:Chat)=>void }
 
+/** Short relative labels for the sidebar; anything older than a week falls back to a calendar date. */
+export function chatTime(value: string, now = Date.now()) {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return '';
+  const minutes = Math.floor((now - date.getTime()) / 60000);
+  if (minutes < 1) return '刚刚';
+  if (minutes < 60) return `${minutes}分钟前`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return `${hours}小时前`;
+  const days = Math.floor(hours / 24);
+  if (days < 7) return `${days}天前`;
+  const today = new Date(now);
+  const monthDay = `${date.getMonth() + 1}月${date.getDate()}日`;
+  return date.getFullYear() === today.getFullYear() ? monthDay : `${date.getFullYear()}年${monthDay}`;
+}
+
 export function RecentChats({resume}:RecentChatsProps) {
   const {data}=useResource<{items:Chat[]}>('/conversations?workspace_history=true&page_size=10&page=1');
   if (!data?.items?.length) return null;
@@ -55,6 +71,7 @@ export function RecentChats({resume}:RecentChatsProps) {
     {chats.map(chat=><button key={chat.id} title={chat.agent_name} onClick={()=>{
       storeConversation({id:chat.id,agentId:chat.agent_id,agentName:chat.agent_name});
       resume(chat);
-    }}><span>{chat.title || chat.preview || chat.agent_name}</span></button>)}
+    }}><span className="chat-title">{chat.title || chat.preview || chat.agent_name}</span>
+      <span className="chat-time" title={new Date(chat.updated_at).toLocaleString()}>{chatTime(chat.updated_at)}</span></button>)}
   </section>;
 }

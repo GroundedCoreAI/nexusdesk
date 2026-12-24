@@ -97,7 +97,7 @@ test('mobile navigation and manual override preserve the draft',async ({page})=>
   await page.setViewportSize({width:375,height:812});
   const posts=await setup(page);
   await page.getByRole('button',{name:'工作站导航'}).click();
-  await expect(page.getByText('历史会话')).toBeVisible();
+  await expect(page.getByRole('button',{name:'资料空间'})).toBeVisible();
   await page.locator('.drawer-shade').click({position:{x:350,y:400}});
   await page.locator('textarea').fill('复核分类 @');
   await page.getByRole('article').filter({hasText:'苏晴'}).getByRole('button',{name:'岗位介绍'}).click();

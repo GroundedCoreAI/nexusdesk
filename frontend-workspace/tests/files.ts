@@ -10,6 +10,8 @@ export function mockFiles() {
     const [,id,action]=pathname.split('/attachments')[1].split('/');
     const key=id||randomUUID();
     if(!id) {
+      // The library lists attachments on mount; only uploads carry a binary body.
+      if(request.method()==='GET') return route.fulfill({json:{items:[],has_more:false}});
       const name=searchParams.get('name')!;
       const raw=request.postDataBuffer()!;
       const offset=Number(searchParams.get('ocr_bytes'));

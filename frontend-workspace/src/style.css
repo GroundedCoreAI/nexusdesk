@@ -1,4 +1,5 @@
 :root{font-family:var(--nexus-font);color:#101d3b;background:#fff;font-synthesis:none;font-size:var(--nexus-body);line-height:1.5;--blue:#0758f6;--line:#d7e1f1;--muted:#546783;--type-page:var(--nexus-page);--type-section:var(--nexus-section);--type-label:var(--nexus-label);--type-meta:var(--nexus-meta)}
+html{scrollbar-gutter:stable}
 *{box-sizing:border-box}
 body,h1,h2,h3,p,dl,dd{margin:0}
 button,input,textarea,select{font:inherit;color:inherit}
@@ -26,6 +27,9 @@ a{color:inherit;text-decoration:none}
 .recent{border-top:1px solid #cfdaec;padding-top:13px;margin-top:8px}
 .recent h2{font-size:14px;color:var(--muted);padding:0 10px 5px}
 .recent button>span:nth-child(2){min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.recent.chat-list button{gap:10px}
+.recent.chat-list .chat-title{flex:1;min-width:0}
+.recent.chat-list .chat-time{flex:none;font-size:12px;font-weight:400;color:var(--muted);white-space:nowrap}
 .recent .badge{margin-left:auto}
 .sidebar-foot{margin-top:auto;display:grid;gap:14px;border-top:1px solid #cfdaec;padding:15px 10px 0}
 .sidebar-account{display:flex;align-items:center;gap:8px;min-width:0}
