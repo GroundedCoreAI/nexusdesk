@@ -14,6 +14,8 @@ class ChatModel(Protocol):
 class DemoModel:
     """Deterministic plumbing demo. Never represents real model or business results."""
 
+    is_demo = True
+
     #: Application skill lookups the demo model can drive, so the example
     #: applications demonstrate their HTTP skill chain against mock-business
     #: without a real model backend. Each entry: keyword, tool name, argument

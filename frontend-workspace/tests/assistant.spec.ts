@@ -311,3 +311,38 @@ for (const width of [390,1440]) test('conversation file controls and editable pr
   await expect(page.locator('.context-files')).toHaveCount(0);
   expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
 });
+
+for (const width of [390,1440]) test('execution trace follows team delivery '+width,async ({page})=>{
+  await page.setViewportSize({width,height:860});
+  await setup(page,true);
+  let polls=0;
+  await page.route('**/runs/*/trace',route=>{
+    const id=new URL(route.request().url()).pathname.split('/').at(-2);
+    const done=++polls>1;
+    const common={status:done?'completed':'running',attachment_count:1,elapsed_ms:800};
+    return route.fulfill({json:{trace_id:id,delivery:done?'demo':'pending',
+      teams:[{id:'team',name:'制作团队',mode:'parallel',input:'团队需求',output:done?'确认收到':null}],
+      nodes:[{...common,id,name:'系统助手',resources:[],waiting:!done},
+        {...common,id:'worker',team:'team',name:'文档专员',input:'生成三页',output:done?'演示回执':null,
+          demo:done,resources:[{kind:'knowledge',name:'产品资料',hits:3},{kind:'skill',name:'排版',status:'injected'}]}]}});
+  });
+  await page.locator('textarea').fill('制作简报');
+  await page.locator('textarea').press('Enter');
+  await expect(page.locator('.rich table')).toContainText('服务');
+  await page.getByRole('button',{name:/执行详情/}).click();
+  const panel=page.getByRole('dialog',{name:'执行详情'});
+  await expect(panel).toContainText('实时更新');
+  if(width>900) await panel.getByRole('button',{name:'展开宽屏'}).click();
+  await panel.getByText('制作团队',{exact:true}).click();
+  await expect(panel).toContainText('团队需求');
+  await panel.getByText('文档专员',{exact:true}).click();
+  await expect(panel).toContainText('生成三页');
+  await expect(panel).toContainText('演示回执');
+  await expect(panel).toContainText('演示响应，未实际交付');
+  await panel.getByRole('button',{name:'资源',exact:true}).click();
+  await panel.locator('select').selectOption('knowledge');
+  await expect(panel).toContainText('产品资料');
+  await expect(panel).not.toContainText('排版');
+  expect(await panel.evaluate(el=>el.scrollWidth<=el.clientWidth+1)).toBe(true);
+  expect(polls).toBe(2);
+});
