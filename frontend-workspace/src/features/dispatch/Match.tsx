@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { agentCatalog, request, type Agent } from '../../shared/api/client';
 import { eligible, type TeamSummary } from './api';
 import c from './zh-CN.json';
@@ -34,14 +34,20 @@ async function candidates() {
   return list;
 }
 
-export function Match({draft, chat, open, disabled, assistant, clearAssistant}: {
-  assistant?: Agent; clearAssistant: () => void;
-  draft:string; chat:(a:Agent)=>void; open:(path:string)=>void; disabled:boolean;
-}) {
+export interface MatchResultState {
+  item: Candidate;
+  hits: string[];
+}
+
+/** Auto-match lookup for the home composer; clears stale results whenever the draft changes. */
+export function useMatch(draft: string, disabled: boolean) {
   const [busy,setBusy] = useState(false);
   const [error,setError] = useState('');
-  const [match,setMatch] = useState<{item:Candidate; hits:string[]}>();
+  const [match,setMatch] = useState<MatchResultState>();
+  const reset = useCallback(()=>{ setError(''); setMatch(undefined); },[draft]);
+  useEffect(()=>{ reset(); },[reset]);
   async function find() {
+    if (disabled || busy) return;
     setBusy(true);
     setError('');
     setMatch(undefined);
@@ -56,18 +62,15 @@ export function Match({draft, chat, open, disabled, assistant, clearAssistant}: 
     } catch { setError(c.error); }
     finally { setBusy(false); }
   }
+  return {busy,error,match,find,reset};
+}
+
+export function MatchResult({error, match, chat, open, disabled}: {
+  error: string; match?: MatchResultState;
+  chat:(a:Agent)=>void; open:(path:string)=>void; disabled:boolean;
+}) {
   return <>
-    <div className="composer-tools">
-      {assistant && <button type="button" className="assistant-chip" disabled={disabled}
-        aria-label={c.clearAssistant} title={c.clearAssistant} onClick={clearAssistant}>
-        @{assistant.name} · {c.systemAssistant} ×
-      </button>}
-      <button type="button" disabled={disabled} onClick={()=>open('directory')}>{c.manual}</button>
-      {assistant && <button type="submit" className="primary send" disabled={disabled || !draft.trim()}>{c.sendAssistant}</button>}
-      {!assistant && <button className="primary send" type="button" disabled={disabled || busy || !draft.trim()}
-        onClick={()=>void find()}>{busy ? c.matching : c.auto}</button>}
-    </div>
-    {error && <p role="status">{error}</p>}
+    {error && <p className="composer-note" role="status">{error}</p>}
     {match && <article className="recommend">
       <small>{c.matched} · {match.item.agent ? c.employees : c.teams}</small>
       <h2>{match.item.name}</h2><p>{match.item.summary}</p>

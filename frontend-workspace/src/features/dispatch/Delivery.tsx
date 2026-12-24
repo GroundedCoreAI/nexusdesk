@@ -12,8 +12,8 @@ const textFormats = [
   'go','rs','c','h','cpp','hpp','cc','cs','php','rb','swift','kt','sql','sh','ps1',
   'ini','conf','cfg','toml','properties','srt','vtt','ass',
 ];
-const formats = new Set([...textFormats,'pptx','pdf','docx','xlsx','png','jpg','jpeg']);
-const fileAccept = Array.from(formats,ext=>'.'+ext).join(',');
+export const formats = new Set([...textFormats,'pptx','pdf','docx','xlsx','png','jpg','jpeg']);
+export const fileAccept = Array.from(formats,ext=>'.'+ext).join(',');
 
 export type Material = RemoteFile | { name: string; text: string; id?:never; size_bytes?:never };
 export function ready(files:Material[]) {return files.every(f=>!f.id || f.status==='ready');}
@@ -110,8 +110,6 @@ export function Materials({files,change,reading,setReading,chat=false,team=false
     mounted.current=true;
     return ()=>{mounted.current=false;};
   },[]);
-  const currentFiles=useRef(files);
-  useEffect(()=>{currentFiles.current=files;},[files]);
   const [error,setError] = useState('');
   async function add(selected: File[]) {
     setReading?.(true);
@@ -149,21 +147,32 @@ export function Materials({files,change,reading,setReading,chat=false,team=false
         onChange={e => {void add(Array.from(e.target.files || [])); e.target.value='';}}/>
       <button type="button" title={team ? c.teamFileTip : chat ? c.chatFileTip : c.fileTip} disabled={reading || files.length + context.length >= 10} onClick={() => input.current?.click()}>
         <PaperClipOutlined aria-hidden="true"/>{reading ? c.extracting : c.upload}
-      </button> <small className={files.length || reading ? undefined : "file-hint"}>{team ? c.teamFileTip : chat ? c.chatFileTip : c.fileTip}</small>
-      <details className="ws-format-list">
-        <summary>{c.supportedFormats}</summary>
-        <small>{c.textFormats} {textFormats.join('、')}</small>
-      </details>
+      </button>
     </> : <h2>{c.materials}</h2>}
     {error && <p role="alert">{error}</p>}
+    <MaterialRows files={files} change={change} chat={chat} reading={reading} remove={()=>setError('')}/>
+  </div>;
+}
+
+/**
+ * File rows shared by the materials panel and the chat composer: uploaded
+ * attachments stay editable, pasted text expands inline, and rows are removable
+ * when a change handler is provided.
+ */
+export function MaterialRows({files,change,chat=false,reading=false,remove}: {
+  files:Material[]; change?:(files:Material[])=>void; chat?:boolean; reading?:boolean; remove?:()=>void;
+}) {
+  const currentFiles=useRef(files);
+  useEffect(()=>{currentFiles.current=files;},[files]);
+  return <>
     {files.map(file => <div className="ws-row" key={file.id || file.name}>
       {file.id !== undefined ? <Attachment file={file} disabled={reading}
         update={change ? next=>{currentFiles.current=currentFiles.current.map(f=>f.id===next.id?next:f);change(currentFiles.current);} : undefined}/> : <details><summary>{file.name}{chat && <small> · {Array.from(file.text).length.toLocaleString()} {c.characters}</small>}</summary><div className={chat ? "ws-text chat-reference" : "ws-text"}>{file.text}</div></details>}
       {change ? <button type="button" disabled={reading} aria-label={'× '+file.name}
-        onClick={() => {setError('');change(files.filter(f => f !== file));}}>×</button>
+        onClick={() => {remove?.();change(files.filter(f => f !== file));}}>×</button>
         : file.id !== undefined ? null : <button onClick={() => saveText(file.name,file.text)}>{c.download}</button>}
     </div>)}
-  </div>;
+  </>;
 }
 
 function ReviseButton({team,task,disabled,revise}:{

@@ -73,7 +73,8 @@ test('home to individual employee chat', async ({page}) => {
   const {calls} = await setup(page);
   await page.goto('./');
   await page.locator('textarea').fill('整理');
-  await page.getByText('选择执行者',{exact:false}).click();
+  await page.locator('.executor-pill').click();
+  await page.getByRole('menuitem',{name:/选择执行者/}).click();
   await page.getByText('开始工作').click();
   await expect(page.locator('textarea')).toHaveValue('整理');
   await page.getByRole('button',{name:'发送消息'}).click();
@@ -86,7 +87,8 @@ for (const mode of ['single','serial','parallel']) test('dispatch ' + mode, asyn
   const {calls,state} = await setup(page);
   await page.goto('./');
   await page.locator('textarea').fill('数据整理');
-  await page.getByText('选择执行者',{exact:false}).click();
+  await page.locator('.executor-pill').click();
+  await page.getByRole('menuitem',{name:/选择执行者/}).click();
   await page.getByRole('button',{name:'AI 团队',exact:true}).click();
   await page.getByPlaceholder('搜索团队、负责人或职责').fill('统计');
   await page.locator('select').selectOption('1');

@@ -1,11 +1,14 @@
 import { useLayoutEffect, useEffect, useRef, useState } from 'react';
-import { HistoryOutlined, RobotOutlined, SafetyCertificateOutlined, SearchOutlined, ArrowLeftOutlined, ArrowUpOutlined, ArrowDownOutlined, InfoCircleOutlined, CloseOutlined } from '@ant-design/icons';
+import { HistoryOutlined, RobotOutlined, SafetyCertificateOutlined, SearchOutlined, ArrowLeftOutlined, ArrowUpOutlined, ArrowDownOutlined, InfoCircleOutlined, CloseOutlined, PlusOutlined, PaperClipOutlined, FolderOpenOutlined } from '@ant-design/icons';
 import {
   replaceFiles, type FileContext, ApiError, request, agentCatalog, conversationHistory, createConversation, sendMessage, storedConversation,
   storeConversation, streamRunEvents, type Agent, type AgentPage, type HistoryItem,
 } from '../../shared/api/client';
-import {Attachment,total} from '../dispatch/Attachment';
-import { ChatContent, Materials, attachmentIds, chatLimit, useChatPaste, type Material } from '../dispatch/Delivery';
+import {Attachment,total,upload} from '../dispatch/Attachment';
+import { ChatContent, attachmentIds, chatLimit, fileAccept, formats, useChatPaste, type Material } from '../dispatch/Delivery';
+import { ComposerFiles } from '../dispatch/ComposerFiles';
+import { FilePicker } from '../dispatch/FilePicker';
+import attachCopy from '../dispatch/zh-CN.json';
 import { Answer, ReviewActions } from './ConversationTools';
 import { ExecutionTrace } from './ExecutionTrace';
 import traceCopy from './trace.zh-CN.json';
@@ -151,6 +154,54 @@ export function EmployeeChat({ canViewPrompt, assistantMode=false, autoSend=fals
     finally {setReading(false);}
   }
   const [reading,setReading] = useState(false);
+  const [attachMenu,setAttachMenu] = useState(false);
+  const [pickerOpen,setPickerOpen] = useState(false);
+  const [attachError,setAttachError] = useState('');
+  const attachRef = useRef<HTMLDivElement>(null);
+  const fileInput = useRef<HTMLInputElement>(null);
+  const attachMounted = useRef(true);
+  useEffect(()=>{
+    attachMounted.current=true;
+    return ()=>{attachMounted.current=false;};
+  },[]);
+  useEffect(()=>{
+    if(!attachMenu) return;
+    const anchor=attachRef.current;
+    function onPointerDown(event:PointerEvent) {
+      if(anchor && !anchor.contains(event.target as Node)) setAttachMenu(false);
+    }
+    function onKeyDown(event:KeyboardEvent) {
+      if(event.key==='Escape') setAttachMenu(false);
+    }
+    document.addEventListener('pointerdown', onPointerDown);
+    document.addEventListener('keydown', onKeyDown);
+    return ()=>{
+      document.removeEventListener('pointerdown', onPointerDown);
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  },[attachMenu]);
+  async function addFiles(selected: File[]) {
+    setReading(true);
+    setAttachError('');
+    try {
+      const all = [...files];
+      if (activeFiles.length + all.length + selected.length > 10 ||
+          total(activeFiles) + total(all) + selected.reduce((n,file)=>n+file.size,0) > 100*1024**2) throw Error();
+      for (const file of selected) {
+        const extension = file.name.slice(file.name.lastIndexOf('.')+1).toLowerCase();
+        if (!formats.has(extension)) { setAttachError(attachCopy.unsupportedFile); return; }
+        if (!/^[\p{L}\p{N}_ .()-]+\.[a-z0-9]+$/iu.test(file.name) || file.name.length > 180) { setAttachError(attachCopy.invalidName); return; }
+        if (all.some(item=>item.name.toLowerCase()===file.name.toLowerCase())) throw Error();
+        const item = await upload(file);
+        all.push(item);
+        if (attachMounted.current) setFiles([...all]);
+      }
+    } catch {
+      if (attachMounted.current) setAttachError(attachCopy.badChatFile);
+    } finally {
+      if (attachMounted.current) setReading(false);
+    }
+  }
   const [stage,setStage] = useState('');
   const [run,setRun] = useState('');
   const [stopping,setStopping] = useState(false);
@@ -551,12 +602,40 @@ export function EmployeeChat({ canViewPrompt, assistantMode=false, autoSend=fals
           }
         }} onPaste={paste.onPaste} disabled={busy}
         value={draft} onChange={event => setDraft(event.target.value)} />
-      {!busy && <Materials chat context={activeFiles} files={files} change={next=>{paste.clear();setFiles(next);}} reading={reading} setReading={setReading}/>}
-      {paste.notice && <small role="status">{paste.notice}</small>}
-      {limit && <p role="alert">{limit}</p>}
-      <div className="composer-tools">{used>=7200 && <small>{used} / 8000</small>}
-        {run ? <button type="button" className="send" disabled={stopping} onClick={()=>void stop()}>{copy.stop}</button>
-          : <button aria-label={copy.send} title={copy.send} className="primary send" disabled={busy || reading || loading || !!limit || !draft.trim()}><ArrowUpOutlined/></button>}
+      {attachError && <p className="composer-alert" role="alert">{attachError}</p>}
+      {paste.notice && <small className="composer-note" role="status">{paste.notice}</small>}
+      {limit && <p className="composer-alert" role="alert">{limit}</p>}
+      <div className="composer-bar">
+        <div className="composer-menu-anchor" ref={attachRef}>
+          <button type="button" className="composer-plus" aria-label={attachCopy.upload} title={attachCopy.upload}
+            aria-haspopup="menu" aria-expanded={attachMenu} disabled={busy || reading}
+            onClick={()=>setAttachMenu(open=>!open)}>
+            <PlusOutlined aria-hidden="true"/>
+          </button>
+          {attachMenu && <div className="composer-popover attach-menu" role="menu" aria-label={attachCopy.upload}>
+            <button type="button" role="menuitem" onClick={()=>{setAttachMenu(false);fileInput.current?.click();}}>
+              <PaperClipOutlined aria-hidden="true"/><span>{attachCopy.upload}</span>
+            </button>
+            <button type="button" role="menuitem" disabled={files.length+activeFiles.length>=10}
+              onClick={()=>{setAttachMenu(false);setPickerOpen(true);}}>
+              <FolderOpenOutlined aria-hidden="true"/><span>{attachCopy.pickFile}</span>
+            </button>
+          </div>}
+        </div>
+        <input type="file" hidden ref={fileInput} multiple accept={fileAccept}
+          onChange={event=>{void addFiles(Array.from(event.target.files || [])); event.target.value='';}}/>
+        <FilePicker hideTrigger open={pickerOpen} onClose={()=>setPickerOpen(false)}
+          files={[...activeFiles,...files]} disabled={busy || reading} onPick={file=>{paste.clear();setFiles([...files,file]);}}/>
+
+        <ComposerFiles chat files={files} reading={reading} onRemove={()=>setAttachError('')}
+          onChange={next=>{paste.clear();setFiles(next);}}/>
+
+        <span className="composer-spacer"/>
+
+        <div className="composer-tools">{used>=7200 && <small>{used} / 8000</small>}
+          {run ? <button type="button" className="send" disabled={stopping} onClick={()=>void stop()}>{copy.stop}</button>
+            : <button aria-label={copy.send} title={copy.send} className="primary send" disabled={busy || reading || loading || !!limit || !draft.trim()}><ArrowUpOutlined/></button>}
+        </div>
       </div>
     </form>
     </div>
