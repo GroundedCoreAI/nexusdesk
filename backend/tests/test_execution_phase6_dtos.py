@@ -195,6 +195,16 @@ def test_credential_public_metadata_never_exposes_the_secret():
     assert public["allowed_engines"] == ("react", "codex")
 
 
+def test_credential_record_accepts_fernet_ciphertext_beyond_plain_text_limit():
+    # Fernet output grows with the encrypted payload, so a real API key
+    # token already exceeds the 200-character default used for plain labels.
+    ciphertext = "gAAAAAB" + "x" * 4000
+
+    record = _credential(encrypted_secret=ciphertext)
+
+    assert record.encrypted_secret == ciphertext
+
+
 def test_credential_record_rejects_unknown_lifecycle_values():
     with pytest.raises(ValueError):
         _credential(status="deleted")
