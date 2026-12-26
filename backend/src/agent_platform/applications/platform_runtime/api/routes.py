@@ -753,6 +753,9 @@ async def agent_config_schema(request: Request, user: AgentRead):
     )
     return {
         **config_schema(),
+        "knowledge_runtime_scoped": settings.knowledge_directory_scope is not None
+        and settings.knowledge_directory_scope.scope
+        == persisted_scope(user.tenant, request.state.business_scope),
         "codex": {
             "unavailable_reason": reason,
             "allowed_versions": list(settings.codex_allowed_versions) if reason is None else [],

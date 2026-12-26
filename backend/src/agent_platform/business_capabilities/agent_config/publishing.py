@@ -97,6 +97,7 @@ class PublishingMixin:
                 raise DomainError(persistent_cli_unavailable_reason, 409)
             self.validate_execution(config)
             await self.validate_model(tenant, config, c)
+            await validate_wiki(c, tenant, config)
             # Issue #165 L1: validate the whole Codex credential chain before a
             # version is written, so a stale/out-of-scope reference can no longer
             # be published and only fail later as ``execution_error``.
@@ -169,6 +170,7 @@ class PublishingMixin:
             await validate_skill_bindings(c, tenant, aid, config)
             self.validate_execution(config)
             await self.validate_model(tenant, config, c)
+            await validate_wiki(c, tenant, config)
             await execute(
                 c,
                 "UPDATE agents SET published_version=:v,updated_at=now() WHERE id=:id",
@@ -259,3 +261,57 @@ class PublishingMixin:
                 "version": version,
                 "changes": canonical_config_diff(row["config"], row["draft"]),
             }
+
+
+async def validate_wiki(c, tenant, config):
+    ids = [kid for kid, mode in config.knowledge_strategies.items() if mode != "rag"]
+    if not config.knowledge_strategies:
+        return
+    if (
+        config.engine.engine_id != "react"
+        or config.engine.protocol_id != "native"
+        or "knowledge_search" not in config.tool_names
+        or len(config.knowledge_base_ids) > 20
+        or "tool_calling" in config.disabled_capabilities
+    ):
+        raise DomainError("wiki_agent_configuration_invalid", 409)
+    scope, params = resource_scope_clause(alias="k")
+    enrolled = await many(
+        c,
+        """SELECT k.id FROM knowledge_bases k
+        JOIN knowledge_acl_enrollments e ON e.kb_id=k.id
+        WHERE k.tenant_id=:tenant AND k.id=ANY(CAST(:ids AS uuid[]))"""
+        + scope,
+        tenant=tenant,
+        ids=config.knowledge_base_ids,
+        **params,
+    )
+    if enrolled and len(enrolled) != len(set(config.knowledge_base_ids)):
+        raise DomainError("wiki_agent_mixed_acl", 409)
+    if not ids:
+        return
+    ready = await many(
+        c,
+        """SELECT DISTINCT k.id FROM knowledge_bases k
+        JOIN knowledge_wiki_settings s ON s.kb_id=k.id AND s.enabled
+        JOIN knowledge_wiki_pages p ON p.kb_id=k.id
+        JOIN knowledge_wiki_revisions r ON r.page_id=p.id AND r.version=p.published
+        WHERE k.tenant_id=:tenant AND k.enabled AND k.id=ANY(CAST(:ids AS uuid[]))
+        AND (r.valid_until IS NULL OR r.valid_until>=(now() AT TIME ZONE 'UTC')::date)
+        AND EXISTS (SELECT 1 FROM knowledge_wiki_evidence e WHERE e.page_id=p.id AND e.version=p.published)
+        AND NOT EXISTS (SELECT 1 FROM knowledge_wiki_evidence e
+          LEFT JOIN knowledge_links l ON l.kb_id=k.id AND l.document_id=e.document_id
+            AND l.published_version=e.published_version AND l.enabled
+          LEFT JOIN knowledge_documents d ON d.id=l.document_id AND d.enabled AND d.processing<>'deleted'
+            AND d.tenant_id=k.tenant_id AND d.workspace_id=k.workspace_id AND d.business_id=k.business_id
+          LEFT JOIN knowledge_chunks ch ON ch.id=e.chunk_id AND ch.document_id=d.id
+            AND ch.version=l.published_version AND ch.enabled
+            AND encode(sha256(convert_to(ch.content,'UTF8')),'hex')=e.digest
+          WHERE e.page_id=p.id AND e.version=p.published AND ch.id IS NULL)"""
+        + scope,
+        tenant=tenant,
+        ids=ids,
+        **params,
+    )
+    if len(ready) != len(ids):
+        raise DomainError("wiki_agent_not_ready", 409)

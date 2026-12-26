@@ -5369,5 +5369,13 @@
   "wiki.decision.withdraw": "撤回发布",
   "wiki.reason": "请填写原因",
   "wiki.returnNote": "退回后需保存新版本才能发布。此前发布的版本不受影响。",
-  "wiki.withdrawNote": "撤回后，该页面将从读者视图和 Wiki 检索中移除。"
+  "wiki.withdrawNote": "撤回后，该页面将从读者视图和 Wiki 检索中移除。",
+  "wiki.agentStrategy": "员工检索策略",
+  "wiki.agentHybrid": "混合检索",
+  "wiki.agentFallbackLabel": "Wiki 回退到 RAG",
+  "wiki.agentFallback": "Wiki 关闭或无命中时使用 RAG",
+  "wiki.agentNeedsTool": "需要原生 ReAct、知识检索工具，且绑定不超过 20 个知识库",
+  "wiki.agentUnavailable": "需启用 Wiki 并至少有一个可访问的已发布页面",
+  "wiki.scopeOff": "当前工作区未配置员工知识检索授权范围，发布后无法调用。",
+  "wiki.mixedAcl": "同一员工不能同时检索已接入文档权限控制的库和普通库，请分开绑定。"
 }

@@ -5369,5 +5369,13 @@
   "wiki.decision.withdraw": "撤回發佈",
   "wiki.reason": "請填寫原因",
   "wiki.returnNote": "退回後需儲存新版本才能發佈。先前發佈的版本不受影響。",
-  "wiki.withdrawNote": "撤回後，該頁面將從讀者檢視和 Wiki 檢索中移除。"
+  "wiki.withdrawNote": "撤回後，該頁面將從讀者檢視和 Wiki 檢索中移除。",
+  "wiki.agentStrategy": "員工檢索策略",
+  "wiki.agentHybrid": "混合檢索",
+  "wiki.agentFallbackLabel": "Wiki 回退至 RAG",
+  "wiki.agentFallback": "Wiki 關閉或無命中時使用 RAG",
+  "wiki.agentNeedsTool": "需要原生 ReAct、知識檢索工具，且綁定不超過 20 個知識庫",
+  "wiki.agentUnavailable": "需啟用 Wiki 並至少有一個可存取的已發佈頁面",
+  "wiki.scopeOff": "目前工作區未設定員工知識檢索授權範圍，發佈後無法呼叫。",
+  "wiki.mixedAcl": "同一員工不能同時檢索已接入文件權限控制的庫和普通庫，請分開綁定。"
 }
