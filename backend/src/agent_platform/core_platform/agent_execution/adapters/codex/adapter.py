@@ -169,6 +169,8 @@ def _answer_text(value: dict) -> str | None:
 class CodexCliAdapter:
     """Single-execution Stage A adapter over one injected RuntimeHost."""
 
+    _duplex = False
+
     def __init__(
         self,
         host: RuntimeHost,
@@ -274,6 +276,19 @@ class CodexCliAdapter:
                 await self._workspace_bridge.close()
             raise
 
+    def _command(self) -> tuple[str, tuple[str, ...]]:
+        executable_id, argv = CODEX_CLI_EXECUTABLE_ID, CODEX_CLI_FIXED_ARGV
+        if self._persistent_session:
+            executable_id, argv = CODEX_CLI_START_EXECUTABLE_ID, CODEX_CLI_START_ARGV
+            if self._prior_session is not None:
+                executable_id = CODEX_CLI_RESUME_EXECUTABLE_ID
+                argv = (
+                    *CODEX_CLI_RESUME_PREFIX,
+                    str(self._prior_session[1]),
+                    *CODEX_CLI_STDIN_ARGV,
+                )
+        return executable_id, argv
+
     async def _start(self, request: ExecutionRequest) -> ExecutionHandle:
         """Gate, then start exactly one Host-managed process group."""
         if not isinstance(request, ExecutionRequest):
@@ -281,8 +296,10 @@ class CodexCliAdapter:
         ensure_request_identity(request, self)
         if self._request is not None:
             raise _configuration_error(ExecutionErrorCode.INVALID_ADAPTER_STATE)
+        if self._config.protocol.value != self.protocol_id:
+            raise _configuration_error(ExecutionErrorCode.PROTOCOL_DISABLED)
         denial = self._gate.denial(
-            CodexProtocol.CLI_EXEC,
+            CodexProtocol(self.protocol_id),
             version=self._config.version,
             tenant_id=request.tenant_id,
         )
@@ -371,6 +388,8 @@ class CodexCliAdapter:
             # is injected by the composition root; the published path_env is only
             # a legacy fallback for callers that did not wire the setting.
             engine_env = {"PATH": self._path_env or self._config.path_env}
+            if self._duplex:
+                engine_env["CODEX_HOME"] = str(private_home)
             if self._prepare_skills is not None:
                 await self._prepare_skills(private_home)
                 engine_env["CODEX_HOME"] = str(private_home)
@@ -395,16 +414,7 @@ class CodexCliAdapter:
             ) from None
         self._private_home = private_home
 
-        executable_id, argv = CODEX_CLI_EXECUTABLE_ID, CODEX_CLI_FIXED_ARGV
-        if self._persistent_session:
-            executable_id, argv = CODEX_CLI_START_EXECUTABLE_ID, CODEX_CLI_START_ARGV
-            if self._prior_session is not None:
-                executable_id = CODEX_CLI_RESUME_EXECUTABLE_ID
-                argv = (
-                    *CODEX_CLI_RESUME_PREFIX,
-                    str(self._prior_session[1]),
-                    *CODEX_CLI_STDIN_ARGV,
-                )
+        executable_id, argv = self._command()
         spec = ProcessSpec(
             executable_id=executable_id,
             argv=argv,
@@ -424,7 +434,8 @@ class CodexCliAdapter:
                 else None
             ),
             # 08 R18: the prompt goes to the Host stdin channel, never argv.
-            stdin_payload=payload,
+            stdin_payload=None if self._duplex else payload,
+            duplex=self._duplex,
             workdir_relative_path=relative,
             resource_policy=self._resource_policy,
         )

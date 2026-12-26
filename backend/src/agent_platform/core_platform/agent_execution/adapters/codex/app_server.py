@@ -1,13 +1,4 @@
-"""Provider-private App-Server JSON-RPC primitives: frames, negotiation, state.
-
-Pure functions and one state machine only. There is no transport, no connection
-owner and no Session object in this phase (Phase 5 C3), which is what keeps the
-"Stage B locked" claim honest: the modules exist, the lane does not.
-
-The public DTOs at the bottom of this module deliberately exclude method names
-and request ids from any field a caller could serialize outward: those values
-live only inside the provider-private request object and the negotiated result.
-"""
+"""Codex App Server private JSONL codec and request correlation."""
 
 import json
 from dataclasses import dataclass
@@ -19,8 +10,7 @@ from .jsonrpc import JsonRpcState, JsonRpcStateError
 MAX_FRAME_BYTES = 1_048_576
 MAX_METHOD_LENGTH = 128
 
-# Stage B is blocked, so this is the only protocol version this code shapes
-# frames for. A peer answering anything else fails negotiation (FR-7).
+# Legacy fixture versions. Live connections require the native v2 response shape.
 SUPPORTED_PROTOCOL_VERSIONS: tuple[str, ...] = ("1",)
 
 
@@ -40,11 +30,11 @@ class JsonRpcRequest:
         return (
             json.dumps(
                 {
-                    "jsonrpc": "2.0",
                     "id": self.request_id,
                     "method": self.method,
                     "params": self.params,
                 },
+                ensure_ascii=False,
                 separators=(",", ":"),
             )
             + "\n"
@@ -65,9 +55,9 @@ def decode_message(frame: bytes, *, max_bytes: int = MAX_FRAME_BYTES) -> dict[st
         raise AppServerProtocolError("message exceeds size limit")
     try:
         value = json.loads(frame)
-    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+    except (ValueError, RecursionError) as exc:
         raise AppServerProtocolError("malformed JSON-RPC message") from exc
-    if not isinstance(value, dict) or value.get("jsonrpc") != "2.0":
+    if not isinstance(value, dict) or value.get("jsonrpc", "2.0") != "2.0":
         raise AppServerProtocolError("malformed JSON-RPC message")
     return value
 
@@ -84,6 +74,8 @@ def classify_message(message: dict[str, Any]) -> str:
     has_id = message.get("id") is not None
     is_error_or_result = "error" in message or "result" in message
     has_method = isinstance(message.get("method"), str) and bool(message.get("method"))
+    if is_error_or_result and (has_method or ("error" in message and "result" in message)):
+        raise AppServerProtocolError("ambiguous JSON-RPC message")
     if has_id and is_error_or_result:
         return "response"
     if has_method and not has_id:
@@ -111,6 +103,11 @@ def validate_initialize_result(result: object) -> InitializeResult:
     """Validate the negotiated version, refusing an unsupported one (FR-7)."""
     if not isinstance(result, dict):
         raise AppServerProtocolError("initialize result must be an object")
+    if all(
+        isinstance(result.get(key), str) and result[key]
+        for key in ("userAgent", "codexHome", "platformFamily", "platformOs")
+    ):
+        return InitializeResult(protocol_version="v2")
     version = result.get("protocolVersion", result.get("protocol_version"))
     if not isinstance(version, str) or not version:
         raise AppServerProtocolError("initialize result is missing the protocol version")
@@ -130,12 +127,7 @@ def validate_initialize_result(result: object) -> InitializeResult:
 
 
 class CodexAppServerProtocol:
-    """Bounded frame/state machine. No transport, no Session, no process.
-
-    Stage B is locked by the deployment gate, so this class is exercised only by
-    unit tests: it exists to keep the protocol semantics reviewable rather than
-    to ship a half-connected lane.
-    """
+    """Bounded provider-private frame codec and pending request state."""
 
     def __init__(
         self,
@@ -204,7 +196,7 @@ class CodexAppServerProtocol:
         if self._initialized is None:
             result = message.get("result")
             if isinstance(result, dict) and (
-                "protocolVersion" in result or "protocol_version" in result
+                "userAgent" in result or "protocolVersion" in result or "protocol_version" in result
             ):
                 self._initialized = validate_initialize_result(result)
         return "response"
@@ -227,7 +219,7 @@ class CodexAppServerProtocol:
         self.state.clear()
 
 
-class CodexAppServerAdapter:
+class AppServerRequestTracker:
     """Stage B request builder retained for correlation-only contract tests.
 
     It owns no transport and no Session. Method names and request ids stay

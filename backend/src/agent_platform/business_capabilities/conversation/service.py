@@ -689,7 +689,7 @@ class ConversationService:
                         codex = config.get("codex") or {}
                         if (
                             engine.get("engine_id") == "codex"
-                            and engine.get("protocol_id") == "cli_exec"
+                            and engine.get("protocol_id") in ("cli_exec", "app_server")
                             and codex.get("session_mode") == "persistent"
                         ):
                             if authorization_owner_id is None:

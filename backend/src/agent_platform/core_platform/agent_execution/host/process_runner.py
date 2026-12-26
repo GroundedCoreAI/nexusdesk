@@ -90,6 +90,7 @@ class TrustedTargetDescriptor:
     parameter_pattern: re.Pattern[str] = field(default=_PARAMETER_TOKEN)
     min_parameters: int = 0
     fixed_suffix: tuple[str, ...] = ()
+    duplex: bool = False
 
     def __post_init__(self) -> None:
         if not os.path.isabs(self.executable_path):
@@ -99,6 +100,8 @@ class TrustedTargetDescriptor:
         """Full argv for ``exec``, or ``UntrustedTargetError`` before any spawn."""
         if spec.executable_id != self.executable_id:
             raise UntrustedTargetError("executable id mismatch", spec.executable_id)
+        if spec.duplex != self.duplex or (spec.duplex and spec.stdin_payload is not None):
+            raise UntrustedTargetError("invalid stdin mode", self.executable_id)
         argv = tuple(spec.argv)
         prefix_length = len(self.fixed_prefix)
         if argv[:prefix_length] != self.fixed_prefix:
@@ -328,11 +331,10 @@ class ProcessRunner:
         try:
             process = await asyncio.create_subprocess_exec(
                 *argv,
-                # 08 R18: only a spec that carries a payload gets a pipe; every
-                # other target keeps the historical DEVNULL start.
+                # Only bounded one-shot input and pinned duplex targets get a pipe.
                 stdin=(
                     asyncio.subprocess.PIPE
-                    if spec.stdin_payload is not None
+                    if spec.duplex or spec.stdin_payload is not None
                     else asyncio.subprocess.DEVNULL
                 ),
                 stdout=asyncio.subprocess.PIPE,

@@ -3,7 +3,10 @@
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from agent_platform.applications.platform_runtime.service_groups import BusinessCapabilityServices
-from agent_platform.applications.platform_runtime.worker_probe import verified_on_connection
+from agent_platform.applications.platform_runtime.worker_probe import (
+    validation_on_connection,
+    verified_on_connection,
+)
 from agent_platform.core_platform.agent_execution.contracts.errors import ConfigurationError
 from agent_platform.core_platform.agent_execution.registry import AdapterRegistry
 from agent_platform.core_platform.platform_services.persistence.store import DomainError, many
@@ -63,17 +66,8 @@ async def diagnose(
         return
     agents = services.agents
     settings = services.submission.settings
-    registered = _adapter_registered(agents.adapter_registry, "codex", "cli_exec", "v1")
-    reason = codex_unavailable_reason(
-        settings,
-        scope.tenant_id,
-        adapter_registered=registered,
-        worker_verified=registered
-        and scope.tenant_id in settings.codex_trusted_tenants
-        and await verified_on_connection(c, scope.tenant_id),
-    )
     configs = {}
-    if not reason:
+    if scope.tenant_id in settings.codex_trusted_tenants:
         configs = {
             row["id"]: row["config"]
             for row in await many(
@@ -87,22 +81,41 @@ async def diagnose(
                 workspace=scope.workspace_id,
             )
         }
+    reasons: dict[str, str | None] = {}
     for aid, person in people.items():
         if not person["executor_eligible"]:
             continue
-        failure = reason
-        if not failure:
-            try:
-                config = agents.parse_config(configs.get(aid) or {})
-                if not config.codex or config.codex.version not in settings.codex_allowed_versions:
-                    failure = "codex_version_unavailable"
-                else:
-                    agents.validate_execution(config)
-                    await agents.validate_codex_credential(
-                        scope.tenant_id, config, c, workspace_id=scope.workspace_id
-                    )
-                    await agents.validate_model(scope.tenant_id, config, c)
-            except DomainError as exc:
-                failure = exc.code
-        if failure:
-            person.update(executor_eligible=False, executor_block_reason=failure)
+        try:
+            if scope.tenant_id not in settings.codex_trusted_tenants:
+                raise DomainError("tenant_not_allowed", 409)
+            config = agents.parse_config(configs.get(aid) or {})
+            if not config.codex:
+                raise DomainError("codex_adapter_unavailable", 409)
+            protocol = config.codex.protocol.value
+            if protocol not in reasons:
+                registered = _adapter_registered(agents.adapter_registry, "codex", protocol, "v1")
+                verified = registered and (
+                    await validation_on_connection(c, settings, scope.tenant_id)
+                    if protocol == "app_server"
+                    else await verified_on_connection(c, scope.tenant_id)
+                )
+                reasons[protocol] = codex_unavailable_reason(
+                    settings,
+                    scope.tenant_id,
+                    adapter_registered=registered,
+                    worker_verified=verified,
+                )
+            reason = reasons[protocol]
+            if reason:
+                raise DomainError(reason, 409)
+            if config.codex.version not in settings.codex_allowed_versions or (
+                protocol == "app_server" and config.codex.version != "0.177.0"
+            ):
+                raise DomainError("codex_version_unavailable", 409)
+            agents.validate_execution(config)
+            await agents.validate_codex_credential(
+                scope.tenant_id, config, c, workspace_id=scope.workspace_id
+            )
+            await agents.validate_model(scope.tenant_id, config, c)
+        except DomainError as exc:
+            person.update(executor_eligible=False, executor_block_reason=exc.code)

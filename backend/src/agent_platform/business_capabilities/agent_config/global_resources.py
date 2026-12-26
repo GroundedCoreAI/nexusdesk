@@ -173,7 +173,8 @@ async def collaboration_candidates(
     params = {**scope.model_dump(), "caller": caller, "query": query.strip()[:128]}
     agents = await many(
         conn,
-        """SELECT a.id,a.name,left(a.description,300) AS description,a.published_version FROM agents a
+        """SELECT a.id,a.name,left(a.description,300) AS description,a.published_version,
+        v.config #>> '{engine,protocol_id}' AS protocol FROM agents a
         JOIN agent_versions v ON v.agent_id=a.id AND v.version=a.published_version
         WHERE a.tenant_id=:tenant_id AND a.business_id=:business_id AND a.workspace_id=:workspace_id
         AND a.id<>:caller AND NOT a.archived AND a.work_enabled
@@ -187,7 +188,7 @@ async def collaboration_candidates(
         JOIN agent_versions v ON v.agent_id=a.id AND v.version=a.published_version
         WHERE t.tenant_id=:tenant_id AND t.business_id=:business_id AND t.workspace_id=:workspace_id
         AND a.id<>:caller AND NOT a.archived AND a.work_enabled AND strpos(lower(concat_ws(' ',t.name,t.description)),lower(:query))>0
-        AND v.config #>> '{engine,protocol_id}'='cli_exec' ORDER BY t.name,t.id LIMIT 30""",
+        AND v.config #>> '{engine,protocol_id}' IN ('cli_exec','app_server') ORDER BY t.name,t.id LIMIT 30""",
         **params,
     )
     return {
@@ -195,6 +196,6 @@ async def collaboration_candidates(
         "teams": [
             {"id": t["id"], "name": t["name"], "description": t["description"]}
             for t in teams
-            if execution_protocol(t["config"]) == "cli_exec"
+            if execution_protocol(t["config"]) in ("cli_exec", "app_server")
         ],
     }

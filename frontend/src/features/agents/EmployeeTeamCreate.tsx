@@ -145,7 +145,7 @@ export function EmployeeTeamCreate({ apps, options, initial, busy, error, onCanc
           {step === 3 && <div className="et-review">
             <strong>{name} · {t('aiTeams.memberCount {{v0}}', { v0: selection.members.length })}</strong>
             <span>{t('aiTeams.executor')} · {selection.members.find(item => item.id === selection.executor)?.name}</span>
-            <span>{isReception(selection.executor) ? t('实时客服团队') : selection.members.find(item => item.id === selection.executor)?.available ? t('aiTeams.ready') + ' · Codex CLI' : t('aiTeams.cliHint')}</span>
+            <span>{isReception(selection.executor) ? t('实时客服团队') : selection.members.find(item => item.id === selection.executor)?.available ? [t('aiTeams.ready'), options.agents.find(agent => agent.id === selection.executor)?.engine_label].filter(Boolean).join(' · ') : t('aiTeams.cliHint')}</span>
           </div>}
           {step === 3 && <EmployeeTeamOwner kind={ownerKind} onKindChange={setOwnerKind} owner={owner}
             onOwnerChange={ownerKind === 'ai' ? setAiOwner : setHumanOwner}

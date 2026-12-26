@@ -209,6 +209,7 @@ class ProcessSpec(ExecutionContractModel):
     # 08 R18: ``None`` = no payload (child gets ``DEVNULL``). Bounded in bytes;
     # ``repr=False``/``exclude=True`` keep the prompt out of every serialized or
     # logged representation of this DTO.
+    duplex: bool = False
     stdin_payload: StdinPayload | None = Field(default=None, repr=False, exclude=True)
     workdir_relative_path: RelativeWorkdirPath
     resource_policy: ResourcePolicy

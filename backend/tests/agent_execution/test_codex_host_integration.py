@@ -1,6 +1,8 @@
-"""Stage A Codex CLI end-to-end through the real RuntimeHost (04 P5-IT-01/03/06).
+"""CLI and App Server through the real RuntimeHost.
 
-The target is the repository's deterministic fake Codex fixture: it reproduces
+App Server also has an opt-in pinned binary test with a loopback Responses fixture.
+
+The CLI target is the repository's deterministic fake Codex fixture: it reproduces
 the CLI wire format exactly (bounded JSONL on stdout, exit 0) and nothing more.
 This proves the *integration chain* - gate, ProcessSpec, trusted target,
 process group, bounded stdout, event mapping, usage extraction, terminal state,
@@ -16,6 +18,7 @@ orchestration suite does.
 
 import asyncio
 import hashlib
+import json
 import os
 import sys
 import uuid
@@ -29,12 +32,18 @@ from test_ticket_migrations import migrate
 from agent_platform.core_platform.agent_execution.adapters.codex.adapter import (
     CodexCliAdapter,
 )
+from agent_platform.core_platform.agent_execution.adapters.codex.app_server_adapter import (
+    APP_SERVER_ARGV,
+    APP_SERVER_ID,
+    CodexAppServerAdapter,
+)
 from agent_platform.core_platform.agent_execution.adapters.codex.cli_exec import (
     CODEX_CLI_EXECUTABLE_ID,
     CODEX_CLI_FIXED_ARGV,
 )
 from agent_platform.core_platform.agent_execution.adapters.codex.config import (
     CodexConfig,
+    CodexProtocol,
     CodexStageGate,
 )
 from agent_platform.core_platform.agent_execution.contracts import (
@@ -124,7 +133,9 @@ def _wrapper(root: Path, scenario: str) -> Path:
     return path
 
 
-def _host(engine, root: Path, scenario: str) -> RuntimeHost:
+def _host(
+    engine, root: Path, scenario: str, *, target: TrustedTargetDescriptor | None = None
+) -> RuntimeHost:
     provider = LocalSandboxProvider(enforcement_required=False)
     return RuntimeHost(
         enabled=True,
@@ -132,7 +143,8 @@ def _host(engine, root: Path, scenario: str) -> RuntimeHost:
         runner=ProcessRunner(
             TrustedTargetRegistry(
                 (
-                    TrustedTargetDescriptor(
+                    target
+                    or TrustedTargetDescriptor(
                         executable_id=CODEX_CLI_EXECUTABLE_ID,
                         executable_path=str(_wrapper(root, scenario)),
                         fixed_prefix=CODEX_CLI_FIXED_ARGV,
@@ -341,3 +353,313 @@ def test_prompt_is_consumed_from_stdin_end_to_end(codex_database, tmp_path) -> N
         assert host.health().active_count == 0
 
     _run(codex_database, flow, tmp_path, "prompt-digest")
+
+
+def _server_adapter(host, root, prepare=None, *, persistent=False, prior=None):
+    return CodexAppServerAdapter(
+        host,
+        persistent_session=persistent,
+        prior_session=prior,
+        config=CodexConfig(
+            version="0.177.0",
+            protocol=CodexProtocol.APP_SERVER,
+            session_mode="persistent" if persistent else "ephemeral",
+        ),
+        gate=CodexStageGate(
+            allowed_versions=("0.177.0",), trusted_tenants=(TENANT,), app_server_validation=True
+        ),
+        workdir_root=root,
+        resource_policy=_POLICY.model_copy(update={"memory_bytes": 1_073_741_824}),
+        prepare_skills=prepare,
+    )
+
+
+def _server_target(path: str) -> TrustedTargetDescriptor:
+    return TrustedTargetDescriptor(
+        executable_id=APP_SERVER_ID,
+        executable_path=path,
+        fixed_prefix=APP_SERVER_ARGV,
+        max_parameters=0,
+        duplex=True,
+    )
+
+
+async def _launch_server(engine, root, adapter, *, steer=False):
+    run_id = await _submit_run(engine)
+    if steer:
+        from sqlalchemy import text
+
+        from agent_platform.core_platform.agent_execution.reliability.ownership import (
+            ExecutionOwnership,
+        )
+        from agent_platform.core_platform.agent_runtime.controls import TurnMailbox
+
+        owner = uuid.uuid4()
+        async with engine.begin() as conn:
+            await conn.execute(
+                text("""UPDATE runtime_runs SET owner=:owner,lease_until=now()+interval '60 seconds',
+                lease_epoch=1,status='running',authorization_owner_id='fixture-owner' WHERE id=:id"""),
+                {"owner": owner, "id": run_id},
+            )
+        adapter.bind_controls(TurnMailbox(engine, ExecutionOwnership(run_id, owner, 1)))
+    request = _request(root, run_id, prompt="Answer exactly pong").model_copy(
+        update={
+            "protocol_id": "app_server",
+            "conversation_id": "fixture-conversation",
+            "effective_capabilities": {
+                "persistent_session": True,
+                "session_resume": True,
+                "interactive_input": steer,
+            },
+        }
+    )
+    return await adapter.start(request)
+
+
+@pytest.mark.parametrize(
+    "scenario",
+    [
+        "success",
+        "interrupt",
+        "malformed",
+        "disconnect",
+        "failed",
+        "timeout",
+        "wrong_version",
+        "stalled_interrupt",
+    ],
+)
+def test_app_server_duplex_host(codex_database, tmp_path, scenario):
+    async def flow():
+        engine = _engine(codex_database)
+        script = tmp_path / "server"
+        script.write_text(
+            f"#!{sys.executable}\nscenario={scenario!r}\n"
+            + r"""
+import json,sys
+def send(**value):
+    print(json.dumps(value),flush=True)
+def notify(method, **data):
+    send(method=method,params={"threadId":"th","turnId":"tu",**data})
+ready=False
+for line in sys.stdin:
+    req=json.loads(line)
+    assert "jsonrpc" not in req
+    if scenario=="timeout":
+        import time
+        time.sleep(30)
+    if scenario=="malformed":
+        print("bad",flush=True)
+        break
+    if scenario=="disconnect":
+        break
+    method=req["method"]
+    if method=="initialize":
+        send(id=req["id"],result=dict(userAgent="codex/0.169.0" if scenario=="wrong_version" else "codex/0.177.0",codexHome="/private",
+            platformFamily="unix",platformOs="linux"))
+    elif method=="initialized":
+        ready=True
+    elif method=="thread/start":
+        assert ready and req["params"]["sandbox"]=="read-only"
+        send(id=req["id"],result={"thread":{"id":"th"}})
+    elif method=="turn/start":
+        assert req["params"]["input"][0]["text"]=="Answer exactly pong"
+        send(id=req["id"],result={"turn":{"id":"tu"}})
+        notify("turn/started",turn={"id":"tu"})
+        if scenario in ("interrupt","stalled_interrupt"):
+            continue
+        notify("item/agentMessage/delta",delta="po")
+        notify("item/completed",item={"type":"agentMessage","text":"pong"})
+        notify("thread/tokenUsage/updated",tokenUsage={"total":{"inputTokens":3,"outputTokens":1}})
+        notify("turn/completed",turn={"id":"tu","status":"failed" if scenario=="failed" else "completed"})
+    elif method=="turn/interrupt":
+        if scenario=="stalled_interrupt": continue
+        assert req["params"]=={"threadId":"th","turnId":"tu"}
+        send(id=req["id"],result={})
+        notify("turn/completed",turn={"id":"tu","status":"interrupted"})
+""",
+            encoding="utf8",
+        )
+        script.chmod(0o700)
+        host = _host(engine, tmp_path, scenario, target=_server_target(str(script)))
+        try:
+            adapter = _server_adapter(host, tmp_path)
+            if scenario == "timeout":
+                adapter._resource_policy = _POLICY.model_copy(update={"wall_seconds": 1})
+            handle = await _launch_server(engine, tmp_path, adapter)
+            stream = adapter.stream_events(handle)
+            if scenario in ("interrupt", "stalled_interrupt"):
+                assert (await anext(stream)).event_type == "codex.turn.started"
+                await adapter.cancel(handle)
+                await adapter.cancel(handle)
+            events = [event async for event in stream]
+            result = await adapter.collect_result(handle)
+            assert result.protocol_id == "app_server"
+            assert all(
+                e.protocol_id == "app_server" and "/private" not in e.model_dump_json()
+                for e in events
+            )
+            if scenario == "success":
+                assert result.status == "completed" and result.output == "pong"
+                assert result.usage == {"input_tokens": 3, "output_tokens": 1}
+                assert [e.sequence for e in events] == [1, 2, 3, 4]
+                assert events[1].event_type == "model.delta"
+                assert events[1].payload["text"] == "po"
+            elif scenario == "timeout":
+                assert result.error.code is ExecutionErrorCode.EXECUTION_TIMEOUT
+            elif scenario == "stalled_interrupt":
+                assert result.status == "cancelled"
+            elif scenario == "interrupt":
+                assert result.status == "cancelled"
+                assert events[-1].event_type == "codex.turn.interrupted"
+            else:
+                assert result.status == "failed" and result.output is None
+            assert not host.health().active_count
+        finally:
+            await host.close()
+            await engine.dispose()
+
+    asyncio.run(asyncio.wait_for(flow(), 30))
+
+
+@pytest.mark.skipif(
+    not os.environ.get("NEXUSDESK_TEST_CODEX_BIN"), reason="requires pinned Linux Codex"
+)
+@pytest.mark.parametrize(
+    ("interrupt", "persistent"), [(False, False), (True, False), (False, True)]
+)
+def test_real_app_server_local_responses(codex_database, tmp_path, interrupt, persistent):
+    """Real App Server and Host, loopback Responses fixture, no provider credentials."""
+
+    async def flow():
+        received = asyncio.Event()
+        release = asyncio.Event()
+
+        async def respond(reader, writer):
+            try:
+                headers = await reader.readuntil(b"\r\n\r\n")
+                if not headers.startswith(b"POST /v1/responses "):
+                    writer.write(
+                        b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                    )
+                    return
+                received.set()
+                await release.wait()
+                if interrupt:
+                    return
+                writer.write(
+                    b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n"
+                )
+                item = {
+                    "type": "message",
+                    "id": "msg_1",
+                    "role": "assistant",
+                    "content": [{"type": "output_text", "text": "pong"}],
+                }
+                for event in [
+                    {"type": "response.created", "response": {"id": "resp_1"}},
+                    {"type": "response.output_item.done", "output_index": 0, "item": item},
+                    {
+                        "type": "response.completed",
+                        "response": {
+                            "id": "resp_1",
+                            "status": "completed",
+                            "usage": {"input_tokens": 3, "output_tokens": 1, "total_tokens": 4},
+                        },
+                    },
+                ]:
+                    writer.write(f"event: {event['type']}\ndata: {json.dumps(event)}\n\n".encode())
+                await writer.drain()
+            finally:
+                writer.close()
+
+        server = await asyncio.start_server(respond, "127.0.0.1", 0)
+        port = server.sockets[0].getsockname()[1]
+
+        async def prepare(home):
+            await asyncio.to_thread(
+                (home / "config.toml").write_text,
+                f'model="gpt-5"\nmodel_provider="fixture"\n[model_providers.fixture]\nname="fixture"\nbase_url="http://127.0.0.1:{port}/v1"\nwire_api="responses"\n',
+                encoding="utf8",
+            )
+
+        engine = _engine(codex_database)
+        host = _host(
+            engine, tmp_path, "real", target=_server_target(os.environ["NEXUSDESK_TEST_CODEX_BIN"])
+        )
+        try:
+            adapter = _server_adapter(host, tmp_path, prepare, persistent=persistent)
+            handle = await _launch_server(engine, tmp_path, adapter, steer=interrupt)
+            stream = adapter.stream_events(handle)
+            first = await asyncio.wait_for(anext(stream, None), 20)
+            assert first and first.event_type == "codex.turn.started"
+            await asyncio.wait_for(received.wait(), 10)
+            assert host.health().active_count == 1
+            if interrupt:
+                from agent_platform.core_platform.agent_runtime.controls import (
+                    controls_for_runs,
+                    submit_control,
+                )
+
+                async def wait_state(state):
+                    async with asyncio.timeout(5):
+                        while True:
+                            async with engine.connect() as conn:
+                                rows = await controls_for_runs(conn, [handle.execution_id])
+                            for row in rows:
+                                if row["state"] == state:
+                                    return row
+                                assert row["state"] != "failed"
+                            await asyncio.sleep(0.05)
+
+                channel = await wait_state("open")
+                await submit_control(
+                    engine,
+                    handle.execution_id,
+                    "fixture-owner",
+                    channel["turn"],
+                    uuid.uuid4(),
+                    None,
+                    "steer",
+                    "Please be concise",
+                )
+                await wait_state("delivered")
+                await adapter.cancel(handle)
+                events = [e async for e in stream]
+                assert events[-1].event_type == "codex.turn.interrupted"
+                assert (await adapter.collect_outcome(handle)).status == "cancelled"
+                assert host.health().active_count == 0
+                return
+            release.set()
+            events = [e async for e in stream]
+            result = await adapter.collect_result(handle)
+            assert result.status == "completed" and result.output == "pong"
+            assert events[-1].event_type == "codex.turn.completed"
+            assert result.usage["total_tokens"] == 4
+            assert host.health().active_count == 0
+            if persistent:
+                first_result = await adapter.collect_outcome(handle)
+                assert first_result.native_session_id and first_result.native_session_storage_key, (
+                    first_result
+                )
+                resumed = _server_adapter(
+                    host,
+                    tmp_path,
+                    prepare,
+                    persistent=True,
+                    prior=(first_result.native_session_storage_key, first_result.native_session_id),
+                )
+                second = await _launch_server(engine, tmp_path, resumed)
+                resumed_events = [e async for e in resumed.stream_events(second)]
+                outcome = await resumed.collect_outcome(second)
+                assert outcome.status == "completed" and resumed_events, outcome
+                assert outcome.native_session_id == first_result.native_session_id
+                assert outcome.native_session_storage_key != first_result.native_session_storage_key
+        finally:
+            release.set()
+            server.close()
+            await server.wait_closed()
+            await host.close()
+            await engine.dispose()
+
+    asyncio.run(asyncio.wait_for(flow(), 45))

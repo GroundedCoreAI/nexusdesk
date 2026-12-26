@@ -162,7 +162,12 @@ def execution_protocol(value: object) -> str | None:
 
 
 async def executors(
-    c: AsyncConnection, scope: BusinessScope, ids: list[UUID], *, lock: bool = False
+    c: AsyncConnection,
+    scope: BusinessScope,
+    ids: list[UUID],
+    *,
+    lock: bool = False,
+    include_protocol: bool = False,
 ) -> dict[UUID, dict]:
     if not ids:
         return {}
@@ -178,13 +183,15 @@ async def executors(
     )
     for row in rows:
         protocol = execution_protocol(row.pop("config"))
+        if include_protocol:
+            row["protocol"] = protocol
         label = {"cli_exec": "Codex CLI", "app_server": "Codex App Server", "react": "ReAct"}.get(
             protocol
         )
         reason = None
         if row["archived"] or not row["work_enabled"] or not row["published_version"]:
             reason = "ai_team_executor_unavailable"
-        elif protocol != "cli_exec":
+        elif protocol not in ("cli_exec", "app_server"):
             reason = "ai_team_codex_cli_required"
         row.update(
             engine_label=label, executor_eligible=reason is None, executor_block_reason=reason

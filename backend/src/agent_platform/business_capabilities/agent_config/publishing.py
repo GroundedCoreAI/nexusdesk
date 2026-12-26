@@ -31,6 +31,15 @@ from .config_models import canonical_config_diff
 from .global_resources import publication_config, resolve_resources
 
 
+def _check_app_server(config, app_server_ready: bool) -> None:
+    if (
+        config.codex
+        and config.codex.protocol.value == "app_server"
+        and (not app_server_ready or config.codex.version != "0.177.0")
+    ):
+        raise DomainError("codex_adapter_unavailable", 409)
+
+
 class PublishingMixin:
     """Requires ``engine``, ``tools`` and the validation helpers on the host."""
 
@@ -58,6 +67,7 @@ class PublishingMixin:
         revision,
         *,
         connection=None,
+        app_server_ready: bool = False,
         persistent_cli_unavailable_reason: str | None = "persistent_session_disabled",
     ):
         scope_sql, scope_params = resource_scope_clause()
@@ -77,12 +87,14 @@ class PublishingMixin:
                 raise DomainError("draft_revision_conflict", 409)
             config = self.parse_config(agent["draft"])
             config = publication_config(config)
+            _check_app_server(config, app_server_ready)
             await validate_skill_bindings(c, tenant, aid, config)
-            if config.codex and config.codex.session_mode == "persistent":
-                if config.codex.protocol.value != "cli_exec":
-                    raise DomainError("persistent_session_protocol_unsupported", 409)
-                if persistent_cli_unavailable_reason:
-                    raise DomainError(persistent_cli_unavailable_reason, 409)
+            if (
+                config.codex
+                and config.codex.session_mode == "persistent"
+                and persistent_cli_unavailable_reason
+            ):
+                raise DomainError(persistent_cli_unavailable_reason, 409)
             self.validate_execution(config)
             await self.validate_model(tenant, config, c)
             # Issue #165 L1: validate the whole Codex credential chain before a
@@ -129,7 +141,7 @@ class PublishingMixin:
             await audit(c, tenant, actor, "agent.published", aid, version=version)
             return {"agent_id": aid, "version": version}
 
-    async def rollback(self, tenant, actor, aid, version):
+    async def rollback(self, tenant, actor, aid, version, *, app_server_ready: bool = False):
         scope_sql, scope_params = resource_scope_clause()
         async with self.engine.begin() as c:
             required(
@@ -153,6 +165,7 @@ class PublishingMixin:
             )
             config = self.parse_config(target["config"])
             config = publication_config(config)
+            _check_app_server(config, app_server_ready)
             await validate_skill_bindings(c, tenant, aid, config)
             self.validate_execution(config)
             await self.validate_model(tenant, config, c)

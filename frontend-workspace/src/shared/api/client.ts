@@ -304,11 +304,23 @@ export async function streamRunEvents(
   signal: AbortSignal,
   onEvent: (event: RunEvent) => void,
 ): Promise<void> {
+  return readEventStream("/runs/"+encodeURIComponent(runId)+"/events?after="+after,signal,onEvent,false);
+}
+
+export function streamTraceEvents(
+  runId:string, signal:AbortSignal, onEvent:(event:RunEvent)=>void,
+):Promise<void>{
+  return readEventStream("/runs/"+encodeURIComponent(runId)+"/trace/events",signal,onEvent,true);
+}
+
+async function readEventStream(
+  path:string,signal:AbortSignal,onEvent:(event:RunEvent)=>void,trace:boolean,
+):Promise<void>{
   const headers = new Headers({ 'X-Workspace-ID': workspace });
   const credential = token();
   if (credential) headers.set('Authorization', `Bearer ${credential}`);
 
-  const response = await fetch(`${API_BASE}/runs/${runId}/events?after=${after}`, { headers, signal });
+  const response = await fetch(API_BASE+path, { headers, signal });
   if (response.status === 401 && credential && token() === credential) onUnauthorized();
   if (!response.ok || !response.body) {
     throw new ApiError(response.status, response.status === 409 ? 'event_replay_gap' : `http_${response.status}`);
@@ -330,7 +342,8 @@ export async function streamRunEvents(
       const id = cursor ? Number(cursor.slice(4)) : undefined;
       const type = lines.find(line => line.startsWith('event: '))?.slice(7);
       const raw = lines.find(line => line.startsWith('data: '))?.slice(6);
-      if (type && raw && (Number.isFinite(id) || (type === 'model.delta' && !cursor))) {
+      if (type && raw && (trace ? type.startsWith('trace.') :
+        Number.isFinite(id) || (type === 'model.delta' && !cursor))) {
         try {
           onEvent({ id, type, data: JSON.parse(raw) as Record<string, unknown> });
         } catch {

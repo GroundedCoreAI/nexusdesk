@@ -1,4 +1,16 @@
 {
+  "controls": {
+    "channel":"执行控制", "steer":"追加指令", "input":"补充信息", "command":"命令审批", "file":"只读模式禁止写入",
+    "pending":"等待处理", "open":"进行中", "queued":"已提交", "sending":"发送中", "sent":"已排队",
+    "failed":"发送失败，请检查状态后重试", "delivered":"已送达", "closed":"请求已失效或无权操作",
+    "hint":"请勿输入密码、密钥等敏感信息", "approve":"仅允许一次", "deny":"拒绝", "cancel":"停止执行", "answer":"提交回答"
+  },
+  "plan":"执行计划",
+  "preview":"实时输出",
+  "tokens":"Token 用量",
+  "exitCode":"退出码",
+  "stepState":{"completed":"已完成","inProgress":"进行中","pending":"待执行"},
+  "change":{"add":"新增","delete":"删除","update":"修改"},
   "activity": "最近执行动态",
   "kindLabel": {
     "command_execution":"命令执行","file_change":"文件修改","web_search":"网络搜索",
@@ -6,7 +18,7 @@
     "agent_message":"阶段性输出","error":"错误","turn":"执行轮次","message":"消息",
     "model":"模型调用","tool":"工具调用","knowledge":"知识检索","item":"执行步骤"
   },
-  "phaseLabel":{"started":"开始","updated":"更新","completed":"完成","failed":"失败","retrieved":"已检索"},
+  "phaseLabel":{"interrupted":"已中断","started":"开始","updated":"更新","completed":"完成","failed":"失败","retrieved":"已检索"},
   "title": "调用链",
   "resources": "资源",
   "events": "事件",

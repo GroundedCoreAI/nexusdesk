@@ -86,9 +86,7 @@ def test_unpinning_the_executable_registers_no_trusted_target():
             CODEX_CLI_RESUME_EXECUTABLE_ID,
         }
     )
-    unpinned_subsystem = runtime_composition._build_execution_runtime_subsystem(
-        unpinned, object()
-    )
+    unpinned_subsystem = runtime_composition._build_execution_runtime_subsystem(unpinned, object())
     assert unpinned_subsystem.host._runner._registry.executable_ids == frozenset()
 
 
@@ -117,3 +115,28 @@ def test_descriptor_pins_the_full_argv_and_rejects_extra_parameters():
     for tail in (("-",), ("--last", "-"), (session_id,), (session_id, "--extra", "-")):
         with pytest.raises(UntrustedTargetError):
             resume.resolve(_spec((*CODEX_CLI_RESUME_PREFIX, *tail), resume.executable_id))
+
+
+def test_app_server_requires_explicit_validation_wiring_and_duplex_target():
+    from agent_platform.core_platform.agent_execution.adapters.codex.app_server_adapter import (
+        APP_SERVER_ARGV,
+        APP_SERVER_ID,
+    )
+
+    settings = _enabled_settings(codex_allowed_versions=("0.177.0",))
+    assert not runtime_composition._codex_adapters(settings, None)[1][0].enabled
+    assert runtime_composition._codex_adapters(settings, None, app_server_validation=True)[1][
+        0
+    ].enabled
+    targets = runtime_composition._codex_trusted_targets(settings, app_server_validation=True)
+    target = next(t for t in targets if t.executable_id == APP_SERVER_ID)
+    spec = _spec(APP_SERVER_ARGV, APP_SERVER_ID)
+    with pytest.raises(UntrustedTargetError):
+        target.resolve(spec)
+    duplex = spec.model_copy(update={"duplex": True})
+    assert target.resolve(duplex) == (CLI_PATH, *APP_SERVER_ARGV)
+    with pytest.raises(UntrustedTargetError):
+        target.resolve(duplex.model_copy(update={"stdin_payload": b"invalid"}))
+    with pytest.raises(UntrustedTargetError):
+        target.resolve(duplex.model_copy(update={"argv": (*APP_SERVER_ARGV, "--extra")}))
+    assert not any(t.duplex for t in runtime_composition._codex_trusted_targets(settings))
