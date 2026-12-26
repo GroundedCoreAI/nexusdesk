@@ -413,6 +413,12 @@ def test_deployment_topologies_and_no_secret_copy():
     assert set(quick["services"]) == {"postgres", "app", "mock-business"}
     # Quickstart must default to loopback-only; NEXUSDESK_BIND may widen it.
     assert quick["services"]["app"]["ports"][0].startswith("${NEXUSDESK_BIND:-127.0.0.1}:")
+    # The bundled Codex CLI runs tool calls through bwrap, which needs
+    # unprivileged user namespaces that Docker's default seccomp profile
+    # blocks. Quickstart opts out so the demo can run local commands; the
+    # production worker keeps the default profile.
+    assert quick["services"]["app"]["security_opt"] == ["seccomp:unconfined"]
+    assert "seccomp:unconfined" not in prod["services"]["runtime-worker"].get("security_opt", [])
     assert "ports" not in quick["services"]["postgres"]
     # The demo business upstream ships with quickstart for local trials only: it
     # authenticates nobody, so it must stay loopback-bound.
