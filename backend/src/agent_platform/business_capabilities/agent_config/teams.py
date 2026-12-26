@@ -162,7 +162,12 @@ def execution_protocol(value: object) -> str | None:
 
 
 async def executors(
-    c: AsyncConnection, scope: BusinessScope, ids: list[UUID], *, lock: bool = False
+    c: AsyncConnection,
+    scope: BusinessScope,
+    ids: list[UUID],
+    *,
+    lock: bool = False,
+    include_protocol: bool = False,
 ) -> dict[UUID, dict]:
     if not ids:
         return {}
@@ -178,6 +183,8 @@ async def executors(
     )
     for row in rows:
         protocol = execution_protocol(row.pop("config"))
+        if include_protocol:
+            row["protocol"] = protocol
         label = {"cli_exec": "Codex CLI", "app_server": "Codex App Server", "react": "ReAct"}.get(
             protocol
         )

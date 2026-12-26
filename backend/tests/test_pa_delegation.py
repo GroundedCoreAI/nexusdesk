@@ -1,4 +1,5 @@
 import asyncio
+import json
 from unittest.mock import AsyncMock
 from uuid import UUID, uuid4
 
@@ -201,8 +202,9 @@ async def test_parent_cancel(platform):
     assert detail["termination_reason"] == "parent"
 
 
+@pytest.mark.parametrize("protocol", ["cli_exec", "app_server"])
 @pytest.mark.parametrize("mode", ["single", "serial", "parallel"])
-async def test_team_return(platform, monkeypatch, mode):
+async def test_team_return(platform, monkeypatch, mode, protocol):
     client, runtime, settings = platform
     second, _ = await create_agent(client)
     parent, tools, first, headers = await prepare(
@@ -211,13 +213,29 @@ async def test_team_return(platform, monkeypatch, mode):
     people = [first, second]
     async with runtime.repository.engine.begin() as c:
         await c.execute(
-            text("""UPDATE agent_versions SET config='{
-          "system_prompt":"test","tool_names":[],"knowledge_base_ids":[],
-          "engine":{"engine_id":"codex","protocol_id":"cli_exec","adapter_version":"v1"},
-          "codex":{"version":"0.169.0","protocol":"cli_exec"},"react": null}'::jsonb
-          WHERE agent_id IN (:a,:b)"""),
-            {"a": UUID(first["id"]), "b": UUID(second["id"])},
+            text(
+                "UPDATE agent_versions SET config=CAST(:config AS jsonb) WHERE agent_id IN (:a,:b)"
+            ),
+            {
+                "a": UUID(first["id"]),
+                "b": UUID(second["id"]),
+                "config": json.dumps(
+                    {
+                        "system_prompt": "test",
+                        "tool_names": [],
+                        "knowledge_base_ids": [],
+                        "engine": {
+                            "engine_id": "codex",
+                            "protocol_id": protocol,
+                            "adapter_version": "v1",
+                        },
+                        "codex": {"version": "0.177.0", "protocol": protocol},
+                        "react": None,
+                    }
+                ),
+            },
         )
+    original_diagnose = team_dispatch.diagnose
     monkeypatch.setattr(team_dispatch, "diagnose", AsyncMock())
     monkeypatch.setattr(runtime.groups.business.agents, "validate_execution", lambda cfg: None)
     response = await client.post(
@@ -245,6 +263,21 @@ async def test_team_return(platform, monkeypatch, mode):
     }
     if mode == "serial":
         args["attachment_ids"] = parent["config"]["attachment_ids"]
+    if protocol == "app_server" and mode == "single":
+        # Revocation between discovery and submission must invalidate cached IDs.
+        with monkeypatch.context() as revoked:
+            revoked.setattr(team_dispatch, "diagnose", original_diagnose)
+            revoked.setattr(
+                runtime.groups.business.submission.settings, "codex_trusted_tenants", ()
+            )
+            assert (await tools.execute("search_teams", {"query": "Report"}))["data"] == []
+            assert (await tools.execute("search_employees", {}))["data"] == []
+            refused = await tools.execute("delegate_team", args)
+            assert refused.get("error") == "tenant_not_allowed", refused
+            direct = await tools.execute(
+                "delegate_employee", {"employee_id": first["id"], "task": "Report"}
+            )
+            assert direct.get("error") == "tenant_not_allowed", direct
     receipt = await tools.execute("delegate_team", args)
     assert receipt["ok"], receipt
     await finish(runtime, parent, "Started")

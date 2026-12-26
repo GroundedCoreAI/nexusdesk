@@ -309,6 +309,11 @@ export function patchEngine(config: AgentConfig, engine: EngineIdentity): AgentC
   const bound = currentReactBinding(config);
   if (engine.engine_id === 'codex') {
     if (!next.codex) next.codex = { ...DEFAULT_CODEX };
+    // A temporary switch to React preserves the model binding, but selecting
+    // CLI again must discard App Server's approval policy and protocol.
+    if (engine.protocol_id === 'cli_exec' && next.codex.protocol === 'app_server') {
+      next.codex = { ...next.codex, protocol: 'cli_exec', approval_mode: 'never' };
+    }
     // Last moment the bound profile is still in editor state on a draft that
     // will be saved with a CLI engine (and therefore stripped by the server).
     if (bound) next.reactBindingMemory = bound;

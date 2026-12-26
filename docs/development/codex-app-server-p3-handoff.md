@@ -1,11 +1,9 @@
 # NexusDesk Codex App Server · P3 交接
 
-截至本次交接，按开发与验证工作量粗估完成约 80%。剩余约 20% 集中在入口一致性、端到端验证和灰度验收。生产仍锁定，放行时间取决于真实环境和发布负责人。
+P3.6 管理端配置联调已通过。P3.7 已完成团队准入联调和受限供应商验证。真实网关直连、业务灰度和发布评审待完成，生产保持锁定。
 
 ## 接手先看
 
-- 本地工作树为 `D:\deepseek-code\nexusdesk-codex-app-server`，分支为 `feat/codex-app-server`，HEAD 为 `8679f360`。P3.1～P3.7 改动尚未提交、推送或合并。仅从远程拉取分支拿不到这些改动。
-- 先运行 `git status -sb` 和 `git ls-files --others --exclude-standard`。新增的适配器、迁移、控件和测试尚未跟踪，单独保存 `git diff` 会漏文件。请保留整个工作树。
 - 当前默认走 CLI。仅在隔离开发环境运行 `python -m alembic upgrade head`，确认版本为 `0117_runtime_controls`。按 `backend/.env.example` 给 API 和 Worker 配置同一 Codex 0.177.0、可信租户和验证租户。仅 development 环境下两个租户名单的交集可用，所有在线 Worker 均需通过探测。
 
 ## 已落地
@@ -16,17 +14,30 @@
 | P3.4 | `agent_runtime/controls.py`、`codex/interactions.py`、`runtime_routes.py`、Workspace 的 `ExecutionControls.tsx`。支持查询交互、一次审批、回答、追加指令和取消。指令绑定 Run、租约代次、轮次和幂等键。仅允许当前工作目录的 pwd 或 ls 申请一次批准，拒绝写文件、网络授权及秘密问题 |
 | P3.5 | 恢复原线程，复用会话所有权、并发互斥和私有存储。App Server 会话闲置 24 小时后拒绝恢复。每轮重建工作目录，只重新准备授权输入，未实现任意旧工作区文件恢复 |
 | P3.6 | 管理端 `ExecutionConfigSection.tsx` 和四语文案，提供协议、审批、交互、会话模式和超时配置。后端 `worker_probe.py` 与 `api/routes.py` 控制可见性及发布 |
-| P3.7 | 已完成本地回归和开发门禁。未接真实供应商，未做生产灰度或放行 |
+| P3.7 | 团队发现、健康检查、派单和续作使用同一套协议准入检查。已验证真实响应流和原线程恢复，尚未放行生产 |
 
-## 建议按顺序收尾
+## P3.7 验收记录
 
-1. 补齐团队发现及健康检查。检查 `business_capabilities/agent_config/global_resources.py` 的两处 CLI 筛选和 `applications/platform_runtime/team_health.py` 的 CLI 注册判断。确保与团队调度、租户名单及 Worker 就绪状态一致。验证撤销资格后不会继续派单。
-2. 补管理端浏览器测试。覆盖白名单内外、混合版本 Worker、协议切换保存后重载、发布和回退 CLI。联跑真实 API、Worker、Workspace，验证子员工审批、超时、断线重连、租约接管和重复响应。检查主 Agent 上下文只收到结果。
-3. 在独立验证租户使用已授权的真实模型服务，记录首事件延迟、失败率、恢复成功率、取消后残留进程、审批审计和跨租户隔离。真实 Codex 进程联测目前使用本地模拟 Responses 服务，审批和问答主要依赖模拟 RPC。
-4. 回退演练时停止新派单，等在途任务结束或取消，恢复 CLI 配置并重新发布，清空 `AGENT_CODEX_VALIDATION_TENANTS` 后重启 API 和 Worker。为 CLI 新建会话，保留原有绑定与审计。生产放行另行评审。
-5. 最终复跑下列检查，审阅未跟踪文件后再按仓库规范提交。P3 尚未获推送或合并指令。
+扩展后端回归 178 项通过，另行复测包含撤权断言的 3 个 App Server 团队场景，全部通过。管理端构建、四语检查、架构检查及 Ruff 通过。
 
-## 验证记录
+- 系统助手可以发现 App Server 团队。按协议检查适配器注册及 Worker 心跳，批量诊断时每种协议只查一次 Worker。开发租户撤销信任后，搜索隐藏相关员工和团队，已有 ID 无法绕过派单检查。单人、串行和并行派单测试使用模拟执行结果。混合版本测试使用隔离 PostgreSQL 中的探测记录。
+- 本次固定测试请求共 3 次。第一次直接验证 DeepSeek Responses 返回 HTTP 200 和预期文本。随后在隔离 Linux 环境，通过本地中继将两次固定提示的真实 SSE 响应交给 Codex 0.177.0，首轮输出匹配，第二轮新进程成功恢复原线程并生成新存储记录。两次从发起上游请求到收到首块数据分别为 569 ms、257 ms。样本仅供连通性验证，不能推断服务等级或用户首字延迟。
+- 中继替换了上行请求体，没有转发业务输入、历史记录或工具定义。因此仍需验证网关实际请求兼容性、上下文连续性及工具调用。不得在 CI 自动重复调用付费模型。
+- 复测入口为 `tests/test_codex_admin.py`、`tests/test_pa_delegation.py`、`tests/test_agent_workspace.py::test_ai_team_persists_members_and_dispatches_to_current_executor`、`tests/test_runtime_worker_probes.py`、`tests/test_codex_availability_reason.py`、`tests/agent_execution/test_codex*.py` 和 `tests/test_trace_stream.py`。运行前准备下文列出的测试环境变量。
+
+## 上线前待办
+
+1. 获得新的调用授权后，在独立验证租户走实际网关和执行凭据链路，联跑 API、Worker、Workspace。检查子员工审批、断线重连、租约接管、重复响应和主 Agent 上下文隔离。
+2. 记录首事件延迟、错误率、线程恢复、取消后的残留进程和审批审计。发现跨租户可见、越权执行、旧轮次审批生效或进程未清理时立即停止试点。生产启用须单独评审和修改开发环境门禁。
+3. 回退演练时停止新派单，等在途任务结束或取消，恢复 CLI 配置并重新发布，清空 `AGENT_CODEX_VALIDATION_TENANTS` 后重启 API 和 Worker。为 CLI 新建会话，保留原有绑定与审计。生产放行另行评审。
+
+## P3.6 联调记录
+
+- Playwright 通过本地 Vite、FastAPI 和隔离 PostgreSQL 创建员工。验证 App Server 经 ReAct 切回 CLI 时清除旧审批策略，以及 App Server 版本固定、会话、交互、超时、保存重载、发布、切回 CLI 和两个历史版本互相回退。历史版本切换不改草稿。
+- 测试使用真实 Codex 0.177.0 可执行文件进行能力探测。模型网关使用测试凭据，没有向外部模型发送请求。通过插入旧版本探测记录模拟混合 Worker。旧 Worker 在线时禁止回退到 App Server，返回 409 并保留发布版本，CLI 可回退。旧心跳过期后恢复可用。
+- 后端在专用测试库运行 `python -m pytest tests/test_codex_admin.py -q`。前端仅对隔离环境运行，设置 `E2E_BASE_URL` 指向 127.0.0.1 上的管理端，`ND_CODEX_TEST_TOKEN` 为测试管理员令牌，`ND_CODEX_TEST_PROFILE` 为唯一可用、已发布 v1 且支持工具调用的 Chat 方案 ID。在 frontend 目录执行 `npm run test:e2e -- codex-app-server.spec.ts --trace=off`。测试会创建员工和发布版本，结束后销毁测试库。
+
+## 前期验证记录
 
 - 隔离 Linux + PostgreSQL 中下列后端集合连续三轮各 134 项通过。之后又增强了真实进程测试，在模型响应前经数据库发送 steer，收到确认后中断。增强后的真实进程子集另跑 3 项通过，尚未重跑整套三轮。
 - Workspace 构建和 `assistant.spec.ts` 15 项通过，含 390 与 1440 像素。管理端类型检查、构建及四语 5301 条文案检查通过。开发过程中架构检查、Ruff 与差异检查通过，交接后请对最终版本复跑。

@@ -329,13 +329,24 @@ class DelegationTools:
         if isinstance(body, Search):
             catalog = await collaboration_candidates(c, scope, caller, body.query)
             if name == "search_employees":
+                candidates = catalog["employees"]
+                app_ids = [x["id"] for x in candidates if x["protocol"] == "app_server"]
+                people = await teams.executors(c, scope, app_ids) if app_ids else {}
+                if people:
+                    await team_dispatch.diagnose(self.services, c, scope, people)
                 return [
                     {"id": str(x["id"]), "name": x["name"], "description": x["description"]}
-                    for x in catalog["employees"]
+                    for x in candidates
+                    if x["protocol"] != "app_server"
+                    or people.get(x["id"], {}).get("executor_eligible")
                 ]
             output = []
-            for t in catalog["teams"]:
-                detail = await teams.team_detail(c, scope, t["id"])
+            details = [await teams.team_detail(c, scope, t["id"]) for t in catalog["teams"]]
+            people = {m["agent_id"]: m for detail in details for m in detail["members"]}
+            await team_dispatch.diagnose(self.services, c, scope, people)
+            for t, detail in zip(catalog["teams"], details, strict=True):
+                if not people[detail["default_agent_id"]]["executor_eligible"]:
+                    continue
                 output.append(
                     {
                         "id": str(t["id"]),
@@ -344,7 +355,8 @@ class DelegationTools:
                         "members": [
                             {"agent_id": str(m["agent_id"]), "role": m["role"]}
                             for m in detail["members"]
-                            if m["agent_id"] != caller and m.get("executor_eligible")
+                            if m["agent_id"] != caller
+                            and people[m["agent_id"]]["executor_eligible"]
                         ],
                     }
                 )
@@ -390,13 +402,19 @@ class DelegationTools:
             if body.employee_id == caller:
                 raise DomainError("delegation_cycle", 409)
             person = required(
-                (await teams.executors(c, scope, [body.employee_id], lock=True)).get(
-                    body.employee_id
-                ),
+                (
+                    await teams.executors(
+                        c, scope, [body.employee_id], lock=True, include_protocol=True
+                    )
+                ).get(body.employee_id),
                 "agent_not_found",
             )
             if person["archived"] or not person["work_enabled"] or not person["published_version"]:
                 raise DomainError("agent_not_available", 409)
+            if person["protocol"] == "app_server":
+                await team_dispatch.diagnose(self.services, c, scope, {body.employee_id: person})
+                if person["executor_block_reason"]:
+                    raise DomainError(person["executor_block_reason"], 409)
             msg = body.task + (
                 "\nExpected output: " + body.expected_output if body.expected_output else ""
             )

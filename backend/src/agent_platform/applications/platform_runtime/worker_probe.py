@@ -250,21 +250,31 @@ async def verified_on_connection(conn, tenant_id: str) -> bool:
     return bool(rows)
 
 
+def validation_enabled(settings, tenant: str) -> bool:
+    return (
+        settings.environment == "development"
+        and tenant in settings.codex_validation_tenants
+        and tenant in settings.codex_trusted_tenants
+        and "0.177.0" in settings.codex_allowed_versions
+    )
+
+
 async def validation_workers_ready(engine, settings, tenant: str) -> bool:
-    if (
-        settings.environment != "development"
-        or tenant not in settings.codex_validation_tenants
-        or tenant not in settings.codex_trusted_tenants
-        or "0.177.0" not in settings.codex_allowed_versions
-    ):
+    if not validation_enabled(settings, tenant):
+        return False
+    async with engine.connect() as conn:
+        return await validation_on_connection(conn, settings, tenant)
+
+
+async def validation_on_connection(conn, settings, tenant: str) -> bool:
+    if not validation_enabled(settings, tenant):
         return False
     # The queue has no protocol affinity. Every live worker must be ready.
-    async with engine.connect() as conn:
-        rows = await many(
-            conn,
-            """SELECT bool_and(app_server_verified AND status=:status AND version='0.177.0') AS ready
-            FROM runtime_worker_probes WHERE tenant_id=:tenant AND beat_at>now()-interval '45 seconds'""",
-            status=VERIFIED_STATUS,
-            tenant=tenant,
-        )
-        return bool(rows and rows[0]["ready"])
+    rows = await many(
+        conn,
+        """SELECT bool_and(app_server_verified AND status=:status AND version='0.177.0') AS ready
+        FROM runtime_worker_probes WHERE tenant_id=:tenant AND beat_at>now()-interval '45 seconds'""",
+        status=VERIFIED_STATUS,
+        tenant=tenant,
+    )
+    return bool(rows and rows[0]["ready"])

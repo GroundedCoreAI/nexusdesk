@@ -994,7 +994,14 @@ async def list_ai_teams(request: Request, user: TeamRead) -> list[dict]:
 async def ai_team_options(request: Request, user: TeamManage) -> dict:
     scope = persisted_scope(user.tenant, request.state.business_scope)
     async with business(request).agents.engine.connect() as connection:
-        return await teams.team_options(connection, scope)
+        options = await teams.team_options(connection, scope)
+        await team_dispatch.diagnose(
+            business(request),
+            connection,
+            scope,
+            {person["id"]: person for person in options["agents"]},
+        )
+        return options
 
 
 @router.post("/ai-teams", status_code=201)
@@ -1528,7 +1535,15 @@ async def publish(aid: UUID, body: RevisionInput, request: Request, user: AgentP
 
 @router.post("/agents/{aid}/rollback")
 async def rollback(aid: UUID, body: VersionInput, request: Request, user: AgentPublish):
-    return await business(request).agents.rollback(user.tenant, user.actor, aid, body.version)
+    return await business(request).agents.rollback(
+        user.tenant,
+        user.actor,
+        aid,
+        body.version,
+        app_server_ready=await validation_workers_ready(
+            runtime(request).engine, runtime(request).settings, user.tenant
+        ),
+    )
 
 
 @router.get("/tools")

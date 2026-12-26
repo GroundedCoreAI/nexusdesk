@@ -43,6 +43,12 @@ test('App Server saves, reloads, publishes and switches back to CLI', async ({ p
   await choose('Codex 模型方案（模型网关）', ' · v1');
   await choose('Codex 协议', 'Codex App Server');
   await choose('命令审批', '逐次询问');
+  await choose('运行方式', '平台对话');
+  await choose('运行方式', 'Codex CLI');
+  await expect(field('命令审批')).toHaveCount(0);
+  await choose('Codex 协议', 'Codex App Server');
+  await expect(page.locator('#agent-engine')).toContainText('始终拒绝');
+  await choose('命令审批', '逐次询问');
   await choose('会话模式', '持续会话');
   await field('允许补充信息和追加指令').uncheck();
   await field('执行超时（秒）').fill('123');
@@ -66,4 +72,13 @@ test('App Server saves, reloads, publishes and switches back to CLI', async ({ p
   expect(fallback.draft).toMatchObject({
     engine: { protocol_id: 'cli_exec' }, codex: { protocol: 'cli_exec', approval_mode: 'never' },
   });
+
+  // Rollback promotes a historical version and must leave the CLI draft intact.
+  for (const version of [1, 2]) {
+    const rollback = await request.post(path + '/rollback', { headers, data: { version } });
+    expect(rollback.status(), await rollback.text()).toBe(200);
+    const current = await (await request.get(path, { headers })).json();
+    expect(current.published_version).toBe(version);
+    expect(current.draft.engine.protocol_id).toBe('cli_exec');
+  }
 });
