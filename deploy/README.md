@@ -350,6 +350,10 @@ Windows 原生环境可以探测 CLI，但执行宿主依赖 POSIX 目录隔离�
   默认 `AGENT_MODEL_BACKEND=demo` 是 mock，未配连接的 Run 会被拒。
 - 升级镜像内 CLI：修改 `Dockerfile` 的 `ARG CODEX_CLI_VERSION`，同时同步两处白名单
   （`deploy/quickstart/compose.yaml` 与 `deploy/production/.env.example`，有测试锁住三者一致）。
+- Codex 的工具调用由内置 `bwrap` 沙箱执行，需要非特权 user namespace；Docker 默认 seccomp 会拦截，
+  表现为命令一律报 `bwrap: No permissions to create a new namespace`。`deploy/quickstart/compose.yaml`
+  给 `app` 配了 `seccomp:unconfined`，体验环境可直接执行本地命令；生产模板仍保持默认 seccomp，
+  如需在生产开启工具执行，应改用只放行 userns 的定制 profile 并按部署加固流程审批。
 - 生产模板同样默认开通：`deploy/production/.env.example` 写满两份名单、
   内存抬到 1 GiB 下限，`runtime-worker` 由 `NEXUSDESK_RUNTIME_HOST_ID` 装配 Host（Host 没有开关，只有这一个标识）。
   生产是「API 与执行根分容器」拓扑，Host 只在 `runtime-worker` 上，所以 API 与执行能力的

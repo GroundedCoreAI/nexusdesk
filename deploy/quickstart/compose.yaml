@@ -34,6 +34,16 @@ services:
         # visitors do not have to copy it out of the README.
         VITE_PREFILL_LOGIN: "true"
     restart: unless-stopped
+    # The bundled Codex CLI runs tool calls under its own bwrap sandbox, which
+    # needs unprivileged user namespaces. Docker's default seccomp profile
+    # blocks unshare(CLONE_NEWUSER), so every command_execution fails with
+    # "bwrap: No permissions to create a new namespace" and the agent cannot
+    # run any local command. Quickstart is the single-tenant demo host and
+    # ships Codex enabled, so it opts out of the default profile here.
+    # Production keeps Docker's default seccomp (see deploy/production);
+    # enabling tool execution there is a separate deployment-hardening decision.
+    security_opt:
+      - seccomp:unconfined
     ports:
       - "${NEXUSDESK_BIND:-127.0.0.1}:${NEXUSDESK_PORT:-8080}:8080"
     environment:
