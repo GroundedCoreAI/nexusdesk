@@ -166,7 +166,7 @@ Release each slot on verified absence. For a paused key, automatically reopen on
 | App | FR-5 has no initial grants, private TLS endpoint and API key from the secret store. Exclude access tokens from logs and public settings. |
 | Server | Isolated deployment with authenticated control and protected execution endpoints. No Docker socket in the application or workload. Validate both paths independently. |
 | Network | Every creation supplies `network_policy` with `defaultAction="deny"` and zero allow rules. Require upstream `dns+nft` enforcement. The [network guide](https://open-sandbox.ai/guides/network-security) explains why DNS alone is insufficient and why the policy must be supplied. |
-| Workload | Use [upstream hardening](https://github.com/opensandbox-group/OpenSandbox/blob/main/docs/guides/privilege-reduction.md), non-root execution and bounded writable space. Verify effective PID and storage limits on the host. No claim that all are SDK options. |
+| Workload | Use [upstream hardening](https://github.com/opensandbox-group/OpenSandbox/blob/main/docs/guides/privilege-reduction.md), non-root execution and bounded output. Verify effective PID limits on the host. No claim that all are SDK options. |
 | Pilot limits | Start with one active job, half a CPU, 256 MiB memory, 30-second command budget, 90-second remote TTL and 64 KiB per stream. Verify hard limits and bounded capture, including upstream logs. Reject unsupported settings. |
 | Isolation scope | Standard Docker shares a kernel. Restrict to reviewed fixtures. Check the [runtime compatibility matrix](https://github.com/opensandbox-group/OpenSandbox/blob/main/docs/guides/secure-container.md) before any stronger isolation rollout. gVisor conflicts with the built-in egress sidecar. |
 

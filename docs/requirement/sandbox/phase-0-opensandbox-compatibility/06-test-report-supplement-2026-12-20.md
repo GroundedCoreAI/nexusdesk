@@ -2,7 +2,7 @@
 
 > Status · Offline retest complete; Linux qualification still pending.<br>
 > Created · 2026-12-20<br>
-> Basis · [06-test-report.md](06-test-report.md), [07 §5 leftovers](07-acceptance-report.md#5-leftover-items), [retest matrix](retest.md), [QA procedure](../../../qa/opensandbox/README.md)<br>
+> Basis · [06-test-report.md](06-test-report.md), [07 §5 leftovers](07-acceptance-report.md#5-leftover-items), [retest matrix](retest.md), [QA procedure](../../../../qa/opensandbox/README.md)<br>
 > Executor · JackChow (WorkBuddy-assisted); Date · 2026-12-20
 
 ## 1. Scope and environment

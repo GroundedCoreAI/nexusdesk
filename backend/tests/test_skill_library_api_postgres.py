@@ -484,6 +484,36 @@ async def test_test_idempotency_and_release_rollback_chain(skill_platform):
     assert "Customer requested a human" not in serialized
 
 
+async def test_instruction_audit_links_only_its_gateway_call(skill_platform):
+    from test_model_gateway import setup
+
+    client, services, settings = skill_platform
+    _, _, profile = await setup(client, "chat")
+    definition = make_definition(
+        instructions="Return the summary.",
+        dependencies={"model_profile_id": profile["id"], "model_profile_version": 1},
+    )
+    skill = await create_with_definition(client, definition)
+    runs = [await run_skill_test(client, skill, {}) for _ in range(2)]
+    assert all(run["status"] == "passed" for run in runs)
+    assert all("gateway_call_id" not in run["diagnostics"] for run in runs)
+    async with services.repository.engine.connect() as conn:
+        rows = (
+            await conn.execute(
+                text("""
+            SELECT a.resource, g.id FROM audit_records a
+            JOIN gateway_calls g ON g.tenant_id=a.tenant_id AND g.actor=a.actor
+              AND g.id::text=a.details->>'gateway_call_id'
+            WHERE a.tenant_id=:tenant AND a.action='skill.tested'
+              AND a.resource IN (:first, :second) AND g.run_id IS NULL
+        """),
+                {"tenant": settings.tenant_id, "first": runs[0]["id"], "second": runs[1]["id"]},
+            )
+        ).all()
+    assert {row.resource for row in rows} == {run["id"] for run in runs}
+    assert len({row.id for row in rows}) == 2
+
+
 async def test_instruction_failure_invalidates_readiness(skill_platform):
     client, _, _ = skill_platform
     from test_model_gateway import setup

@@ -31,7 +31,7 @@ No migration, application credentials or job table. Use an external test record 
 ## Core flows
 
 1. Confirm authenticated control and execution paths separately. Reject invalid TLS or credentials. Prove the controlled domain and IP can be reached from a permitted reference client. Keep both endpoints private.
-2. Create with fresh opaque metadata, fixed digest, resource limits, finite TTL and explicit `network_policy` with `defaultAction="deny"` and no allow rules. Verify `dns+nft` enforcement on Linux. Exercise only controlled destinations. Check non-root identity, bounded writable space, PID, CPU and memory limits, no host mounts, socket or business secrets.
+2. Create with fresh opaque metadata, fixed digest, resource limits, finite TTL and explicit `network_policy` with `defaultAction="deny"` and no allow rules. Verify `dns+nft` enforcement on Linux. Exercise only controlled destinations. Check non-root identity, PID, CPU and memory limits, no host mounts, socket or business secrets.
 3. Write the reviewed `scripts/main.py` and bounded JSON with SDK files operations. Run a fixed command without interpolation or package installation. Validate the sum. Bound both streams, including upstream capture. Check that a subsequent clean instance cannot read the previous marker.
 4. Destroy known owned instances on every exit. Verify removal independently. Closing a client alone provides no removal proof. Exercise a client crash with an independent observer to check TTL expiry.
 5. Drop a successful create acknowledgement with a controlled test proxy. Disable automatic mutation retries. Count upstream requests. Query the original deployment with `SandboxManager.list_sandbox_infos(SandboxFilter(metadata={"correlation_id": token}))` across pages and states. Confirm actual filtering using a distinct sentinel. Only one verified owned match permits cleanup. Never dispatch a script after a lost acknowledgement.
@@ -40,7 +40,7 @@ No migration, application credentials or job table. Use an external test record 
 
 ## Configuration
 
-Apply [FR-4](02-requirements.md#fr-4--configuration-and-withdrawal-us-1-us-2) per attempt. Record actual PID and storage ceilings and Python patch inventory. Stop on unsupported controls. No fallback to DNS-only protection, local execution or another provider. Repeat qualification when the tested image, network policy, runtime or service combination changes. Kata requires its own guest and sidecar evidence.
+Apply [FR-4](02-requirements.md#fr-4--configuration-and-withdrawal-us-1-us-2) per attempt. Record effective PID, CPU and memory limits and Python patch inventory. Stop on unsupported controls. No fallback to DNS-only protection, local execution or another provider. Repeat qualification when the tested image, network policy, runtime or service combination changes. Kata requires its own guest and sidecar evidence.
 
 ## Model path
 

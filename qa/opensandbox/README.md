@@ -1,12 +1,14 @@
 # OpenSandbox Phase 0 retest
 
-> Status · Offline tools verified. Dedicated Linux pending. No execution grant.
+> The temporary B and C windows closed after [acceptance](../../docs/requirement/sandbox/README.md). Their SSH launchers were removed.
 >
 > Created · 2026-12-20
 >
 > Basis · [Test report](../../docs/requirement/sandbox/phase-0-opensandbox-compatibility/06-test-report.md) and [acceptance leftovers L1–L4](../../docs/requirement/sandbox/phase-0-opensandbox-compatibility/07-acceptance-report.md#5-leftover-items)
 >
 > Revised · 2026-12-20 · Add a single-attempt SDK probe, deployment checks and private evidence index.
+
+> Revised · 2026-12-24 · [Business retest](../../docs/requirement/sandbox/server-integration-retest.md) · [中文复测手册](../../docs/requirement/sandbox/server-integration-retest.zh-CN.md) · Isolated application checks available. Remote execution and dedicated qualification pending.
 
 ## Docker isolation checks
 
@@ -43,8 +45,8 @@ The SDK logs two expected synthetic timeouts in the wire test. The host fixture 
 
 ## L1 · Dedicated Linux and private candidate
 
-1. Use a dedicated, empty test deployment with a private HTTPS control endpoint, authenticated execution ingress, verified TLS chain, bounded storage and PID limits, a non-root workload, one admission slot and effective `dns+nft`. Verify actual host and network isolation separately. The OS check can reject a Mac and LinuxKit but cannot attest host exclusivity.
-2. Keep a new private directory outside the checkout for each deployment and trial. Set `TRIAL` to that directory, restrict access to its owner, copy `candidate.json` there and fill the endpoint and four SHA-256 digests from inspected artifacts. Keep the exact approved limits. Pin the matching workload repository separately in `WORKLOAD_REPOSITORY` without a tag or digest. The image must provide Python 3 and writable staging directories `/workspace` and `/workspace/scripts`. Have the deployment enforce quotas and protect both endpoints before any create.
+1. Use a dedicated, empty test deployment with a private HTTPS control endpoint, authenticated execution ingress, verified TLS chain, CPU, memory and PID limits, a non-root workload, one admission slot and effective `dns+nft`. Verify actual host and network isolation separately. The OS check can reject a Mac and LinuxKit but cannot attest host exclusivity.
+2. Keep a new private directory outside the checkout for each deployment and trial. Set `TRIAL` to that directory, restrict access to its owner, copy `candidate.json` there and fill the endpoint and four SHA-256 digests from inspected artifacts. Keep the exact approved limits. Pin the matching workload repository separately in `WORKLOAD_REPOSITORY` without a tag or digest. The image must provide Python 3 and writable staging directories `/workspace` and `/workspace/scripts`. Have the deployment enforce CPU, memory and PID limits and protect both endpoints before any create.
 3. Supply `OPEN_SANDBOX_API_KEY` via the isolated test environment only. Keep secrets out of command arguments, manifests, receipts and logs. Prepare the SDK environment before injecting credentials. In the examples below `PYTHON` is the absolute path of the isolated Python executable with `opensandbox==1.3.1`. Use Python 3.11 or newer.
 4. Run preflight. Exit 0 means the manifest and local prerequisites are present. It makes no network call. Verify that the independently inspected server, execd and sidecar match the private pins. Record the source revision, actual platform, Python patch, image inventory and grants before the trial.
 
@@ -84,3 +86,7 @@ Exit 2 identifies missing, invalid or mismatched evidence. Exit 0 means the rece
 ## L4 · Timing
 
 The SDK record contains cumulative elapsed milliseconds at create, write, run, destroy and inspect boundaries. The write interval includes metadata verification. Record observer-confirmed absence separately. A local fixture or synthetic timeout has no lifecycle performance result. Keep P95 as `not_measured` until a qualified series exists. See the matrix for calibration rules.
+
+### Reviewed fixture verification
+
+From this directory verify `shasum -a 256 -c fixture.sha256` and run `python3 -m unittest test_fixture_limits` on Unix as a nonprivileged user. The launcher runs one fixed computation. It redirects both file descriptors to separate temporary files before exec, applies a 1024-byte hard file-size limit to the child, and only accepts the expected result with empty stderr. The tests use independent OS writes to each descriptor and attempt to raise the inherited limit. The gateway also caps response bytes. Never accept a caller-supplied command or expose the internal proxy directly.

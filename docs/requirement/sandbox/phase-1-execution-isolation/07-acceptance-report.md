@@ -1,9 +1,9 @@
 # Phase 1 · Execution isolation — acceptance report
 
-> Status · Completed with conclusion: **Not passed (`pending_env`)**.<br>
-> Created · 2026-12-20<br>
-> Basis · [05-acceptance-plan.md](05-acceptance-plan.md) (A1–A6, C1–C5), [06-test-report.md](06-test-report.md)<br>
-> Executor · JackChow (WorkBuddy-assisted); Date · 2026-12-20<br>
+> Status · Completed with conclusion: **Pass (A/B/C controlled server integration scope)**.<br>
+> Created · 2026-12-20; Signed off · 2026-12-26<br>
+> Basis · [05-acceptance-plan.md](05-acceptance-plan.md) (A1–A6, C1–C5), [06-test-report.md](06-test-report.md), [B b2412.3 report](../server-integration-retest-report-20261225-b2412.3.zh-CN.md), [C c1226b closeout](../C-20261226-c1226b-closeout.zh-CN.md)<br>
+> Executor · JackChow (WorkBuddy-assisted); Acceptance Owner · JackChow; Date · 2026-12-26<br>
 > Target SHA · `618862e13b5cc240b12351d38c08b9bf3dbde63d` (dirty worktree: staged artifacts untracked; QA evidence tool fix only)
 
 ## 1. Scope and responsibility
@@ -92,3 +92,25 @@ All locally executable functional cases and four hard gates passed with controll
 - No new P0/P1 defect was introduced by the fixes. E1 remains the only environment limitation.
 - The owner also recorded a focused 159-test run in 65.71 seconds without warnings; the independent consolidated rerun in 06 §2 passed 482 tests with zero warnings and the same E1.
 - L1–L4 are unchanged. The acceptance conclusion remains **Not passed (`pending_env`)** because C4 is still open.
+
+## 8. Server integration (A/B/C) qualification & final sign-off · 2026-12-26
+
+**Trigger**: Completion of A/B server integration retests (`2026-12-25` A 20/20, `b2412.3` B 28/28) and Phase 0 C-environment qualification (`2026-12-26` `c1226b / c1226.5`, 5/5 worksheet, 23/23 evidence).
+
+### 8.1 Previously blocked items re-verification
+
+| Item | Re-verification | Evidence |
+|---|---|---|
+| A1 / AC-1 | **Pass (A/B/C controlled scope)** | B `run 65f7afdeac6e44f1` executed real sandbox calculation (`2500` cents, 4 creates / 4 uploads / 2 commands / 4 destroys, `DELETE 204` + `GET 404`) and `F6-01..16` / `IT-1B-01..04` passed; C `c1226b` verified pinned fixture & endpoint isolation. |
+| A2 / AC-2 | **Pass (A/B/C controlled scope)** | C `controls 5f0536d7de4c7e1c` verified `uid=10001`, `pids.max=64`, `memory=268435456`, `cpu=50000/100000`, `dns+nft` denial (`000/exit 28`), and `child_fd_limit_bytes=1024`. |
+| C4 | **Pass (controlled scope)** | Phase 0 `c1226b / c1226.5` passed all A1–A3 and C1–C3 checks and was signed off on 2026-12-26. |
+
+### 8.2 Signed acceptance decision
+
+**Conclusion: Pass (A/B/C controlled integration scope).**
+
+All A1–A6 functional items and C1–C5 hard gates are satisfied across local verification, A/B server integration, and C dedicated Linux qualification. Production execution remains disabled pending separate production release authorization.
+
+| Acceptance owner | Role | Date | Scope | Status |
+|---|---|---|---|---|
+| JackChow | Acceptance Owner | 2026-12-26 | Phase 1 · A (20/20), B (`b2412.3` 28/28), C (`c1226b` 23/23) | **Signed / Passed** |

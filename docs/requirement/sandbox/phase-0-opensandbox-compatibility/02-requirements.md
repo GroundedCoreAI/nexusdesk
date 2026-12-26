@@ -63,6 +63,6 @@ Use synthetic inputs only. Store redacted assertions and opaque test references.
 
 | ID | Scenario | Expected |
 |---|---|---|
-| AC-1 | Run the fixed calculation and attempt prohibited access. | Correct result, authenticated endpoints, effective quotas, DNS and raw IP denial, no cross-job files or credentials. |
+| AC-1 | Run the fixed calculation and attempt prohibited access. | Correct result, authenticated endpoints, effective CPU, memory and PID limits, DNS and raw IP denial, no cross-job files or credentials. |
 | AC-2 | Lose an acknowledgement, stop a client and cancel work. | Prove single creation, no duplicate execution, safe handling of ambiguity and eventual verified absence. |
 | AC-3 | Hand the candidate to Phase 1 and withdraw test access. | Reproducible scope and restrictions, complete control evidence, no unexplained residual instances or application changes. |

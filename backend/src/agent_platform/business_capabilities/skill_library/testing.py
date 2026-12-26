@@ -7,6 +7,7 @@ import json
 import time
 from dataclasses import dataclass, field
 from typing import Any, Literal
+from uuid import UUID
 
 from pydantic import ValidationError
 
@@ -32,6 +33,8 @@ class TestOutcome:
     diagnostics: dict[str, Any] = field(default_factory=dict)
     reason_code: str | None = None
     duration_ms: int = 0
+    # Internal audit correlation only. Never copied to the result diagnostics.
+    gateway_call_id: UUID | None = None
 
 
 class SkillTestExecutor:
@@ -175,6 +178,8 @@ class SkillTestExecutor:
                 diagnostics={"dependency": "model_profile"},
                 reason_code=exc.code,
             )
+        call_id = result.get("call_id")
+        gateway_call_id = call_id if isinstance(call_id, UUID) else None
         content = str(result.get("payload", {}).get("content", "")).strip()
         value: Any = content
         if definition.output.format == "json":
@@ -184,6 +189,7 @@ class SkillTestExecutor:
                 return TestOutcome(
                     "failed",
                     "live",
+                    gateway_call_id=gateway_call_id,
                     diagnostics={"output_schema_valid": False},
                     reason_code="output_schema_invalid",
                 )
@@ -193,6 +199,7 @@ class SkillTestExecutor:
             return TestOutcome(
                 "failed",
                 "live",
+                gateway_call_id=gateway_call_id,
                 diagnostics={"output_schema_valid": False},
                 reason_code="output_schema_invalid",
             )
@@ -200,6 +207,7 @@ class SkillTestExecutor:
             "passed",
             "live",
             output=value,
+            gateway_call_id=gateway_call_id,
             diagnostics={
                 "model_profile_version": dependencies.model_profile_version,
                 "output_schema_valid": True,

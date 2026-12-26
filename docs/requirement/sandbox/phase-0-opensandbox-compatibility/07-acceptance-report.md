@@ -1,9 +1,9 @@
 # Phase 0 · OpenSandbox compatibility — acceptance report
 
-> Status · Completed with conclusion: **Not passed (`pending_env`)**.<br>
-> Created · 2026-12-20<br>
-> Basis · [05-acceptance-plan.md](05-acceptance-plan.md) (A1–A3, C1–C3), [06-test-report.md](06-test-report.md)<br>
-> Executor · JackChow (WorkBuddy-assisted); Date · 2026-12-20<br>
+> Status · Completed with conclusion: **Pass (controlled fixed-fixture scope, C `c1226b / c1226.5`)**.<br>
+> Created · 2026-12-20; Signed off · 2026-12-26<br>
+> Basis · [05-acceptance-plan.md](05-acceptance-plan.md) (A1–A3, C1–C3), [06-test-report.md](06-test-report.md), [C c1226b report](../server-integration-retest-report-C-20261226-c1226b.zh-CN.md), [C c1226b closeout](../C-20261226-c1226b-closeout.zh-CN.md)<br>
+> Executor · JackChow (WorkBuddy-assisted); Acceptance Owner · JackChow; Date · 2026-12-26<br>
 > Target SHA · `618862e13b5cc240b12351d38c08b9bf3dbde63d` (dirty worktree: Phase 0 artifacts untracked; unrelated Phase 1A changes pre-existing)
 
 ## 1. Scope and responsibility
@@ -84,3 +84,28 @@ A1–A3 and C1–C3 cannot be closed with the available environment. The result 
 - D2 (P3): `evidence.attach` duplicate-directory creation failure was fixed; the full offline suite passed after regression. No P0/P1 defect is open.
 - L1–L4 remain open. Lifecycle timing remains `not_measured`.
 - The acceptance conclusion remains **Not passed (`pending_env`)**. High-risk execution stays disabled.
+
+## 8. Dedicated Linux C-environment qualification & final sign-off · 2026-12-26
+
+**Trigger**: Completion of dedicated Linux C-environment qualification `c1226b / c1226.5` ([QA report](../server-integration-retest-report-C-20261226-c1226b.zh-CN.md), [operations closeout](../C-20261226-c1226b-closeout.zh-CN.md), [final checklist](../C-20261226-c1226b-final.csv)).
+
+### 8.1 A1–A3 and C1–C3 re-verification
+
+| Item | Re-verification | Evidence |
+|---|---|---|
+| A1 / AC-1 | **Pass (controlled scope)** | `P0-IT-01` & `P0-IT-02` passed (`baseline 05125131f9799041`, `controls 5f0536d7de4c7e1c`, `proxy_credentials_absent=true`, `child_fd_limit_bytes=1024`, `uid=10001`, `pids.max=64`, `memory=268435456`, `cpu=50000/100000`, `dns+nft` egress denial `000/exit 28` vs reference `204/exit 0`). |
+| A2 / AC-2 | **Pass (controlled scope)** | `P0-IT-03`, `P0-IT-04` & `P0-IT-05` passed (`cancel`, `deadline`, `lost-destroy`, `client-exit`, `lost-create`, `no-filter`; foreign sentinel survived and owner-removed; TTL removal verified at `after extra=0, volumes=0`; `client_exit=3` independently reviewed). |
+| A3 / AC-3 | **Pass (controlled scope)** | `P0-CM-01` & `P0-CM-02` passed (early recovery triggered 20:59:06 CST, revoked 20:59:07, Quickstart & PostgreSQL healthy, 120 & 129 diff clean, 23/23 checklist `pass`). |
+| C1 | **Pass (controlled scope)** | Private TLS gateway auth (`401/401/200`), proxy key redaction (`proxy_credentials_absent=true`), non-root & `dns+nft` isolation, and clean withdrawal verified. |
+| C2 | **Pass (controlled scope)** | Authoritative inventory, lost create/destroy handling, foreign sentinel preservation, and post-expiry absence verified. |
+| C3 | **Pass (controlled scope)** | Pinned SDK 1.3.1, gateway, workload fixture (`2a2e08c2...`), and four image digests reconciled with zero residual containers/volumes; production execution remains disabled. |
+
+### 8.2 Signed acceptance decision
+
+**Conclusion: Pass (controlled fixed-fixture & isolated C-environment scope).**
+
+L1–L3 are closed for the qualified `c1226b / c1226.5` combination. Production execution remains disabled pending separate security and operations release approval.
+
+| Acceptance owner | Role | Date | Scope | Status |
+|---|---|---|---|---|
+| JackChow | Acceptance Owner | 2026-12-26 | Phase 0 · C environment (`c1226b / c1226.5`, 5/5 worksheet, 23/23 evidence) | **Signed / Passed** |

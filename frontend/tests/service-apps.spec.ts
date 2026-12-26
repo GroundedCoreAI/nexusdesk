@@ -1529,7 +1529,9 @@ test('simulation preserves unsent preview drafts and resets external consent', a
 });
 
 test('business workspace selection survives navigation and refresh', async ({page}, info) => {
-    await mockConsole(page);
+    const options = { applicationKey: 'consumer-service' };
+    const requests: string[] = [];
+    await mockConsole(page, requests, options);
     await page.route('**/api/v1/authorization/workspace/menu-access', route => route.fulfill({
         json: {items: ['overview', 'service-apps'].map(id => ({id, allowed: true}))},
     }));
@@ -1548,16 +1550,42 @@ test('business workspace selection survives navigation and refresh', async ({pag
             })),
         } });
     });
-    await page.goto('/#/service-apps');
+    const message = page.getByRole('textbox', { name: '客户消息' });
+    const open = page.getByRole('button', { name: '业务模拟' });
+    const consent = page.getByRole('checkbox', { name: /同意通过已审批/ });
+    const history = page.getByPlaceholder('模拟编号');
+    await page.goto('/#/service-apps/consumer-service/experience');
+    await message.fill('first application draft');
+    await open.click();
+    await consent.check();
+    await history.fill('first-history');
+    await page.keyboard.press('Escape');
+    options.applicationKey = 'another-service';
+    await page.goto('/#/service-apps/another-service/experience');
+    await expect(message).toHaveValue('');
+    await message.fill('second application draft');
+    const second = page.waitForRequest(req => req.url().includes('/another-service/simulations/snapshot'));
+    await open.click();
+    await second;
+    await expect(consent).not.toBeChecked();
+    await expect(history).toHaveValue('');
+    await page.screenshot({path:info.outputPath('application-switch.png')});
+    await consent.check();
+    await history.fill('second-history');
+    await page.keyboard.press('Escape');
     const picker = page.getByTestId('active-workspace');
     await picker.click();
     await page.locator('.ant-select-item-option').filter({hasText:'sandbox-test'}).click();
     await expect.poll(() => scopes.at(-1)).toBe('sandbox-test');
-    await page.goto('/#/service-apps/consumer-service/experience');
+    await page.goto('/#/service-apps/another-service/experience');
+    await expect(message).toHaveValue('');
     await page.reload();
     await expect(picker).toContainText('sandbox-test');
     const request = page.waitForRequest(req => req.url().includes('/simulations/snapshot'));
     await page.getByRole('button', { name: '业务模拟' }).click();
     expect((await request).headers()['x-workspace-id']).toBe('sandbox-test');
+    await expect(consent).not.toBeChecked();
+    await expect(history).toHaveValue('');
+    expect(requests.filter(r => r.startsWith('POST ') && /preview|simulations/.test(r))).toEqual([]);
     await page.screenshot({path:info.outputPath('workspace.png')});
 });

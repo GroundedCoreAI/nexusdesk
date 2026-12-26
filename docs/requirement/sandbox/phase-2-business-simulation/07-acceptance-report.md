@@ -86,3 +86,13 @@ All A1–A4 checks and both hard gates passed on the required steps-only databas
 - L1 and L2 were executed on the retained Quickstart app after the owner rebuilt only the app container as `nexusdesk-quickstart:sandbox-review-1797762252281`. Independent verification confirmed the container was healthy, the database remained at `0114_sandbox_jobs`, and `sandbox_jobs` contained zero rows.
 - The deployed gateway smoke used a controlled gateway and a rolled-back transaction; no real billing or production model transport was involved. The browser smoke used bundled Chromium against the retained HTTPS application.
 - These checks close the two informational leftovers. The Phase 0 and Phase 1 Linux gates remain open and are unaffected by this evidence.
+
+## 8. Server integration (A/B) sign-off · 2026-12-26
+
+**Trigger**: Completion of A-environment simulation checks (`2026-12-25` A 20/20, closing `IT-2-01..06` and `O-1..O-4`) and B-environment targeted retest (`2026-12-25` `b2412.3`, `scenarios 2d845f571bb64de9` 6/6, `IT-2-06` `non_audit_or_step_writes=0`, closing O-6).
+
+**Conclusion: Pass (A/B server integration scope).**
+
+| Acceptance owner | Role | Date | Scope | Status |
+|---|---|---|---|---|
+| JackChow | Acceptance Owner | 2026-12-26 | Phase 2 · A & B (`b2412.3` `IT-2-01..07`, zero business side-effects) | **Signed / Passed** |

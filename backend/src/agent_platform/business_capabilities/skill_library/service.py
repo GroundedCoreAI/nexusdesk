@@ -779,6 +779,11 @@ class SkillLibraryService:
                 execution_kind=outcome.execution_kind,
                 duration_ms=outcome.duration_ms,
                 reason_code=outcome.reason_code,
+                **(
+                    {"gateway_call_id": str(outcome.gateway_call_id)}
+                    if outcome.gateway_call_id
+                    else {}
+                ),
             )
         return _run(inserted)
 

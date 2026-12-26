@@ -1,6 +1,7 @@
 # NexusDesk sandbox delivery plan
 
-> Status · Architecture approved on 2026-12-19. Phase 0 offline recheck complete. Phase 1 local acceptance blocked by Phase 0 C4; Phase 2 local acceptance passed. Linux qualification, final deployment and release pending.<br>
+> Status · Architecture approved on 2026-12-19. Phase 0–3 A/B/C controlled integration acceptance signed off as **Pass** by JackChow on 2026-12-26 (A 20/20, B `b2412.3` 28/28, C `c1226b / c1226.5` 5/5 worksheet & 23/23 evidence). Production execution stays disabled pending separate production release approval.<br>
+> Final reports · [A/B](server-integration-retest-report-20261225-b2412.3.zh-CN.md) · [C](server-integration-retest-report-C-20261226-c1226b.zh-CN.md) · [Operations closeout](C-20261226-c1226b-closeout.md) · [中文结案](C-20261226-c1226b-closeout.zh-CN.md) · [Final evidence](C-20261226-c1226b-final.csv). Both temporary QA windows are closed.<br>
 > Created · 2026-12-19<br>
 > Basis · Owner priority of execution isolation before business simulation, checkout `618862e`, [execution safety](../agent-execution-platform-v2/phase-6-security-reliability-events/05-acceptance-plan.md), [Skill packaging](../skill-capability-library/phase-3-skill-packaging/03-technical-design.md) and [Codex package staging](../employee-skill-engines/phase-5-codex/03-technical-design.md)<br>
 > Revised · 2026-12-19 · Owner requested a single open-source sandbox. OpenSandbox replaces the proposed custom runner.<br>
@@ -14,6 +15,10 @@
 > Revised · 2026-12-20 · [Test report](phase-0-opensandbox-compatibility/06-test-report.md) · [Acceptance decision](phase-0-opensandbox-compatibility/07-acceptance-report.md) · [Linux retest matrix](phase-0-opensandbox-compatibility/retest.md). Phase 0 remains pending_env. Live Phase 1B dispatch remains blocked.
 
 > Revised · 2026-12-20 · [Local verification across phases](local-verification.md)
+
+> Revised · 2026-12-22 · [Server business integration plan](server-integration-test-plan.md) · [中文测试计划](server-integration-test-plan.zh-CN.md) · [Retest worksheet](server-integration-test-record.csv). The [controlled F6 trial](f6-controlled-trial.md) used an isolated application and real execution. Production dispatch remains disabled. Report production regression, controlled execution and dedicated qualification separately.
+
+> Revised · 2026-12-24 · [Business retest](server-integration-retest.md) · [中文复测手册](server-integration-retest.zh-CN.md) · Isolated application checks available. Remote execution and dedicated qualification pending.
 
 See the [overall architecture](../../architecture/sandbox/sandbox-architecture.en.md) for the platform boundary and deployment decisions.
 
@@ -126,3 +131,11 @@ Use the [SDK acceptance plan](phase-0-opensandbox-compatibility/05-acceptance-pl
 The owner requested implementation across phases before joint testing. Phase 0 qualification now gates real execution and release. Develop 1B–1D and 2 with synthetic fixtures, inert defaults and no production credentials. The original acceptance findings remain in force. Run focused checks during development and defer the combined environment exercise until the Linux candidate exists.
 
 [Application retest after the server review](phase-3-application-retest/01-business-goals.md)
+
+> Revised · 2026-12-25 (b2412.3, final A/B) · [A/B retest report](server-integration-retest-report-20261225-b2412.3.zh-CN.md) · [Filled record](server-integration-test-record-20261225-b2412.3.csv) · A 20/20 pass; B 28/28 pass (IT-2-06, IT-1B-04, F6-11, F6-16, O-6, O-7 closed); C pending at this stage.
+
+> Revised · 2026-12-26 (c1226b / c1226.5, final C) · [C c1226b QA report](server-integration-retest-report-C-20261226-c1226b.zh-CN.md) · Operations completed [exit-code review and early recovery](C-20261226-c1226b-closeout.md) · [中文结案](C-20261226-c1226b-closeout.zh-CN.md) · [Final checklist](C-20261226-c1226b-final.csv) · All 8 items recorded without hold; 5/5 worksheet pass, `proxy_credentials_absent=true` and `child_fd_limit_bytes=1024` confirmed; 23/23 evidence items reviewed within the fixed-fixture scope. Production execution remains disabled.
+
+> Archived · 2026-12-26 · Superseded intermediate iteration reports and process sheets (2026-12-24, 2026-12-25, C initial `hold`, c1226.2, c1226.3, c1226.4, and c1226b worksheet/evidence) were moved to Trash after sign-off; the original 22 evidence JSON exports under `~/nd-qa-evidence/` remain intact.
+
+> Signed off · 2026-12-26 · A/B/C controlled integration acceptance **Passed** (Acceptance Owner: **JackChow**). Updated [Phase 0](phase-0-opensandbox-compatibility/07-acceptance-report.md), [Phase 1](phase-1-execution-isolation/07-acceptance-report.md), [Phase 2](phase-2-business-simulation/07-acceptance-report.md), and [Phase 3](phase-3-application-retest/07-acceptance-report.md) acceptance reports. Production sandbox execution stays disabled pending separate release authorization.

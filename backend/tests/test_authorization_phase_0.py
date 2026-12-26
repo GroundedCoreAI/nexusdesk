@@ -898,20 +898,47 @@ async def test_restart_preserves_revoked_baseline(platform):
 
 @pytest.mark.postgres
 @pytest.mark.asyncio
-async def test_run_inspector_filters_unowned_runs_before_pagination(platform):
+@pytest.mark.parametrize("bound_agent", [False, True], ids=["default", "published"])
+async def test_run_inspector_filters_unowned_runs_before_pagination(
+    platform, monkeypatch, bound_agent: bool, request: pytest.FixtureRequest
+) -> None:
+    from test_platform_postgres import execute_next
+
     client, services, settings = platform
     member = await invite(client, "inspector-owner", "operator")
     _, human = await activate(client, "inspector-owner", member["temporary_password"])
     human["X-Workspace-ID"] = "default"
     path = "/api/v1/observability/runs"
 
+    # Exercise the production admission path without a default model or a user profile.
+    if bound_agent:
+        agent, _ = await create_agent(client)
+        monkeypatch.setattr(settings, "model_backend", "unconfigured")
+        base = {"conversation_id": str(uuid4()), "message": "synthetic"}
+        denied = await client.post("/api/v1/runs", json=base)
+        assert denied.status_code == 409 and denied.json()["detail"] == "model_not_configured"
+        explicit = {**base, "profile": {"agent_id": agent["id"], "version": 1}}
+        denied = await client.post("/api/v1/runs", json=explicit)
+        assert denied.status_code == 404 and denied.json()["detail"] == "PROFILE_DENY"
+
     async def submit(headers):
+        key = str(uuid4())
+        if bound_agent:
+            created = await client.post(
+                "/api/v1/conversations",
+                json={"external_id": key, "agent_id": agent["id"], "source": "business"},
+                headers=headers,
+            )
+            assert created.status_code == 201
         response = await client.post(
             "/api/v1/runs",
-            json={"conversation_id": str(uuid4()), "message": "synthetic"},
+            json={"conversation_id": key, "message": "synthetic"},
             headers=headers,
         )
         assert response.status_code == 202, response.text
+        row = await execute_next(services, settings)
+        assert str(row["id"]) == response.json()["id"]
+        assert row["status"] == "completed", row["error_code"]
         return response.json()["id"]
 
     admin = await invite(client, "machine-auditor", "admin")
@@ -926,6 +953,9 @@ async def test_run_inspector_filters_unowned_runs_before_pagination(platform):
         for view in ("detail", "steps", "trace"):
             result = await client.get(f"{path}/{expected}/{view}", headers=headers)
             assert result.status_code == 200, result.text
+            if view == "steps":
+                assert result.json()["coverage"] == "complete"
+                assert result.json()["items"][-1]["kind"] == "run.completed"
     assert set(result.json()) == {"id", "status", "service_actor", "model_calls", "tool_calls"}
     assert result.json()["service_actor"] == "service_token:admin"
     async with services.repository.engine.connect() as conn:
@@ -936,6 +966,11 @@ async def test_run_inspector_filters_unowned_runs_before_pagination(platform):
             {"tenant": settings.tenant_id, "rid": machine},
         )
         assert set(logged) == {"detail", "trace", "steps"}
+    evidence = getattr(request.config, "nexusdesk_retest", None)
+    if evidence and bound_agent:
+        evidence.append(
+            {"event": "IT-1A-04", "run_id": machine, "views": ["detail", "trace", "steps"]}
+        )
     assert (await client.post(f"/api/v1/runs/{machine}/cancel", headers=auditor)).status_code == 403
     assert (await client.get(f"{path}/{owned}/detail", headers=auditor)).status_code == 403
     for view in ("detail", "steps", "trace"):
@@ -1017,7 +1052,9 @@ async def test_human_replays_rejected_sandbox_tool(platform, monkeypatch):
 
 @pytest.mark.postgres
 @pytest.mark.asyncio
-async def test_demo_replay_with_published_ticket_tool(platform):
+async def test_demo_replay_with_published_ticket_tool(
+    platform, request: pytest.FixtureRequest
+) -> None:
     from test_platform_postgres import execute_next
 
     client, services, settings = platform
@@ -1068,3 +1105,35 @@ async def test_demo_replay_with_published_ticket_tool(platform):
     steps = history.json()["items"]
     assert [s["facts"]["ok"] for s in steps if s["kind"] == "tool.completed"] == [True]
     assert [s["round"] for s in steps if s["kind"] == "model.started"] == [1, 2]
+    assert [s["kind"] for s in steps if s["kind"].startswith("feedback.")] == [
+        "feedback.inserted",
+        "feedback.consumed",
+    ]
+    # Knowing a ticket ID does not authorize a different conversation by the same operator.
+    other = str(uuid4())
+    opened = await client.post(
+        "/api/v1/conversations",
+        headers=headers,
+        json={"external_id": other, "agent_id": agent["id"]},
+    )
+    assert opened.status_code == 201
+    crossed = await client.post(
+        "/api/v1/runs",
+        headers=headers,
+        json={"conversation_id": other, "message": "lookup ticket " + approved.json()["id"]},
+    )
+    assert crossed.status_code == 202
+    blocked = await execute_next(services, settings)
+    assert str(blocked["id"]) == crossed.json()["id"]
+    assert "ticket_not_found" in blocked["output"]
+    assert "Replay fixture" not in blocked["output"]
+    evidence = getattr(request.config, "nexusdesk_retest", None)
+    if evidence:
+        evidence.append(
+            {
+                "event": "IT-1A-01",
+                "missing_run": row["id"],
+                "found_run": completed["id"],
+                "other_conversation_denied": blocked["id"],
+            }
+        )

@@ -412,7 +412,7 @@ async def test_preview_history_requires_the_application_scope(platform):
 
 @pytest.mark.parametrize("published", [False, True])
 async def test_simulation_no_live_dispatch(platform, published, monkeypatch):
-    from sqlalchemy import event
+    from sandbox_simulation_checks import SimulationWrites
 
     client, runtime, _ = platform
     agent, _ = await create_agent(client)
@@ -421,10 +421,6 @@ async def test_simulation_no_live_dispatch(platform, published, monkeypatch):
     if published:
         await _publish(client, key)
     path = f"/api/v1/service-apps/{key}/simulations"
-    from contextvars import ContextVar
-
-    watching = ContextVar("simulation_test", default=False)
-    watch = watching.set(True)
     from unittest.mock import AsyncMock
 
     apps = runtime.groups.business.service_apps
@@ -432,22 +428,8 @@ async def test_simulation_no_live_dispatch(platform, published, monkeypatch):
     monkeypatch.setattr(apps.agents, "snapshot", live)
     monkeypatch.setattr(apps.preview_runner, "for_run", live)
     monkeypatch.setattr(apps.preview_runner, "bound_model", live)
-    writes = []
-
-    def observe(conn, cursor, statement, parameters, context, executemany):
-        sql = statement.lower().strip()
-        if (
-            watching.get()
-            and sql.startswith(("insert ", "update ", "delete ", "merge "))
-            and not sql.startswith(
-                ("insert into execution_step", "update execution_step", "insert into audit_records")
-            )
-        ):
-            writes.append(sql[:60])
-
-    engine = runtime.repository.engine.sync_engine
-    event.listen(engine, "before_cursor_execute", observe)
-    try:
+    writes = SimulationWrites()
+    with writes.watch(runtime):
         response = await client.get(path + "/snapshot" + ("?version=1" if published else ""))
         assert response.status_code == 200, response.text
         meta = response.json()
@@ -464,10 +446,8 @@ async def test_simulation_no_live_dispatch(platform, published, monkeypatch):
         for patch in ({"scenario": "ticket-v1"}, {"mode": "gateway"}):
             assert (await client.post(path, json={**body, **patch})).json()["status"] == "blocked"
         live.assert_not_called()
-        assert not writes
-    finally:
-        watching.reset(watch)
-        event.remove(engine, "before_cursor_execute", observe)
+        assert writes.allowed["insert execution_steps"] > 0
+        assert not writes.unexpected
 
 
 async def test_knowledge_simulation_gateway_boundaries(platform, monkeypatch):
@@ -524,6 +504,23 @@ async def test_knowledge_simulation_gateway_boundaries(platform, monkeypatch):
         "max_calls": 2,
     }
     gateway = {**body, "mode": "gateway", "consent": True}
+
+    async def gateway_count():
+        async with runtime.repository.engine.connect() as connection:
+            return await connection.scalar(
+                text("SELECT count(*) FROM gateway_calls WHERE tenant_id=:tenant"),
+                {"tenant": settings.tenant_id},
+            )
+
+    baseline = await gateway_count()
+    assert not settings.simulation_gateway_approvals
+    for consent in (False, True):
+        denied = await client.post(path, json={**gateway, "consent": consent})
+        assert denied.status_code == 200
+        assert denied.json()["status"] == "blocked"
+        assert denied.json()["reason"] == "policy_denied"
+        assert await gateway_count() == baseline
+        forbidden.assert_not_called()
     settings.simulation_gateway_approvals = [{**approval, "max_calls": 1}]
     assert (await client.post(path, json=gateway)).json()["status"] == "blocked"
     forbidden.assert_not_called()
