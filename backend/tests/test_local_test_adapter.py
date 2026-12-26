@@ -284,7 +284,12 @@ def test_cumulative_t2_t3_t4_modules_and_dependency_direction_are_exact():
         # dependency-direction assertions below still hold for these files.
         "adapters/codex/__init__.py",
         "adapters/codex/adapter.py",
+        "adapters/codex/activity.py",
         "adapters/codex/app_server.py",
+        "adapters/codex/app_server_adapter.py",
+        "adapters/codex/app_server_transport.py",
+        "adapters/codex/app_server_turn.py",
+        "adapters/codex/interactions.py",
         "adapters/codex/cli_exec.py",
         "adapters/codex/config.py",
         "adapters/codex/events.py",

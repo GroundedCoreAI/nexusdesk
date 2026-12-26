@@ -6,7 +6,6 @@ from uuid import UUID
 
 from sqlalchemy.exc import SQLAlchemyError
 
-from ....agent_runtime.controls import TurnMailbox
 from ....platform_services.persistence.store import DomainError
 from ...contracts import (
     AdapterExecutionError,
@@ -25,7 +24,7 @@ from .app_server_transport import AppServerConnection
 from .app_server_turn import AppServerTurn, identity
 from .config import CodexProtocol
 from .events import CodexEventMapper
-from .interactions import TurnControls
+from .interactions import TurnControls, TurnMailbox
 
 APP_SERVER_ID = "codex-app-server"
 APP_SERVER_ARGV = ("app-server", "--listen", "stdio://")
@@ -95,7 +94,7 @@ class CodexAppServerAdapter(CodexCliAdapter):
                     or not request.effective_capabilities.get("session_resume")
                 )
             )
-            or (self._mailbox is not None and self._mailbox.params["run"] != request.execution_id)
+            or (self._mailbox is not None and self._mailbox.run_id != request.execution_id)
         ):
             raise _configuration_error(ExecutionErrorCode.INVALID_REQUEST)
         handle = await super().start(request)

@@ -1,10 +1,9 @@
 """Single-turn, fenced App Server control loop. Never grant a policy amendment."""
 
 import asyncio
-from typing import Any
+from typing import Any, Protocol
 from uuid import UUID
 
-from ....agent_runtime.controls import TurnMailbox
 from ...security.redaction import SecretRedactor
 from .app_server import AppServerProtocolError
 from .app_server_transport import AppServerConnection
@@ -18,6 +17,17 @@ _METHODS = {
 # Exact, argument-free inspection operations only. Never execute supplied shell text here.
 _INSPECTION = {"pwd", "ls"}
 _REDACTOR = SecretRedactor()
+
+
+class TurnMailbox(Protocol):
+    """Worker-owned channel bound to one execution."""
+
+    run_id: UUID
+
+    async def create(self, kind: str, display: dict, seconds: int) -> UUID: ...
+    async def claim(self) -> dict | None: ...
+    async def settle(self, key: UUID, state: str) -> None: ...
+    async def close(self) -> None: ...
 
 
 class TurnControls:

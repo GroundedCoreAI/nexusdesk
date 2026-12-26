@@ -717,7 +717,9 @@ def _codex_adapters(
         provider_version="v1",
     )
 
-    def build(protocol: CodexProtocol) -> AgentEngineAdapter:
+    def build(
+        protocol: CodexProtocol, collector: ParserDiagnosticCollector | None
+    ) -> AgentEngineAdapter:
         if runtime_host is None:
             # The descriptor is enabled by the deployment gate alone, so a
             # process without a Host (the API) can now reach this factory. That
@@ -742,7 +744,9 @@ def _codex_adapters(
         # deployment ``path_env``, so the P6 lane silently started the CLI with
         # no secret and every Run ended in ``engine_unavailable``.
         published = execution_config_from_context(context).codex
-        if published is None or published.protocol is not protocol:
+        if published is None:
+            raise RuntimeError("Missing published codex block")
+        if published.protocol is not protocol:
             raise RuntimeError("Codex protocol does not match published configuration")
         persistent_session = context.row.get("session_mode") == "persistent"
         previous_session_id = context.row.get("engine_session_id")
@@ -830,7 +834,7 @@ def _codex_adapters(
             credential_broker=execution_broker,
             history=context.history,
             ownership=ownership,
-            diagnostics=diagnostics,
+            diagnostics=collector,
             persistent_session=persistent_session,
             prior_session=prior_session,
             initial_instructions=instructions,
@@ -848,12 +852,12 @@ def _codex_adapters(
         return instance
 
     def cli_factory() -> AgentEngineAdapter:
-        return build(CodexProtocol.CLI_EXEC)
+        return build(CodexProtocol.CLI_EXEC, diagnostics)
 
     def app_server_factory() -> AgentEngineAdapter:
         if not app_server_descriptor.enabled:
             raise RuntimeError("codex app_server is locked pending Stage B acceptance")
-        return build(CodexProtocol.APP_SERVER)
+        return build(CodexProtocol.APP_SERVER, diagnostics)
 
     return (cli_descriptor, cli_factory), (app_server_descriptor, app_server_factory)
 

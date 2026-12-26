@@ -124,6 +124,7 @@ async def expire_controls(engine: AsyncEngine) -> None:
 class TurnMailbox:
     def __init__(self, engine: AsyncEngine, ownership: ExecutionOwnership) -> None:
         self.engine = engine
+        self.run_id = ownership.run_id
         self.turn = uuid4()
         self.params = {
             "run": ownership.run_id,
