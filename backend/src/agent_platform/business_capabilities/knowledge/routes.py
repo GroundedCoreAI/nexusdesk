@@ -789,7 +789,7 @@ async def cancel_wiki(kid: UUID, jid: UUID, request: Request, user: KnowledgeMan
 async def wiki_test_search(
     kid: UUID, body: WikiQuery, request: Request, user: KnowledgeManage
 ) -> dict:
-    return {"items": await _wiki(request, user, kid).test_search(body.query)}
+    return {"items": await _wiki(request, user, kid).search(body.query)}
 
 
 @router.post(WIKI + "/synthesize", status_code=201)

@@ -85,6 +85,7 @@ export interface AgentConfig {
   system_prompt: string;
   tool_names: string[];
   knowledge_base_ids: string[];
+  knowledge_strategies?: Record<string, 'rag' | 'wiki' | 'hybrid' | 'wiki_fallback'>;
   max_model_rounds: number;
   model_profile_id?: string | null;
   model_profile_version?: number | null;
@@ -138,6 +139,7 @@ export interface AgentConfigFieldSpec {
   platform_caps: string[];
 }
 export interface AgentConfigSchema {
+  knowledge_runtime_scoped?: boolean;
   version: string;
   codex?: {
     unavailable_reason:

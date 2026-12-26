@@ -55,6 +55,9 @@ class AgentConfig(BaseModel):
     system_prompt: str = Field(min_length=1, max_length=16000)
     tool_names: list[str] = Field(default_factory=list, max_length=30)
     knowledge_base_ids: list[UUID] = Field(default_factory=list, max_length=30)
+    knowledge_strategies: dict[UUID, Literal["rag", "wiki", "hybrid", "wiki_fallback"]] = Field(
+        default_factory=dict, max_length=30
+    )
     max_model_rounds: int = Field(default=6, ge=1, le=30)
     model_profile_id: UUID | None = None
     model_profile_version: int | None = Field(default=None, ge=1)
@@ -151,6 +154,8 @@ class AgentConfig(BaseModel):
 
     @model_validator(mode="after")
     def model_binding(self):
+        if not self.knowledge_strategies.keys() <= set(self.knowledge_base_ids):
+            raise ValueError("unbound_knowledge_strategy")
         if (self.model_profile_id is None) != (self.model_profile_version is None):
             raise ValueError("model_profile_id and model_profile_version must be set together")
         return self

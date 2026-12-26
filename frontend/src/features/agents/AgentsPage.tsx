@@ -1,3 +1,4 @@
+import { KnowledgeStrategy, strategyLabel } from './KnowledgeStrategy';
 import { EmployeeSkills, usePinnedSkills, skillEngine } from './EmployeeSkills';
 import { SearchField } from '../../shared/components/SearchField';
 import { StatusLabel } from '../../shared/components/StatusLabel';
@@ -523,7 +524,16 @@ export function AgentsPage({ onWorkspaceChange, onGuardChange, onConfigureModels
             }
         }, t("智能体已永久删除，历史对话和运行记录已保留"));
     }
-    function toggle(key: 'tool_names' | 'knowledge_base_ids', id: string) { setConfig(c => ({ ...c, [key]: c[key].includes(id) ? c[key].filter(x => x !== id) : [...c[key], id] })); }
+    function toggle(key: 'tool_names' | 'knowledge_base_ids', id: string) {
+        setConfig(c => {
+            const next = { ...c, [key]: c[key].includes(id) ? c[key].filter(x => x !== id) : [...c[key], id] };
+            if (key === 'knowledge_base_ids' && c.knowledge_strategies) {
+                next.knowledge_strategies = { ...c.knowledge_strategies };
+                delete next.knowledge_strategies[id];
+            }
+            return next;
+        });
+    }
     // 发布态（配置维度）与接单态（运营维度）并列展示，互不替代：published_version 是
     // 运行时硬依赖——运行时用它 join agent_versions 取 config，取不到就 409
     // agent_not_published；团队默认执行者判定也是 published_version AND work_enabled。
@@ -554,7 +564,10 @@ export function AgentsPage({ onWorkspaceChange, onGuardChange, onConfigureModels
             return <StatusLabel status="unpublished">{t("未发布")}</StatusLabel>;
         return null;
     }
-    function showValue(field: string, value: unknown) { if (value == null)
+    function showValue(field: string, value: unknown) {
+        if (field==='knowledge_strategies' && value && typeof value==='object')
+            return Object.entries(value).map(([id,mode])=>(bases.data?.find(b=>b.id===id)?.name||id)+' · '+strategyLabel(mode)).join('、')||t('wiki.rag');
+        if (value == null)
         return t("未设置"); if (Array.isArray(value))
         return value.map(id => field === 'skill_refs' ? id.id + ' v' + id.version : field === 'knowledge_base_ids' ? bases.data?.find(b => b.id === id)?.name || id : id).join('、') || t("无"); if (field === 'model_profile_id')
         return models.data?.find(m => m.id === value)?.name || String(value); return String(value); }
@@ -775,7 +788,10 @@ export function AgentsPage({ onWorkspaceChange, onGuardChange, onConfigureModels
       disabled={formDisabled || globalMode}
       onChange={skill_refs => setConfig(current => ({ ...current, skill_refs }))}/>}
     {!wizard && <section id="agent-tools"><div className="agent-section-heading"><h2>{t('employeeDetail.connectors')}</h2><Button type="text" icon={<PlusOutlined aria-hidden/>} disabled={formDisabled || globalMode} onClick={() => setPicker('tools')}>{t("添加")}</Button></div><div className="agent-setting-card"><ConnectorBindings catalog={catalog.data} selected={config.tool_names} disabled={formDisabled || globalMode} onRemove={name => toggle('tool_names', name)}/></div></section>}
-    {!wizard && <section id="agent-knowledge"><div className="agent-section-heading"><h2>{t("知识库")}</h2><Button type="text" icon={<PlusOutlined aria-hidden/>} disabled={formDisabled || globalMode} onClick={() => { setPickQuery(''); setPicker('knowledge'); }}>{t("添加")}</Button></div><div className="agent-setting-card">{config.knowledge_base_ids.length ? config.knowledge_base_ids.map(id => <div className="agent-binding" key={id}><span>{bases.data?.find(b => b.id === id)?.name || id}</span><Button type="text" disabled={formDisabled || globalMode} onClick={() => toggle('knowledge_base_ids', id)}>{t("移除")}</Button></div>) : <div className="agent-binding-empty">{t("点击「添加」选择")}{t("可访问的知识库")}</div>}</div></section>}
+    {!wizard && <section id="agent-knowledge"><div className="agent-section-heading"><h2>{t("知识库")}</h2><Button type="text" icon={<PlusOutlined aria-hidden/>} disabled={formDisabled || globalMode} onClick={() => { setPickQuery(''); setPicker('knowledge'); }}>{t("添加")}</Button></div><div className="agent-setting-card">{config.knowledge_base_ids.length ? config.knowledge_base_ids.map(id => <div className="agent-binding" key={id}><KnowledgeStrategy id={id} name={bases.data?.find(b => b.id === id)?.name || id}
+          scoped={configSchema.data?.knowledge_runtime_scoped} config={config} disabled={formDisabled || globalMode} onChange={mode=>setConfig(current=>{
+              return {...current,knowledge_strategies:{...current.knowledge_strategies,[id]:mode}};
+          })}/><Button type="text" disabled={formDisabled || globalMode} onClick={() => toggle('knowledge_base_ids', id)}>{t("移除")}</Button></div>) : <div className="agent-binding-empty">{t("点击「添加」选择")}{t("可访问的知识库")}</div>}</div></section>}
     </fieldset>
     {!wizard && view !== 'memory' && memorySection}
 

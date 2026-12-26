@@ -125,6 +125,9 @@ FIELDS: tuple[_Field, ...] = (
         40,
         choices=("auto", "zh-CN", "zh-TW", "en", "hi"),
     ),
+    _Field(
+        "knowledge_strategies", "behavior", "composite", "wiki.agentStrategy", 35, editable=False
+    ),
     _Field("engine", "execution", "composite", "agentConfig.field.engine", 50, editable=False),
     _Field("model_profile_id", "execution", "model_profile", "agentConfig.field.modelProfile", 60),
     _Field(

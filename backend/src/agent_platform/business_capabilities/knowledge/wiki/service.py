@@ -383,7 +383,7 @@ class WikiService:
             result.append(summary)
         return sorted(result, key=lambda r: r["title"])
 
-    async def test_search(self, query: str) -> list[dict]:
+    async def search(self, query: str) -> list[dict]:
         hits = []
         for page in await self._visible(search=True):
             content = page["body"]

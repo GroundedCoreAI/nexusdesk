@@ -29,7 +29,14 @@ from .teams import execution_protocol
 def publication_config(config: AgentConfig) -> AgentConfig:
     if config.resource_mode != "global":
         return config
-    return config.model_copy(update={"skill_refs": [], "knowledge_base_ids": [], "tool_names": []})
+    return config.model_copy(
+        update={
+            "skill_refs": [],
+            "knowledge_base_ids": [],
+            "knowledge_strategies": {},
+            "tool_names": [],
+        }
+    )
 
 
 async def query_allowed(conn, identity, actions, capability, name):

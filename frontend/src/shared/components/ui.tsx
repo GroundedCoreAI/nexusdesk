@@ -150,6 +150,11 @@ export interface RunTool {
 }
 /** One hit inside a knowledge.retrieved payload. */
 export interface RunKnowledgeSource {
+    kb_id?: string;
+    page_id?: string;
+    page_version?: number;
+    strategy?: string;
+    retrieval?: 'wiki' | 'rag';
     document_id?: string;
     title?: string;
     version?: number;
@@ -162,6 +167,7 @@ export interface RunKnowledgeSource {
     excerpt?: string;
 }
 export interface RunKnowledgeRetrieval {
+    routes?: {kb_id:string;strategy:string;wiki:boolean;rag:boolean}[];
     query?: string;
     sources?: RunKnowledgeSource[];
     /** Wall time of the enclosing knowledge_search tool call. */
@@ -403,8 +409,16 @@ export function KnowledgeRecall({ items }: {
     items: RunKnowledgeRetrieval[];
 }) {
     return <>{items.map((item, i) => <div key={`recall-${i}`} className="trace-recall"><div className="trace-recall-head"><strong>{t("知识召回")}</strong><span className="mono">{item.query}</span><span className="muted">{t("{{v0}} 条", { v0: item.sources?.length ?? 0 })}</span></div>
+    {item.routes?.map(route=><div key={route.kb_id} className="trace-recall-meta">
+        <span className="badge">{route.strategy==='hybrid'?t('wiki.agentHybrid'):route.strategy==='wiki_fallback'&&route.rag?t('wiki.agentFallbackLabel'):route.wiki?t('wiki.name'):t('wiki.rag')}</span>
+        <span className="mono muted">{route.kb_id}</span>
+    </div>)}
+    {item.routes && item.duration_ms!=null && <small className="mono muted">{seconds(item.duration_ms)}</small>}
     {!item.sources?.length && <small className="muted">{t("本次检索没有命中任何片段")}</small>}
-    {(item.sources ?? []).map((source, j) => <div key={`${source.chunk_id}-${j}`} className="trace-recall-hit"><div className="trace-recall-meta"><span className="trace-recall-rank">{j + 1}</span><strong>{source.title || t("未命名文档")}</strong>{source.version != null && <span className="mono muted">v{source.version}</span>}{(source.channels ?? []).map(channel => <span key={channel} className="badge">{channelLabel(channel)}</span>)}{source.rerank_score != null && <span className="mono muted">{t("重排 {{v0}}", { v0: score(source.rerank_score) })}</span>}<span className="mono muted" title={t("融合分是各通道排名的 RRF 分值，不是相似度；看下方通道分判断相关性。")}>{t("融合 {{v0}}", { v0: score(source.score) })}</span></div>
+    {(item.sources ?? []).map((source, j) => <div key={`${source.chunk_id}-${j}`} className="trace-recall-hit"><div className="trace-recall-meta"><span className="trace-recall-rank">{j + 1}</span><strong>{source.title || source.document_id || t("未命名文档")}</strong>
+    {source.retrieval && <span className="badge">{source.strategy==='hybrid'?t('wiki.agentHybrid')+' · ':''}{source.retrieval==='wiki'?t('wiki.name'):source.strategy==='wiki_fallback'?t('wiki.agentFallbackLabel'):t('wiki.rag')}</span>}
+    {source.page_id && <span className="mono muted">{source.page_id} · v{source.page_version}</span>}
+{source.version != null && <span className="mono muted">v{source.version}</span>}{(source.channels ?? []).map(channel => <span key={channel} className="badge">{channelLabel(channel)}</span>)}{source.rerank_score != null && <span className="mono muted">{t("重排 {{v0}}", { v0: score(source.rerank_score) })}</span>}{source.score!=null&&<span className="mono muted" title={t("融合分是各通道排名的 RRF 分值，不是相似度；看下方通道分判断相关性。")}>{t("融合 {{v0}}", { v0: score(source.score) })}</span>}</div>
     {source.scores && <div className="mono muted trace-recall-scores">{(source.channels ?? Object.keys(source.scores)).map(channel => `${channelLabel(channel)} ${score(source.scores?.[channel])}`).join(' · ')}</div>}
     <p className="trace-recall-text">{source.excerpt || t("（无摘录）")}</p></div>)}
     </div>)}</>;

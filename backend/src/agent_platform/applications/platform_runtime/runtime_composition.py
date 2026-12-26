@@ -1750,7 +1750,9 @@ async def runtime_services(
                 enterprise=groups.application.open_platform.enterprise,
             )
             profiles = AssistantProfiles(engine, settings, groups.business.agents)
-            knowledge_check = KnowledgeRunGuard(engine, settings, groups.business.retrieval)
+            knowledge_check = KnowledgeRunGuard(
+                engine, settings, groups.business.retrieval, groups.business.knowledge_workspace
+            )
 
             async def protected_run_check(row: Mapping, binding: RunBinding | None) -> Mapping:
                 await profiles.check_run(row, binding)

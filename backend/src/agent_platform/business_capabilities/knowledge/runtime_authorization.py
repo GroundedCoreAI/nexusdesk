@@ -4,6 +4,7 @@ import asyncio
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
+from time import monotonic
 from typing import Any
 from uuid import UUID
 
@@ -19,8 +20,10 @@ from agent_platform.core_platform.platform_services.identity.access import Princ
 from agent_platform.core_platform.platform_services.persistence.store import DomainError, one
 from agent_platform.extension_contracts import ToolExecutionResult
 
+from .acl_legacy import require_legacy_libraries
 from .acl_reads import AclReads, ReadPermit
-from .retrieval import Retrieval, SearchInput
+from .retrieval import Retrieval
+from .wiki.runtime import employee_hits, verify_pages
 
 PROVENANCE = "protected_knowledge_sources"
 MAX_SOURCES = 100
@@ -33,6 +36,8 @@ class KnowledgeSource(BaseModel):
     document_id: UUID
     chunk_id: UUID
     version: int = Field(gt=0)
+    page_id: UUID | None = None
+    page_version: int | None = Field(default=None, gt=0)
 
 
 class ProtectedKnowledgeRun:
@@ -43,7 +48,14 @@ class ProtectedKnowledgeRun:
         reads: AclReads,
         retrieval: Retrieval,
         ttl_seconds: int | None,
+        *,
+        workspace=None,
+        strategies=None,
+        legacy=False,
     ) -> None:
+        self.workspace = workspace
+        self.strategies = strategies or {}
+        self.legacy = legacy
         self.binding = binding
         self.libraries = libraries
         self.reads = reads
@@ -66,7 +78,7 @@ class ProtectedKnowledgeRun:
     @staticmethod
     def _metadata(sources: set[KnowledgeSource]) -> list[dict]:
         return [
-            source.model_dump(mode="json")
+            source.model_dump(mode="json", exclude_none=True)
             for source in sorted(
                 sources,
                 key=lambda item: (
@@ -74,6 +86,8 @@ class ProtectedKnowledgeRun:
                     item.document_id,
                     item.version,
                     item.chunk_id,
+                    str(item.page_id),
+                    item.page_version or 0,
                 ),
             )
         ]
@@ -86,39 +100,67 @@ class ProtectedKnowledgeRun:
     ) -> ToolExecutionResult:
         if emit is None:
             raise DomainError("LEDGER_WRITE_FAILED", 503)
-        result = await self.retrieval.search_for_principal(
-            self.principal, SearchInput(query=query, kb_ids=list(self.libraries)), self.reads
-        )
-        hits = result["items"]
-        sources = {
-            KnowledgeSource(
-                kb_id=kb_id,
-                document_id=hit["document_id"],
-                chunk_id=hit["chunk_id"],
-                version=hit["version"],
-            )
-            for hit in hits
-            for kb_id in hit["knowledge_base_ids"]
-        }
+        start = monotonic()
+        hits, routes = await employee_hits(self, query)
+        sources = set()
+        data = []
+        for hit in hits:
+            item = {
+                "title": hit["title"],
+                "version": hit["version"],
+                "excerpt": hit["excerpt"],
+                "document_id": str(hit["document_id"]),
+            }
+            if hit.get("page_id"):
+                item.update(
+                    page_id=str(hit["page_id"]),
+                    version=hit["page_version"],
+                    retrieval="wiki",
+                    evidence=[ref.model_dump(mode="json") for ref in hit["evidence"]],
+                )
+                for ref in hit["evidence"]:
+                    sources.add(
+                        KnowledgeSource(
+                            kb_id=hit["knowledge_base_ids"][0],
+                            document_id=ref.document_id,
+                            chunk_id=ref.chunk_id,
+                            version=ref.published_version,
+                            page_id=hit["page_id"],
+                            page_version=hit["page_version"],
+                        )
+                    )
+            else:
+                for kid in hit["knowledge_base_ids"]:
+                    sources.add(
+                        KnowledgeSource(
+                            kb_id=kid,
+                            document_id=hit["document_id"],
+                            chunk_id=hit["chunk_id"],
+                            version=hit["version"],
+                        )
+                    )
+            data.append(item)
         async with self.source_lock:
             if len(self.sources | sources) > MAX_SOURCES:
                 raise DomainError("ACL_REPLAY_BUDGET_EXCEEDED", 403)
             async with self.disclosure(sources):
-                await emit("knowledge.retrieved", {"sources": self._metadata(sources)})
+                event = self._metadata(sources)
+                if self.strategies:
+                    for src in event:
+                        src["strategy"] = self.strategies.get(src["kb_id"], "rag")
+                        src["retrieval"] = "wiki" if src.get("page_id") else "rag"
+                payload = {"sources": event}
+                if routes:
+                    payload.update(
+                        routes=routes, duration_ms=round(1000 * (monotonic() - start), 1)
+                    )
+                await emit("knowledge.retrieved", payload)
                 self.sources.update(sources)
         if not hits:
             return ToolExecutionResult(status="failed", error_code="ACL_DENY")
         return ToolExecutionResult(
             status="succeeded",
-            data=[
-                {
-                    "title": hit["title"],
-                    "version": hit["version"],
-                    "excerpt": hit["excerpt"],
-                    "document_id": str(hit["document_id"]),
-                }
-                for hit in hits
-            ],
+            data=data,
         )
 
     async def prepare_history(self, history: list[dict]) -> list[dict]:
@@ -153,22 +195,31 @@ class ProtectedKnowledgeRun:
         if not sources:
             yield
             return
-        permits: dict[tuple[UUID, UUID], ReadPermit] = {}
+        permits: dict[tuple[UUID, UUID, str], ReadPermit | None] = {}
         for source in sorted(sources, key=lambda item: (item.kb_id, item.document_id)):
-            key = (source.kb_id, source.document_id)
-            if source.kb_id not in self.libraries:
+            mode = self.strategies.get(str(source.kb_id), "rag")
+            if (
+                source.kb_id not in self.libraries
+                or bool(source.page_id) != bool(source.page_version)
+                or (source.page_id and mode == "rag")
+                or (not source.page_id and mode == "wiki")
+            ):
                 raise DomainError("ACL_REPLAY_UNVERIFIED", 403)
-            if key not in permits:
-                permit = await self.reads.require_document(
-                    self.principal,
-                    source.document_id,
-                    source.kb_id,
-                    action="SEARCH",
-                )
-                if permit is None:
-                    raise DomainError("ACL_REPLAY_UNVERIFIED", 403)
-                permits[key] = permit
-        async with self.reads.disclosures(tuple(permits.values())) as connection:
+            for action in ("SEARCH", "READ") if source.page_id else ("SEARCH",):
+                key = (source.kb_id, source.document_id, action)
+                if key not in permits:
+                    permit = await self.reads.require_document(
+                        self.principal, source.document_id, source.kb_id, action=action
+                    )
+                    if (permit is None) != self.legacy:
+                        raise DomainError("ACL_REPLAY_UNVERIFIED", 403)
+                    permits[key] = permit
+        async with self.reads.disclosures(
+            tuple(p for p in permits.values() if p is not None)
+        ) as connection:
+            if self.legacy:
+                await require_legacy_libraries(connection, self.principal.tenant, self.libraries)
+            await verify_pages(connection, sources)
             await self._require_tool_grant(connection)
             for source in sources:
                 await self._require_published_source(connection, source)
@@ -185,21 +236,30 @@ class ProtectedKnowledgeRun:
         )
         if decision.connector is not None and not decision.connector.allowed:
             raise DomainError("CONNECTOR_GRANT_DENY", 403)
+        if self.legacy and "knowledge.browse" not in decision.permissions:
+            raise DomainError("ACL_REPLAY_UNVERIFIED", 403)
         if not decision.allowed or not {"knowledge.read", self.binding.required_action}.issubset(
             decision.permissions
         ):
             raise DomainError("ACL_REPLAY_UNVERIFIED", 403)
 
-    @staticmethod
     async def _require_published_source(
-        connection: AsyncConnection, source: KnowledgeSource
+        self, connection: AsyncConnection, source: KnowledgeSource
     ) -> None:
         valid = await one(
             connection,
             """SELECT 1 FROM knowledge_links l JOIN knowledge_chunks c
                ON c.document_id=l.document_id AND c.version=l.published_version
+               JOIN knowledge_bases k ON k.id=l.kb_id AND k.enabled
+               JOIN knowledge_documents d ON d.id=l.document_id AND d.tenant_id=k.tenant_id
+                 AND d.business_id=k.business_id AND d.workspace_id=k.workspace_id
                WHERE l.kb_id=:kb AND l.document_id=:document AND l.published_version=:version
-                   AND c.id=:chunk AND c.enabled AND l.enabled FOR SHARE OF l,c""",
+                   AND k.tenant_id=:t AND k.business_id=:b AND k.workspace_id=:w
+                   AND d.enabled AND d.processing<>'deleted'
+                   AND c.id=:chunk AND c.enabled AND l.enabled FOR SHARE OF l,c,d,k""",
+            t=self.principal.tenant,
+            b=self.principal.business_id,
+            w=self.principal.workspace_id,
             kb=source.kb_id,
             document=source.document_id,
             version=source.version,

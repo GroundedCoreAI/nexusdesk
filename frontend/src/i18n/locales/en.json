@@ -5369,5 +5369,13 @@
   "wiki.decision.withdraw": "Unpublish",
   "wiki.reason": "Enter a reason",
   "wiki.returnNote": "Save a new revision before publishing. Previous publications are unaffected.",
-  "wiki.withdrawNote": "This page will disappear from reader views and Wiki search."
+  "wiki.withdrawNote": "This page will disappear from reader views and Wiki search.",
+  "wiki.agentStrategy": "Employee retrieval strategy",
+  "wiki.agentHybrid": "RAG + Wiki",
+  "wiki.agentFallbackLabel": "Wiki fallback to RAG",
+  "wiki.agentFallback": "Use RAG if Wiki is off or has no matches",
+  "wiki.agentNeedsTool": "Requires native ReAct, knowledge search and at most 20 libraries",
+  "wiki.agentUnavailable": "Enable Wiki and publish at least one accessible page",
+  "wiki.scopeOff": "Employee knowledge search is not enabled for this workspace. Publishing alone will not activate it.",
+  "wiki.mixedAcl": "Bind ACL-managed and standard libraries to separate employees."
 }

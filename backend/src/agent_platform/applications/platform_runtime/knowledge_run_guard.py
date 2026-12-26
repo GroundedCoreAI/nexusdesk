@@ -29,10 +29,15 @@ from agent_platform.core_platform.platform_services.platform_settings.settings i
 
 class KnowledgeRunGuard:
     def __init__(
-        self, engine: AsyncEngine, settings: Settings, retrieval: Retrieval | None = None
+        self,
+        engine: AsyncEngine,
+        settings: Settings,
+        retrieval: Retrieval | None = None,
+        workspace=None,
     ) -> None:
         self.engine, self.settings = engine, settings
         self.retrieval = retrieval
+        self.workspace = workspace
 
     async def __call__(self, row: Mapping, binding: RunBinding | None) -> Mapping:
         history = row.get("history") or []
@@ -40,14 +45,18 @@ class KnowledgeRunGuard:
         if any(PROVENANCE in item for item in history):
             baseline = {**row, "history": [], "_skip_memory": True}
         activation = self.settings.knowledge_directory_scope
+        agent = (row.get("config") or {}).get("agent") or {}
+        settings = agent.get("config") or {}
+        strategies = settings.get("knowledge_strategies") or {}
+        # An explicit RAG choice also opts in when an employee switches back from Wiki.
+        # Existing snapshots without a strategy keep the original tool visibility.
+        opted = bool(strategies)
         if activation is None:
             return baseline
         directory = AclDirectory(self.engine, activation)
         scope = directory.scope.model_dump()
         if any(row.get(key) != value for key, value in scope.items()):
             return baseline
-        agent = row["config"].get("agent") or {}
-        settings = agent.get("config") or {}
         libraries = tuple(
             dict.fromkeys(UUID(str(item)) for item in settings.get("knowledge_base_ids", ()))
         )
@@ -63,8 +72,22 @@ class KnowledgeRunGuard:
                     ids=list(libraries),
                     **scope,
                 )
-                if not enrollment["total"]:
+                legacy = not enrollment["total"]
+                if legacy and not opted:
                     return baseline
+                if opted:
+                    if self.workspace is None:
+                        raise DomainError("PROTECTED_KNOWLEDGE_RUNTIME_UNAVAILABLE", 403)
+                    libraries_in_scope = await one(
+                        connection,
+                        """SELECT count(*) AS n FROM knowledge_bases WHERE tenant_id=:tenant_id
+                        AND business_id=:business_id AND workspace_id=:workspace_id AND enabled
+                        AND id=ANY(CAST(:ids AS uuid[]))""",
+                        ids=list(libraries),
+                        **scope,
+                    )
+                    if libraries_in_scope["n"] != len(libraries):
+                        raise DomainError("ACL_DENY", 403)
                 if binding is None:
                     raise DomainError("MEMBERSHIP_NOT_READY", 403)
                 state = await one(
@@ -77,7 +100,7 @@ class KnowledgeRunGuard:
             execution = settings.get("engine") or {}
             if (
                 self.retrieval is None
-                or enrollment["total"] != len(libraries)
+                or (not legacy and enrollment["total"] != len(libraries))
                 or len(libraries) > 20
                 or row["config"].get("application")
                 or "query_skill_version" in row["config"]
@@ -94,6 +117,9 @@ class KnowledgeRunGuard:
                 AclReads(self.engine, "enforce", directory),
                 self.retrieval,
                 self.settings.authorization_context_ttl_seconds,
+                workspace=self.workspace,
+                strategies=strategies,
+                legacy=legacy,
             )
             return {
                 **row,
