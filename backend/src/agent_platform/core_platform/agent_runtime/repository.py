@@ -986,6 +986,23 @@ class RunRepository:
                             connection=conn,
                         )
                 if (
+                    status != "completed"
+                    and session_mode == "persistent"
+                    and resume_connection is None
+                ):
+                    # A Run that failed or was cancelled before the persistent
+                    # session was bound leaves its 'starting' row behind, which
+                    # would lock every later Run of the conversation with
+                    # persistent_session_recovery_required. Release it so the
+                    # next Run can start a fresh session.
+                    await conn.execute(
+                        text("""UPDATE runtime_engine_sessions
+                        SET status='closed',updated_at=now()
+                        WHERE conversation_id=:cid AND status='starting'
+                          AND engine_session_id IS NULL"""),
+                        {"cid": cid},
+                    )
+                if (
                     status == "completed"
                     and session_mode == "persistent"
                     and resume_connection is None
