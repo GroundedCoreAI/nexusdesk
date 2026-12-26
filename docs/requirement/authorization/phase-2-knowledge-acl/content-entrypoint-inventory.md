@@ -156,3 +156,31 @@ Evidence and the candidate fingerprint are recorded in
 | `open-public POST /knowledge-bases/{base_id}/publish publish_knowledge` | Keep protected libraries unavailable to application credentials. |
 | `open-public PUT /knowledge-bases/{base_id}/documents/{external_id} sync_document` | Keep protected libraries unavailable to application credentials. |
 | `open-management GET /open-platform/knowledge-bases eligible_knowledge` | Review selectors or aggregates for protected IDs and metadata. |
+
+## Wiki workspace routes
+
+[简体中文](content-entrypoint-inventory.zh-CN.md)
+
+The route dependencies below are the first check. Page reads revalidate the linked source versions and content digests. Protected sources require document access. Search additionally checks search access. See the Wiki service and tests in backend/tests/test_wiki_m2.py and backend/tests/test_wiki_m6.py.
+
+| Registered endpoint | Access and scope |
+|---|---|
+| `workspace GET /knowledge-workspace/libraries/{kid}/wiki wiki_config` | KnowledgeBrowse. Check the library scope. |
+| `workspace PUT /knowledge-workspace/libraries/{kid}/wiki configure_wiki` | KnowledgeManage. Check the library scope. |
+| `workspace GET /knowledge-workspace/libraries/{kid}/wiki/pages wiki_pages` | KnowledgeBrowse. Only current, unexpired publications. |
+| `workspace GET /knowledge-workspace/libraries/{kid}/wiki/drafts wiki_drafts` | KnowledgeManage. Revalidate page evidence. |
+| `workspace POST /knowledge-workspace/libraries/{kid}/wiki/pages create_wiki_page` | KnowledgeManage. Revalidate page evidence. |
+| `workspace GET /knowledge-workspace/libraries/{kid}/wiki/pages/{pid} wiki_page` | KnowledgeBrowse. Only current, unexpired publications. |
+| `workspace GET /knowledge-workspace/libraries/{kid}/wiki/pages/{pid}/draft wiki_head` | KnowledgeManage. Revalidate page evidence. |
+| `workspace PUT /knowledge-workspace/libraries/{kid}/wiki/pages/{pid}/draft save_wiki_page` | KnowledgeManage. Revalidate page evidence. |
+| `workspace GET /knowledge-workspace/libraries/{kid}/wiki/pages/{pid}/versions/{version} wiki_version` | KnowledgeManage. Revalidate page evidence. |
+| `workspace POST /knowledge-workspace/libraries/{kid}/wiki/pages/{pid}/publish publish_wiki_page` | KnowledgePublish. Revalidate page evidence. |
+| `workspace GET /knowledge-workspace/libraries/{kid}/wiki/pages/{pid}/versions wiki_versions` | KnowledgeManage. Revalidate page evidence. |
+| `workspace GET /knowledge-workspace/libraries/{kid}/wiki/jobs wiki_jobs` | KnowledgeManage. Scope build tasks to the library. |
+| `workspace POST /knowledge-workspace/libraries/{kid}/wiki/jobs build_wiki` | KnowledgeManage. Scope build tasks to the library. |
+| `workspace POST /knowledge-workspace/libraries/{kid}/wiki/jobs/{jid}/cancel cancel_wiki` | KnowledgeManage. Scope build tasks to the library. |
+| `workspace POST /knowledge-workspace/libraries/{kid}/wiki/search wiki_test_search` | KnowledgeManage. Check search access to published evidence. |
+| `workspace POST /knowledge-workspace/libraries/{kid}/wiki/synthesize wiki_synthesize` | KnowledgeManage + ModelInvoke. Confirm model invocation and validate sources. |
+| `workspace GET /knowledge-workspace/libraries/{kid}/wiki/profiles wiki_profiles` | KnowledgeManage + ModelInvoke + ModelRead. List eligible model profiles. |
+| `workspace GET /knowledge-workspace/libraries/{kid}/wiki/health wiki_health` | KnowledgeManage. Inspect visible page heads only. |
+| `workspace POST /knowledge-workspace/libraries/{kid}/wiki/pages/{pid}/review wiki_review` | KnowledgePublish. Revalidate page evidence. |
