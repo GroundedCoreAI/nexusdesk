@@ -1,0 +1,40 @@
+.wk{container-type:inline-size;background:#fff;border:1px solid #e1e6ef;border-radius:14px;color:#22314b;overflow:hidden;font-size:14px}
+.wk header{display:flex;align-items:center;gap:9px;flex-wrap:wrap;justify-content:space-between}
+.wk>header{padding:14px 20px;border-bottom:1px solid #e6ebf2}
+.wk>header>.anticon,.wk summary .anticon{color:#3468d4}
+.wk-welcome{display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:48px 20px;min-height:420px;background:radial-gradient(ellipse at top,#eef5ff,transparent 65%)}
+.wk-book{font-size:36px;color:#3063d4;background:white;padding:21px;border:1px solid #dee9ff;box-shadow:0 8px 25px #24509312;border-radius:22px}
+.wk-welcome h2{margin:24px 0 0}
+.wk-welcome p{margin:10px 0 26px;color:#52637e}
+.wk-welcome small{margin-top:18px}
+.wk small,.wk aside p{font-size:13px;color:#65748a}
+.wk-grid{display:grid;grid-template-columns:21% minmax(0,1fr) 23%;min-height:530px}
+.wk nav,.wk aside{padding:22px 14px;background:#f8fafd;overflow-wrap:anywhere}
+.wk nav{border-right:1px solid #e6ebf2}
+.wk nav>.ant-input-affix-wrapper{margin-bottom:16px}
+.wk summary{padding:10px 5px;cursor:pointer;font-weight:550}
+.wk button:not(.ant-btn,.ant-input-clear-icon){display:flex;align-items:center;gap:9px;font:inherit;text-align:left;color:#465875;border:0;background:transparent;border-radius:7px;cursor:pointer;padding:9px;width:100%;overflow-wrap:anywhere}
+.wk details button:not(.ant-btn){padding-left:24px}
+.wk button.wk-selected,.wk button:not(.ant-btn,.ant-input-clear-icon):hover{color:#235acb!important;background:#e6efff!important}
+.wk article{padding:24px 7%;font-size:15px;line-height:1.9;overflow-wrap:anywhere;overflow:auto}
+.wk article h1{font-size:27px;line-height:1.4;margin:16px 0}
+.wk article h2{font-size:18px}
+.wk article p,.wk article li{color:#475970}
+.wk article ol{padding-left:22px}
+.wk article pre{overflow:auto}
+.wk aside{background:white;border-left:1px solid #e6ebf2}
+.wk aside strong{display:block;margin:6px 9px 9px}
+.wk aside section+section,.wk-cite,.wk-topic{border-top:1px solid #e6ebf2;margin-top:17px;padding-top:16px}
+.wk-topic{display:flex;align-items:center;flex-wrap:wrap;gap:6px}
+.wk-topic b{width:100%}
+.wk .wk-topic button:not(.ant-btn,.ant-input-clear-icon){width:auto;color:#245bc9;background:#f2f6ff;padding:4px 10px;font-size:14px}
+@container(max-width:900px){.wk-grid{grid-template-columns:30% minmax(0,1fr)}.wk aside{grid-column:1/-1;display:grid;grid-template-columns:repeat(3,1fr);border-top:1px solid #e6ebf2}.wk aside section+section{margin:0;padding:0;border:none}}
+@container(max-width:590px){.wk-grid,.wk aside{display:block}.wk nav{max-height:210px;overflow:auto}.wk aside section{margin-bottom:18px!important}}
+.wk-loader,.wk-empty{display:block;padding:96px 12px;text-align:center}
+.wk-status{display:flex;align-items:center;gap:12px;flex-wrap:wrap;border-bottom:1px solid #e7edf6;background:#f6f9ff;padding:12px 20px;color:#54657e}
+.wk-options{display:grid;gap:18px}
+.wk-record{padding:14px 0;border-bottom:1px solid #e1e6ef}
+.wk-record p{margin:5px 0}
+.wk article h1{margin-bottom:0}
+.wk article table{border-collapse:collapse}
+.wk article td,.wk article th{border:1px solid #dbe3ee;padding:5px 9px}

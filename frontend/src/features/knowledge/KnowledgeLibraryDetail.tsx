@@ -1,3 +1,4 @@
+import { KnowledgeWiki } from './wiki/KnowledgeWiki';
 import { KnowledgePolicyTab } from '../authorization-governance/WorkspaceAuthorization';
 import { SearchField } from '../../shared/components/SearchField';
 import { StatusLabel } from '../../shared/components/StatusLabel';
@@ -135,8 +136,8 @@ export function KnowledgeLibraryDetail({ library, workspace, showDocuments, onIm
       </div></div>
       <div className="kl-summary-metrics">{metrics.map(([icon, label, value]) => <Metric key={label} icon={icon} label={label} value={value} />)}</div>
     </section>
-    <Tabs activeKey={String(tab)} onChange={value => setTab(Number(value))} items={tabs.map((label, i) => ({ key: String(i), label: t(label) }))} />
-    {tab === 0 ? <div className="kl-overview">
+    <Tabs activeKey={String(tab)} onChange={value => setTab(Number(value))} items={[0,1,2,9,3,4,5,6,7,8].map(i => ({ key: String(i), label: i === 9 ? t('wiki.name') : t(tabs[i]) }))} />
+    {tab === 9 ? <KnowledgeWiki key={library.id} libraryId={library.id} admin={admin}/> : tab === 0 ? <div className="kl-overview">
       <div className="kd-stack">
         <section className="kd-panel"><h3><AuditOutlined /> {t('知识库概览')}</h3><div className="kl-overview-metrics">
           {overview.map(([icon, label, value]) => <Metric key={label} icon={icon} label={label} value={value} />)}

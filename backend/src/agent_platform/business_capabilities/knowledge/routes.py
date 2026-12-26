@@ -18,6 +18,8 @@ from agent_platform.core_platform.platform_services.identity.guards import (
     KnowledgeBrowse,
     KnowledgeManage,
     KnowledgePublish,
+    ModelInvoke,
+    ModelRead,
 )
 from agent_platform.core_platform.platform_services.persistence.store import (
     DomainError,
@@ -33,6 +35,16 @@ from .acl_repository import AclRepository
 from .chunking import ChunkingPolicy
 from .parsers import allowed_formats
 from .retrieval import LibrarySettings, SearchInput
+from .wiki.schemas import (
+    BuildInput,
+    PageInput,
+    PublishInput,
+    ReviewInput,
+    WikiQuery,
+    WikiSettingsInput,
+)
+from .wiki.service import WikiService
+from .wiki.synthesis import Synthesize, profiles, synthesize
 from .workspace import DraftInput
 
 KnowledgeRead = Annotated[Principal, Depends(require_permission("knowledge.read"))]
@@ -680,3 +692,127 @@ async def analytics_overview(
     kb: UUID | None = None,
 ):
     return await _center(request).overview(user.tenant, start, end, kb)
+
+
+WIKI = "/libraries/{kid}/wiki"
+
+
+def _wiki(request: Request, user: Principal, kid: UUID) -> WikiService:
+    return WikiService(services(request).knowledge_workspace, acl_reads(request), user, kid)
+
+
+@router.get(WIKI)
+async def wiki_config(kid: UUID, request: Request, user: KnowledgeBrowse) -> dict:
+    return await _wiki(request, user, kid).settings()
+
+
+@router.put(WIKI)
+async def configure_wiki(
+    kid: UUID, body: WikiSettingsInput, request: Request, user: KnowledgeManage
+) -> dict:
+    return await _wiki(request, user, kid).settings(body)
+
+
+@router.get(WIKI + "/pages")
+async def wiki_pages(kid: UUID, request: Request, user: KnowledgeBrowse) -> list[dict]:
+    return await _wiki(request, user, kid).directory()
+
+
+@router.get(WIKI + "/drafts")
+async def wiki_drafts(kid: UUID, request: Request, user: KnowledgeManage) -> list[dict]:
+    return await _wiki(request, user, kid).directory(draft=True)
+
+
+@router.post(WIKI + "/pages", status_code=201)
+async def create_wiki_page(
+    kid: UUID, body: PageInput, request: Request, user: KnowledgeManage
+) -> dict:
+    return await _wiki(request, user, kid).save(body)
+
+
+@router.get(WIKI + "/pages/{pid}")
+async def wiki_page(kid: UUID, pid: UUID, request: Request, user: KnowledgeBrowse) -> dict:
+    return await _wiki(request, user, kid).read(pid)
+
+
+@router.get(WIKI + "/pages/{pid}/draft")
+async def wiki_head(kid: UUID, pid: UUID, request: Request, user: KnowledgeManage) -> dict:
+    return await _wiki(request, user, kid).read(pid, draft=True)
+
+
+@router.put(WIKI + "/pages/{pid}/draft")
+async def save_wiki_page(
+    kid: UUID, pid: UUID, body: PageInput, request: Request, user: KnowledgeManage
+) -> dict:
+    return await _wiki(request, user, kid).save(body, pid)
+
+
+@router.get(WIKI + "/pages/{pid}/versions/{version}")
+async def wiki_version(
+    kid: UUID, pid: UUID, version: int, request: Request, user: KnowledgeManage
+) -> dict:
+    if not 1 <= version <= 2147483647:
+        raise DomainError("not_found", 404)
+    return await _wiki(request, user, kid).read(pid, version=version)
+
+
+@router.post(WIKI + "/pages/{pid}/publish")
+async def publish_wiki_page(
+    kid: UUID, pid: UUID, body: PublishInput, request: Request, user: KnowledgePublish
+) -> dict:
+    return await _wiki(request, user, kid).publish(pid, body)
+
+
+@router.get(WIKI + "/pages/{pid}/versions")
+async def wiki_versions(
+    kid: UUID, pid: UUID, request: Request, user: KnowledgeManage
+) -> list[dict]:
+    return await _wiki(request, user, kid).history(pid)
+
+
+@router.get(WIKI + "/jobs")
+async def wiki_jobs(kid: UUID, request: Request, user: KnowledgeManage) -> list[dict]:
+    return await _wiki(request, user, kid).jobs()
+
+
+@router.post(WIKI + "/jobs", status_code=202)
+async def build_wiki(kid: UUID, body: BuildInput, request: Request, user: KnowledgeManage) -> dict:
+    return await _wiki(request, user, kid).schedule(body.mode, body.generation)
+
+
+@router.post(WIKI + "/jobs/{jid}/cancel")
+async def cancel_wiki(kid: UUID, jid: UUID, request: Request, user: KnowledgeManage) -> dict:
+    return await _wiki(request, user, kid).cancel(jid)
+
+
+@router.post(WIKI + "/search")
+async def wiki_test_search(
+    kid: UUID, body: WikiQuery, request: Request, user: KnowledgeManage
+) -> dict:
+    return {"items": await _wiki(request, user, kid).test_search(body.query)}
+
+
+@router.post(WIKI + "/synthesize", status_code=201)
+async def wiki_synthesize(
+    kid: UUID, body: Synthesize, request: Request, user: KnowledgeManage, _invoke: ModelInvoke
+) -> dict:
+    return await synthesize(_wiki(request, user, kid), body)
+
+
+@router.get(WIKI + "/profiles")
+async def wiki_profiles(
+    kid: UUID, request: Request, user: KnowledgeManage, _invoke: ModelInvoke, _read: ModelRead
+) -> list[dict]:
+    return await profiles(_wiki(request, user, kid))
+
+
+@router.get(WIKI + "/health")
+async def wiki_health(kid: UUID, request: Request, user: KnowledgeManage) -> dict:
+    return await _wiki(request, user, kid).health()
+
+
+@router.post(WIKI + "/pages/{pid}/review")
+async def wiki_review(
+    kid: UUID, pid: UUID, body: ReviewInput, request: Request, user: KnowledgePublish
+) -> dict:
+    return await _wiki(request, user, kid).decide(pid, body)
