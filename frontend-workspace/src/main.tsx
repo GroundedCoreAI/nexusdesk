@@ -1,6 +1,5 @@
 import { useEffect, useState } from 'react';
-import { AttachmentLibrary } from './features/dispatch/AttachmentLibrary';
-import { PaperClipOutlined, MenuOutlined, TeamOutlined, CheckSquareOutlined, FolderOpenOutlined, SettingOutlined, UserOutlined, PlusOutlined, BellOutlined } from '@ant-design/icons';
+import { MenuOutlined, TeamOutlined, CheckSquareOutlined, FolderOpenOutlined, SettingOutlined, UserOutlined, PlusOutlined, BellOutlined } from '@ant-design/icons';
 import { createRoot } from 'react-dom/client';
 import brandGlyph from '../../frontend/public/images/nexusdesk-mark.png';
 import '../../frontend/src/styles/typography-tokens.css';
@@ -9,16 +8,17 @@ import { AuthGate } from './features/auth/AuthGate';
 import authCopy from './features/auth/zh-CN.json';
 import labels from './features/employees/zh-CN.json';
 import { History, RecentChats } from './features/employees/History';
-import { CommentOutlined, LogoutOutlined } from '@ant-design/icons';
+import { LogoutOutlined } from '@ant-design/icons';
 import { EmployeeChat, EmployeeDirectory } from './features/employees/EmployeeDirectory';
 import { request, type Agent, type Me } from './shared/api/client';
-import { Match } from './features/dispatch/Match';
-import { Materials, chatLimit, useChatPaste, type Material } from './features/dispatch/Delivery';
+import { HomeComposer } from './features/dispatch/HomeComposer';
+import { chatLimit, useChatPaste, type Material } from './features/dispatch/Delivery';
 import { Dispatch, Teams } from './features/dispatch/Teams';
 import { Recent, Task, Inbox } from './features/dispatch/Tasks';
 import c from './features/dispatch/zh-CN.json';
 import './features/dispatch/work.css';
 import './features/employees/chat.css';
+import { Library } from './features/library/Library';
 
 function Mark() {
   return <img className="mark" src={brandGlyph} alt="" aria-hidden="true" draggable={false}/>;
@@ -103,30 +103,11 @@ function App({user, signOut}: {user: Me; signOut: () => Promise<void>}) {
   const validId = (value: string) => /^[a-f0-9-]{36}$/i.test(value);
 
   function page() {
-    const used = Array.from(draft).length;
     if (home) return <section className="start">
       <div className="hero-mark"><Mark/></div><h1>{c.home}</h1><p>{assistant ? c.assistantSubtitle : c.subtitle}</p>
-      <form className="composer" onSubmit={e => {e.preventDefault(); if (assistant) startAssistant(); else open('directory');}}>
-        <textarea aria-label={c.prompt} placeholder={c.prompt} onPaste={paste.onPaste} disabled={!canChat}
-          onKeyDown={event => {
-            if (!assistant || event.key !== 'Enter' || event.shiftKey ||
-                event.nativeEvent.isComposing || event.keyCode === 229) return;
-            event.preventDefault();
-            if (!event.repeat) event.currentTarget.form?.requestSubmit();
-          }}
-          value={draft} onChange={e => {
-            const value=e.target.value;
-            if (!reading && /(^|\s)@$/.test(value)) {
-              setDraft(value.slice(0,-1));
-              open('directory');
-            } else setDraft(value);
-          }}/>
-        {canChat && <Materials chat files={files} change={next=>{paste.clear();setFiles(next);}} reading={reading} setReading={setReading}/>}
-        <small>{used} / 8000</small>
-        {paste.notice && <small role="status">{paste.notice}</small>}
-        {limit && <p role="alert">{limit}</p>}
-        <Match assistant={assistant} clearAssistant={()=>setAssistant(undefined)} key={draft} draft={draft} chat={chat} open={open} disabled={!canChat || reading || !!limit}/>
-      </form>
+      <HomeComposer canChat={canChat} draft={draft} onDraftChange={setDraft}
+        files={files} onFilesChange={next=>{paste.clear();setFiles(next);}} reading={reading} setReading={setReading}
+        paste={paste} limit={limit} assistant={assistant} onStartAssistant={startAssistant} onChat={chat} open={open}/>
       {canChat && <div className="suggestions">{c.quick.map(([name,prompt]) =>
         <button key={name} onClick={() => setDraft(prompt)}>{name}</button>)}</div>}
     </section>;
@@ -150,9 +131,13 @@ function App({user, signOut}: {user: Me; signOut: () => Promise<void>}) {
     if (route === 'teams' && validId(id)) return <Dispatch key={id} id={id} operator={canDispatch}
       initialFiles={files} draft={draft} changeDraft={setDraft} onCreated={() => {resetDraft(); changed();}}/>;
     if (route === 'work' && validId(id) && validId(task)) return <Task key={path} team={id} id={task} canControl={canControl} canReview={canReview} changed={changed}/>;
-    if (route === 'attachments' && canFiles) return <AttachmentLibrary key={activityKey}/>;
+    if (route === 'library' || route === 'results' || route === 'attachments') {
+      const want = route === 'results' || (route === 'library' && id !== 'attachments') ? 'results' : 'attachments';
+      if (want === 'results' || canFiles) return <Library key={activityKey} tab={want} canFiles={canFiles}
+        onTab={next => open('library/' + next)} open={open}/>;
+    }
     if (route === 'history') return <History operator={canChat}/>;
-    if (route === 'inbox' || route === 'results') return <Inbox operator={canChat} key={route} results={route === 'results'}/>;
+    if (route === 'inbox') return <Inbox operator={canChat} key={route} results={false}/>;
     return <section className="page"><p>{c.missing}</p><a href="#/">{c.newWork}</a></section>;
   }
 
@@ -165,17 +150,15 @@ function App({user, signOut}: {user: Me; signOut: () => Promise<void>}) {
       <button className="primary new" onClick={() => {resetDraft(); setHomeRevision(n=>n+1); open('');}}><PlusOutlined aria-hidden="true"/> {c.newWork}</button>
       <nav aria-label={c.nav}>
         <button className={['directory','teams','employee-chat'].includes(route) ? 'selected' : ''} onClick={() => open('directory')}><TeamOutlined aria-hidden="true"/> {c.directory}</button>
-        <button className={route==='history'?'selected':''} onClick={()=>{setChatAgent(undefined);open('history');}}><CommentOutlined aria-hidden="true"/> {c.history}</button>
         <button className={['inbox','work'].includes(route) ? 'selected' : ''} onClick={() => open('inbox')}><CheckSquareOutlined aria-hidden="true"/> {c.inbox}</button>
-        <button className={route === 'results' ? 'selected' : ''} onClick={() => open('results')}><FolderOpenOutlined aria-hidden="true"/> {c.results}</button>
-        {canFiles && <button className={route==='attachments'?'selected':''} onClick={()=>open('attachments')}><PaperClipOutlined aria-hidden="true"/> {c.library}</button>}
+        <button className={['library','results','attachments'].includes(route) ? 'selected' : ''} onClick={() => open('library')}><FolderOpenOutlined aria-hidden="true"/> {c.librarySpace}</button>
       </nav>
-      {canChat && route!=='history' && <RecentChats key={route+recent} resume={chat=>{
+      {canChat && <RecentChats key={'chats-'+route+recent} resume={chat=>{
         setChatAgent(current=>current?.id===chat.agent_id ? current : undefined);
         setThread(v=>v+1);
         open('employee-chat/'+chat.agent_id);
       }}/>}
-      <Recent key={revision} onUpdate={setLatest}/>
+      <Recent key={'tasks-'+revision} onUpdate={setLatest}/>
       <div className="sidebar-foot"><a href={import.meta.env.VITE_CONSOLE_URL || (import.meta.env.DEV ? 'http://127.0.0.1:5173/' : '/')}><SettingOutlined aria-hidden="true"/> {c.console}</a>
         <div className="sidebar-account">
           <span className="avatar" aria-hidden="true"><UserOutlined aria-hidden="true"/></span>
@@ -198,7 +181,7 @@ function App({user, signOut}: {user: Me; signOut: () => Promise<void>}) {
     {activity && <aside className="activity panel">
       {unread && <button onClick={()=>{localStorage.setItem(activityKey,latest);setSeen(latest);}}>{c.markRead}</button>}
       <button onClick={() => setActivity(false)}>{c.close}</button>
-      <Recent key={revision}/>
+      <Recent key={'tasks-'+revision}/>
     </aside>}
   </div>;
 }

@@ -16,7 +16,7 @@
   ],
   "output": "按消息序号列出问题、依据及建议改写，售后专员复核争议",
   "example": "按消息序号列出问题、依据及建议改写，售后专员复核争议",
-  "icon": "assets/icons/star-quality-team.svg",
+  "icon": "assets/icons/star-quality-team.png",
   "collaboration": "负责人核实权限，成员按岗位处理，仅由指定人员对外回复。",
   "recommended_tasks": [
     "按消息序号列出问题、依据及建议改写，售后专员复核争议",

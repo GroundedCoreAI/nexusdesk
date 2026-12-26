@@ -25,6 +25,8 @@ export interface TeamMember {
   agent_id: string;
   role: string;
   responsibility: string;
+  avatar_url?: string | null;
+  avatar_source?: 'official' | 'upload' | null;
 }
 
 export interface TeamCandidate {
@@ -34,6 +36,8 @@ export interface TeamCandidate {
   responsibility: string;
   tag: string;
   available: boolean;
+  avatar_url?: string | null;
+  avatar_source?: 'official' | 'upload' | null;
 }
 
 export interface TeamSettings {
@@ -66,6 +70,8 @@ export interface TeamSummary extends Omit<TeamDraft, 'members'>, TeamEligibility
   owner_name: string | null;
   member_count: number;
   mine: boolean;
+  avatar_url?: string | null;
+  avatar_source?: 'official' | 'upload' | null;
 }
 
 export interface TeamDetail extends Omit<TeamSummary, 'member_count' | 'mine'> {
@@ -80,7 +86,7 @@ export interface TeamDetail extends Omit<TeamSummary, 'member_count' | 'mine'> {
 export interface TeamOptions {
   agents: (TeamEligibility & { id: string; name: string; description: string; job_title: string | null;
     job_description: string | null; employee_no: string | null;
-    published_version: number | null; work_enabled: boolean })[];
+    published_version: number | null; work_enabled: boolean; avatar_url?: string | null; avatar_source?: 'official' | 'upload' | null })[];
   owners: { id: string; name: string }[];
 }
 

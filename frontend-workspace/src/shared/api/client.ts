@@ -121,6 +121,18 @@ export async function request<T>(path: string, init: RequestInit = {}): Promise<
   return payload as T;
 }
 
+/** Authenticated binary fetch for private media such as entity avatars. */
+export async function requestBlob(url: string): Promise<Blob> {
+  const headers = new Headers();
+  headers.set('X-Workspace-ID', workspace);
+  const credential = token();
+  if (credential) headers.set('Authorization', `Bearer ${credential}`);
+  const response = await fetch(url, { headers });
+  if (response.status === 401 && credential && token() === credential) onUnauthorized();
+  if (!response.ok) throw new ApiError(response.status, `http_${response.status}`);
+  return response.blob();
+}
+
 export interface LoginResult {
   access_token: string;
   token_type: string;
@@ -175,6 +187,7 @@ export interface Agent {
   tags?: string[] | null;
   profile?: AgentProfile | null;
   team_names?: string[] | null;
+  avatar_url?: string | null;
 }
 
 export interface AgentPage {

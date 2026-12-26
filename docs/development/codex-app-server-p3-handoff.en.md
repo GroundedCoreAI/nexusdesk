@@ -19,7 +19,7 @@ Three authorized fixed requests were used. The first tested DeepSeek Responses c
 3. Validate the full gateway path in an isolated tenant. Measure latency, failures, recovery and cleanup. Review isolation and audit evidence before a separate production decision.
 4. For rollback, drain or cancel runs, republish CLI configurations, clear AGENT_CODEX_VALIDATION_TENANTS and restart API and workers. Start fresh CLI conversations. Preserve existing audit records.
 
-Apply migration 0117_runtime_controls in development. Configure the same trusted and validation tenant intersection and Codex 0.177.0 on API and workers. Every online worker must pass the probe.
+Apply migration 0118_avatar_controls_merge in development. Configure the same trusted and validation tenant intersection and Codex 0.177.0 on API and workers. Every online worker must pass the probe.
 
 The backend suite passed 134 cases on each of three runs. After adding live steering before cancellation, all three real binary tests passed separately with a loopback Responses fixture. Approval and question tests use simulated RPC. Workspace passed 15 browser tests and built successfully. Admin type checking, build and translation checks passed. Repeat final checks and review untracked files before committing. See the [Chinese handoff](codex-app-server-p3-handoff.md) for test commands and source paths.
 

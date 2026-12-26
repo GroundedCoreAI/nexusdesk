@@ -76,6 +76,12 @@ async def test_catalog_startup_preserves_user_edits(migration_database, tmp_path
         assert not {k: v["failed"] for k, v in report.items() if v.get("failed")}
         assert report["skills"]["published"] and not report["skills"]["drafts"]
         assert report["employees"]["created"] and report["examples"]["applications"]
+        assert report["employees"]["avatars"] == len(report["employees"]["ids"])
+        assert report["teams"]["avatars"] == len(report["teams"]["ids"])
+        async with engine.connect() as conn:
+            assert await conn.scalar(text("SELECT count(*) FROM entity_avatars")) == (
+                len(report["employees"]["ids"]) + len(report["teams"]["ids"])
+            )
         async with engine.begin() as conn:
             assert await authorization_snapshot(conn) == baseline
             assert await conn.scalar(
@@ -94,10 +100,14 @@ async def test_catalog_startup_preserves_user_edits(migration_database, tmp_path
                 WHERE id=(SELECT id FROM ai_teams ORDER BY id LIMIT 1)""")
             )
         upgraded = await import_all(settings, scope)
+        assert upgraded["employees"]["avatars"] == 0 and upgraded["teams"]["avatars"] == 0
         assert len(upgraded["teams"]["upgraded"]) == len(report["teams"]["created"]) - 1
         assert len(upgraded["teams"]["preserved"]) == 1
         assert (await import_all(settings, scope, once=True))["catalog"]["preserved"]
         async with engine.connect() as conn:
+            assert await conn.scalar(text("SELECT count(*) FROM entity_avatars")) == (
+                len(report["employees"]["ids"]) + len(report["teams"]["ids"])
+            )
             assert (
                 await conn.scalar(
                     text("""SELECT count(*) FROM ai_teams

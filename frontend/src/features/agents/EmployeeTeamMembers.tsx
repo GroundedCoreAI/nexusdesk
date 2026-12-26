@@ -3,6 +3,7 @@ import { DeleteOutlined, SearchOutlined, SettingOutlined } from '@ant-design/ico
 import { Button, Checkbox, Empty, Input, Modal, Pagination, Select } from 'antd';
 import { t } from '../../i18n/index';
 import type { TeamCandidate } from './employeeTeamTypes';
+import { AvatarImage } from '../../shared/components/AvatarImage';
 
 const robot = '/assets/skills/skill-guide-robot.png';
 const limit = 10;
@@ -43,7 +44,7 @@ export function EmployeeTeamMembers({ value, onChange, candidates }: { value: Me
           {filtered.slice((page-1)*pageSize,page*pageSize).map(candidate => {
             const checked = members.some(item => item.id === candidate.id);
             return <Checkbox key={candidate.id} checked={checked} disabled={!checked && members.length >= limit} onChange={event => toggle(candidate,event.target.checked)}>
-              <span className="etc-candidate"><img src={robot} alt=""/><strong>{candidate.name}</strong><span className="etc-member-tag">{candidate.tag}</span><small title={candidate.responsibility}>{candidate.responsibility}</small></span>
+              <span className="etc-candidate"><AvatarImage url={candidate.avatar_url} fallback={<img src={robot} alt=""/>}/><strong>{candidate.name}</strong><span className="etc-member-tag">{candidate.tag}</span><small title={candidate.responsibility}>{candidate.responsibility}</small></span>
             </Checkbox>;
           })}
         </div>
@@ -55,7 +56,7 @@ export function EmployeeTeamMembers({ value, onChange, candidates }: { value: Me
           {members.length ? <div className="etc-member-table">
             <div className="etc-member-row etc-member-header"><span>成员</span><span>团队岗位 <b>*</b></span><span>职责说明</span><span/></div>
             {members.map(member => <div className="etc-member-row" key={member.id}>
-              <span className="etc-assigned"><img src={robot} alt=""/><strong>{member.name}</strong></span>
+              <span className="etc-assigned"><AvatarImage url={member.avatar_url} fallback={<img src={robot} alt=""/>}/><strong>{member.name}</strong></span>
               <Input size="small" maxLength={128} aria-label={member.name+'团队岗位'} value={member.role} onChange={event => update({...member,role:event.target.value})}/>
               <Input variant="borderless" size="small" maxLength={100} aria-label={member.name+'职责说明'} value={member.responsibility} onChange={event => update({...member,responsibility:event.target.value})}/>
               <Button size="small" type="text" icon={<DeleteOutlined/>} aria-label={'移除'+member.name} onClick={() => toggle(member,false)}/>

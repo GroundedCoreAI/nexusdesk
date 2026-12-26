@@ -1,11 +1,15 @@
 import { useLayoutEffect, useEffect, useRef, useState } from 'react';
-import { HistoryOutlined, RobotOutlined, SafetyCertificateOutlined, SearchOutlined, ArrowLeftOutlined, ArrowUpOutlined, ArrowDownOutlined, InfoCircleOutlined, CloseOutlined } from '@ant-design/icons';
+import { HistoryOutlined, RobotOutlined, SafetyCertificateOutlined, SearchOutlined, ArrowLeftOutlined, ArrowUpOutlined, ArrowDownOutlined, InfoCircleOutlined, CloseOutlined, PlusOutlined, PaperClipOutlined, FolderOpenOutlined } from '@ant-design/icons';
 import {
   replaceFiles, type FileContext, ApiError, request, agentCatalog, conversationHistory, createConversation, sendMessage, storedConversation,
   storeConversation, streamRunEvents, type Agent, type AgentPage, type HistoryItem,
 } from '../../shared/api/client';
-import {Attachment,total} from '../dispatch/Attachment';
-import { ChatContent, Materials, attachmentIds, chatLimit, useChatPaste, type Material } from '../dispatch/Delivery';
+import { EntityAvatar } from '../../shared/EntityAvatar';
+import {Attachment,total,upload} from '../dispatch/Attachment';
+import { ChatContent, attachmentIds, chatLimit, fileAccept, formats, useChatPaste, type Material } from '../dispatch/Delivery';
+import { ComposerFiles } from '../dispatch/ComposerFiles';
+import { FilePicker } from '../dispatch/FilePicker';
+import attachCopy from '../dispatch/zh-CN.json';
 import { Answer, ReviewActions } from './ConversationTools';
 import { ExecutionTrace } from './ExecutionTrace';
 import traceCopy from './trace.zh-CN.json';
@@ -22,7 +26,7 @@ function EmployeeCard({ agent, onSelect, readOnly }: { readOnly: boolean; agent:
   const Icon = /法务|合规/.test(agent.name + (agent.profile?.job_title || '')) ? SafetyCertificateOutlined : RobotOutlined;
 
   return <article className="panel person employee-card">
-    <span className="avatar" aria-hidden="true"><Icon /></span>
+    <EntityAvatar className="avatar" url={agent.avatar_url} fallback={<Icon />} />
     <div className="employee-card-copy">
       <h2 className="heading" title={agent.name}>{agent.name}</h2>
       {description && <p title={description}>{description}</p>}
@@ -151,6 +155,54 @@ export function EmployeeChat({ canViewPrompt, assistantMode=false, autoSend=fals
     finally {setReading(false);}
   }
   const [reading,setReading] = useState(false);
+  const [attachMenu,setAttachMenu] = useState(false);
+  const [pickerOpen,setPickerOpen] = useState(false);
+  const [attachError,setAttachError] = useState('');
+  const attachRef = useRef<HTMLDivElement>(null);
+  const fileInput = useRef<HTMLInputElement>(null);
+  const attachMounted = useRef(true);
+  useEffect(()=>{
+    attachMounted.current=true;
+    return ()=>{attachMounted.current=false;};
+  },[]);
+  useEffect(()=>{
+    if(!attachMenu) return;
+    const anchor=attachRef.current;
+    function onPointerDown(event:PointerEvent) {
+      if(anchor && !anchor.contains(event.target as Node)) setAttachMenu(false);
+    }
+    function onKeyDown(event:KeyboardEvent) {
+      if(event.key==='Escape') setAttachMenu(false);
+    }
+    document.addEventListener('pointerdown', onPointerDown);
+    document.addEventListener('keydown', onKeyDown);
+    return ()=>{
+      document.removeEventListener('pointerdown', onPointerDown);
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  },[attachMenu]);
+  async function addFiles(selected: File[]) {
+    setReading(true);
+    setAttachError('');
+    try {
+      const all = [...files];
+      if (activeFiles.length + all.length + selected.length > 10 ||
+          total(activeFiles) + total(all) + selected.reduce((n,file)=>n+file.size,0) > 100*1024**2) throw Error();
+      for (const file of selected) {
+        const extension = file.name.slice(file.name.lastIndexOf('.')+1).toLowerCase();
+        if (!formats.has(extension)) { setAttachError(attachCopy.unsupportedFile); return; }
+        if (!/^[\p{L}\p{N}_ .()-]+\.[a-z0-9]+$/iu.test(file.name) || file.name.length > 180) { setAttachError(attachCopy.invalidName); return; }
+        if (all.some(item=>item.name.toLowerCase()===file.name.toLowerCase())) throw Error();
+        const item = await upload(file);
+        all.push(item);
+        if (attachMounted.current) setFiles([...all]);
+      }
+    } catch {
+      if (attachMounted.current) setAttachError(attachCopy.badChatFile);
+    } finally {
+      if (attachMounted.current) setReading(false);
+    }
+  }
   const [stage,setStage] = useState('');
   const [run,setRun] = useState('');
   const [stopping,setStopping] = useState(false);
@@ -439,7 +491,7 @@ export function EmployeeChat({ canViewPrompt, assistantMode=false, autoSend=fals
   return <section className={panel ? 'conversation inspecting' : 'conversation'}>
     <header>
       <button title={copy.back} aria-label={copy.back} onClick={onBack}><ArrowLeftOutlined/></button>
-      <span className="avatar">{Array.from(name)[0]}</span>
+      <EntityAvatar className="avatar" url={agent?.avatar_url} fallback={Array.from(name)[0]} />
       <h1><button title={copy.info} onClick={()=>{setPanel(panel==='work' ? null : 'work');}}>{name} <InfoCircleOutlined/></button></h1>
       {agent && <small>{agent.work_enabled===false ? copy.disabled : agent.profile?.work_status==='working' ? copy.working : copy.available}</small>}
       <button className="work-open" onClick={()=>{setPanel(panel==='work' ? null : 'work');}}>{copy.panel}</button>
@@ -484,7 +536,7 @@ export function EmployeeChat({ canViewPrompt, assistantMode=false, autoSend=fals
       setAway(true);
     }}>
       {!loading && !busy && !error && !pending && messages.length===0 && <section className="welcome-agent">
-        <span className="avatar"><RobotOutlined/></span>
+        <EntityAvatar className="avatar" url={agent?.avatar_url} fallback={<RobotOutlined/>} />
         <h2>{agent?.profile?.job_title || name}</h2>
         {(agent?.profile?.job_description || agent?.description) &&
           <p><strong>{copy.skills} · </strong>{agent?.profile?.job_description || agent?.description}</p>}
@@ -495,7 +547,7 @@ export function EmployeeChat({ canViewPrompt, assistantMode=false, autoSend=fals
       {hasMore && <button disabled={busy || loading} onClick={()=>{follow.current=false;void earlier();}}>{copy.earlier}</button>}
       {loading && <p role="status">{copy.loading}</p>}
       {messages.map(message => <div className={message.role==='user'?'message mine':'message'} key={message.id}>
-        {message.role!=='user' && <span className="avatar">{Array.from(name)[0]}</span>}
+        {message.role!=='user' && <EntityAvatar className="avatar" url={agent?.avatar_url} fallback={Array.from(name)[0]} />}
         <div><strong>{message.role === 'user' ? copy.you : name}</strong>
           {message.created_at && <time title={new Date(message.created_at).toLocaleString()}>{new Date(message.created_at).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'})}</time>}
           {message.role==='assistant' ? <><Answer text={message.content}>
@@ -517,7 +569,7 @@ export function EmployeeChat({ canViewPrompt, assistantMode=false, autoSend=fals
       </div>)}
       {pending && <div className="pending"><ChatContent content={pending}/></div>}
       {answer && <div className="message">
-        <span className="avatar"><RobotOutlined /></span>
+        <EntityAvatar className="avatar" url={agent?.avatar_url} fallback={<RobotOutlined />} />
         <div><strong>{name}</strong><p className="typing">{answer}</p></div>
       </div>}
       {latestRun && !messages.some(m=>m.role==='assistant' && m.run_id===latestRun) &&
@@ -551,12 +603,40 @@ export function EmployeeChat({ canViewPrompt, assistantMode=false, autoSend=fals
           }
         }} onPaste={paste.onPaste} disabled={busy}
         value={draft} onChange={event => setDraft(event.target.value)} />
-      {!busy && <Materials chat context={activeFiles} files={files} change={next=>{paste.clear();setFiles(next);}} reading={reading} setReading={setReading}/>}
-      {paste.notice && <small role="status">{paste.notice}</small>}
-      {limit && <p role="alert">{limit}</p>}
-      <div className="composer-tools">{used>=7200 && <small>{used} / 8000</small>}
-        {run ? <button type="button" className="send" disabled={stopping} onClick={()=>void stop()}>{copy.stop}</button>
-          : <button aria-label={copy.send} title={copy.send} className="primary send" disabled={busy || reading || loading || !!limit || !draft.trim()}><ArrowUpOutlined/></button>}
+      {attachError && <p className="composer-alert" role="alert">{attachError}</p>}
+      {paste.notice && <small className="composer-note" role="status">{paste.notice}</small>}
+      {limit && <p className="composer-alert" role="alert">{limit}</p>}
+      <div className="composer-bar">
+        <div className="composer-menu-anchor" ref={attachRef}>
+          <button type="button" className="composer-plus" aria-label={attachCopy.upload} title={attachCopy.upload}
+            aria-haspopup="menu" aria-expanded={attachMenu} disabled={busy || reading}
+            onClick={()=>setAttachMenu(open=>!open)}>
+            <PlusOutlined aria-hidden="true"/>
+          </button>
+          {attachMenu && <div className="composer-popover attach-menu" role="menu" aria-label={attachCopy.upload}>
+            <button type="button" role="menuitem" onClick={()=>{setAttachMenu(false);fileInput.current?.click();}}>
+              <PaperClipOutlined aria-hidden="true"/><span>{attachCopy.upload}</span>
+            </button>
+            <button type="button" role="menuitem" disabled={files.length+activeFiles.length>=10}
+              onClick={()=>{setAttachMenu(false);setPickerOpen(true);}}>
+              <FolderOpenOutlined aria-hidden="true"/><span>{attachCopy.pickFile}</span>
+            </button>
+          </div>}
+        </div>
+        <input type="file" hidden ref={fileInput} multiple accept={fileAccept}
+          onChange={event=>{void addFiles(Array.from(event.target.files || [])); event.target.value='';}}/>
+        <FilePicker hideTrigger open={pickerOpen} onClose={()=>setPickerOpen(false)}
+          files={[...activeFiles,...files]} disabled={busy || reading} onPick={file=>{paste.clear();setFiles([...files,file]);}}/>
+
+        <ComposerFiles chat files={files} reading={reading} onRemove={()=>setAttachError('')}
+          onChange={next=>{paste.clear();setFiles(next);}}/>
+
+        <span className="composer-spacer"/>
+
+        <div className="composer-tools">{used>=7200 && <small>{used} / 8000</small>}
+          {run ? <button type="button" className="send" disabled={stopping} onClick={()=>void stop()}>{copy.stop}</button>
+            : <button aria-label={copy.send} title={copy.send} className="primary send" disabled={busy || reading || loading || !!limit || !draft.trim()}><ArrowUpOutlined/></button>}
+        </div>
       </div>
     </form>
     </div>

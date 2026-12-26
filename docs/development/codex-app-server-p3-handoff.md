@@ -4,7 +4,7 @@ P3.6 管理端配置联调已通过。P3.7 已完成团队准入联调和受限�
 
 ## 接手先看
 
-- 当前默认走 CLI。仅在隔离开发环境运行 `python -m alembic upgrade head`，确认版本为 `0117_runtime_controls`。按 `backend/.env.example` 给 API 和 Worker 配置同一 Codex 0.177.0、可信租户和验证租户。仅 development 环境下两个租户名单的交集可用，所有在线 Worker 均需通过探测。
+- 当前默认走 CLI。仅在隔离开发环境运行 `python -m alembic upgrade head`，确认版本为 `0118_avatar_controls_merge`。按 `backend/.env.example` 给 API 和 Worker 配置同一 Codex 0.177.0、可信租户和验证租户。仅 development 环境下两个租户名单的交集可用，所有在线 Worker 均需通过探测。
 
 ## 已落地
 

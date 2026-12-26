@@ -73,7 +73,8 @@ test('home to individual employee chat', async ({page}) => {
   const {calls} = await setup(page);
   await page.goto('./');
   await page.locator('textarea').fill('整理');
-  await page.getByText('选择执行者',{exact:false}).click();
+  await page.locator('.executor-pill').click();
+  await page.getByRole('menuitem',{name:/选择执行者/}).click();
   await page.getByText('开始工作').click();
   await expect(page.locator('textarea')).toHaveValue('整理');
   await page.getByRole('button',{name:'发送消息'}).click();
@@ -86,7 +87,8 @@ for (const mode of ['single','serial','parallel']) test('dispatch ' + mode, asyn
   const {calls,state} = await setup(page);
   await page.goto('./');
   await page.locator('textarea').fill('数据整理');
-  await page.getByText('选择执行者',{exact:false}).click();
+  await page.locator('.executor-pill').click();
+  await page.getByRole('menuitem',{name:/选择执行者/}).click();
   await page.getByRole('button',{name:'AI 团队',exact:true}).click();
   await page.getByPlaceholder('搜索团队、负责人或职责').fill('统计');
   await page.locator('select').selectOption('1');
@@ -183,11 +185,18 @@ test('completed task list links to downloadable server output', async ({page}) =
   state.output = '统计结果';
   state.status = 'completed';
   await page.goto('./#/results');
-  await page.locator('main a.ws-row').click();
-  await expect(page.getByText('统计结果')).toBeVisible();
+  const row = page.locator('.library-space .lib-row').first();
+  await expect(row).toContainText('业务组');
+  await row.getByRole('button', { name: '预览', exact: true }).click();
+  await expect(row.locator('.lib-preview')).toContainText('统计结果');
   const download = page.waitForEvent('download');
-  await page.getByText('下载文本').click();
+  await row.getByRole('button', { name: '下载', exact: true }).click();
   expect((await download).suggestedFilename()).toBe(tid + '.txt');
+  await row.getByRole('link', { name: '查看任务' }).click();
+  await expect(page.getByText('统计结果')).toBeVisible();
+  const again = page.waitForEvent('download');
+  await page.getByText('下载文本').click();
+  expect((await again).suggestedFilename()).toBe(tid + '.txt');
 });
 
 test('demo case prefills draft and assignments without dispatching', async ({page}) => {
@@ -207,7 +216,7 @@ test('demo case prefills draft and assignments without dispatching', async ({pag
 test('resume saved employee conversation without creating another', async ({page}) => {
   const {calls}=await setup(page);
   await page.goto('./#/history');
-  await expect(page.getByText('上次对话')).toBeVisible();
+  await expect(page.locator('.ws-box').getByText('上次对话')).toBeVisible();
   await page.getByText('继续对话').click();
   await expect(page.getByText('处理完毕')).toBeVisible();
   await page.reload();
@@ -367,11 +376,11 @@ test('workspace links save requests and replies, inspect steps and reopen source
   await page.keyboard.press('Escape');
   await page.locator('nav').getByText('我的工作').click();
   await expect(page.locator('.work-links')).toContainText('整理订单');
-  await page.locator('nav').getByText('工作成果').click();
+  await page.locator('nav').getByText('资料空间').click();
   await page.reload();
-  await page.locator('.work-links summary').first().click();
-  await expect(page.locator('.work-links pre')).toHaveText('合计 12 份');
-  await page.locator('.work-links').getByText('返回原会话').click();
+  const linkRow = page.locator('.library-space .lib-row', { hasText: '合计 12 份' });
+  await expect(linkRow).toBeVisible();
+  await linkRow.getByRole('button', { name: '打开会话' }).click();
   await expect(page.locator('.rich')).toHaveText('合计 12 份');
 });
 
@@ -381,6 +390,7 @@ test('one recent chat list keeps latest IDs and first questions', async ({page})
     id: randomUUID(), agent_id: a, agent_name: '甲', preview: '助手回复',
     title: '问题 ' + i, updated_at: new Date(2026, 0, i + 1).toISOString(),
   }));
+  items[10] = {...items[10], updated_at: new Date(Date.now() - 2 * 3600000).toISOString()};
   await page.route('**/conversations?workspace_history=true&page_size=10&page=1', route =>
     route.fulfill({json: {items: [
       {...items[10], updated_at: new Date(2025, 0, 1).toISOString(), title:'旧标题'},
@@ -389,8 +399,15 @@ test('one recent chat list keeps latest IDs and first questions', async ({page})
   await page.goto('./');
   const sidebar = page.locator('.sidebar');
   await expect(sidebar.getByRole('heading', {name:'最近会话'})).toHaveCount(1);
-  await expect(sidebar.locator('.chat-list button')).toHaveText(
+  await expect(sidebar.getByText('历史会话')).toHaveCount(0);
+  await expect(sidebar.locator('.chat-list .chat-title')).toHaveText(
     items.slice(1).reverse().map(chat=>chat.title));
+  await expect(sidebar.locator('.chat-list .chat-time')).toHaveText(['2小时前',
+    ...items.slice(1, 10).reverse().map(chat => {
+      const d = new Date(chat.updated_at);
+      const md = `${d.getMonth() + 1}月${d.getDate()}日`;
+      return d.getFullYear() === new Date().getFullYear() ? md : `${d.getFullYear()}年${md}`;
+    })]);
   await expect(sidebar.getByRole('heading', {name:'最近团队任务'})).toBeVisible();
 });
 

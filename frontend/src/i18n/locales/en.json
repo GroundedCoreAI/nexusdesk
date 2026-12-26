@@ -5299,5 +5299,16 @@
   "请选择已发布的 AI 员工": "Select a published AI employee",
   "绑定员工不可用": "The bound employee is unavailable",
   "全局能力": "Global capabilities",
-  "手动配置": "Manual configuration"
+  "手动配置": "Manual configuration",
+  "上传新头像": "Upload new avatar",
+  "恢复默认头像": "Reset to default avatar",
+  "修改头像": "Change avatar",
+  "头像更新中": "Updating avatar",
+  "头像已更新": "Avatar updated",
+  "已恢复默认头像": "Default avatar restored",
+  "头像更新失败": "Could not update avatar",
+  "图片需小于 256KB": "Image must be smaller than 256 KB",
+  "仅支持 PNG、JPG、WebP 或 SVG 图片": "Only PNG, JPG, WebP or SVG images are supported",
+  "图片内容无法识别，请更换文件": "Could not recognize this image. Please choose another file",
+  "没有修改头像的权限": "You do not have permission to change avatars"
 }

@@ -11,9 +11,14 @@ export interface FilePickerProps {
   files: Material[];
   onPick: (file:RemoteFile)=>void;
   disabled?:boolean;
+  /** Callers that render their own trigger (for example a composer menu item) hide the built-in button. */
+  hideTrigger?:boolean;
+  /** Controlled open state; pair with onClose when hideTrigger is used. */
+  open?:boolean;
+  onClose?:()=>void;
 }
 
-export function FilePicker({files,onPick,disabled}:FilePickerProps) {
+export function FilePicker({files,onPick,disabled,hideTrigger=false,open,onClose}:FilePickerProps) {
   const dialog=useRef<HTMLDialogElement>(null);
   const [query,setQuery]=useState<{q:string;offset:number}>();
   const [result,setResult]=useState<{items:RemoteFile[];has_more:boolean}>();
@@ -29,12 +34,23 @@ export function FilePicker({files,onPick,disabled}:FilePickerProps) {
       .catch(()=>{if(!controller.signal.aborted)setFailed(true);});
     return ()=>controller.abort();
   },[query]);
+  useEffect(()=>{
+    if(open===undefined) return;
+    const element=dialog.current;
+    if(!element) return;
+    if(open && !element.open) {
+      setQuery({q:'',offset:0});
+      element.showModal();
+    } else if(!open && element.open) {
+      element.close();
+    }
+  },[open]);
   return <>
-    <button type="button" disabled={disabled||files.length>=10} onClick={()=>{
+    {!hideTrigger && <button type="button" disabled={disabled||files.length>=10} onClick={()=>{
       setQuery({q:'',offset:0}); dialog.current?.showModal();
-    }}><FolderOpenOutlined aria-hidden="true"/>{c.pickFile}</button>
+    }}><FolderOpenOutlined aria-hidden="true"/>{c.pickFile}</button>}
     {createPortal(<dialog ref={dialog} className="file-picker" aria-label={c.pickFile}
-      onClose={()=>{setQuery(undefined);setResult(undefined);}}>
+      onClose={()=>{setQuery(undefined);setResult(undefined);onClose?.();}}>
       <header><strong>{c.pickFile}</strong><button type="button" onClick={()=>dialog.current?.close()}>{c.close}</button></header>
       <input type="search" value={query?.q||''} maxLength={180} placeholder={c.fileSearch}
         aria-label={c.fileSearch} onKeyDown={e=>e.stopPropagation()}
