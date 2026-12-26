@@ -15,6 +15,21 @@ _FRONTMATTER = re.compile(r"^---\r?\n(.*?)\r?\n---\r?\n", re.DOTALL)
 _NAME = re.compile(r"^name:\s*['\"]?([^'\"\r\n]+?)['\"]?\s*$", re.MULTILINE)
 _DESCRIPTION = re.compile(r"^description:\s*\S", re.MULTILINE)
 NESTED_ARCHIVE = {".zip", ".tar", ".gz", ".tgz", ".bz2", ".xz", ".7z", ".rar", ".whl"}
+AVATAR_SUFFIXES = {".svg", ".png", ".webp"}
+AVATAR_MAX_BYTES = 64 * 1024
+
+
+def _check_avatar(path, label):
+    """Bundled employee avatars and team icons are small, static images."""
+    assert path.is_file(), f"Missing avatar asset: {label}"
+    assert path.suffix.lower() in AVATAR_SUFFIXES, f"Unsupported avatar type: {label}"
+    raw = path.read_bytes()
+    assert 0 < len(raw) <= AVATAR_MAX_BYTES, f"Avatar too large: {label}"
+    if path.suffix.lower() == ".svg":
+        text = raw.decode("utf-8").lower()
+        assert not re.search(r"<script\b|<foreignobject\b|javascript:|\son[a-z]+\s*=", text), (
+            f"Unsafe SVG avatar: {label}"
+        )
 
 
 def _check_skill(skill_dir, entry):
@@ -197,15 +212,20 @@ def validate(root=ROOT):
     _check_skill_checksums(skills_dir, entries)
 
     employee_keys = {p["key"] for p in people}
-    assert len(people) == len(employee_keys) == 25
+    assert len(people) == len(employee_keys) == 26
+    assistants = [p for p in people if p.get("system_assistant")]
+    assert len(assistants) <= 1
+    assert all(p.get("resource_mode") == "global" for p in assistants)
     assert len(teams) == len({t["key"] for t in teams}) == 10
     for p in people:
         assert set(p["skill_keys"]) <= set(skill_keys)
-        assert (official / p["avatar"]).is_file() and len(p["examples"]) >= 3
+        assert len(p["examples"]) >= 3
+        _check_avatar(official / p["avatar"], p["key"])
     for t in teams:
         members = [m["key"] for m in t["members"]]
         assert t["leader"] in members and set(members) <= employee_keys
-        assert len(members) == len(set(members)) and (official / t["icon"]).is_file()
+        assert len(members) == len(set(members))
+        _check_avatar(official / t["icon"], t["key"])
 
     libraries = inventory(root)
     counts = {

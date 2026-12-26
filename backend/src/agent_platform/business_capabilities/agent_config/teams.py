@@ -82,10 +82,14 @@ class Assignment(TeamInput):
     instruction: str = Field(min_length=1, max_length=1000)
 
 
+MATERIAL_CHARS = 100_000
+RUN_CHARS = 200_000
+
+
 class Material(BaseModel):
     model_config = ConfigDict(extra="forbid")
     name: str = Field(min_length=1, max_length=96)
-    text: str = Field(min_length=1, max_length=8000)
+    text: str = Field(min_length=1, max_length=MATERIAL_CHARS)
 
     @model_validator(mode="after")
     def validate_text(self):
@@ -109,6 +113,7 @@ def execution_text(content, materials):
 
 
 class TeamTaskInput(TeamInput):
+    attachment_ids: list[UUID] = Field(default_factory=list, max_length=10)
     materials: list[Material] = Field(default_factory=list, max_length=3)
     id: UUID
     content: str = Field(min_length=1, max_length=8000)
@@ -128,7 +133,7 @@ class TeamTaskInput(TeamInput):
 
 
 _SCOPE = "tenant_id=:tenant AND business_id=:business AND workspace_id=:workspace"
-_TASK_FIELDS = "t.id,t.content,t.materials,t.delivery,t.reviews,t.revised_id,t.agent_name,t.run_id,t.created_at,CASE WHEN t.delivered_output IS NOT NULL THEN 'completed' ELSE r.status END AS status,coalesce(t.delivered_output,r.output) AS output,r.conversation_id,t.plan,t.pending,t.deadline_at,t.timeout_minutes,t.stop_reason,t.previous_id,t.operation,t.executor_id,r.error_code,r.cancel_requested"
+_TASK_FIELDS = "t.id,t.content,t.materials,t.attachment_ids,t.delivery,t.reviews,t.revised_id,t.agent_name,t.run_id,t.created_at,CASE WHEN t.delivered_output IS NOT NULL THEN 'completed' ELSE r.status END AS status,coalesce(t.delivered_output,r.output) AS output,r.conversation_id,t.plan,t.pending,t.deadline_at,t.timeout_minutes,t.stop_reason,t.previous_id,t.operation,t.executor_id,r.error_code,r.cancel_requested"
 
 
 def scope_params(scope: BusinessScope) -> dict[str, str]:
@@ -157,7 +162,12 @@ def execution_protocol(value: object) -> str | None:
 
 
 async def executors(
-    c: AsyncConnection, scope: BusinessScope, ids: list[UUID], *, lock: bool = False
+    c: AsyncConnection,
+    scope: BusinessScope,
+    ids: list[UUID],
+    *,
+    lock: bool = False,
+    include_protocol: bool = False,
 ) -> dict[UUID, dict]:
     if not ids:
         return {}
@@ -173,13 +183,15 @@ async def executors(
     )
     for row in rows:
         protocol = execution_protocol(row.pop("config"))
+        if include_protocol:
+            row["protocol"] = protocol
         label = {"cli_exec": "Codex CLI", "app_server": "Codex App Server", "react": "ReAct"}.get(
             protocol
         )
         reason = None
         if row["archived"] or not row["work_enabled"] or not row["published_version"]:
             reason = "ai_team_executor_unavailable"
-        elif protocol != "cli_exec":
+        elif protocol not in ("cli_exec", "app_server"):
             reason = "ai_team_codex_cli_required"
         row.update(
             engine_label=label, executor_eligible=reason is None, executor_block_reason=reason
@@ -507,7 +519,7 @@ async def task_page(
         SELECT t.team_id,t.id,t.created_by,a.name AS team_name,t.created_at,t.agent_name,
             t.created_by=:actor AS mine,t.operation,t.previous_id,
             CASE WHEN t.created_by=:actor THEN t.delivery END AS delivery,
-            CASE WHEN t.created_by=:actor THEN jsonb_array_length(t.materials) END AS file_count,
+            CASE WHEN t.created_by=:actor THEN jsonb_array_length(t.materials)+cardinality(t.attachment_ids) END AS file_count,
             CASE WHEN t.created_by=:actor THEN left(t.content,120) END AS preview,
             CASE WHEN t.created_by=:actor AND :status='completed'
                 THEN left(coalesce(t.delivered_output,r.output),180) END AS output_preview,
@@ -536,6 +548,10 @@ async def task_page(
             (strpos(lower(t.content),lower(:q))>0 OR strpos(lower(a.name),lower(:q))>0
              OR (:status='completed' AND strpos(lower(coalesce(t.delivered_output,r.output)),lower(:q))>0)
              OR strpos(lower(t.agent_name),lower(:q))>0 OR CAST(t.id AS text)=:q
+             OR EXISTS (SELECT 1 FROM workspace_attachments wa
+                WHERE wa.id=ANY(t.attachment_ids) AND wa.tenant_id=a.tenant_id
+                  AND wa.business_id=a.business_id AND wa.workspace_id=a.workspace_id
+                  AND wa.status='ready' AND strpos(lower(wa.name),lower(:q))>0)
              OR EXISTS (SELECT 1 FROM jsonb_array_elements(t.materials) f
                 WHERE strpos(lower(f->>'name'),lower(:q))>0))))
           AND (:employee='' OR strpos(lower(t.agent_name),lower(:employee))>0 OR EXISTS(

@@ -1,4 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
+import {mockFiles} from './files';
 import { randomUUID } from 'node:crypto';
 
 const id = randomUUID();
@@ -15,10 +16,12 @@ async function setup(page: Page, role = 'operator', disabled = false, actions?: 
   const calls: Record<string,unknown>[] = [];
   const current = disabled ? {...team,...blocked} : team;
   const state = {status:'running',fail:false,output:'',requests:0,mode:'single',delivery:'pending',
-    reviews:[] as Record<string,unknown>[],materials:[] as {name:string;text:string}[]};
+    attachment_ids:[] as string[], reviews:[] as Record<string,unknown>[],materials:[] as {name:string;text:string}[]};
   await page.addInitScript(() => sessionStorage.setItem('nexusdesk-workspace-token','test-session'));
   page.on('dialog', dialog => dialog.accept());
+  const handleFile=mockFiles();
   await page.route('**/api/v1/**', async route => {
+    if(new URL(route.request().url()).pathname.startsWith('/api/v1/attachments')) return handleFile(route);
     const req = route.request();
     const path = new URL(req.url()).pathname.slice('/api/v1'.length);
     const send = (json: unknown) => route.fulfill({json});
@@ -31,7 +34,7 @@ async function setup(page: Page, role = 'operator', disabled = false, actions?: 
     if (path === '/conversations' && req.method()==='GET') return send({
       items:[{id:tid,agent_id:a,agent_name:'甲',preview:'上次对话',updated_at:new Date().toISOString()}],total:1,
     });
-    const task = {delivery:state.delivery,reviews:state.reviews,materials:state.materials,id:tid,team_id:id,team_name:team.name,agent_name:'甲',executor_id:a,mode:state.mode,mine:true,
+    const task = {delivery:state.delivery,attachment_ids:state.attachment_ids,reviews:state.reviews,materials:state.materials,id:tid,team_id:id,team_name:team.name,agent_name:'甲',executor_id:a,mode:state.mode,mine:true,
       status:state.status,steps:state.mode === 'single' ? [] : [
         {agent_id:b,agent_name:'乙',instruction:'检查',status:'completed',output:'检查通过'},
         {agent_id:a,agent_name:'甲',instruction:'分析',status:state.status},
@@ -46,6 +49,7 @@ async function setup(page: Page, role = 'operator', disabled = false, actions?: 
       expect(path).toBe('/ai-teams/' + id + '/tasks' + (body.action ? '/' + tid + '/control' : ''));
       if (state.fail) return route.abort();
       if (body.mode) state.mode = body.mode;
+      if(body.attachment_ids) state.attachment_ids=body.attachment_ids;
       if (body.materials) state.materials = body.materials;
       if (['approve','return','accept'].includes(body.action)) {
         state.delivery=body.action==='approve'?'approved':body.action==='return'?'returned':'accepted';
@@ -69,7 +73,8 @@ test('home to individual employee chat', async ({page}) => {
   const {calls} = await setup(page);
   await page.goto('./');
   await page.locator('textarea').fill('整理');
-  await page.getByText('选择执行者',{exact:false}).click();
+  await page.locator('.executor-pill').click();
+  await page.getByRole('menuitem',{name:/选择执行者/}).click();
   await page.getByText('开始工作').click();
   await expect(page.locator('textarea')).toHaveValue('整理');
   await page.getByRole('button',{name:'发送消息'}).click();
@@ -82,7 +87,8 @@ for (const mode of ['single','serial','parallel']) test('dispatch ' + mode, asyn
   const {calls,state} = await setup(page);
   await page.goto('./');
   await page.locator('textarea').fill('数据整理');
-  await page.getByText('选择执行者',{exact:false}).click();
+  await page.locator('.executor-pill').click();
+  await page.getByRole('menuitem',{name:/选择执行者/}).click();
   await page.getByRole('button',{name:'AI 团队',exact:true}).click();
   await page.getByPlaceholder('搜索团队、负责人或职责').fill('统计');
   await page.locator('select').selectOption('1');
@@ -179,11 +185,18 @@ test('completed task list links to downloadable server output', async ({page}) =
   state.output = '统计结果';
   state.status = 'completed';
   await page.goto('./#/results');
-  await page.locator('main a.ws-row').click();
-  await expect(page.getByText('统计结果')).toBeVisible();
+  const row = page.locator('.library-space .lib-row').first();
+  await expect(row).toContainText('业务组');
+  await row.getByRole('button', { name: '预览', exact: true }).click();
+  await expect(row.locator('.lib-preview')).toContainText('统计结果');
   const download = page.waitForEvent('download');
-  await page.getByText('下载文本').click();
+  await row.getByRole('button', { name: '下载', exact: true }).click();
   expect((await download).suggestedFilename()).toBe(tid + '.txt');
+  await row.getByRole('link', { name: '查看任务' }).click();
+  await expect(page.getByText('统计结果')).toBeVisible();
+  const again = page.waitForEvent('download');
+  await page.getByText('下载文本').click();
+  expect((await again).suggestedFilename()).toBe(tid + '.txt');
 });
 
 test('demo case prefills draft and assignments without dispatching', async ({page}) => {
@@ -203,7 +216,7 @@ test('demo case prefills draft and assignments without dispatching', async ({pag
 test('resume saved employee conversation without creating another', async ({page}) => {
   const {calls}=await setup(page);
   await page.goto('./#/history');
-  await expect(page.getByText('上次对话')).toBeVisible();
+  await expect(page.locator('.ws-box').getByText('上次对话')).toBeVisible();
   await page.getByText('继续对话').click();
   await expect(page.getByText('处理完毕')).toBeVisible();
   await page.reload();
@@ -237,16 +250,17 @@ test('attach UTF-8 file, preview and download after refresh',async ({page})=>{
   await file.setInputFiles({name:'bad.exe',mimeType:'text/plain',buffer:Buffer.from('sample')});
   await expect(page.getByRole('alert')).toBeVisible();
   await file.setInputFiles({name:'报告.md',mimeType:'text/markdown',buffer:Buffer.from('样例材料')});
-  await expect(page.locator('summary')).toHaveText('报告.md');
+  await expect(page.locator('.ws-files .ws-row summary')).toContainText('报告.md');
   await page.locator('textarea').fill('总结');
   await page.getByText('确认委派').click();
   await expect(page.getByText('任务附件')).toBeVisible();
-  expect(calls[0].materials).toEqual([{name:'报告.md',text:'样例材料'}]);
+  expect(calls[0].materials).toEqual([]);
+  expect(calls[0].attachment_ids).toHaveLength(1);
   await page.reload();
   await page.locator('summary').click();
   await expect(page.getByText('样例材料')).toBeVisible();
   const download=page.waitForEvent('download');
-  await page.getByText('下载文本').click();
+  await page.getByText('下载原件').click();
   expect((await download).suggestedFilename()).toBe('报告.md');
 });
 
@@ -356,16 +370,79 @@ test('workspace links save requests and replies, inspect steps and reopen source
   await page.getByText('保存到工作成果').click();
   await expect(page.locator('.save-link:disabled')).toHaveCount(2);
   await page.getByText('工作详情').click();
-  await expect(page.locator('dialog')).toContainText('45 ms');
-  await expect(page.locator('dialog')).toContainText('调用失败');
-  await expect(page.locator('dialog')).not.toContainText('private');
+  await expect(page.getByRole('dialog',{name:'工作详情'})).toContainText('45 ms');
+  await expect(page.getByRole('dialog',{name:'工作详情'})).toContainText('调用失败');
+  await expect(page.getByRole('dialog',{name:'工作详情'})).not.toContainText('private');
   await page.keyboard.press('Escape');
   await page.locator('nav').getByText('我的工作').click();
   await expect(page.locator('.work-links')).toContainText('整理订单');
-  await page.locator('nav').getByText('工作成果').click();
+  await page.locator('nav').getByText('资料空间').click();
   await page.reload();
-  await page.locator('.work-links summary').first().click();
-  await expect(page.locator('.work-links pre')).toHaveText('合计 12 份');
-  await page.locator('.work-links').getByText('返回原会话').click();
+  const linkRow = page.locator('.library-space .lib-row', { hasText: '合计 12 份' });
+  await expect(linkRow).toBeVisible();
+  await linkRow.getByRole('button', { name: '打开会话' }).click();
   await expect(page.locator('.rich')).toHaveText('合计 12 份');
+});
+
+test('one recent chat list keeps latest IDs and first questions', async ({page})=>{
+  await setup(page);
+  const items = Array.from({length: 11}, (_, i) => ({
+    id: randomUUID(), agent_id: a, agent_name: '甲', preview: '助手回复',
+    title: '问题 ' + i, updated_at: new Date(2026, 0, i + 1).toISOString(),
+  }));
+  items[10] = {...items[10], updated_at: new Date(Date.now() - 2 * 3600000).toISOString()};
+  await page.route('**/conversations?workspace_history=true&page_size=10&page=1', route =>
+    route.fulfill({json: {items: [
+      {...items[10], updated_at: new Date(2025, 0, 1).toISOString(), title:'旧标题'},
+      ...items,
+    ], total: items.length}}));
+  await page.goto('./');
+  const sidebar = page.locator('.sidebar');
+  await expect(sidebar.getByRole('heading', {name:'最近会话'})).toHaveCount(1);
+  await expect(sidebar.getByText('历史会话')).toHaveCount(0);
+  await expect(sidebar.locator('.chat-list .chat-title')).toHaveText(
+    items.slice(1).reverse().map(chat=>chat.title));
+  await expect(sidebar.locator('.chat-list .chat-time')).toHaveText(['2小时前',
+    ...items.slice(1, 10).reverse().map(chat => {
+      const d = new Date(chat.updated_at);
+      const md = `${d.getMonth() + 1}月${d.getDate()}日`;
+      return d.getFullYear() === new Date().getFullYear() ? md : `${d.getFullYear()}年${md}`;
+    })]);
+  await expect(sidebar.getByRole('heading', {name:'最近团队任务'})).toBeVisible();
+});
+
+test('execution details switch by run and share the desktop work panel',async ({page})=>{
+  await setup(page);
+  const ids=[randomUUID(),randomUUID()];
+  await page.route('**/conversations/*/history*',r=>r.fulfill({json:{items:
+    ids.map((run_id,i)=>({id:randomUUID(),run_id,role:'assistant',content:'答复 '+i}))}}));
+  await page.route('**/workspace-steps?*',r=>r.fulfill({json:{items:ids.flatMap((run_id,i)=>[
+    {run_id,type:'tool.completed',name:'lookup'+i,ok:true,args:'private',
+      progress:{covered:3,total:21,file_index:i+1}},
+    {run_id,type:'model.completed',context_budget:{input_chars:7210,limit_chars:16000,removed_messages:1},total_tokens:3456},
+  ])}}));
+  await page.goto('./#/history');
+  await page.getByText('继续对话').click();
+  const buttons=page.getByRole('button',{name:'执行详情'});
+  const dialog=page.getByRole('dialog',{name:'执行详情'});
+  const messages=page.locator('.messages');
+  const width=await messages.evaluate(el=>el.clientWidth);
+  await buttons.first().click();
+  await expect(dialog).toContainText('lookup0');
+  await expect(dialog).toContainText('3/21');
+  await expect(dialog).toContainText('7210/16000');
+  await expect(dialog).toContainText('3456 Token');
+  await expect(dialog).not.toContainText('lookup1');
+  expect(await messages.evaluate(el=>el.clientWidth)).toBeLessThan(width);
+  expect((await messages.boundingBox())!.x+(await messages.boundingBox())!.width)
+    .toBeLessThanOrEqual((await dialog.boundingBox())!.x+1);
+  await buttons.last().click();
+  await expect(dialog).toContainText('lookup1');
+  await expect(dialog).not.toContainText('lookup0');
+  await expect(dialog).not.toContainText('private');
+  await page.getByRole('button',{name:'工作详情'}).click();
+  await expect(page.getByRole('dialog',{name:'工作详情'})).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  expect(await messages.evaluate(el=>el.clientWidth)).toEqual(width);
 });

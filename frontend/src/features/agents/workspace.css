@@ -256,7 +256,8 @@
   font-weight: 600;
   white-space: nowrap;
 }
-.agent-config-tabs > button:hover { color: var(--sk-blue); }
+.agent-config-tabs > button:disabled { opacity: 0.45; cursor: not-allowed; }
+.agent-config-tabs > button:enabled:hover { color: var(--sk-blue); }
 .agent-config-tabs > button[aria-current] { color: var(--sk-blue); border-bottom-color: var(--sk-blue); }
 .agent-config-tabs > button:focus-visible { outline-offset: -3px; }
 .agent-editor-workspace .agent-splitter { position:relative; padding:8px 10px 10px; }
@@ -522,6 +523,9 @@
   .agent-editor-workspace .is-capability-grid .agent-execution-merged,
   .is-capability-grid .agent-model-picker-fields { grid-template-columns: minmax(0, 1fr); }
 }
+.is-capability-grid #agent-resource-mode { grid-column: 1 / -1; padding: 16px 20px; background: #f5f8ff; border: 1px solid #e2eafe; border-radius: 12px; }
+#agent-resource-mode .agent-section-description { margin: 0; }
+#agent-resource-mode:has([aria-checked="true"]) ~ :is(#agent-skills,#agent-tools,#agent-knowledge) { opacity: .58; filter: grayscale(1); }
 .is-capability-grid #agent-prompt { grid-column: 1 / -1; }
 
 /* 能力配置顶部三卡并排：模型配置 / 执行引擎 / 回复语言。字段标签内联到左侧，

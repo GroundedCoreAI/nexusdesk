@@ -1,5 +1,6 @@
 import asyncio
 import os
+from contextlib import asynccontextmanager
 from uuid import UUID, uuid4
 
 import httpx
@@ -10,6 +11,7 @@ from sqlalchemy import text
 
 from agent_platform.applications.customer_service.main import create_app
 from agent_platform.business_capabilities.customer_service.service import TicketProposal
+from agent_platform.core_platform.platform_services.persistence.database import create_engine
 from agent_platform.core_platform.platform_services.platform_settings.settings import Settings
 
 pytestmark = [pytest.mark.asyncio, pytest.mark.postgres]
@@ -17,6 +19,12 @@ pytestmark = [pytest.mark.asyncio, pytest.mark.postgres]
 
 @pytest_asyncio.fixture
 async def platform():
+    async with _platform_session() as session:
+        yield session
+
+
+@asynccontextmanager
+async def _platform_session():
     url = os.environ.get("TEST_DATABASE_URL")
     if not url:
         pytest.skip("Requires a migrated PostgreSQL test database")
@@ -51,176 +59,188 @@ async def platform():
         knowledge_s3_secret_key=None,
     )
     app = create_app(settings)
-    async with app.router.lifespan_context(app):  # noqa: SIM117
-        async with httpx.AsyncClient(
-            transport=httpx.ASGITransport(app=app),
-            base_url="http://test",
-            headers={"Authorization": "Bearer platform-admin"},
-        ) as client:
-            try:
-                yield client, app.state.runtime, settings
-            finally:
-                # Stop channel loops before deleting their rows. Otherwise an
-                # in-flight inbound event can insert a receipt after cleanup
-                # has removed receipts but before channels are deleted.
-                await app.state.runtime.groups.business.channels.stop()
-                engine = app.state.runtime.repository.engine
-                async with engine.begin() as c:
-                    await c.execute(
-                        text(
-                            "DELETE FROM knowledge_links WHERE document_id IN (SELECT id FROM knowledge_documents WHERE tenant_id=:t)"
-                        ),
-                        {"t": settings.tenant_id},
-                    )
-                    await c.execute(
-                        text("DELETE FROM knowledge_tasks WHERE tenant_id=:t"),
-                        {"t": settings.tenant_id},
-                    )
-                    # Channel rows and outbox rows must go before applications,
-                    # because channels RESTRICT-delete through their published
-                    # application/version foreign keys.
-                    await c.execute(
-                        text(
-                            "DELETE FROM channel_delivery_attempts "
-                            "WHERE delivery_id IN (SELECT id FROM channel_deliveries "
-                            "WHERE channel_id IN (SELECT id FROM channels WHERE tenant_id=:t))"
-                        ),
-                        {"t": settings.tenant_id},
-                    )
-                    await c.execute(
-                        text(
-                            "DELETE FROM channel_deliveries "
-                            "WHERE channel_id IN (SELECT id FROM channels WHERE tenant_id=:t)"
-                        ),
-                        {"t": settings.tenant_id},
-                    )
-                    await c.execute(
-                        text("DELETE FROM channel_inbound_events WHERE tenant_id=:t"),
-                        {"t": settings.tenant_id},
-                    )
-                    await c.execute(
-                        text(
-                            "DELETE FROM channel_conversations "
-                            "WHERE channel_id IN (SELECT id FROM channels WHERE tenant_id=:t)"
-                        ),
-                        {"t": settings.tenant_id},
-                    )
-                    await c.execute(
-                        text(
-                            "DELETE FROM channel_receipts "
-                            "WHERE channel_id IN "
-                            "(SELECT id FROM channels WHERE tenant_id=:t)"
-                        ),
-                        {"t": settings.tenant_id},
-                    )
-                    await c.execute(
-                        text(
-                            "DELETE FROM service_application_turns WHERE tenant_id=:t"
-                        ),
-                        {"t": settings.tenant_id},
-                    )
-                    await c.execute(
-                        text(
-                            "DELETE FROM service_application_messages WHERE tenant_id=:t"
-                        ),
-                        {"t": settings.tenant_id},
-                    )
-                    await c.execute(
-                        text(
-                            "DELETE FROM service_application_conversations WHERE tenant_id=:t"
-                        ),
-                        {"t": settings.tenant_id},
-                    )
-                    await c.execute(
-                        text("DELETE FROM channels WHERE tenant_id=:t"),
-                        {"t": settings.tenant_id},
-                    )
-                    for table in [
-                        "open_request_logs",
-                        "open_applications",
-                        "enterprise_providers",
-                        "enterprise_users",
-                        "gateway_alert_events",
-                        "gateway_alert_rules",
-                        "gateway_access_keys",
-                        "gateway_sensitive_words",
-                        "gateway_model_settings",
-                        "gateway_quotas",
-                        "gateway_quota_counters",
-                        "gateway_leases",
-                        "knowledge_collection_cleanup",
-                        "knowledge_vector_indexes",
-                        "knowledge_jobs",
-                        "tool_calls",
-                        "gateway_calls",
-                        "gateway_media",
-                        "gateway_profiles",
-                        "gateway_models",
-                        "gateway_connections",
-                        "evaluation_reports",
-                        "evaluation_cases",
-                        "tickets",
-                        "staff_accounts",
-                        "ticket_types",
-                        "tenant_ticket_settings",
-                        "pending_actions",
-                        "handoffs",
-                        "approval_requests",
-                        "routing_decisions",
-                        "service_application_traces",
-                        "service_application_versions",
-                        "service_applications",
-                    ]:
-                        await c.execute(
-                            text(f"DELETE FROM {table} WHERE tenant_id=:t"),
-                            {"t": settings.tenant_id},
-                        )
-                    await c.execute(
-                        text("DELETE FROM runtime_runs WHERE tenant_id=:t"),
-                        {"t": settings.tenant_id},
-                    )
-                    await c.execute(
-                        text("DELETE FROM runtime_conversations WHERE tenant_id=:t"),
-                        {"t": settings.tenant_id},
-                    )
-                    await c.execute(
-                        text(
-                            "DELETE FROM agent_versions WHERE agent_id IN (SELECT id FROM agents WHERE tenant_id=:t)"
-                        ),
-                        {"t": settings.tenant_id},
-                    )
-                    for table in [
-                        # Removing teams cascades to memberships that reference agents.
-                        "ai_teams",
-                        "agents",
-                        "registered_tools",
-                        "tool_collections",
-                        "audit_records",
-                    ]:
-                        await c.execute(
-                            text(f"DELETE FROM {table} WHERE tenant_id=:t"),
-                            {"t": settings.tenant_id},
-                        )
-                    await c.execute(text("DELETE FROM plugin_config_versions"))
-                    for table in ["knowledge_chunks", "knowledge_versions"]:
-                        await c.execute(
-                            text(
-                                f"DELETE FROM {table} WHERE document_id IN (SELECT d.id FROM knowledge_documents d WHERE d.tenant_id=:t)"
-                            ),
-                            {"t": settings.tenant_id},
-                        )
-                    await c.execute(
-                        text("DELETE FROM knowledge_documents WHERE tenant_id=:t"),
-                        {"t": settings.tenant_id},
-                    )
-                    await c.execute(
-                        text("DELETE FROM knowledge_folders WHERE tenant_id=:t"),
-                        {"t": settings.tenant_id},
-                    )
-                    await c.execute(
-                        text("DELETE FROM knowledge_bases WHERE tenant_id=:t"),
-                        {"t": settings.tenant_id},
-                    )
+    started = False
+    try:
+        async with app.router.lifespan_context(app):  # noqa: SIM117
+            async with httpx.AsyncClient(
+                transport=httpx.ASGITransport(app=app),
+                base_url="http://test",
+                headers={"Authorization": "Bearer platform-admin"},
+            ) as client:
+                started = True
+                try:
+                    yield client, app.state.runtime, settings
+                finally:
+                    # Signal both pools before lifespan cancels and joins their supervisors.
+                    # A worker finishing an inbound delivery must not resume polling.
+                    await app.state.runtime.groups.business.channels.stop()
+    finally:
+        # Lifespan shutdown joins the delegation, team and channel loops. Otherwise
+        # a summary run can be inserted between deleting runs and conversations.
+        if started:
+            await _cleanup_platform(settings)
+
+
+async def _cleanup_platform(settings):
+    # The application's pool has already been disposed by lifespan shutdown.
+    engine = create_engine(settings)
+    try:
+        async with engine.begin() as c:
+            await c.execute(
+                text(
+                    "DELETE FROM knowledge_links WHERE document_id IN (SELECT id FROM knowledge_documents WHERE tenant_id=:t)"
+                ),
+                {"t": settings.tenant_id},
+            )
+            await c.execute(
+                text("DELETE FROM knowledge_tasks WHERE tenant_id=:t"),
+                {"t": settings.tenant_id},
+            )
+            # Channel rows and outbox rows must go before applications,
+            # because channels RESTRICT-delete through their published
+            # application/version foreign keys.
+            await c.execute(
+                text(
+                    "DELETE FROM channel_delivery_attempts "
+                    "WHERE delivery_id IN (SELECT id FROM channel_deliveries "
+                    "WHERE channel_id IN (SELECT id FROM channels WHERE tenant_id=:t))"
+                ),
+                {"t": settings.tenant_id},
+            )
+            await c.execute(
+                text(
+                    "DELETE FROM channel_deliveries "
+                    "WHERE channel_id IN (SELECT id FROM channels WHERE tenant_id=:t)"
+                ),
+                {"t": settings.tenant_id},
+            )
+            await c.execute(
+                text("DELETE FROM channel_inbound_events WHERE tenant_id=:t"),
+                {"t": settings.tenant_id},
+            )
+            await c.execute(
+                text(
+                    "DELETE FROM channel_conversations "
+                    "WHERE channel_id IN (SELECT id FROM channels WHERE tenant_id=:t)"
+                ),
+                {"t": settings.tenant_id},
+            )
+            await c.execute(
+                text(
+                    "DELETE FROM channel_receipts "
+                    "WHERE channel_id IN "
+                    "(SELECT id FROM channels WHERE tenant_id=:t)"
+                ),
+                {"t": settings.tenant_id},
+            )
+            await c.execute(
+                text("DELETE FROM service_application_turns WHERE tenant_id=:t"),
+                {"t": settings.tenant_id},
+            )
+            await c.execute(
+                text("DELETE FROM service_application_messages WHERE tenant_id=:t"),
+                {"t": settings.tenant_id},
+            )
+            await c.execute(
+                text("DELETE FROM service_application_conversations WHERE tenant_id=:t"),
+                {"t": settings.tenant_id},
+            )
+            await c.execute(
+                text("DELETE FROM channels WHERE tenant_id=:t"),
+                {"t": settings.tenant_id},
+            )
+            for table in [
+                "open_request_logs",
+                "open_applications",
+                "enterprise_providers",
+                "enterprise_users",
+                "gateway_alert_events",
+                "gateway_alert_rules",
+                "gateway_access_keys",
+                "gateway_sensitive_words",
+                "gateway_model_settings",
+                "gateway_quotas",
+                "gateway_quota_counters",
+                "gateway_leases",
+                "knowledge_collection_cleanup",
+                "knowledge_vector_indexes",
+                "knowledge_jobs",
+                "tool_calls",
+                "gateway_calls",
+                "gateway_media",
+                "gateway_profiles",
+                "gateway_models",
+                "gateway_connections",
+                "evaluation_reports",
+                "evaluation_cases",
+                "tickets",
+                "staff_accounts",
+                "ticket_types",
+                "tenant_ticket_settings",
+                "pending_actions",
+                "handoffs",
+                "approval_requests",
+                "routing_decisions",
+                "service_application_traces",
+                "service_application_versions",
+                "service_applications",
+            ]:
+                await c.execute(
+                    text(f"DELETE FROM {table} WHERE tenant_id=:t"),
+                    {"t": settings.tenant_id},
+                )
+            await c.execute(
+                text("DELETE FROM runtime_runs WHERE tenant_id=:t"),
+                {"t": settings.tenant_id},
+            )
+            await c.execute(
+                text("DELETE FROM workspace_attachments WHERE tenant_id=:t"),
+                {"t": settings.tenant_id},
+            )
+            await c.execute(
+                text("DELETE FROM runtime_conversations WHERE tenant_id=:t"),
+                {"t": settings.tenant_id},
+            )
+            await c.execute(
+                text(
+                    "DELETE FROM agent_versions WHERE agent_id IN (SELECT id FROM agents WHERE tenant_id=:t)"
+                ),
+                {"t": settings.tenant_id},
+            )
+            for table in [
+                # Removing teams cascades to memberships that reference agents.
+                "ai_teams",
+                "agents",
+                "registered_tools",
+                "tool_collections",
+                "audit_records",
+            ]:
+                await c.execute(
+                    text(f"DELETE FROM {table} WHERE tenant_id=:t"),
+                    {"t": settings.tenant_id},
+                )
+            await c.execute(text("DELETE FROM plugin_config_versions"))
+            for table in ["knowledge_chunks", "knowledge_versions"]:
+                await c.execute(
+                    text(
+                        f"DELETE FROM {table} WHERE document_id IN (SELECT d.id FROM knowledge_documents d WHERE d.tenant_id=:t)"
+                    ),
+                    {"t": settings.tenant_id},
+                )
+            await c.execute(
+                text("DELETE FROM knowledge_documents WHERE tenant_id=:t"),
+                {"t": settings.tenant_id},
+            )
+            await c.execute(
+                text("DELETE FROM knowledge_folders WHERE tenant_id=:t"),
+                {"t": settings.tenant_id},
+            )
+            await c.execute(
+                text("DELETE FROM knowledge_bases WHERE tenant_id=:t"),
+                {"t": settings.tenant_id},
+            )
+    finally:
+        await engine.dispose()
 
 
 async def create_agent(client, tools=None, bases=None, publish=True):

@@ -213,7 +213,7 @@ class ValidationMixin:
                 tenant, config.model_profile_id, config.model_profile_version, c
             )
             if snapshot["spec"]["operation"] != "chat" or (
-                config.tool_names
+                (config.tool_names or config.resource_mode == "global")
                 and any(not r["model"]["tool_calling"] for r in snapshot["routes"])
             ):
                 raise DomainError("agent_model_capability_mismatch")

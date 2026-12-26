@@ -54,7 +54,12 @@ class HttpToolHandler:
         )
 
     async def execute(self, request: ToolExecutionRequest) -> ToolExecutionResult:
-        result = await self.gateway.execute(request.definition.name, request.arguments)
+        result = (
+            await self.gateway.execute_registered_read(request)
+            if (reads := getattr(self.gateway, "workspace_reads", None)) is not None
+            and reads.includes(request.definition.name)
+            else await self.gateway.execute(request.definition.name, request.arguments)
+        )
         if result.get("ok"):
             return ToolExecutionResult(
                 status="succeeded",

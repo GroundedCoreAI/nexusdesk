@@ -90,6 +90,7 @@ class TrustedTargetDescriptor:
     parameter_pattern: re.Pattern[str] = field(default=_PARAMETER_TOKEN)
     min_parameters: int = 0
     fixed_suffix: tuple[str, ...] = ()
+    duplex: bool = False
 
     def __post_init__(self) -> None:
         if not os.path.isabs(self.executable_path):
@@ -99,6 +100,8 @@ class TrustedTargetDescriptor:
         """Full argv for ``exec``, or ``UntrustedTargetError`` before any spawn."""
         if spec.executable_id != self.executable_id:
             raise UntrustedTargetError("executable id mismatch", spec.executable_id)
+        if spec.duplex != self.duplex or (spec.duplex and spec.stdin_payload is not None):
+            raise UntrustedTargetError("invalid stdin mode", self.executable_id)
         argv = tuple(spec.argv)
         prefix_length = len(self.fixed_prefix)
         if argv[:prefix_length] != self.fixed_prefix:
@@ -107,7 +110,9 @@ class TrustedTargetDescriptor:
         if self.fixed_suffix:
             suffix_length = len(self.fixed_suffix)
             if parameters[-suffix_length:] != self.fixed_suffix:
-                raise UntrustedTargetError("argv suffix is not the fixed target", self.executable_id)
+                raise UntrustedTargetError(
+                    "argv suffix is not the fixed target", self.executable_id
+                )
             parameters = parameters[:-suffix_length]
         if len(parameters) < self.min_parameters:
             raise UntrustedTargetError("too few parameters", self.executable_id)
@@ -143,6 +148,7 @@ class _StreamRecorder:
 
     def __init__(self, max_bytes: int) -> None:
         self.max_bytes = max_bytes
+        self.changed = asyncio.Event()
         self.chunks: list[bytes] = []
         self.total = 0
         self.truncated = False
@@ -160,6 +166,7 @@ class _StreamRecorder:
             self.truncated = True
             self.overflowed.set()
             return False
+        self.changed.set()
         self.chunks.append(data)
         self.total += len(data)
         return True
@@ -172,6 +179,7 @@ class StreamPump:
     """Bounded non-blocking pumps for stdout/stderr of one started process."""
 
     def __init__(self, process: asyncio.subprocess.Process, max_bytes_per_stream: int) -> None:
+        self.stop_requested = asyncio.Event()
         self.stdout = _StreamRecorder(max_bytes_per_stream)
         self.stderr = _StreamRecorder(max_bytes_per_stream)
         self._tasks: tuple[asyncio.Task[None], ...] = ()
@@ -323,11 +331,10 @@ class ProcessRunner:
         try:
             process = await asyncio.create_subprocess_exec(
                 *argv,
-                # 08 R18: only a spec that carries a payload gets a pipe; every
-                # other target keeps the historical DEVNULL start.
+                # Only bounded one-shot input and pinned duplex targets get a pipe.
                 stdin=(
                     asyncio.subprocess.PIPE
-                    if spec.stdin_payload is not None
+                    if spec.duplex or spec.stdin_payload is not None
                     else asyncio.subprocess.DEVNULL
                 ),
                 stdout=asyncio.subprocess.PIPE,

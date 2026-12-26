@@ -413,6 +413,12 @@ def test_deployment_topologies_and_no_secret_copy():
     assert set(quick["services"]) == {"postgres", "app", "mock-business"}
     # Quickstart must default to loopback-only; NEXUSDESK_BIND may widen it.
     assert quick["services"]["app"]["ports"][0].startswith("${NEXUSDESK_BIND:-127.0.0.1}:")
+    # The bundled Codex CLI runs tool calls through bwrap, which needs
+    # unprivileged user namespaces that Docker's default seccomp profile
+    # blocks. Quickstart opts out so the demo can run local commands; the
+    # production worker keeps the default profile.
+    assert quick["services"]["app"]["security_opt"] == ["seccomp:unconfined"]
+    assert "seccomp:unconfined" not in prod["services"]["runtime-worker"].get("security_opt", [])
     assert "ports" not in quick["services"]["postgres"]
     # The demo business upstream ships with quickstart for local trials only: it
     # authenticates nobody, so it must stay loopback-bound.
@@ -532,6 +538,7 @@ def test_standalone_demo_key_paths_are_writable_by_the_runtime_user():
         "AGENT_MODEL_CREDENTIAL_KEY_FILE=/data/credentials/master.key",
         "AGENT_EXECUTION_CREDENTIAL_KEY_FILE=/data/credentials/execution.key",
         "AGENT_EXECUTION_WORKDIR_ROOT=/data/execution",
+        "AGENT_EXECUTION_RESOURCE_MEMORY_BYTES=1073741824",
     ):
         assert setting in env_block
     # A relative default would resolve under /app, which the runtime user

@@ -8,7 +8,7 @@ business prefix.
 import logging
 from datetime import UTC, datetime, timedelta
 from typing import Annotated, Literal
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, Query, Request
 
@@ -23,7 +23,9 @@ from agent_platform.applications.platform_runtime.api.deps import (
     business,
 )
 from agent_platform.applications.platform_runtime.api.schemas import (
+    ConversationFiles,
     ConversationInput,
+    ConversationMessage,
     ConversationTransition,
     DecisionInput,
     EnabledInput,
@@ -34,6 +36,7 @@ from agent_platform.applications.platform_runtime.api.schemas import (
     StaffInput,
     TicketUpdate,
 )
+from agent_platform.business_capabilities.conversation import personal_assistant as assistant
 from agent_platform.business_capabilities.customer_service import operations
 from agent_platform.business_capabilities.customer_service.service import UNSET
 from agent_platform.core_platform.platform_services.identity.access import (
@@ -203,6 +206,44 @@ async def conversations(
     )
 
 
+@router.get("/conversations/assistant/candidates")
+async def assistant_candidates(request: Request, user: WorkspaceRunner):
+    async with business(request).conversations.engine.connect() as conn:
+        return await assistant.candidates(conn, runtime_identity(request, user))
+
+
+@router.get("/conversations/assistant/sessions")
+async def assistant_sessions(request: Request, user: WorkspaceRunner):
+    identity = runtime_identity(request, user)
+    async with business(request).conversations.engine.connect() as conn:
+        return {
+            "agent": await assistant.resolve(conn, request.app.state.settings, identity),
+            "sessions": await assistant.history(conn, identity),
+        }
+
+
+@router.post("/conversations/assistant/sessions", status_code=201)
+async def start_assistant(request: Request, user: WorkspaceRunner):
+    identity = runtime_identity(request, user)
+    service = business(request).conversations
+    async with service.engine.begin() as conn:
+        agent = await assistant.resolve(conn, request.app.state.settings, identity)
+        if not agent:
+            raise DomainError("assistant_unavailable", 409)
+        return await service.create(
+            user.tenant,
+            user.actor,
+            assistant.PREFIX + str(uuid4()),
+            agent["id"],
+            connection=conn,
+            channel="workspace",
+            scope=request.state.business_scope,
+            authorization_owner_id=identity.principal_id,
+            personal_assistant=True,
+            agent_version=agent["published_version"],
+        )
+
+
 @router.post("/conversations", status_code=201)
 async def create_conversation(body: ConversationInput, request: Request, user: ConversationWriter):
     identity = runtime_identity(request, user)
@@ -260,11 +301,13 @@ async def save_workspace_link(
 
 
 @router.get("/conversations/{cid}/workspace-steps")
-async def workspace_steps(request: Request, user: WorkspaceRunner, cid: UUID) -> dict:
+async def workspace_steps(
+    request: Request, user: WorkspaceRunner, cid: UUID, run_id: UUID | None = None
+) -> dict:
     await verify_conversation_access(request, user, cid)
     return {
         "items": await business(request).conversations.workspace_steps(
-            user.tenant, cid, request.state.business_scope
+            user.tenant, cid, request.state.business_scope, run_id
         )
     }
 
@@ -376,8 +419,21 @@ async def routing_summary(
     )
 
 
+@router.put("/conversations/{cid}/attachments")
+async def update_conversation_files(
+    cid: UUID, body: ConversationFiles, request: Request, user: ConversationWriter
+) -> dict:
+    from agent_platform.business_capabilities.attachments.conversation import replace
+
+    await verify_conversation_access(request, user, cid)
+    async with request.app.state.runtime.repository.engine.begin() as c:
+        return await replace(
+            c, runtime_identity(request, user), cid, body.attachment_ids, body.revision
+        )
+
+
 @router.post("/conversations/{cid}/messages", status_code=202)
-async def message(cid: UUID, body: MessageInput, request: Request, user: ConversationWriter):
+async def message(cid: UUID, body: ConversationMessage, request: Request, user: ConversationWriter):
     await verify_conversation_access(request, user, cid)
     identity = runtime_identity(request, user)
     if identity:
@@ -389,6 +445,12 @@ async def message(cid: UUID, body: MessageInput, request: Request, user: Convers
         body.content,
         scope=request.state.business_scope,
         run_identity=identity,
+        **({"attachment_ids": body.attachment_ids} if body.attachment_ids else {}),
+        **(
+            {"attachment_revision": body.attachment_revision}
+            if body.attachment_revision is not None
+            else {}
+        ),
     )
     if isinstance(result, dict):
         rejected = result.get("rejected")

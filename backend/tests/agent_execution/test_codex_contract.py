@@ -5,7 +5,7 @@ from pydantic import ValidationError
 
 from agent_platform.core_platform.agent_execution.adapters.codex.app_server import (
     AppServerProtocolError,
-    CodexAppServerAdapter,
+    AppServerRequestTracker,
     decode_message,
     encode_request,
 )
@@ -117,7 +117,7 @@ def test_cli_invocation_enforces_the_stdin_byte_ceiling() -> None:
 
 
 def test_app_server_request_correlation_is_private_and_bounded() -> None:
-    adapter = CodexAppServerAdapter(
+    adapter = AppServerRequestTracker(
         CodexConfig(version="0.169.0", protocol=CodexProtocol.APP_SERVER)
     )
     request = adapter.request("1", "turn/start", {"prompt": "hello"})

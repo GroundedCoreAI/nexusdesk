@@ -1,30 +1,23 @@
 import { useEffect, useRef, useState, type PointerEvent } from 'react';
 import { ArrowRightOutlined, CloseOutlined, FullscreenExitOutlined, FullscreenOutlined, PlusOutlined, SendOutlined, UserOutlined } from '@ant-design/icons';
-import { Button, Input, Tag, type InputRef } from 'antd';
+import { Button, Input, Select, type InputRef } from 'antd';
 import { t } from '../i18n';
 import './system-assistant.css';
 
+import { post, type ConversationDetail } from '../shared/api/client';
+import { useResource, useRunStream, answerRound } from '../shared/components/ui';
+
+interface Sessions {
+  agent: { id: string; name: string } | null;
+  sessions: { id: string; agent_id: string; updated_at: string; title: string | null }[];
+}
+const sessionsPath = '/conversations/assistant/sessions';
 const help = [
-  { id: 'knowledge', path: '/knowledge/manage', link: '知识库', question: '如何导入文档到知识库？', keywords: ['知识库', '导入', '文档', 'import', 'knowledge', 'दस्तावेज़'], steps: [
-    '在资源中心打开知识库，选择要导入的知识库并进入详情。',
-    '点击详情顶部或文档管理中的「导入文档」。',
-    '选择文件，设置文档目录、分片策略和向量化模型。',
-    '确认导入，并查看处理进度和导入结果。',
-  ] },
-  { id: 'agents', path: '/employees', link: '员工管理', question: '保存草稿和发布有什么区别？', keywords: ['agent', '草稿', '发布', '记忆', '智能体', 'draft', 'publish', 'ड्राफ़्ट'], steps: [
-    '从 AI 员工进入 Agent 管理，打开需要配置的 Agent。',
-    '保存草稿会保留修改，方便回到编辑页继续配置。',
-    '确认配置后点击发布，生成可供试聊或服务应用使用的版本。',
-  ] },
-  { id: 'tools', path: '/tools', link: '连接器中心', question: '如何查看工具调用记录？', keywords: ['工具', '调用记录', 'tool', 'logs', 'टूल'], steps: [
-    '在资源中心打开连接器中心，选择对应连接器。',
-    '打开「调用记录」，可按名称、状态或时间查找记录。',
-  ] },
-  { id: 'tickets', path: '/tickets', link: '服务工单', question: '如何查看待处理工单？', keywords: ['工单', 'ticket', 'टिकट'], steps: [
-    '打开服务工单，选择「待处理」状态。',
-    '也可以按工单编号或标题搜索，点击标题查看详情。',
-  ] },
-] as const;
+  { id: 'knowledge', question: '如何导入文档到知识库？' },
+  { id: 'agents', question: '保存草稿和发布有什么区别？' },
+  { id: 'tools', question: '如何查看工具调用记录？' },
+  { id: 'tickets', question: '如何查看待处理工单？' },
+];
 
 type Point = { x: number; y: number };
 type LauncherDrag = { pointerId: number; start: Point; origin: Point; moved: boolean };
@@ -37,20 +30,38 @@ function keepLauncherInViewport(position: Point, button: HTMLButtonElement): Poi
   };
 }
 
-type Guide = typeof help[number];
-type Message = { id: number; text: string; guide?: Guide };
-
 export interface AssistantRequest { text?: string }
 interface SystemAssistantProps {
   page: string;
   request?: AssistantRequest;
-  onNavigate: (path: string) => void;
+  onConsumed: () => void;
 }
 
-export function SystemAssistant({ page, request, onNavigate }: SystemAssistantProps) {
+export function SystemAssistant({ page, request, onConsumed }: SystemAssistantProps) {
   const [open, setOpen] = useState(false);
   const [expanded, setExpanded] = useState(false);
-  const [messages, setMessages] = useState<Message[]>([]);
+  const [cid, setCid] = useState('');
+  const [pending, setPending] = useState('');
+  const [sending, setSending] = useState(false);
+  const [error, setError] = useState('');
+  const lock = useRef(false);
+  const sessions = useResource<Sessions>(open ? sessionsPath : null);
+  const detail = useResource<ConversationDetail>(open && cid ? `/conversations/${cid}` : null, 1800);
+  const chat = detail.data?.id === cid ? detail.data : null;
+  const active = chat?.runs.find(run => ['queued', 'running'].includes(run.status));
+  const runId = active?.id || pending;
+  const stream = useRunStream(open && runId ? runId : null);
+  const live = answerRound(stream.rounds);
+  const agent = sessions.data?.agent;
+  const historical = !!chat && !!agent && agent.id !== chat.agent_id;
+  const busy = sending || !!runId;
+  const blocked = busy || !agent || historical || (!!cid && !chat) || !!sessions.error || !!detail.error;
+  useEffect(() => {
+    if (pending && chat?.runs.some(r => r.id === pending && !['queued','running'].includes(r.status))) {
+      setPending('');
+      sessions.refresh();
+    }
+  }, [pending, chat, sessions.refresh]);
   const [draft, setDraft] = useState('');
   const input = useRef<InputRef>(null);
   const launcher = useRef<HTMLButtonElement>(null);
@@ -62,26 +73,57 @@ export function SystemAssistant({ page, request, onNavigate }: SystemAssistantPr
   const pageGuide = help.find(guide => guide.id === page);
   const suggestions = [pageGuide, ...help.filter(guide => guide !== pageGuide)].filter(guide => guide !== undefined).slice(0, 3);
 
-  function addMessage(text: string, selectedGuide?: Guide) {
-    const question = text.trim();
-    if (!question) return;
-    const normalized = question.toLocaleLowerCase();
-    const guide = selectedGuide ?? help.find(item => question === t(item.question) || item.keywords.some(word => normalized.includes(word)));
-    setMessages(previous => [...previous, { id: (previous.at(-1)?.id ?? 0) + 1, text: question, guide }]);
+  function selectChat(id: string) {
+    setCid(id);
+    setPending('');
+    setDraft('');
+    setError('');
+  }
+  async function addMessage(text: string) {
+    const content = text.trim();
+    if (!content || blocked || lock.current) return;
+    lock.current = true;
+    setSending(true);
+    setError('');
+    try {
+      let id = cid;
+      if (!id) {
+        const created = await post<{id:string}>(sessionsPath, {});
+        id = created.id;
+        setCid(id);
+      }
+      const response = await post<{run: {id:string} | null}>(`/conversations/${id}/messages`, { content });
+      setPending(response.run?.id || '');
+      setDraft('');
+      detail.refresh();
+      sessions.refresh();
+    } catch (e) {
+      setDraft(content);
+      setError(e instanceof Error ? e.message : t('发送失败'));
+      sessions.refresh();
+    } finally {
+      lock.current = false;
+      setSending(false);
+    }
   }
   useEffect(() => {
     if (!request || request === lastRequest.current) return;
-    lastRequest.current = request;
     setOpen(true);
-    if (request.text) addMessage(request.text);
-  }, [request]);
+    if (!sessions.data && !sessions.error) return;
+    lastRequest.current = request;
+    onConsumed();
+    if (request.text) {
+      if (blocked) setDraft(request.text);
+      else void addMessage(request.text);
+    }
+  }, [request, sessions.data, sessions.error, blocked]);
 
   useEffect(() => {
     if (open) input.current?.focus();
   }, [open]);
   useEffect(() => {
     if (open && log.current) log.current.scrollTop = log.current.scrollHeight;
-  }, [messages, open]);
+  }, [chat?.messages.length, live?.text, open]);
 
   useEffect(() => {
     function keepVisible() {
@@ -143,41 +185,43 @@ export function SystemAssistant({ page, request, onNavigate }: SystemAssistantPr
       aria-label={t('NexusDesk 系统助手')} onKeyDown={event => { if (event.key === 'Escape') { event.stopPropagation(); close(); } }}>
       <header className="system-assistant-header">
         <img className="system-assistant-mark" src="/assets/assistant/nexus-mark.png" alt="" />
-        <div><h2>{t('NexusDesk 系统助手')} <Tag color="blue">{t('演示数据')}</Tag></h2><p>{t('系统使用、功能配置和常见问题')}</p></div>
+        <div><h2>{t('个人助手')}</h2><p>{agent?.name || t('系统助手')}</p></div>
         <Button type="text" icon={expanded ? <FullscreenExitOutlined /> : <FullscreenOutlined />} aria-label={t(expanded ? '退出全屏' : '展开助手')}
           aria-pressed={expanded} onClick={() => setExpanded(!expanded)} />
         <Button type="text" icon={<CloseOutlined />} aria-label={t('关闭')} onClick={close} />
       </header>
+      <Select style={{ margin: '8px 12px', flexShrink: 0 }} aria-label={t('历史会话')}
+        placeholder={t('历史会话')} disabled={sending} value={cid || undefined}
+        onChange={selectChat} labelRender={({label}) => label || t('当前会话')}
+        options={sessions.data?.sessions.map(row => ({value:row.id,
+          label: (row.title || t('新会话')) + ' · ' + new Date(row.updated_at).toLocaleString()}))} />
       <div className="system-assistant-thread" ref={log}>
         <div role="log" aria-live="polite" aria-label={t('助手对话')}>
-          {!messages.length && <p className="system-assistant-greeting">{t('你好，我可以介绍系统功能。试试下面的快捷问题。')}</p>}
-          {messages.map(({ id, text, guide }) => <div key={id} className="system-assistant-turn">
-            <div className="system-assistant-message is-user"><span>{text}</span><UserOutlined aria-hidden /></div>
-            <div className="system-assistant-message is-assistant"><img className="system-assistant-avatar" src="/assets/assistant/nexus-mark.png" alt="" /><div>
-              {guide ? <>
-                <strong>{t(guide.question)}</strong>
-                <ol>{guide.steps.map(step => <li key={step}>{t(step)}</li>)}</ol>
-                <Button type="link" icon={<ArrowRightOutlined />} onClick={() => onNavigate(guide.path)}>{t(guide.link)}</Button>
-              </> : <p>{t('演示助手暂未覆盖这个问题。你可以选择下方的快捷问题。')}</p>}
-            </div></div>
-          </div>)}
+          {sessions.data && !agent && <p>{t('助手未绑定或不可用，请联系管理员检查系统设置。')}</p>}
+          {historical && <p>{t('助手已更换，此会话仅供查看。请新建会话。')}</p>}
+          {(error || sessions.error || detail.error) && <p role="alert">{error || sessions.error || detail.error}</p>}
+          {chat?.messages.map(m => m.role === 'user'
+            ? <div key={m.id} className="system-assistant-message is-user"><span>{m.content}</span><UserOutlined /></div>
+            : <div key={m.id} className="system-assistant-message is-assistant"><img className="system-assistant-avatar" src="/assets/assistant/nexus-mark.png" alt="" /><div>{m.content}</div></div>)}
+          {busy && <div className="system-assistant-message is-assistant"><div>{runId && live?.text || t('正在处理…')}</div></div>}
+          {!busy && chat?.runs[0]?.status === 'failed' && <p role="alert">{t('执行失败')} · {chat.runs[0].error_code}</p>}
         </div>
-        <div className="system-assistant-suggestions">
+        {!cid && agent && <div className="system-assistant-suggestions">
           <strong>{t('你可能还想了解')}</strong>
-          {suggestions.map(guide => <Button key={guide.id} onClick={() => addMessage(t(guide.question), guide)} icon={<ArrowRightOutlined />} iconPlacement="end">{t(guide.question)}</Button>)}
-        </div>
+          {suggestions.map(guide => <Button key={guide.id} disabled={blocked} onClick={() => void addMessage(t(guide.question))} icon={<ArrowRightOutlined />} iconPlacement="end">{t(guide.question)}</Button>)}
+        </div>}
       </div>
-      <form className="system-assistant-composer" onSubmit={event => { event.preventDefault(); addMessage(draft); setDraft(''); }}>
-        <Input.TextArea ref={input} value={draft} maxLength={2000} autoSize={{ minRows: 2, maxRows: 4 }} variant="borderless"
+      <form className="system-assistant-composer" onSubmit={event => { event.preventDefault(); void addMessage(draft); }}>
+        <Input.TextArea ref={input} disabled={sending} value={draft} maxLength={2000} autoSize={{ minRows: 2, maxRows: 4 }} variant="borderless"
           aria-label={t('请输入你的问题')} placeholder={t('请输入你的问题')} onChange={event => setDraft(event.target.value)}
           onKeyDown={event => {
             if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
-              event.preventDefault(); addMessage(draft); setDraft('');
+              event.preventDefault(); void addMessage(draft);
             }
           }} />
         <div>
-          <Button type="text" icon={<PlusOutlined />} aria-label={t('新会话')} onClick={() => { setMessages([]); setDraft(''); input.current?.focus(); }}>{t('新会话')}</Button>
-          <Button type="primary" htmlType="submit" disabled={!draft.trim()} icon={<SendOutlined />} aria-label={t('发送')} />
+          <Button type="text" disabled={sending} icon={<PlusOutlined />} aria-label={t('新会话')} onClick={() => { selectChat(''); input.current?.focus(); }}>{t('新会话')}</Button>
+          <Button type="primary" htmlType="submit" disabled={blocked || !draft.trim()} icon={<SendOutlined />} aria-label={t('发送')} />
         </div>
       </form>
     </section>}

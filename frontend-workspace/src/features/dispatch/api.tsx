@@ -3,7 +3,7 @@ import { ApiError, request } from '../../shared/api/client';
 import type { TeamEligibility, TeamTask } from '../../../../frontend/src/features/agents/employeeTeamTypes';
 import copy from './zh-CN.json';
 
-export type { TeamSummary, TeamDetail, TeamTask, DispatchMode, Assignment } from '../../../../frontend/src/features/agents/employeeTeamTypes';
+export type { TeamSummary, TeamDetail, TeamTask, DispatchMode, Assignment, TeamMember } from '../../../../frontend/src/features/agents/employeeTeamTypes';
 
 export function reason(code?: string | null) {
   return code ? (copy.reasons as Record<string,string>)[code] ?? code : copy.blocked;

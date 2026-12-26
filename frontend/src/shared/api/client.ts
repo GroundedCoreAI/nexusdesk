@@ -21,7 +21,7 @@ export interface CodexExecutionConfig {
   version: string;
   executable: string;
   timeout_seconds: number;
-  approval_mode: 'never';
+  approval_mode: 'never' | 'on-request';
   sandbox_mode: 'read-only';
   credential_ref: string | null;
   path_env: string;
@@ -79,11 +79,13 @@ export interface ExecutionPreview {
 }
 export interface SkillRef { id: string; version: number }
 export interface AgentConfig {
+  resource_mode?: 'manual' | 'global';
   skill_refs?: SkillRef[];
   reply_language?: "auto" | "zh-CN" | "zh-TW" | "en" | "hi";
   system_prompt: string;
   tool_names: string[];
   knowledge_base_ids: string[];
+  knowledge_strategies?: Record<string, 'rag' | 'wiki' | 'hybrid' | 'wiki_fallback'>;
   max_model_rounds: number;
   model_profile_id?: string | null;
   model_profile_version?: number | null;
@@ -137,6 +139,7 @@ export interface AgentConfigFieldSpec {
   platform_caps: string[];
 }
 export interface AgentConfigSchema {
+  knowledge_runtime_scoped?: boolean;
   version: string;
   codex?: {
     unavailable_reason:
@@ -146,6 +149,7 @@ export interface AgentConfigSchema {
       | null;
     allowed_versions: string[];
     persistent_sessions?: boolean;
+    app_server?: boolean;
   };
   groups: Array<{ key: 'behavior' | 'execution' | 'memory'; label_key: string; order: number }>;
   fields: AgentConfigFieldSpec[];
@@ -213,7 +217,8 @@ export function readExecution(config: AgentConfig): ExecutionView {
   }
   return {
     engine,
-    engineKnown: SUPPORTED_ENGINES.some(item => item.engine_id === engine.engine_id && item.protocol_id === engine.protocol_id && item.adapter_version === engine.adapter_version),
+    engineKnown: (engine.engine_id === 'codex' && engine.protocol_id === 'app_server'
+      && engine.adapter_version === 'v1' && config.codex?.protocol === 'app_server') || SUPPORTED_ENGINES.some(item => item.engine_id === engine.engine_id && item.protocol_id === engine.protocol_id && item.adapter_version === engine.adapter_version),
     react: engine.engine_id === 'react' ? merged as unknown as ReactExecutionConfig : null,
     codex: engine.engine_id === 'codex' ? (config.codex ?? { ...DEFAULT_CODEX }) : null,
     disabledCapabilities: config.disabled_capabilities ? [...config.disabled_capabilities] : [],
@@ -306,6 +311,11 @@ export function patchEngine(config: AgentConfig, engine: EngineIdentity): AgentC
   const bound = currentReactBinding(config);
   if (engine.engine_id === 'codex') {
     if (!next.codex) next.codex = { ...DEFAULT_CODEX };
+    // A temporary switch to React preserves the model binding, but selecting
+    // CLI again must discard App Server's approval policy and protocol.
+    if (engine.protocol_id === 'cli_exec' && next.codex.protocol === 'app_server') {
+      next.codex = { ...next.codex, protocol: 'cli_exec', approval_mode: 'never' };
+    }
     // Last moment the bound profile is still in editor state on a draft that
     // will be saved with a CLI engine (and therefore stripped by the server).
     if (bound) next.reactBindingMemory = bound;
@@ -382,7 +392,8 @@ export function normalizeExecutionForEngine(config: AgentConfig, allowedCodexVer
     // one) with the first allowed version. Copy the block rather than mutating
     // it: `next` is only a shallow clone of `config`.
     if (allowedCodexVersions?.length)
-      next.codex = { ...next.codex, version: allowedCodexVersions[0] };
+      next.codex = { ...next.codex, version: next.codex.protocol === 'app_server'
+        ? '0.177.0' : allowedCodexVersions[0] };
     // Issue #166: `credential_ref` is now a validated selection from the
     // credentials library, not a free-text UUID. Preserve it exactly (the server
     // canonicalizes it against the record at publish time) and preserve the
@@ -510,7 +521,7 @@ export interface AgentProfile {
     work_scope: string | null;
     work_status?: 'working' | 'idle' | 'error' | null;
 }
-export interface Agent { team_names?: string[]; profile?: AgentProfile | null; work_enabled?: boolean; created_by?: string | null; industry?:string; tags?:string[]; is_example?:boolean; updated_at?: string; created_at?: string; id: string; name: string; description: string; draft: AgentConfig; draft_revision: number; published_version: number | null; archived?: boolean }
+export interface Agent { team_names?: string[]; profile?: AgentProfile | null; work_enabled?: boolean; created_by?: string | null; industry?:string; tags?:string[]; is_example?:boolean; updated_at?: string; created_at?: string; id: string; name: string; description: string; draft: AgentConfig; draft_revision: number; published_version: number | null; archived?: boolean; avatar_url?: string | null; avatar_source?: AvatarSource | null }
 export interface KnowledgeBase { id: string; name: string; document_count: number; enabled: boolean }
 export interface Tool { revision?: number; published_version?: number; id: string; name: string; enabled: boolean; source: string; display_name?: string | null; relative_path?: string | null; archived?: boolean; spec: Record<string, unknown> }
 /** Why a capability cannot be bound. The console owns the wording. */
@@ -1022,6 +1033,29 @@ export async function api<T>(path: string, options: RequestInit = {}): Promise<T
   if (!response.ok) return fail(response, credential);
   return response.status === 204 ? undefined as T : response.json() as Promise<T>;
 }
+export type AvatarSource = 'official' | 'upload';
+export interface AvatarResult { avatar_url: string | null; avatar_source: AvatarSource | null }
+
+/** Replace an employee/team avatar with a raw image upload (PNG, JPEG, WebP or SVG). */
+export async function uploadAvatar(entity: 'agent' | 'team', id: string, file: File): Promise<AvatarResult> {
+  const headers = scopedHeaders({ 'Content-Type': file.type || 'application/octet-stream' });
+  const credential = token();
+  if (credential) headers.set('Authorization', `Bearer ${credential}`);
+  const response = await fetch(`/api/v1/avatars/${entity}/${id}`, { method: 'PUT', headers, body: file });
+  if (!response.ok) return fail(response, credential);
+  return response.json() as Promise<AvatarResult>;
+}
+
+/** Drop the user upload so the bundled official avatar (if any) returns. */
+export async function resetAvatar(entity: 'agent' | 'team', id: string): Promise<AvatarResult> {
+  const headers = scopedHeaders();
+  const credential = token();
+  if (credential) headers.set('Authorization', `Bearer ${credential}`);
+  const response = await fetch(`/api/v1/avatars/${entity}/${id}`, { method: 'DELETE', headers });
+  if (!response.ok) return fail(response, credential);
+  return response.json() as Promise<AvatarResult>;
+}
+
 /** Authenticated binary upload. The body is the raw file, matching the API's streaming routes. */
 export async function upload<T>(path: string, file: File): Promise<T> {
   const headers = new Headers({ 'Content-Type': file.type || 'application/octet-stream' });

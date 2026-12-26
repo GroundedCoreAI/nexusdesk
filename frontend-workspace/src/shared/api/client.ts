@@ -76,7 +76,7 @@ export function storedConversation(agentId: string): StoredConversation | null {
 }
 
 export function storeConversation(value: StoredConversation | null, agentId?: string): void {
-  if (value) localStorage.setItem(conversationKey + value.agentId, JSON.stringify(value));
+  if (value) localStorage.setItem(conversationKey + (agentId ?? value.agentId), JSON.stringify(value));
   else if (agentId) localStorage.removeItem(conversationKey + agentId);
   else {
     for (let i=localStorage.length-1;i>=0;i--) {
@@ -103,6 +103,7 @@ export async function request<T>(path: string, init: RequestInit = {}): Promise<
   if (response.status === 401 && credential && token() === credential) onUnauthorized();
   if (response.status === 204) return undefined as T;
 
+  if (response.ok && response.headers.get('content-type')?.startsWith('application/octet-stream')) return await response.blob() as T;
   const text = await response.text();
   let payload: unknown = null;
   if (text) {
@@ -118,6 +119,18 @@ export async function request<T>(path: string, init: RequestInit = {}): Promise<
     throw new ApiError(response.status, code);
   }
   return payload as T;
+}
+
+/** Authenticated binary fetch for private media such as entity avatars. */
+export async function requestBlob(url: string): Promise<Blob> {
+  const headers = new Headers();
+  headers.set('X-Workspace-ID', workspace);
+  const credential = token();
+  if (credential) headers.set('Authorization', `Bearer ${credential}`);
+  const response = await fetch(url, { headers });
+  if (response.status === 401 && credential && token() === credential) onUnauthorized();
+  if (!response.ok) throw new ApiError(response.status, `http_${response.status}`);
+  return response.blob();
 }
 
 export interface LoginResult {
@@ -174,6 +187,7 @@ export interface Agent {
   tags?: string[] | null;
   profile?: AgentProfile | null;
   team_names?: string[] | null;
+  avatar_url?: string | null;
 }
 
 export interface AgentPage {
@@ -220,7 +234,17 @@ export function createConversation(agentId: string): Promise<Conversation> {
   });
 }
 
+export interface RemoteFile {
+  id: string;
+  name: string;
+  size_bytes: number;
+  status: 'parsing' | 'ready' | 'failed';
+  chars?: number;
+  error?: string;
+}
+
 export interface HistoryItem {
+  attachments?: RemoteFile[];
   seq: number;
   id: string;
   role: string;
@@ -229,7 +253,16 @@ export interface HistoryItem {
   created_at: string;
 }
 
+export interface FileContext {revision:number; items:RemoteFile[]}
+
+export function replaceFiles(cid:string, revision:number, ids:string[]) {
+  return request<FileContext>('/conversations/'+cid+'/attachments',{
+    method:'PUT',body:JSON.stringify({revision,attachment_ids:ids})
+  });
+}
+
 export interface HistoryPage {
+  attachment_context?:FileContext;
   items: HistoryItem[];
   has_more: boolean;
 }
@@ -246,10 +279,10 @@ export interface SendResult {
 }
 
 /** 202 Accepted. There is no idempotency key: a timeout must be resolved by reading history back. */
-export function sendMessage(conversationId: string, content: string): Promise<SendResult> {
+export function sendMessage(conversationId: string, content: string, ids: string[] = [], revision?:number): Promise<SendResult> {
   return request<SendResult>(`/conversations/${conversationId}/messages`, {
     method: 'POST',
-    body: JSON.stringify({ content }),
+    body: JSON.stringify({ content, attachment_revision:revision, ...(ids.length ? {attachment_ids: ids} : {}) }),
   });
 }
 
@@ -271,11 +304,23 @@ export async function streamRunEvents(
   signal: AbortSignal,
   onEvent: (event: RunEvent) => void,
 ): Promise<void> {
+  return readEventStream("/runs/"+encodeURIComponent(runId)+"/events?after="+after,signal,onEvent,false);
+}
+
+export function streamTraceEvents(
+  runId:string, signal:AbortSignal, onEvent:(event:RunEvent)=>void,
+):Promise<void>{
+  return readEventStream("/runs/"+encodeURIComponent(runId)+"/trace/events",signal,onEvent,true);
+}
+
+async function readEventStream(
+  path:string,signal:AbortSignal,onEvent:(event:RunEvent)=>void,trace:boolean,
+):Promise<void>{
   const headers = new Headers({ 'X-Workspace-ID': workspace });
   const credential = token();
   if (credential) headers.set('Authorization', `Bearer ${credential}`);
 
-  const response = await fetch(`${API_BASE}/runs/${runId}/events?after=${after}`, { headers, signal });
+  const response = await fetch(API_BASE+path, { headers, signal });
   if (response.status === 401 && credential && token() === credential) onUnauthorized();
   if (!response.ok || !response.body) {
     throw new ApiError(response.status, response.status === 409 ? 'event_replay_gap' : `http_${response.status}`);
@@ -297,7 +342,8 @@ export async function streamRunEvents(
       const id = cursor ? Number(cursor.slice(4)) : undefined;
       const type = lines.find(line => line.startsWith('event: '))?.slice(7);
       const raw = lines.find(line => line.startsWith('data: '))?.slice(6);
-      if (type && raw && (Number.isFinite(id) || (type === 'model.delta' && !cursor))) {
+      if (type && raw && (trace ? type.startsWith('trace.') :
+        Number.isFinite(id) || (type === 'model.delta' && !cursor))) {
         try {
           onEvent({ id, type, data: JSON.parse(raw) as Record<string, unknown> });
         } catch {

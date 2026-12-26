@@ -1,12 +1,13 @@
 import asyncio
 import json
 import logging
-from typing import Annotated
+from typing import Annotated, Literal
 from uuid import UUID
 
 from asyncpg import PostgresError
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response
 from fastapi.responses import StreamingResponse
+from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 
@@ -16,6 +17,8 @@ from agent_platform.core_platform.agent_execution.events.replay import (
     retention_gap,
     sse_payload,
 )
+from agent_platform.core_platform.agent_execution.security.redaction import SecretRedactor
+from agent_platform.core_platform.agent_runtime.controls import controls_for_runs, submit_control
 from agent_platform.core_platform.agent_runtime.schemas import (
     TERMINAL,
     BusyError,
@@ -116,6 +119,20 @@ async def start_run(body: RunRequest, request: Request, tenant: Annotated[str, D
         ) from None
 
 
+@router.get(
+    "/runs/{run_id}/system-prompt", dependencies=[Depends(require_permission("agent.manage"))]
+)
+async def get_run_prompt(
+    run_id: UUID, request: Request, response: Response, tenant: Annotated[str, Depends(authorize)]
+) -> dict[str, str | None]:
+    row = await get_run(run_id, request, tenant)
+    response.headers["Cache-Control"] = "no-store"
+    prompt = (row["config"].get("agent") or {}).get("run_system_prompt")
+    if not row.get("started_at") or not prompt:
+        return {"prompt": None}
+    return {"prompt": SecretRedactor().redact_text(prompt, max_chars=100_000)}
+
+
 @router.get("/runs/{run_id}", response_model=RunView)
 async def get_run(run_id: UUID, request: Request, tenant: Annotated[str, Depends(authorize)]):
     row = await request.app.state.runtime.repository.get(
@@ -125,6 +142,110 @@ async def get_run(run_id: UUID, request: Request, tenant: Annotated[str, Depends
         raise HTTPException(404, "run_not_found")
     await verify_runtime_owner(request, tenant, row)
     return row
+
+
+class ControlRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    turn: UUID
+    client_id: UUID
+    decision: Literal["approve_once", "deny", "answer", "steer"]
+    value: str | None = Field(default=None, min_length=1, max_length=4000)
+
+
+async def _control_owner(request, run_id, tenant):
+    row = await get_run(run_id, request, tenant)
+    lineage = row["config"].get("lineage") or {}
+    if not row.get("authorization_owner_id"):
+        raise HTTPException(404, "run_not_found")
+    if lineage.get("team_task_id") and "team.task.read" not in request.state.principal.permissions:
+        raise HTTPException(403, "team_task_access_required")
+    return str(row["authorization_owner_id"])
+
+
+@router.get(
+    "/runs/{run_id}/interactions", dependencies=[Depends(require_permission("runtime.run"))]
+)
+async def interactions(
+    run_id: UUID, request: Request, response: Response, tenant: Annotated[str, Depends(authorize)]
+):
+    await _control_owner(request, run_id, tenant)
+    response.headers["Cache-Control"] = "private, no-store"
+    async with request.app.state.runtime.repository.engine.connect() as conn:
+        return await controls_for_runs(conn, [run_id])
+
+
+@router.post(
+    "/runs/{run_id}/steer",
+    status_code=202,
+    dependencies=[Depends(require_permission("runtime.run"))],
+)
+async def steer(
+    run_id: UUID, body: ControlRequest, request: Request, tenant: Annotated[str, Depends(authorize)]
+):
+    actor = await _control_owner(request, run_id, tenant)
+    return await submit_control(
+        request.app.state.runtime.repository.engine,
+        run_id,
+        actor,
+        body.turn,
+        body.client_id,
+        None,
+        body.decision,
+        body.value,
+    )
+
+
+@router.post(
+    "/runs/{run_id}/interactions/{interaction_id}/respond",
+    status_code=202,
+    dependencies=[Depends(require_permission("runtime.run"))],
+)
+async def respond(
+    run_id: UUID,
+    interaction_id: UUID,
+    body: ControlRequest,
+    request: Request,
+    tenant: Annotated[str, Depends(authorize)],
+):
+    actor = await _control_owner(request, run_id, tenant)
+    return await submit_control(
+        request.app.state.runtime.repository.engine,
+        run_id,
+        actor,
+        body.turn,
+        body.client_id,
+        interaction_id,
+        body.decision,
+        body.value,
+    )
+
+
+@router.get("/runs/{run_id}/trace")
+async def run_trace(
+    run_id: UUID, request: Request, response: Response, tenant: Annotated[str, Depends(authorize)]
+):
+    from agent_platform.core_platform.platform_services.platform_settings.managed import effective
+
+    from .execution_trace import snapshot
+
+    row = await get_run(run_id, request, tenant)
+    lineage = row["config"].get("lineage") or {}
+    if not row.get("authorization_owner_id") or lineage.get("entry_point") not in {
+        "workspace_assistant",
+        "workspace_employee",
+        "team",
+    }:
+        raise HTTPException(404, "run_not_found")
+    response.headers["Cache-Control"] = "private, no-store"
+    runtime = request.app.state.runtime
+    async with runtime.repository.engine.connect() as conn:
+        await conn.execute(text("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY"))
+        return await snapshot(
+            conn,
+            row,
+            request.state.principal.permissions,
+            effective(request.app.state.settings).run_timeout_seconds,
+        )
 
 
 @router.post(
@@ -138,10 +259,28 @@ async def cancel_run(run_id: UUID, request: Request, tenant: Annotated[str, Depe
     if existing is None:
         raise HTTPException(404, "run_not_found")
     await verify_runtime_owner(request, tenant, existing)
-    row = await repository.cancel(run_id, tenant, request.state.business_scope)
+    row = await repository.cancel(run_id, tenant, request.state.business_scope, source="user")
     if row is None:
         raise HTTPException(404, "run_not_found")
     return row
+
+
+@router.get("/runs/{run_id}/trace/events")
+async def stream_trace(
+    run_id: UUID, request: Request, tenant: Annotated[str, Depends(authorize)]
+) -> StreamingResponse:
+    from .trace_stream import trace_events
+
+    async def refresh() -> dict:
+        return await run_trace(run_id, request, Response(), tenant)
+
+    # Perform the same tenant, owner and team checks before committing SSE headers.
+    initial = await refresh()
+    return StreamingResponse(
+        trace_events(request.app.state.runtime.listener, initial, refresh),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "private, no-store", "X-Accel-Buffering": "no"},
+    )
 
 
 @router.get("/runs/{run_id}/events")

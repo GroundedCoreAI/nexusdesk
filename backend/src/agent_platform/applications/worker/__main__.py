@@ -8,7 +8,7 @@ from agent_platform.core_platform.platform_services.platform_settings.settings i
 
 async def main():
     settings = Settings()
-    async with runtime_services(settings) as services:
+    async with runtime_services(settings, manage_execution=True) as services:
         beat = start_heartbeat(services.groups.runtime.engine, "runtime")
         try:
             await serve_runtime_worker(services.worker, services.groups.runtime.engine, settings)

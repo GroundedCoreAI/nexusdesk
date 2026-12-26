@@ -5,11 +5,9 @@ ARG NGINX_IMAGE=nginx:1.28-alpine
 # time: the runtime ships the native binary and never carries a Node runtime.
 # The binary itself is statically linked against musl, so the Debian *build*
 # image choice does not constrain the base image that runs it.
-# `node:22-slim-bookworm` is the canonical Debian Bookworm slim tag; the older
-# `node:22-bookworm-slim` spelling is kept here as an overridable default only
-# because several regional registries mirror that alias but not the canonical
-# one. Deployments can switch with `CODEX_BUILD_IMAGE` in .env.
-ARG CODEX_BUILD_IMAGE=node:22-slim-bookworm
+# `node:22-bookworm-slim` is the canonical Debian Bookworm slim tag.
+# Deployments can override it with `CODEX_BUILD_IMAGE` in .env.
+ARG CODEX_BUILD_IMAGE=node:22-bookworm-slim
 # Pin the exact CLI version. npm publishes platform builds as separate versions
 # of the same package (`@openai/codex@<version>-linux-x64`), so a release can
 # exist without a linux-x64 build (0.177.1 does). npm silently skips a missing
@@ -169,6 +167,7 @@ ENV PATH=/usr/lib/postgresql/15/bin:$PATH \
     AGENT_MODEL_CREDENTIAL_KEY_FILE=/data/credentials/master.key \
     AGENT_EXECUTION_CREDENTIAL_KEY_FILE=/data/credentials/execution.key \
     AGENT_EXECUTION_WORKDIR_ROOT=/data/execution \
+    AGENT_EXECUTION_RESOURCE_MEMORY_BYTES=1073741824 \
     AGENT_EXAMPLE_MOCK_BASE_URL=http://127.0.0.1:8010 AGENT_TOOL_ALLOW_PRIVATE_NETWORKS=true \
     AGENT_TOOL_ALLOWED_HOSTS='["127.0.0.1","localhost"]'
 USER nexusdesk

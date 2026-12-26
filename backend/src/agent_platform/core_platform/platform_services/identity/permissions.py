@@ -55,6 +55,7 @@ PERMISSIONS = {
     "approval.process": "Process approvals in the console",
     "knowledge.browse": "Browse the knowledge workspace",
     "knowledge.acl.manage": "Manage knowledge access rules",
+    "tool.invoke": "Invoke authorized connectors",
     "tool.read": "View tools and tool versions",
     "model.read": "View model gateway configuration and activity",
     "model.invoke": "Invoke model gateway profiles",
@@ -120,6 +121,8 @@ DELEGABLE_ACTIONS = frozenset(
     }
 )
 WORKSPACE_ACTIONS = DELEGABLE_ACTIONS | {
+    "runtime.run",
+    "tool.invoke",
     "role.assign",
     "settings.read",
     "approval.process",
@@ -188,6 +191,7 @@ _VIEWER = {
     "metric.read",
 }
 _OPERATOR = _VIEWER | {
+    "tool.invoke",
     "platform.operate",
     "conversation.write",
     "handoff.manage",

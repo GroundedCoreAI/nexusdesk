@@ -353,6 +353,35 @@ async def import_skills(
 # ---------------------------------------------------------------------------
 
 
+def _official_image(root: Path, relative: str | None) -> tuple[bytes, str] | None:
+    """Read one bundled avatar/icon file referenced by an official resource."""
+
+    if not relative:
+        return None
+    from agent_platform.business_capabilities.agent_config import avatars
+
+    path = root / "official" / relative
+    mime = avatars.mime_for(path)
+    if not mime:
+        raise ValueError(f"unsupported avatar type: {relative}")
+    if not path.is_file():
+        raise ValueError(f"missing avatar asset: {relative}")
+    data = path.read_bytes()
+    if not data or len(data) > avatars.MAX_BYTES:
+        raise ValueError(f"avatar asset size out of range: {relative}")
+    return data, mime
+
+
+async def _store_official_avatar(engine, scope, entity_type: str, entity_id, image) -> bool:
+    if not image or entity_id is None:
+        return False
+    from agent_platform.business_capabilities.agent_config import avatars
+
+    data, mime = image
+    async with engine.begin() as c:
+        return await avatars.store(c, scope, entity_type, entity_id, data, mime)
+
+
 async def import_employees(
     agents,
     engine,
@@ -360,6 +389,7 @@ async def import_employees(
     scope,
     chat_profile: dict,
     people: list[dict],
+    root: Path | None = None,
 ) -> dict:
     from agent_platform.business_capabilities.agent_config.config_models import (
         AgentConfig,
@@ -372,11 +402,13 @@ async def import_employees(
     )
     from agent_platform.core_platform.platform_services.persistence.store import many
 
-    result = {"created": [], "preserved": [], "failed": [], "ids": {}}
+    result = {"created": [], "preserved": [], "failed": [], "ids": {}, "avatars": 0}
+    root = root or ROOT
     for person in people:
         key = person["key"]
         actor = f"{ACTOR_PREFIX}:{key}"
         try:
+            avatar = _official_image(root, person.get("avatar"))
             async with engine.connect() as c:
                 rows = await many(
                     c,
@@ -390,9 +422,14 @@ async def import_employees(
                 result["preserved"].append(key)
                 if rows[0].get("published_version") and not rows[0]["archived"]:
                     result["ids"][key] = rows[0]["id"]
+                # Backfill or refresh the bundled avatar without touching any
+                # other employee field; a future user upload is never replaced.
+                if await _store_official_avatar(engine, scope, "agent", rows[0]["id"], avatar):
+                    result["avatars"] += 1
                 continue
 
             config = AgentConfig(
+                resource_mode=person.get("resource_mode", "manual"),
                 system_prompt=person["instructions"],
                 engine=EngineIdentity(
                     engine_id="react", protocol_id="native", adapter_version="v1"
@@ -432,20 +469,31 @@ async def import_employees(
             published = await agents.publish(tenant, actor, saved["id"], saved["draft_revision"])
             result["created"].append({"key": key, "version": published.get("version")})
             result["ids"][key] = saved["id"]
+            if await _store_official_avatar(engine, scope, "agent", saved["id"], avatar):
+                result["avatars"] += 1
         except Exception as exc:  # noqa: BLE001
             result["failed"].append({"key": key, **_failure(exc)})
     return result
 
 
-async def import_teams(engine, tenant: str, scope, groups: list[dict], ids: dict) -> dict:
+async def import_teams(
+    engine,
+    tenant: str,
+    scope,
+    groups: list[dict],
+    ids: dict,
+    root: Path | None = None,
+) -> dict:
     from agent_platform.business_capabilities.agent_config import teams
     from agent_platform.core_platform.platform_services.persistence.store import many
 
-    result = {"created": [], "preserved": [], "upgraded": [], "failed": [], "ids": {}}
+    result = {"created": [], "preserved": [], "upgraded": [], "failed": [], "ids": {}, "avatars": 0}
+    root = root or ROOT
     for team in groups:
         key = team["key"]
         actor = f"{ACTOR_PREFIX}:{key}"
         try:
+            icon = _official_image(root, team.get("icon"))
             async with engine.connect() as c:
                 rows = await many(
                     c,
@@ -458,6 +506,10 @@ async def import_teams(engine, tenant: str, scope, groups: list[dict], ids: dict
                 )
             current = rows[0] if rows else None
             if current:
+                if len(rows) == 1 and await _store_official_avatar(
+                    engine, scope, "team", current["id"], icon
+                ):
+                    result["avatars"] += 1
                 if len(rows) != 1 or current["created_by"] != actor:
                     result["preserved"].append(key)
                     continue
@@ -513,6 +565,10 @@ async def import_teams(engine, tenant: str, scope, groups: list[dict], ids: dict
                     saved = await teams.save_team(c, scope, actor, body)
             result["upgraded" if current else "created"].append(key)
             result["ids"][key] = str(saved["id"])
+            if not current and await _store_official_avatar(
+                engine, scope, "team", saved["id"], icon
+            ):
+                result["avatars"] += 1
         except Exception as exc:  # noqa: BLE001
             result["failed"].append({"key": key, **_failure(exc)})
     return result
@@ -1035,6 +1091,40 @@ WHERE id=:id AND tenant_id=:t AND business_id=:b AND workspace_id=:w AND enabled
     return result
 
 
+async def bind_system_assistant(engine, settings, scope, actor, people, ids) -> dict:
+    """Bind the bundled system assistant when the workspace has no binding yet."""
+    from agent_platform.core_platform.platform_services.persistence.store import DomainError
+    from agent_platform.core_platform.platform_services.platform_settings import managed
+
+    targets = [person for person in people if person.get("system_assistant")]
+    if not targets:
+        return {}
+    person = targets[0]
+    aid = ids.get(person["key"])
+    if not aid:
+        return {"skipped": person["key"], "reason": "assistant_unavailable"}
+    async with engine.connect() as c:
+        current = await managed.read_group(c, settings, "general", scope)
+    existing = current["values"].get("assistantAgentId")
+    if existing:
+        return {"preserved": True, "assistantAgentId": existing}
+    try:
+        await managed.change(
+            engine,
+            settings,
+            "general",
+            actor,
+            current["version"],
+            "update",
+            {"assistantAgentId": str(aid)},
+            None,
+            scope=scope,
+        )
+    except DomainError as exc:
+        return {"failed": [{"key": person["key"], "error": exc.code, "status": exc.status}]}
+    return {"bound": person["key"], "assistantAgentId": str(aid)}
+
+
 # ---------------------------------------------------------------------------
 # Entry point
 # ---------------------------------------------------------------------------
@@ -1090,10 +1180,13 @@ async def import_all(
                 groups_.business.skill_library, engine, tenant, scope, profiles["chat"], root
             )
             report["employees"] = employees = await import_employees(
-                groups_.business.agents, engine, tenant, scope, profiles["chat"], people
+                groups_.business.agents, engine, tenant, scope, profiles["chat"], people, root
             )
             report["teams"] = team_result = await import_teams(
-                engine, tenant, scope, team_specs, employees["ids"]
+                engine, tenant, scope, team_specs, employees["ids"], root
+            )
+            report["assistant"] = await bind_system_assistant(
+                engine, settings, scope, actor, people, employees["ids"]
             )
             report["knowledge"] = knowledge_result = await import_knowledge(
                 groups_.business.knowledge,

@@ -4,7 +4,7 @@ import json
 from contextvars import ContextVar
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, ValidationError, create_model
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, create_model
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from agent_platform.core_platform.platform_services.persistence.store import (
@@ -27,6 +27,9 @@ class General(BaseModel):
     timezone: Literal["Asia/Shanghai", "UTC", "Asia/Kolkata"] = "Asia/Shanghai"
     showVersion: bool = True
     assistant: bool = True
+    assistantAgentId: str | None = Field(
+        default=None, pattern=r"^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$"
+    )
     announcements: bool = True
     incidents: bool = True
     sessionReminder: bool = True
@@ -156,7 +159,48 @@ def checked(settings, group, overrides):
     return values
 
 
-async def read_group(conn, settings, group):
+_ASSISTANT_FIELDS = {"assistant", "assistantAgentId"}
+_BINDINGS = "_workspace_assistants"
+
+
+def _workspace_key(scope):
+    if scope is None or (scope.business_id, scope.workspace_id) == ("customer-service", "default"):
+        return None
+    return json.dumps([scope.business_id, scope.workspace_id], separators=(",", ":"))
+
+
+def visible_overrides(group: str, stored: dict, scope=None) -> dict:
+    if group != "general":
+        return stored
+    result = stored.copy()
+    bindings = result.pop(_BINDINGS, {})
+    key = _workspace_key(scope)
+    if key is not None:
+        for field in _ASSISTANT_FIELDS:
+            result.pop(field, None)
+        result.update(bindings.get(key, {}))
+    return result
+
+
+def _merge_overrides(group, stored, visible, scope):
+    if group != "general":
+        return visible
+    result = visible.copy()
+    bindings = stored.get(_BINDINGS, {}).copy()
+    key = _workspace_key(scope)
+    if key is not None:
+        binding = {field: result.pop(field) for field in _ASSISTANT_FIELDS if field in result}
+        if binding:
+            bindings[key] = binding
+        else:
+            bindings.pop(key, None)
+        result.update({field: stored[field] for field in _ASSISTANT_FIELDS if field in stored})
+    if bindings:
+        result[_BINDINGS] = bindings
+    return result
+
+
+async def read_group(conn, settings, group, scope=None):
     base = defaults(settings, group)
     row = await one(
         conn,
@@ -164,6 +208,7 @@ async def read_group(conn, settings, group):
         t=settings.tenant_id,
         g=group,
     ) or {"version": 0, "overrides": {}}
+    row = {**row, "overrides": visible_overrides(group, row["overrides"], scope)}
     fields = MODELS[group].model_json_schema()["properties"]
     if group == "conversation":
         fields["tool_concurrency"]["maximum"] = settings.tool_concurrency
@@ -176,7 +221,7 @@ async def read_group(conn, settings, group):
     }
 
 
-async def change(engine, settings, group, actor, version, operation, values, target):
+async def change(engine, settings, group, actor, version, operation, values, target, *, scope=None):
     defaults(settings, group)
     params = {"t": settings.tenant_id, "g": group}
     async with engine.begin() as conn:
@@ -202,20 +247,38 @@ async def change(engine, settings, group, actor, version, operation, values, tar
             )
             if not prior:
                 raise DomainError("unknown_settings_revision", 404)
-            overrides = prior["overrides"]
+            overrides = visible_overrides(group, prior["overrides"], scope)
         elif operation == "reset":
             overrides = {}
         else:
-            overrides = row["overrides"] | values
+            overrides = visible_overrides(group, row["overrides"], scope) | values
             if overrides.keys() - MODELS[group].model_fields.keys():
                 raise DomainError("invalid_settings", 422)
             overrides = {k: v for k, v in overrides.items() if v is not None}
         checked(settings, group, overrides)
         if (
+            group == "general"
+            and overrides.get("assistantAgentId")
+            and (operation == "rollback" or "assistantAgentId" in values)
+            and not await one(
+                conn,
+                """SELECT id FROM agents WHERE tenant_id=:tenant
+                AND business_id=:business AND workspace_id=:workspace
+                AND id=CAST(:aid AS uuid) AND work_enabled AND NOT archived
+                AND published_version IS NOT NULL""",
+                tenant=settings.tenant_id,
+                aid=overrides["assistantAgentId"],
+                business=scope.business_id if scope else None,
+                workspace=scope.workspace_id if scope else None,
+            )
+        ):
+            raise DomainError("assistant_unavailable", 409)
+        if (
             group == "conversation"
             and overrides.get("tool_concurrency", 0) > settings.tool_concurrency
         ):
             raise DomainError("invalid_settings", 422)
+        overrides = _merge_overrides(group, row["overrides"], overrides, scope)
         if overrides != row["overrides"]:
             params.update(v=version + 1, data=json.dumps(overrides))
             await execute(
@@ -242,7 +305,7 @@ async def change(engine, settings, group, actor, version, operation, values, tar
                 version=version + 1,
                 target=target,
             )
-        return await read_group(conn, settings, group)
+        return await read_group(conn, settings, group, scope)
 
 
 _current = ContextVar("managed_settings", default=None)
@@ -280,7 +343,7 @@ async def tenant_overrides(conn, tenant, group):
     )
     if not row:
         return {}
-    values = MODELS[group].model_validate(row["overrides"])
+    values = MODELS[group].model_validate(visible_overrides(group, row["overrides"]))
     return values.model_dump(exclude_unset=True)
 
 
@@ -298,8 +361,9 @@ async def load(engine, settings, groups):
     values = {}
     for row in rows:
         group = row["group_key"]
-        checked(settings, group, row["overrides"])
-        values.update(row["overrides"])
+        overrides = visible_overrides(group, row["overrides"])
+        checked(settings, group, overrides)
+        values.update(overrides)
     return settings.model_copy(update=values) if values else settings
 
 

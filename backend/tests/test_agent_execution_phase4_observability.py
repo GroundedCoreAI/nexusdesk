@@ -15,6 +15,7 @@ import logging
 import os
 import re
 import uuid
+from contextlib import asynccontextmanager
 from pathlib import Path
 
 import pytest
@@ -387,6 +388,10 @@ class _StubRegistry:
 
     async def fetch_pending(self, *, batch_size=16):
         return list(self._rows)
+
+    @asynccontextmanager
+    async def recovery_claim(self, row):
+        yield row, None
 
     async def mark_state(self, **kwargs):
         self.marks.append(kwargs)

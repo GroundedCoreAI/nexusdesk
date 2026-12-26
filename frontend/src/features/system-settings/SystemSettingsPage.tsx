@@ -5,6 +5,7 @@ import {
   RobotOutlined, SafetyOutlined, SettingOutlined, ApartmentOutlined, InfoCircleOutlined,
 } from '@ant-design/icons';
 import { t } from '../../i18n';
+import { useResource } from '../../shared/components/ui';
 import { ManagedPanel, Revisions } from './ManagedPanel';
 import { ExecutionAdaptersPanel } from './ExecutionAdaptersPanel';
 import { defaultSettings, type SystemSettings } from './settings';
@@ -43,6 +44,7 @@ function CardHeading({ icon, title, caption, badge }: { icon: ReactNode; title: 
 
 export function SystemSettingsPage({ value, version, onReload, onSave, onNavigate }: SystemSettingsPageProps) {
   const [active, setActive] = useState<typeof sections[number]['id']>('basic');
+  const candidates = useResource<{ id: string; name: string; published_version: number; resource_mode: string; engine_id: string }[]>('/conversations/assistant/candidates');
   const [draft, setDraft] = useState(value);
   const { message } = App.useApp();
   const [saving, setSaving] = useState(false);
@@ -76,10 +78,20 @@ export function SystemSettingsPage({ value, version, onReload, onSave, onNavigat
       <div className="ss-binding">
         <span>{label('binding')}</span>
         <div>
-          <Select disabled={!draft.assistant} aria-label={label('binding')} value="builtin" options={[{ value: 'builtin', label: <span className="ss-agent"><RobotOutlined />{label('builtin')}<Tag color="success">{label('published')}</Tag></span> }]} />
-          <p>{label('bindingHint')}</p>
+          <Select disabled={!draft.assistant} aria-label={label('binding')} allowClear
+            loading={candidates.loading} value={draft.assistantAgentId} placeholder={t('请选择已发布的 AI 员工')}
+            showSearch={{optionFilterProp: 'name'}}
+            onChange={id => update('assistantAgentId', id ?? null)}
+            labelRender={({label: selected}) => selected ?? t('绑定员工不可用')}
+            options={candidates.data?.map(a => ({value: a.id, name: a.name, label:
+              <span className="ss-agent"><RobotOutlined />{a.name}
+                <Tag color="success">v{a.published_version}</Tag>
+                <Tag>{a.engine_id}</Tag><Tag color={a.resource_mode === 'global' ? 'blue' : undefined}>
+                  {a.resource_mode === 'global' ? t('全局能力') : t('手动配置')}</Tag>
+              </span>}))} />
+          <p>{candidates.error || label('bindingHint')}</p>
         </div>
-        <Button type="link" htmlType="button" onClick={() => onNavigate('/agents')}>{label('agentConfig')}<ArrowRightOutlined /></Button>
+        <Button type="link" htmlType="button" onClick={() => onNavigate(draft.assistantAgentId ? `/employees/${draft.assistantAgentId}/config` : '/employees')}>{label('agentConfig')}<ArrowRightOutlined /></Button>
       </div>
     </div>
   </section>;
@@ -95,10 +107,6 @@ export function SystemSettingsPage({ value, version, onReload, onSave, onNavigat
   </section>;
 
   return <div className="ss-page">
-    <div className="ss-title"><span className="ss-icon"><SettingOutlined /></span><div>
-      <div className="ss-crumb">{t('系统管理')} <span aria-hidden>›</span> {label('title')}</div>
-      <h1>{label('title')}</h1><p>{label('subtitle')}</p>
-    </div></div>
     <div className="ss-layout">
       <nav className="ss-nav" aria-label={label('title')}>
         {sections.map(({ id, icon: Icon }) => <button key={id} type="button" aria-current={active === id ? 'page' : undefined} onClick={() => setActive(id)}><Icon />{id === 'engines' ? t('employeeDetail.engine') : ['conversation','memory','monitor','retention','skill'].includes(id) ? t('managed.' + id) : label(id)}</button>)}

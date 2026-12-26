@@ -18,9 +18,9 @@ from agent_platform.core_platform.agent_runtime.schemas import (
     assistant_profile_fingerprint,
     skill_query_fingerprint,
 )
+from agent_platform.core_platform.authorization.assistant import assistant_run, run_allowed
 from agent_platform.core_platform.authorization.bindings import (
     RunBinding,
-    has_live_action,
     restore_binding,
 )
 from agent_platform.core_platform.platform_services.persistence.store import DomainError
@@ -228,13 +228,15 @@ class RuntimeWorker:
                     binding = restore_binding(row)
                     if binding.principal_id != row.get("conversation_authorization_owner_id"):
                         raise DomainError("RUN_SCOPE_CONFLICT", 403)
+                if binding is None and assistant_run(row):
+                    raise DomainError("IDENTITY_MISMATCH", 403)
                 if self.protected_run_check is not None:
                     prepared = await self.protected_run_check(row, binding)
                     if prepared is not None:
                         row = prepared
                 if binding is not None:
                     async with self.repository.engine.connect() as connection:
-                        if not await has_live_action(connection, binding, binding.required_action):
+                        if not await run_allowed(connection, binding, row):
                             raise DomainError("IAM_DENY", 403)
             except DomainError as exc:
                 authorization_denied = True

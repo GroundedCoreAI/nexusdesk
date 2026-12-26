@@ -128,12 +128,14 @@ function Shell({ reset }: {
         menu_access?: MenuAccess;
     }>('/me');
     const admin = me.data?.permissions?.includes('role.manage') ?? false;
+    const canManageSettings = me.data?.permissions?.includes('settings.manage') ?? false;
     const operator = me.data?.can_operate ?? false;
     const workspaces = eligibleScopes(me.data?.eligible_workspaces);
     const menu = useMenuAccess(page, navigation.path, me.data);
     const router = { ...navigation, path: menu.path };
-    const visible = (id: string) => !!me.data && (menu.enabled ? menu.visible(id)
-      : admin || !['extensions', 'system-settings'].includes(id));
+    const canShow = (id: string, check: (id: string) => boolean) => !!me.data && (id !== 'system-settings' || canManageSettings)
+      && (menu.enabled ? check(id) : admin || id !== 'extensions');
+    const visible = (id: string) => canShow(id, menu.visible);
     const openShortcuts = page === 'overview' && menu.enabled && !menu.pending && !menu.failed
         && !visible('overview') && visible('enterprise');
     useEffect(() => {
@@ -182,6 +184,7 @@ function Shell({ reset }: {
         else setCollapsed(window.innerWidth < 992 || previousCollapsed.current);
     }
     const role = me.data?.role || 'viewer';
+    const assistantEnabled = !!preferences && systemSettings.assistant && !!me.data?.permissions?.includes('runtime.run');
     // Header label: the account's display name. `actor` is a machine identity
     // such as "enterprise:<uuid>" and `tenant` is the tenant slug, so they are
     // only fallbacks for principals without a user record (service tokens).
@@ -213,7 +216,7 @@ function Shell({ reset }: {
         title: group === 'approval' ? t('审批工作') : group,
         ids,
     }));
-  const pages: Partial<Record<Page, ReactNode>> = { 'business-analytics': <ServiceAnalytics />, enterprise: <EnterpriseWorkspacePage visible={visible} onNavigate={id => navigate(id as Page)} onAskAssistant={systemSettings.assistant ? text => setAssistantRequest({ text }) : undefined} />, finance: <SpacePlaceholderPage kind="finance" />, sales: <SpacePlaceholderPage kind="sales" />, development: <SpacePlaceholderPage kind="development" />, 'service-apps': <ServiceAppsPage route={router.path} onNavigate={router.navigate}/>, 'open-platform': <OpenPlatformPage route={router.path} onNavigate={router.navigate}/>, models: <ModelsPage routeSection={router.path.split('/')[2] as ModelSection} onNavigate={section => router.navigate(`/models/${section}`)}/>, overview: <OverviewPage onAskAssistant={text => setAssistantRequest({ text })} />, conversations: <ConversationsPage route={router.path} onNavigate={router.navigate} />, 'team-tasks': <TeamTaskCenter route={router.path}/>, 'employee-teams': <EmployeeTeamsPage route={router.path} onNavigate={router.navigate} />, employees: <AgentsPage route={router.path} onNavigate={router.navigate} onConfigureModels={() => navigate('models', 'profiles')} onWorkspaceChange={workspaceChanged} onGuardChange={guard => { leaveGuard.current = guard; }}/>, knowledge: <KnowledgePage routeSection={router.path.split('/')[2] as KnowledgeSection} libraryId={router.path.startsWith(knowledgeLibraryPrefix) ? router.path.slice(knowledgeLibraryPrefix.length).split('/')[0] : undefined} importing={router.path.endsWith('/import')} onLibrary={(id, importing) => router.navigate(knowledgeLibraryPrefix + id + (importing ? '/import' : ''))} creating={router.path === knowledgeCreatePath} onCreate={() => router.navigate(knowledgeCreatePath)} onNavigate={section => router.navigate(`/knowledge/${section}`)} />, skills: <SkillsPage route={router.path} onNavigate={router.navigate} onGuardChange={guard => { leaveGuard.current = guard; }} />, tools: <ToolsPage route={router.path} onNavigate={router.navigate}/>, handoff: <HandoffPage key={router.path} />, tickets: <TicketsPage key={router.path} />, memory: <MemoryPage route={router.path} onNavigate={router.navigate} />, evaluation: <QualityPage onNavigate={router.navigate} />, observability: <ObservabilityPage />, access: <><Access onChange={reset}/><GovernancePanel /><StaffPanel /></>, 'workspace-authorization': me.data ? <AuthorizationManagement onGuardChange={guard => { leaveGuard.current = guard; }} route={router.path} navigate={router.navigate} /> : null, 'system-settings': admin ? preferences ? <SystemSettingsPage key={preferences.version + "-" + settingsReload} value={systemSettings} version={preferences.version} onReload={() => reloadSettings(n => n + 1)} onSave={saveSystemSettings} onNavigate={router.navigate} /> : settingsError ? <button onClick={() => reloadSettings(n => n + 1)}>{t("managed.retry")}</button> : <span>{t("managed.loading")}</span> : undefined, security: <SecurityPage />, extensions: <ExtensionsPage /> };
+  const pages: Partial<Record<Page, ReactNode>> = { 'business-analytics': <ServiceAnalytics />, enterprise: <EnterpriseWorkspacePage visible={visible} onNavigate={id => navigate(id as Page)} onAskAssistant={assistantEnabled ? text => setAssistantRequest({ text }) : undefined} />, finance: <SpacePlaceholderPage kind="finance" />, sales: <SpacePlaceholderPage kind="sales" />, development: <SpacePlaceholderPage kind="development" />, 'service-apps': <ServiceAppsPage route={router.path} onNavigate={router.navigate}/>, 'open-platform': <OpenPlatformPage route={router.path} onNavigate={router.navigate}/>, models: <ModelsPage routeSection={router.path.split('/')[2] as ModelSection} onNavigate={section => router.navigate(`/models/${section}`)}/>, overview: <OverviewPage onAskAssistant={text => setAssistantRequest({ text })} />, conversations: <ConversationsPage route={router.path} onNavigate={router.navigate} />, 'team-tasks': <TeamTaskCenter route={router.path}/>, 'employee-teams': <EmployeeTeamsPage route={router.path} onNavigate={router.navigate} />, employees: <AgentsPage route={router.path} onNavigate={router.navigate} onConfigureModels={() => navigate('models', 'profiles')} onWorkspaceChange={workspaceChanged} onGuardChange={guard => { leaveGuard.current = guard; }}/>, knowledge: <KnowledgePage routeSection={router.path.split('/')[2] as KnowledgeSection} libraryId={router.path.startsWith(knowledgeLibraryPrefix) ? router.path.slice(knowledgeLibraryPrefix.length).split('/')[0] : undefined} importing={router.path.endsWith('/import')} onLibrary={(id, importing) => router.navigate(knowledgeLibraryPrefix + id + (importing ? '/import' : ''))} creating={router.path === knowledgeCreatePath} onCreate={() => router.navigate(knowledgeCreatePath)} onNavigate={section => router.navigate(`/knowledge/${section}`)} />, skills: <SkillsPage route={router.path} onNavigate={router.navigate} onGuardChange={guard => { leaveGuard.current = guard; }} />, tools: <ToolsPage route={router.path} onNavigate={router.navigate}/>, handoff: <HandoffPage key={router.path} />, tickets: <TicketsPage key={router.path} />, memory: <MemoryPage route={router.path} onNavigate={router.navigate} />, evaluation: <QualityPage onNavigate={router.navigate} />, observability: <ObservabilityPage />, access: <><Access onChange={reset}/><GovernancePanel /><StaffPanel /></>, 'workspace-authorization': me.data ? <AuthorizationManagement onGuardChange={guard => { leaveGuard.current = guard; }} route={router.path} navigate={router.navigate} /> : null, 'system-settings': canManageSettings ? preferences ? <SystemSettingsPage key={preferences.version + "-" + settingsReload} value={systemSettings} version={preferences.version} onReload={() => reloadSettings(n => n + 1)} onSave={saveSystemSettings} onNavigate={router.navigate} /> : settingsError ? <button onClick={() => reloadSettings(n => n + 1)}>{t("managed.retry")}</button> : <span>{t("managed.loading")}</span> : undefined, security: <SecurityPage />, extensions: <ExtensionsPage /> };
     const extensionPage = extensionNavigation.find(item => item.id === page);
     const pageContent = me.error || menu.failed
       ? <AntAlert type="error" showIcon title={t('workspaceAuthorization.menuFailed')}
@@ -225,6 +228,11 @@ function Shell({ reset }: {
     // The immersive shells (skills / workspace pages) share one chrome theme.
     const workspaceShell = ['overview', 'enterprise', 'finance', 'sales', 'development'].includes(page);
     const serviceApplicationWorkspace = page === 'service-apps' && /^\/service-apps\/(?!standards(?:\/|$))[a-z0-9-]+(?:\/(?:overview|agent|experience|skills|rules|conversations|release))?$/.test(router.path);
+    const sidebarKey = JSON.stringify(['console-nav', me.data?.tenant, me.data?.actor, space]);
+    const [searchTarget, setSearchTarget] = useState<{ id: string }>();
+    useEffect(() => {
+      if (searchTarget) setSearchTarget(undefined);
+    }, [searchTarget]);
     const searchItems = new Map<string, ConsoleSearchItem>();
     for (const targetSpace of [space, 'customer-service'] as const) {
       for (const section of getConsoleSections({ admin, space: targetSpace, visible, extensionGroups, labelFor })) {
@@ -257,10 +265,14 @@ function Shell({ reset }: {
     {mobile && !collapsed && <button type="button" className="console-sidebar-mask" aria-label={t("收起导航")} onClick={() => setCollapsed(true)}/>}
     <Layout.Sider className="console-sider" theme="dark" width={184} collapsedWidth={mobile ? 0 : 72} collapsed={collapsed} breakpoint="lg" onBreakpoint={setCollapsed} trigger={null}>
       <ConsoleSidebar
+        key={sidebarKey}
+        storageKey={sidebarKey}
+        searchTarget={searchTarget}
         page={permissionShell && admin ? 'authz-' + selectedPermission : page}
         admin={admin}
         systemName={systemSettings.name}
-        visible={visible}
+        ready={!!me.data && (!menu.enabled || menu.sidebarReady)}
+        visible={id => canShow(id, menu.sidebarVisible)}
         showVersion={systemSettings.showVersion}
         collapsed={collapsed}
         mobile={mobile}
@@ -284,7 +296,11 @@ function Shell({ reset }: {
         {!permissionShell && !searchHeader && !serviceAppsShell && <div className="console-frame-title"><h1>{labelFor(page)}</h1>
           {headerDescription[page] && <p>{headerDescription[page]}</p>}
         </div>}
-        <ConsoleSearch items={[...searchItems.values()]} onNavigate={id => navigate(id as Page)} />
+        <ConsoleSearch items={[...searchItems.values()]} onNavigate={id => {
+          navigate(id as Page);
+          setSearchTarget({ id });
+          if (!mobile) setCollapsed(false);
+        }} />
       </div>
       <div className="console-header-actions console-frame-actions">
         {workspaces.length > 1 && <Select aria-label={t('workspaceAuthorization.activeWorkspace')}
@@ -326,6 +342,6 @@ function Shell({ reset }: {
         </Suspense>
       </div>
     </Layout.Content>
-  </Layout></Layout>{systemSettings.assistant && <SystemAssistant page={page} request={assistantRequest} onNavigate={router.navigate} />}</AccessContext.Provider></MenuVisibility.Provider>;
+  </Layout></Layout>{assistantEnabled && <SystemAssistant key={me.data?.actor} page={page} request={assistantRequest} onConsumed={() => setAssistantRequest(undefined)} />}</AccessContext.Provider></MenuVisibility.Provider>;
 }
 export function App() { useTranslation(); const [revision, setRevision] = useState(0); return <AuthBoundary key={revision}><Shell reset={() => setRevision(v => v + 1)}/></AuthBoundary>; }

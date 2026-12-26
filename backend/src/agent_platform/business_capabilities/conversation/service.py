@@ -32,6 +32,8 @@ from agent_platform.core_platform.platform_services.tenant_isolation.service imp
 )
 from agent_platform.extension_contracts import BusinessScope
 
+from .personal_assistant import PREFIX
+
 logger = logging.getLogger(__name__)
 
 # Where a conversation was opened. `source` records why it exists (business /
@@ -184,6 +186,9 @@ class ConversationService:
             extra = """, (SELECT a.name FROM agents a WHERE a.id=runtime_conversations.agent_id
                 AND a.tenant_id=runtime_conversations.tenant_id) AS agent_name,
                 (SELECT left(m.content,100) FROM conversation_messages m
+                WHERE m.conversation_id=runtime_conversations.id AND m.role='user'
+                ORDER BY m.seq LIMIT 1) AS title,
+                (SELECT left(m.content,100) FROM conversation_messages m
                 WHERE m.conversation_id=runtime_conversations.id
                 ORDER BY m.created_at DESC,m.id DESC LIMIT 1) AS preview"""
         if agent_id:
@@ -295,7 +300,7 @@ class ConversationService:
             )
 
     async def workspace_steps(
-        self, tenant: str, cid: UUID, scope: BusinessScope | None
+        self, tenant: str, cid: UUID, scope: BusinessScope | None, run_id: UUID | None = None
     ) -> list[dict]:
         """Called after conversation access verification. Exclude tool inputs and outputs."""
         clause, params = scope_predicate(resolve_scope(tenant, scope), "r")
@@ -305,14 +310,20 @@ class ConversationService:
                 """
                 SELECT e.run_id,e.seq,e.type,e.created_at,e.data->>'name' AS name,
                     e.data->'duration_ms' AS duration_ms,e.data->'ok' AS ok,
-                    e.data->'result_chars' AS result_chars
+                    e.data->'result_chars' AS result_chars,
+                    e.data->'progress' AS progress,
+                    e.data->'context_budget' AS context_budget,
+                    e.data->'usage'->'total_tokens' AS total_tokens
                 FROM runtime_events e JOIN runtime_runs r ON r.id=e.run_id
                 WHERE r.conversation_id=:cid AND r.tenant_id=:tenant AND """
                 + clause
                 + """
-                AND e.type IN ('tool.started','tool.completed','model.started','run.started',
+                AND (CAST(:run_id AS uuid) IS NULL OR r.id=:run_id)
+                AND (e.type IN ('tool.started','tool.completed','model.started','run.started',
                     'run.completed','run.failed','run.cancelled','run.queued','run.cancel_requested')
+                     OR (e.type='model.completed' AND e.data->'context_budget' IS NOT NULL))
                 ORDER BY r.created_at DESC,e.seq DESC LIMIT 100""",
+                run_id=run_id,
                 cid=cid,
                 tenant=tenant,
                 **params,
@@ -563,7 +574,7 @@ class ConversationService:
             conversation = required(
                 await one(
                     c,
-                    """SELECT authorization_owner_id,tenant_id,business_id,workspace_id FROM runtime_conversations
+                    """SELECT authorization_owner_id,tenant_id,business_id,workspace_id,channel FROM runtime_conversations
                     WHERE id=:id AND tenant_id=:t AND """
                     + scope_sql,
                     id=cid,
@@ -581,7 +592,15 @@ class ConversationService:
                 before=before or 0,
                 lim=limit + 1,
             )
-            return {"items": list(reversed(rows[:limit])), "has_more": len(rows) > limit}
+            from agent_platform.business_capabilities.attachments.service import history_files
+
+            await history_files(c, run_identity, rows[:limit])
+            result = {"items": list(reversed(rows[:limit])), "has_more": len(rows) > limit}
+            if not before and run_identity and conversation["channel"] == "workspace":
+                from agent_platform.business_capabilities.attachments.conversation import context
+
+                result["attachment_context"] = await context(c, run_identity, cid)
+            return result
 
     async def create(
         self,
@@ -598,7 +617,10 @@ class ConversationService:
         agent_version=None,
         authorization_owner_id: str | None = None,
         channel: str | None = None,
+        personal_assistant: bool = False,
     ):
+        if str(external_id).startswith(PREFIX) != personal_assistant:
+            raise DomainError("reserved_conversation_id", 422)
         query_scope = resolve_scope(tenant, scope)
         resolved = persisted_scope(tenant, scope)
         scope_sql, scope_params = scope_predicate(query_scope)
@@ -667,7 +689,7 @@ class ConversationService:
                         codex = config.get("codex") or {}
                         if (
                             engine.get("engine_id") == "codex"
-                            and engine.get("protocol_id") == "cli_exec"
+                            and engine.get("protocol_id") in ("cli_exec", "app_server")
                             and codex.get("session_mode") == "persistent"
                         ):
                             if authorization_owner_id is None:

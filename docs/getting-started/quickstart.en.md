@@ -41,7 +41,7 @@ The demo uses a self-signed certificate, so the browser warns you — continue a
 
 Sign in with `admin` / `nexusdesk` (local demo only).
 
-After signing in, open [Workspace](https://localhost:8080/workspace/) in the same browser. If you changed the port, use the console origin with the path `/workspace/`.
+After signing in, visit `https://localhost:8080/workspace/` in the same browser to open Workspace. If you changed the port, use the console origin with the path `/workspace/`.
 
 ## Run your first conversation
 

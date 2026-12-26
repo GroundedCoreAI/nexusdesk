@@ -172,7 +172,7 @@ async def _purge_governance_tables(engine) -> None:
 
 
 @pytest_asyncio.fixture
-async def gov_env():
+async def gov_env(request):
     url = os.environ.get("TEST_DATABASE_URL")
     if not url:
         pytest.skip("Set TEST_DATABASE_URL to a migrated, dedicated PostgreSQL database")
@@ -181,10 +181,9 @@ async def gov_env():
     settings = Settings(
         database_url=url,
         tenant_id=tenant,
-        embedded_worker=False,
-        # A nonempty host id assembles the real execution runtime subsystem,
-        # including the SIG-7 parser collector/sink that IT-7 exercises. The
-        # Host stays disabled (default) so no process may be admitted.
+        # Only the parser wiring case needs an executor. Other cases exercise
+        # the passive API without background recovery or outbox dispatch.
+        embedded_worker=getattr(request, "param", False),
         execution_runtime_host_id="gov-test-host",
         api_token=SecretStr("admin-token"),
         viewer_api_token=SecretStr("viewer-token"),
@@ -415,6 +414,7 @@ async def test_it6_sse_409_gap_write_and_contract_zero_diff(gov_env):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("gov_env", [True], indirect=True)
 async def test_it7_parser_diagnostics_wiring_and_canary_zero(gov_env):
     """Real malformed native events must reach the sink, flush to the table,
     carry the authorized run tenant, and never leak a raw Secret sample.

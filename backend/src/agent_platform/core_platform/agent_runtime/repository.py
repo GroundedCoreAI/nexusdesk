@@ -1,8 +1,9 @@
 import asyncio
 import json
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from typing import Literal
 from uuid import UUID, uuid4
 
 from sqlalchemy import text
@@ -34,6 +35,7 @@ from agent_platform.core_platform.agent_execution.reliability.retry import (
 )
 from agent_platform.core_platform.agent_runtime import execution_steps as steps
 from agent_platform.core_platform.agent_runtime.hooks import RuntimePersistenceHooks
+from agent_platform.core_platform.agent_runtime.lineage import RunOrigin, build_lineage
 from agent_platform.core_platform.agent_runtime.notify import QUEUE_CHANNEL, channel
 from agent_platform.core_platform.agent_runtime.schemas import (
     TERMINAL,
@@ -43,12 +45,12 @@ from agent_platform.core_platform.agent_runtime.schemas import (
     SnapshotWriteOutcome,
     SnapshotWriteResult,
 )
+from agent_platform.core_platform.authorization.assistant import run_allowed
 from agent_platform.core_platform.authorization.bindings import (
     RunBinding,
     RunIdentity,
     assistant_version,
     check_owner,
-    has_live_action,
     restore_binding,
 )
 from agent_platform.core_platform.authorization.ledger import DecisionLedger
@@ -102,7 +104,14 @@ class EngineSessionBinding:
 
 
 class RunRepository:
-    def __init__(self, engine, hooks: RuntimePersistenceHooks):
+    def __init__(
+        self,
+        engine,
+        hooks: RuntimePersistenceHooks,
+        *,
+        prepare_config: Callable[[dict, str], dict] | None = None,
+    ):
+        self.prepare_config = prepare_config
         # Required, not defaulted: Core cannot persist a conversation or dispatch
         # memory work by itself, so the composition root must supply an adapter.
         self.engine = engine
@@ -199,6 +208,7 @@ class RunRepository:
         scope: BusinessScope | None = None,
         *,
         identity: RunIdentity | None = None,
+        origin: RunOrigin | None = None,
     ):
         resolved_scope = persisted_scope(tenant, scope)
         correlation_id = uuid4()
@@ -261,7 +271,7 @@ class RunRepository:
                 conversation = (
                     (
                         await conn.execute(
-                            text("""SELECT mode,to_jsonb(c)->>'authorization_owner_id' AS authorization_owner_id,
+                            text("""SELECT mode,to_jsonb(c)->>'channel' AS channel,to_jsonb(c)->>'authorization_owner_id' AS authorization_owner_id,
                         to_jsonb(c)->>'session_mode' AS session_mode,
                         to_jsonb(c)->'session_execution_config' AS session_execution_config
                         FROM runtime_conversations c WHERE id=:id FOR UPDATE"""),
@@ -302,7 +312,7 @@ class RunRepository:
                         await conn.execute(
                             text("""SELECT count(*) AS total,
                     count(*) FILTER (WHERE tenant_id=:tenant) AS tenant_count
-                    FROM runtime_runs WHERE status IN ('queued','running')"""),
+                    FROM runtime_runs WHERE status IN ('queued','running') AND coalesce(config->>'delegation_phase','') NOT IN ('waiting','summarizing')"""),
                             {"tenant": tenant},
                         )
                     )
@@ -312,6 +322,11 @@ class RunRepository:
                 if counts["total"] >= capacity or counts["tenant_count"] >= tenant_capacity:
                     raise CapacityError()
                 run_id = correlation_id
+                lineage = await build_lineage(
+                    conn, run_id, conversation.get("channel"), identity, origin
+                )
+                if self.prepare_config:
+                    config = self.prepare_config(config, lineage["entry_point"])
                 observed_revision = None
                 if identity:
                     observed_revision = (
@@ -350,7 +365,7 @@ class RunRepository:
                                 "business": resolved_scope.business_id,
                                 "workspace": resolved_scope.workspace_id,
                                 "input": request.message,
-                                "config": json.dumps(config),
+                                "config": json.dumps({**config, "lineage": lineage}),
                                 "seconds": (
                                     await tenant_overrides(conn, tenant, "conversation")
                                 ).get("queue_timeout_seconds", queue_timeout),
@@ -506,7 +521,7 @@ class RunRepository:
         async with self.engine.begin() as conn:
             conversation = await one(
                 conn,
-                """SELECT c.id,c.authorization_owner_id
+                """SELECT c.id,c.authorization_owner_id,c.session_execution_config#>>'{engine,protocol_id}' AS protocol
                 FROM runtime_runs r JOIN runtime_conversations c
                   ON c.id=r.conversation_id AND c.tenant_id=r.tenant_id
                   AND c.business_id=r.business_id AND c.workspace_id=r.workspace_id
@@ -534,11 +549,13 @@ class RunRepository:
                 raise DomainError("persistent_session_claim_invalid", 409)
             binding = await one(
                 conn,
-                """SELECT storage_key,engine_session_id,status FROM runtime_engine_sessions
+                """SELECT storage_key,engine_session_id,status,updated_at<now()-interval '24 hours' AS expired FROM runtime_engine_sessions
                 WHERE conversation_id=:id AND status<>'closed'""",
                 id=conversation["id"],
             )
             if binding is not None:
+                if conversation["protocol"] == "app_server" and binding["expired"]:
+                    raise DomainError("persistent_session_expired", 409)
                 if binding["status"] != "ready":
                     raise DomainError("persistent_session_recovery_required", 409)
                 return EngineSessionBinding(
@@ -907,10 +924,11 @@ class RunRepository:
         native_session_id: UUID | None = None,
         native_session_storage_key: UUID | None = None,
         previous_session_storage_key: UUID | None = None,
+        resume_connection=None,
     ):
         denial = None
         row = None
-        async with self.engine.begin() as conn:
+        async with transaction(self.engine, resume_connection) as conn:
             cid = await conn.scalar(
                 text("SELECT conversation_id FROM runtime_runs WHERE id=:id"), {"id": run_id}
             )
@@ -938,6 +956,11 @@ class RunRepository:
             )
             if row["status"] in TERMINAL:
                 return  # duplicate finish is idempotent; usage is never recounted
+            if resume_connection is not None and (
+                row["owner"] is not None
+                or row["config"].get("delegation_phase") not in {"waiting", "summarizing"}
+            ):
+                raise DomainError("delegation_inactive", 409)
             denial = _denial_reason(row, owner, lease_epoch)
             if denial is not None:
                 row = dict(row)
@@ -957,7 +980,7 @@ class RunRepository:
                 if status == "completed" and row.get("authorization_binding") is not None:
                     try:
                         binding = restore_binding(row)
-                        if not await has_live_action(conn, binding, binding.required_action):
+                        if not await run_allowed(conn, binding, row):
                             raise DomainError("IAM_DENY", 403)
                     except DomainError as exc:
                         status, output, error = "failed", None, exc.code
@@ -973,7 +996,28 @@ class RunRepository:
                             reason_code=error,
                             connection=conn,
                         )
-                if status == "completed" and session_mode == "persistent":
+                if (
+                    status != "completed"
+                    and session_mode == "persistent"
+                    and resume_connection is None
+                ):
+                    # A Run that failed or was cancelled before the persistent
+                    # session was bound leaves its 'starting' row behind, which
+                    # would lock every later Run of the conversation with
+                    # persistent_session_recovery_required. Release it so the
+                    # next Run can start a fresh session.
+                    await conn.execute(
+                        text("""UPDATE runtime_engine_sessions
+                        SET status='closed',updated_at=now()
+                        WHERE conversation_id=:cid AND status='starting'
+                          AND engine_session_id IS NULL"""),
+                        {"cid": cid},
+                    )
+                if (
+                    status == "completed"
+                    and session_mode == "persistent"
+                    and resume_connection is None
+                ):
                     persisted = await conn.scalar(
                         text("""UPDATE runtime_engine_sessions
                         SET engine_session_id=:session_id,storage_key=:storage_key,
@@ -1000,6 +1044,33 @@ class RunRepository:
                             {"cid": cid, "previous_key": previous_session_storage_key},
                         )
                         status, output, error = "failed", None, "persistent_session_binding_failed"
+                if (
+                    status == "completed"
+                    and row["config"].get("delegations")
+                    and resume_connection is None
+                ):
+                    # The worker has finished its turn. Fence its lease while the
+                    # durable coordinator waits, keeping the conversation active.
+                    await conn.execute(
+                        text("""UPDATE runtime_runs SET owner=NULL,lease_epoch=lease_epoch+1,
+                        lease_until=now()+interval '65 minutes',config=config || CAST(:state AS jsonb)
+                        WHERE id=:id"""),
+                        {
+                            "id": run_id,
+                            "state": json.dumps(
+                                {"delegation_phase": "waiting", "resume_history": history or []}
+                            ),
+                        },
+                    )
+                    await self._event(
+                        conn,
+                        run_id,
+                        "delegation.waiting",
+                        {"count": len(row["config"]["delegations"])},
+                    )
+                    if usage is not None:
+                        await self._insert_terminal_usage(conn, row, usage)
+                    return
                 await conn.execute(
                     text("""UPDATE runtime_runs SET status=:status,output=:output,
                     error_code=:error,finished_at=now(),lease_until=NULL,
@@ -1586,7 +1657,19 @@ class RunRepository:
                             "business": original["business_id"],
                             "workspace": original["workspace_id"],
                             "input": original["input"],
-                            "config": json.dumps(original["config"]),
+                            "config": json.dumps(
+                                {
+                                    k: v
+                                    for k, v in original["config"].items()
+                                    if k
+                                    not in {
+                                        "delegations",
+                                        "delegation_phase",
+                                        "resume_history",
+                                        "summary_run",
+                                    }
+                                }
+                            ),
                             "seconds": (await tenant_overrides(conn, tenant, "conversation")).get(
                                 "queue_timeout_seconds", queue_timeout_seconds
                             ),
@@ -1603,7 +1686,15 @@ class RunRepository:
             await self._event(conn, new_id, "run.queued", {})
             return dict(row)
 
-    async def cancel(self, run_id, tenant, scope: BusinessScope | None = None, *, connection=None):
+    async def cancel(
+        self,
+        run_id,
+        tenant,
+        scope: BusinessScope | None = None,
+        *,
+        connection=None,
+        source: Literal["user", "parent"] | None = None,
+    ):
         resolved_scope = resolve_scope(tenant, scope)
         scope_sql, scope_params = scope_predicate(resolved_scope)
         async with transaction(self.engine, connection) as conn:
@@ -1645,9 +1736,8 @@ class RunRepository:
                         {"id": run_id},
                     )
                     await self.hooks.on_finished(conn, row, "cancelled", None)
-                    await self._event(conn, run_id, "run.cancelled", {})
-                else:
-                    await self._event(conn, run_id, "run.cancel_requested", {})
+                event = "run.cancelled" if row["status"] == "queued" else "run.cancel_requested"
+                await self._event(conn, run_id, event, {"cancel_source": source} if source else {})
         if connection is not None:
             return await one(connection, "SELECT * FROM runtime_runs WHERE id=:id", id=run_id)
         return await self.get(run_id, tenant, resolved_scope)

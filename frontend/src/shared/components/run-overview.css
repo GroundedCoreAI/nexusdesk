@@ -11,3 +11,10 @@
 .run-steps time:after{content:'';display:inline-block;width:7px;height:7px;border-radius:50%;background:#2872d9;margin-left:14px}
 .run-steps code{margin-left:auto}
 .run-steps .run-branch{margin-inline-start:16px;border-inline-start:2px solid #d8e6fa;padding-inline-start:12px}
+
+.run-system-prompt { margin-block: 12px; min-width: 0; }
+.run-system-prompt summary { cursor: pointer; font-weight: 600; }
+.run-system-prompt .ant-typography, .run-system-prompt pre {
+  margin: 8px 0; padding: 12px; background: #f5f7fa; border-radius: 8px;
+  white-space: pre-wrap; overflow-wrap: anywhere; max-height: 360px; overflow: auto;
+}

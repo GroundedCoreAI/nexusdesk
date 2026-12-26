@@ -11,6 +11,8 @@ runs off the event loop through ``asyncio.to_thread``.
 import asyncio
 import logging
 
+from .wiki.worker import WikiWorker
+
 logger = logging.getLogger(__name__)
 
 POLL_SECONDS = 1.0
@@ -25,7 +27,9 @@ class KnowledgeWorker:
         ingestion,
         tenant: str,
         poll_seconds: float = POLL_SECONDS,
+        wiki: WikiWorker | None = None,
     ) -> None:
+        self._wiki = wiki
         self._workspace = workspace
         self._ingestion = ingestion
         self._tenant = tenant
@@ -38,6 +42,8 @@ class KnowledgeWorker:
                 worked = await self._workspace.run_next(self._tenant)
                 if not worked:
                     worked = await self._ingestion.run_next(self._tenant)
+                if not worked and self._wiki:
+                    worked = await self._wiki.run_next(self._tenant)
             except asyncio.CancelledError:
                 raise
             except Exception as exc:  # noqa: BLE001 - a poll loop must not die on one bad job
@@ -58,6 +64,7 @@ def build_knowledge_worker(groups, settings) -> KnowledgeWorker:
         groups.knowledge_workspace,
         groups.ingestion,
         settings.tenant_id,
+        wiki=WikiWorker(groups.knowledge_workspace.engine),
     )
 
 

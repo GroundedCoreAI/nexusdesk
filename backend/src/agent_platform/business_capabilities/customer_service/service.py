@@ -8,6 +8,7 @@ from uuid import UUID, uuid4
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from agent_platform.business_capabilities.conversation import personal_assistant
 from agent_platform.business_capabilities.conversation.customer_scope import customer_scope
 from agent_platform.business_capabilities.conversation.execution import RunSubmission
 from agent_platform.business_capabilities.conversation.service import add_message
@@ -32,6 +33,7 @@ from agent_platform.business_capabilities.customer_service.service_apps.runtime 
     ApplicationRuntimeResolver,
 )
 from agent_platform.business_capabilities.memory.events import enqueue_event_task
+from agent_platform.core_platform.agent_runtime.lineage import RunOrigin
 from agent_platform.core_platform.authorization.bindings import RunIdentity, check_row_owner
 from agent_platform.core_platform.platform_services.persistence.store import (
     DomainError,
@@ -149,6 +151,8 @@ class CustomerService:
         application_context: ApplicationRuntimeContext | None = None,
         *,
         run_identity: RunIdentity | None = None,
+        attachment_ids=(),
+        attachment_revision: int | None = None,
     ):
         resolved = resolve_scope(tenant, scope)
         scope_sql, scope_params = scope_predicate(resolved)
@@ -168,6 +172,9 @@ class CustomerService:
                 )
             )
             check_row_owner(run_identity, conv)
+            await personal_assistant.validate_session(c, self.settings, run_identity, conv)
+            if len(message) > 8000 and conv.get("channel") != "workspace":
+                raise DomainError("invalid_message_length", 422)
             conversation_application_id = conv.get("application_id")
             conversation_application_version = conv.get("application_version")
             if application_context is None and (
@@ -223,6 +230,7 @@ class CustomerService:
                     "agent_version": application_context.agent_version,
                 }
             ingress = await decide_ingress(
+                run_identity=run_identity,
                 conn=c,
                 conv=routed_conv,
                 message=message,
@@ -257,7 +265,14 @@ class CustomerService:
                 else:
                     application_context = selected
             await self._record_decision(c, ingress.decision)
-            return await self._apply_decision(
+            if attachment_ids and (
+                conv.get("channel") != "workspace"
+                or application_context
+                or len(message) > 8000
+                or ingress.decision.action != "submit_agent_run"
+            ):
+                raise DomainError("attachments_require_workspace_run", 422)
+            result = await self._apply_decision(
                 c,
                 conv,
                 ingress.decision,
@@ -271,6 +286,19 @@ class CustomerService:
                 application_context,
                 run_identity,
             )
+
+            if (
+                conv.get("channel") == "workspace"
+                and not application_context
+                and result.get("run")
+                and (run_identity or attachment_ids)
+            ):
+                from agent_platform.business_capabilities.attachments.conversation import bind_turn
+
+                await bind_turn(
+                    c, run_identity, cid, result["run"]["id"], attachment_ids, attachment_revision
+                )
+            return result
 
     async def _record_decision(self, conn, decision: RoutingDecision) -> bool:
         if not self.routing_settings.trace_enabled:
@@ -368,7 +396,14 @@ class CustomerService:
         elif self.settings.model_backend == "unconfigured":
             # Defensive only: decide_ingress turns this path into a persisted reject.
             raise DomainError("model_not_configured", 409)
-        row = await self.submission.submit(conn, conv, snapshot, message, actor, run_identity)
+        origin = (
+            RunOrigin(entry_point="workspace_assistant")
+            if personal_assistant.is_session(conv)
+            else None
+        )
+        row = await self.submission.submit(
+            conn, conv, snapshot, message, actor, run_identity, origin=origin
+        )
         if application_context is not None and self.application_runtime is not None:
             await self.application_runtime.record_trace(
                 conn,

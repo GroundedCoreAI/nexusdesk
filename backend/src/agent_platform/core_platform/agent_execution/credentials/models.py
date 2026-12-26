@@ -74,7 +74,9 @@ class ExecutionCredentialRecord:
         if self.credential_type not in CREDENTIAL_TYPES:
             raise ValueError("credential type is outside the closed vocabulary")
         object.__setattr__(
-            self, "encrypted_secret", _nonempty(self.encrypted_secret, "encrypted_secret")
+            self,
+            "encrypted_secret",
+            _nonempty(self.encrypted_secret, "encrypted_secret", limit=16384),
         )
         object.__setattr__(self, "key_version", _nonempty(self.key_version, "key_version"))
         if type(self.version) is not int or self.version < 1:

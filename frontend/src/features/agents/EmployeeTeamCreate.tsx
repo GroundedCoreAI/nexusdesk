@@ -48,11 +48,13 @@ export function EmployeeTeamCreate({ apps, options, initial, busy, error, onCanc
     responsibility: (agent.job_description ?? '').slice(0, 100),
     tag: [agent.employee_no, agent.engine_label || t('aiTeams.unknown'), !agent.executor_eligible && !isReception(agent.id) && t('aiTeams.blocked')].filter(Boolean).join(' · '),
     available: agent.executor_eligible || isReception(agent.id),
+    avatar_url: agent.avatar_url,
   }));
   const [selection, setSelection] = useState<MemberSelection>({
     members: initial?.members.map(member => ({
       id: member.agent_id, name: member.name, role: member.role, responsibility: member.responsibility,
       tag: member.engine_label || t('aiTeams.unknown'), available: member.executor_eligible || isReception(member.agent_id),
+      avatar_url: member.avatar_url,
     })) ?? [],
     executor: initial?.default_agent_id ?? '',
   });
@@ -143,7 +145,7 @@ export function EmployeeTeamCreate({ apps, options, initial, busy, error, onCanc
           {step === 3 && <div className="et-review">
             <strong>{name} · {t('aiTeams.memberCount {{v0}}', { v0: selection.members.length })}</strong>
             <span>{t('aiTeams.executor')} · {selection.members.find(item => item.id === selection.executor)?.name}</span>
-            <span>{isReception(selection.executor) ? t('实时客服团队') : selection.members.find(item => item.id === selection.executor)?.available ? t('aiTeams.ready') + ' · Codex CLI' : t('aiTeams.cliHint')}</span>
+            <span>{isReception(selection.executor) ? t('实时客服团队') : selection.members.find(item => item.id === selection.executor)?.available ? [t('aiTeams.ready'), options.agents.find(agent => agent.id === selection.executor)?.engine_label].filter(Boolean).join(' · ') : t('aiTeams.cliHint')}</span>
           </div>}
           {step === 3 && <EmployeeTeamOwner kind={ownerKind} onKindChange={setOwnerKind} owner={owner}
             onOwnerChange={ownerKind === 'ai' ? setAiOwner : setHumanOwner}

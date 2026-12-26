@@ -175,6 +175,8 @@ class AssistantProfiles:
         principal: Principal | None,
         scope: BusinessScope | None,
         profile: AssistantProfileRef,
+        *,
+        resource_query: str = "",
     ) -> tuple[dict[str, object], int]:
         identity = self._request_identity(principal, scope)
         try:
@@ -185,7 +187,12 @@ class AssistantProfiles:
             revision = await self._live_revision(connection, identity.tenant_id)
             self._require_version(current, profile.version, revision)
             snapshot = await self.agents.snapshot(
-                identity.tenant_id, profile.agent_id, connection, version=profile.version
+                identity.tenant_id,
+                profile.agent_id,
+                connection,
+                version=profile.version,
+                resource_query=resource_query,
+                resource_identity=identity,
             )
         except _STORE_FAILURES:
             raise DomainError("PROFILE_DECISION_UNAVAILABLE", 503) from None

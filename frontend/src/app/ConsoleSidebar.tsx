@@ -1,5 +1,5 @@
 import { authorizationSections } from '../features/authorization-governance/sections';
-import { useEffect, useState, type ReactNode } from 'react';
+import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { Button, Dropdown, Tooltip } from 'antd';
 import {
   AccountBookOutlined,
@@ -46,6 +46,9 @@ export interface SidebarExtensionGroup {
 export type SpaceId = 'enterprise' | 'customer-service' | 'finance' | 'sales' | 'development';
 
 interface ConsoleSidebarProps {
+  ready: boolean;
+  storageKey: string;
+  searchTarget?: { id: string };
   page: string;
   systemName?: string;
   showVersion: boolean;
@@ -346,7 +349,20 @@ export function getConsoleSections({ admin, space, extensionGroups, labelFor, vi
   })).filter(section => section.items.length);
 }
 
+function readNavigation(key: string) {
+  try {
+    const saved = JSON.parse(sessionStorage.getItem(key) ?? 'null');
+    if (Array.isArray(saved?.groups) && Number.isFinite(saved.top)) {
+      return { groups: new Set<string>(saved.groups), top: Number(saved.top) };
+    }
+  } catch { /* Storage may be unavailable. */ }
+  return { groups: new Set<string>(), top: 0 };
+}
+
 export function ConsoleSidebar({
+  ready,
+  storageKey,
+  searchTarget,
   page,
   systemName,
   showVersion,
@@ -361,19 +377,41 @@ export function ConsoleSidebar({
   onSpaceSelect,
   onCollapsedChange,
 }: ConsoleSidebarProps) {
-  const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
+  const nav = useRef<HTMLElement>(null);
+  const [saved] = useState(() => readNavigation(storageKey));
+  const [expanded, setExpanded] = useState(saved.groups);
+  const scrollTop = useRef(saved.top);
   const sections = getConsoleSections({ admin, space, extensionGroups, labelFor, visible });
   const branches = sections.flatMap(section => section.items).filter(
     (item): item is NavBranch => Boolean(item.children),
   );
   const activeBranch = branches.find(branch => branch.children.some(child => child.id === page));
 
-  useEffect(() => {
+  const reveal = searchTarget?.id === page;
+  useLayoutEffect(() => {
     if (!activeBranch) return;
     setExpanded(previous => previous.has(activeBranch.id)
       ? previous
       : new Set(previous).add(activeBranch.id));
-  }, [activeBranch?.id]);
+  }, [activeBranch?.id, page, reveal]);
+
+  function persist(top: number) {
+    scrollTop.current = top;
+    try {
+      sessionStorage.setItem(storageKey, JSON.stringify({ top, groups: [...expanded] }));
+    } catch { /* Keep in-memory navigation working without storage. */ }
+  }
+
+  const hasItems = ready && sections.length > 0;
+  useLayoutEffect(() => {
+    const container = nav.current;
+    if (!container || collapsed || !hasItems) return;
+    container.scrollTop = scrollTop.current;
+    if (reveal) {
+      container.querySelector('[aria-current="page"]')?.scrollIntoView({ block: 'nearest' });
+    }
+    persist(container.scrollTop);
+  }, [expanded, collapsed, hasItems, reveal]);
 
   function toggleBranch(branch: NavBranch) {
     if (collapsed) onCollapsedChange(false);
@@ -414,7 +452,7 @@ export function ConsoleSidebar({
   }
 
   function renderBranch(branch: NavBranch) {
-    const open = !collapsed && expanded.has(branch.id);
+    const open = !collapsed && (expanded.has(branch.id) || (reveal && activeBranch?.id === branch.id));
     const active = activeBranch?.id === branch.id;
     const button = (
       <Button
@@ -447,7 +485,9 @@ export function ConsoleSidebar({
     <div className="console-sidebar-inner">
       <div className="console-brand"><BrandMark name={systemName} /></div>
       <BusinessSwitcher visible={visible ?? (() => true)} collapsed={collapsed} space={space} onSelect={onSpaceSelect} />
-      <nav aria-label={t('主导航')} className="console-nav">
+      <nav ref={nav} onScroll={event => {
+        if (!collapsed && hasItems) persist(event.currentTarget.scrollTop);
+      }} aria-label={t('主导航')} className="console-nav">
         {sections.map((section, sectionIndex) => (
           <div className="console-nav-section" key={section.title ?? sectionIndex}>
             {section.title && <div className="nav-group-title">{section.title}</div>}

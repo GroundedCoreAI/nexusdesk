@@ -205,6 +205,7 @@ def op_add(item_type, key, content, confidence=0.9):
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.pg_memory
 async def test_p2_ut_01_resolve_customer_creates_both_rows(platform):
     _client, services, settings = platform
     memory, engine = services.groups.business.memory, services.repository.engine
@@ -220,6 +221,7 @@ async def test_p2_ut_01_resolve_customer_creates_both_rows(platform):
     assert (identities[0]["source"], identities[0]["external_key"]) == ("channel", "key-1")
 
 
+@pytest.mark.pg_memory
 async def test_p2_ut_02_resolve_customer_hit_reuses_existing(platform):
     _client, services, settings = platform
     memory, engine = services.groups.business.memory, services.repository.engine
@@ -278,6 +280,7 @@ async def test_p2_ut_03_concurrent_resolution_loser_rereads_winner(platform):
     assert [row["id"] for row in customers] == [winner_id]
 
 
+@pytest.mark.pg_memory
 async def test_p2_ut_08_same_key_update_merges_with_prev_content(platform):
     _client, services, settings = platform
     memory, engine = services.groups.business.memory, services.repository.engine
@@ -321,6 +324,7 @@ async def test_p2_ut_08_same_key_update_merges_with_prev_content(platform):
     assert merged["updated_at"] >= first["updated_at"]
 
 
+@pytest.mark.pg_memory
 async def test_p2_ut_09_add_on_existing_key_does_nothing(platform):
     _client, services, settings = platform
     memory, engine = services.groups.business.memory, services.repository.engine
@@ -462,6 +466,7 @@ async def test_p2_it_02_open_platform_identity_is_separate_from_channel(platform
     assert len(customers) == 2
 
 
+@pytest.mark.pg_memory
 async def test_p2_it_03_resolution_failure_never_blocks_conversation(platform, caplog):
     client, services, settings = platform
     agent, _ = await create_agent(client)
@@ -487,6 +492,7 @@ async def test_p2_it_03_resolution_failure_never_blocks_conversation(platform, c
     assert await extract_tasks(services.repository.engine, settings.tenant_id) == []
 
 
+@pytest.mark.pg_memory
 async def test_p2_it_04_playground_and_example_agents_stay_out_of_memory(platform):
     client, services, settings = platform
     from test_access_control import activate, invite
@@ -535,6 +541,7 @@ async def test_p2_it_04_playground_and_example_agents_stay_out_of_memory(platfor
     )
 
 
+@pytest.mark.pg_memory
 async def test_p2_it_05_extraction_debounces_per_conversation(platform):
     client, services, settings = platform
     engine, tenant = services.repository.engine, settings.tenant_id
@@ -552,6 +559,7 @@ async def test_p2_it_05_extraction_debounces_per_conversation(platform):
     assert len(await extract_tasks(engine, tenant)) == 2
 
 
+@pytest.mark.pg_memory
 async def test_p2_it_06_correction_updates_instead_of_stacking(platform):
     client, services, settings = platform
     engine, tenant = services.repository.engine, settings.tenant_id
@@ -578,6 +586,7 @@ async def test_p2_it_06_correction_updates_instead_of_stacking(platform):
     assert rows[0]["revision"] == 2
 
 
+@pytest.mark.pg_memory
 async def test_p2_it_07_medium_confidence_waits_for_human_confirmation(platform):
     client, services, settings = platform
     engine, tenant = services.repository.engine, settings.tenant_id
@@ -609,6 +618,7 @@ async def test_p2_it_07_medium_confidence_waits_for_human_confirmation(platform)
     await services.worker._execute(row)
 
 
+@pytest.mark.pg_memory
 async def test_p2_it_08_injection_sits_between_summary_and_history(platform):
     client, services, settings = platform
     engine, tenant = services.repository.engine, settings.tenant_id
@@ -714,6 +724,7 @@ async def test_p2_it_09_agent_switches_split_read_and_write(platform):
     assert [task["status"] for task in await extract_tasks(engine, tenant)] == ["done"]
 
 
+@pytest.mark.pg_memory
 async def test_p2_it_11_ticket_from_bound_conversation_carries_customer(platform):
     client, services, settings = platform
     tenant = settings.tenant_id
@@ -743,6 +754,7 @@ async def test_p2_it_11_ticket_from_bound_conversation_carries_customer(platform
     assert rows[0]["customer_id"] == customer_id
 
 
+@pytest.mark.pg_memory
 async def test_p2_it_12_ticket_without_customer_stays_null(platform):
     client, services, settings = platform
     agent, _ = await create_agent(client, ["propose_ticket"])
@@ -776,6 +788,7 @@ async def test_p2_it_12_ticket_without_customer_stays_null(platform):
     assert response.json()["customer_id"] is None
 
 
+@pytest.mark.pg_memory
 async def test_p2_it_13_legacy_conversation_without_customer_is_unaffected(platform):
     client, services, settings = platform
     agent, _ = await create_agent(client)
@@ -879,6 +892,7 @@ async def test_p2_api_01_authorization_matrix(platform):
     ).status_code == 200
 
 
+@pytest.mark.pg_memory
 async def test_p2_api_02_customer_list_search_and_pagination(platform):
     client, services, settings = platform
     alpha = await make_customer(services, settings, "alpha-1", [op_add("profile", "name", "张三")])
@@ -909,6 +923,7 @@ async def test_p2_api_02_customer_list_search_and_pagination(platform):
     assert page2["total"] == 3
 
 
+@pytest.mark.pg_memory
 async def test_p2_api_03_edit_turns_item_human_and_keeps_previous(platform):
     client, services, settings = platform
     engine, tenant = services.repository.engine, settings.tenant_id
@@ -952,6 +967,7 @@ async def test_p2_api_04_soft_delete_and_restore_control_injection(platform):
     assert (await client.post(f"/api/v1/memory/items/{item['id']}/restore")).status_code == 409
 
 
+@pytest.mark.pg_memory
 async def test_p2_api_05_pending_queue_confirm_and_reject(platform):
     client, services, settings = platform
     engine, tenant = services.repository.engine, settings.tenant_id
@@ -1052,6 +1068,7 @@ async def test_p2_cm_03_mutations_leave_content_free_audit(platform):
     assert applied["details"]["conversation_id"] == first["conversation_id"]
 
 
+@pytest.mark.pg_memory
 async def test_p2_cm_04_extraction_usage_lands_in_gateway_calls(platform, caplog):
     """The real gateway path (demo profile) records usage attributable to memory."""
     client, services, settings = platform

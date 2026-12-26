@@ -15,6 +15,7 @@ interface Detail {
   service_actor?: string;
   id:string; status:string; engine?:string; protocol?:string; agent_version?:number;
   created_at:string; started_at?:string; finished_at?:string; error_code?:string;
+  termination_reason?:'user'|'parent'|'timeout'|'resource'|'recovered'|'cancelled'|'abnormal';
   has_prompt:boolean|null; skills:{id:string;version:number}[]|null;
   usage:Record<string,number>; models:Call[]; tools:Call[];
   timeline:{seq:number;type:string;created_at:string;trace_id?:string;source?:string}[];
@@ -94,6 +95,7 @@ export function RunOverview({id,events,finished}:{id:string;events:EventRow[];fi
     </div>
     {d.error_code && <p role="alert" className="error-text">{d.error_code}</p>}
     {d.service_actor && <p>{label('serviceActor')} · <code>{d.service_actor}</code></p>}
+    {d.termination_reason && <p>{label('termination.'+d.termination_reason)}</p>}
     <div className="run-metrics">{metrics.map(([key,value])=><div key={key}><small>{label(key)}</small><b>{value}</b></div>)}</div>
     <div className="run-identity">{Object.entries({input:'input_tokens',output:'output_tokens',cache:'cached_input_tokens',reasoning:'reasoning_output_tokens'}).map(([key,field])=>
       usage[field]!=null && <span key={key}>{label(key)} · {usage[field].toLocaleString()}</span>)}</div>

@@ -21,6 +21,7 @@ from agent_platform.core_platform.authorization.business_roles import (
     has_workspace_action,
     invalidate_membership,
 )
+from agent_platform.core_platform.authorization.repository import published_connectors
 from agent_platform.core_platform.authorization.resources import (
     CONNECTOR_VERSION,
     QUERY_RESOURCES,
@@ -494,6 +495,7 @@ async def resources(request: Request, user: RoleRead) -> dict:
             }
             for connector in sorted(reviewed_connectors())
         )
+        items.extend(await published_connectors(conn, scope.tenant_id))
         try:
             authorization = SkillQueryAuthorization(conn.engine, settings)
             release = await authorization._resolve_release(conn, scope, None)

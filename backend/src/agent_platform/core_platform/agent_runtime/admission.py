@@ -8,6 +8,7 @@ from uuid import UUID
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from agent_platform.core_platform.authorization.bindings import check_row_owner, identity_for
+from agent_platform.core_platform.authorization.personal_assistant import validate_session
 from agent_platform.core_platform.platform_services.identity.access import Principal
 from agent_platform.core_platform.platform_services.persistence.store import (
     DomainError,
@@ -41,6 +42,8 @@ class ProfileAdmission(Protocol):
         principal: Principal | None,
         scope: BusinessScope | None,
         profile: AssistantProfileRef,
+        *,
+        resource_query: str = "",
     ) -> tuple[dict[str, object], int]: ...
 
     async def record(
@@ -124,10 +127,12 @@ class RuntimeAdmission:
                 await execute(connection, "SELECT pg_advisory_xact_lock(71432019)")
                 selected = None
                 if body.profile is not None and profiles is not None:
-                    selected = await profiles.select(connection, principal, scope, body.profile)
+                    selected = await profiles.select(
+                        connection, principal, scope, body.profile, resource_query=body.message
+                    )
                 conversation = await one(
                     connection,
-                    """SELECT tenant_id,business_id,workspace_id,authorization_owner_id,agent_id,agent_version
+                    """SELECT tenant_id,business_id,workspace_id,authorization_owner_id,agent_id,agent_version,channel,external_id
                     FROM runtime_conversations
                     WHERE tenant_id=:t AND """
                     + scope_sql
@@ -138,6 +143,7 @@ class RuntimeAdmission:
                 )
                 if conversation:
                     check_row_owner(identity, conversation)
+                    await validate_session(connection, self.settings, identity, conversation)
                 snapshot = dict(self.snapshot)
                 if principal and principal.auth_source in {"service_token", "service_credential"}:
                     snapshot["service_actor"] = f"{principal.auth_source}:{principal.actor}"
@@ -153,6 +159,11 @@ class RuntimeAdmission:
                         conversation["agent_id"],
                         connection,
                         version=conversation["agent_version"],
+                        **(
+                            {"resource_query": body.message, "resource_identity": identity}
+                            if conversation.get("channel") in {"workspace", "console"}
+                            else {}
+                        ),
                     )
                 elif self.settings.model_backend == "unconfigured":
                     raise DomainError("model_not_configured", 409)

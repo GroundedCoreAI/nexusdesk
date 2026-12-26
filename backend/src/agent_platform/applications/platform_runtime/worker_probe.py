@@ -143,6 +143,21 @@ async def _report(engine, worker_id, settings) -> None:
     while True:
         if loop.time() >= next_probe:
             status, version = await probe_runtime(settings)
+            verified = False
+            if (
+                status == VERIFIED_STATUS
+                and version == "0.177.0"
+                and settings.environment == "development"
+                and settings.tenant_id in settings.codex_validation_tenants
+                and settings.tenant_id in settings.codex_trusted_tenants
+            ):
+                try:
+                    help_text = await _cli_output(
+                        settings.codex_cli_executable_path, "app-server", "--help"
+                    )
+                    verified = "--listen" in help_text and "stdio://" in help_text
+                except (OSError, subprocess.SubprocessError):
+                    logger.warning("App Server probe failed")
             checked_at = datetime.now(UTC)
             next_probe = loop.time() + 60
         try:
@@ -151,10 +166,10 @@ async def _report(engine, worker_id, settings) -> None:
                     conn,
                     """
                     INSERT INTO runtime_worker_probes
-                        (worker_id, tenant_id, host, status, version, checked_at, beat_at)
-                    VALUES (:worker_id, :tenant_id, :host, :status, :version, :checked_at, now())
+                        (worker_id, tenant_id, host, status, version, checked_at, beat_at,app_server_verified)
+                    VALUES (:worker_id, :tenant_id, :host, :status, :version, :checked_at, now(),:verified)
                     ON CONFLICT (worker_id) DO UPDATE SET
-                        status = EXCLUDED.status, version = EXCLUDED.version,
+                        app_server_verified=EXCLUDED.app_server_verified,status = EXCLUDED.status, version = EXCLUDED.version,
                         checked_at = EXCLUDED.checked_at, beat_at = now()
                 """,
                     worker_id=worker_id,
@@ -162,6 +177,7 @@ async def _report(engine, worker_id, settings) -> None:
                     host=host,
                     status=status,
                     version=version,
+                    verified=verified,
                     checked_at=checked_at,
                 )
                 await execute(
@@ -232,3 +248,33 @@ async def verified_on_connection(conn, tenant_id: str) -> bool:
         status=VERIFIED_STATUS,
     )
     return bool(rows)
+
+
+def validation_enabled(settings, tenant: str) -> bool:
+    return (
+        settings.environment == "development"
+        and tenant in settings.codex_validation_tenants
+        and tenant in settings.codex_trusted_tenants
+        and "0.177.0" in settings.codex_allowed_versions
+    )
+
+
+async def validation_workers_ready(engine, settings, tenant: str) -> bool:
+    if not validation_enabled(settings, tenant):
+        return False
+    async with engine.connect() as conn:
+        return await validation_on_connection(conn, settings, tenant)
+
+
+async def validation_on_connection(conn, settings, tenant: str) -> bool:
+    if not validation_enabled(settings, tenant):
+        return False
+    # The queue has no protocol affinity. Every live worker must be ready.
+    rows = await many(
+        conn,
+        """SELECT bool_and(app_server_verified AND status=:status AND version='0.177.0') AS ready
+        FROM runtime_worker_probes WHERE tenant_id=:tenant AND beat_at>now()-interval '45 seconds'""",
+        status=VERIFIED_STATUS,
+        tenant=tenant,
+    )
+    return bool(rows and rows[0]["ready"])

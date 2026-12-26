@@ -2,7 +2,7 @@ import { scopedHeaders } from '../api/consoleScope';
 import { RunOverview } from './RunOverview';
 import { StatusLabel } from './StatusLabel';
 import { t, dateTime, errorText } from '../../i18n/index';
-import { message } from 'antd';
+import { message, Typography } from 'antd';
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { api, token } from '../api/client';
 export const AccessContext = createContext({ admin: false, operator: false, permissions: [] as readonly string[] });
@@ -150,6 +150,11 @@ export interface RunTool {
 }
 /** One hit inside a knowledge.retrieved payload. */
 export interface RunKnowledgeSource {
+    kb_id?: string;
+    page_id?: string;
+    page_version?: number;
+    strategy?: string;
+    retrieval?: 'wiki' | 'rag';
     document_id?: string;
     title?: string;
     version?: number;
@@ -162,6 +167,7 @@ export interface RunKnowledgeSource {
     excerpt?: string;
 }
 export interface RunKnowledgeRetrieval {
+    routes?: {kb_id:string;strategy:string;wiki:boolean;rag:boolean}[];
     query?: string;
     sources?: RunKnowledgeSource[];
     /** Wall time of the enclosing knowledge_search tool call. */
@@ -403,8 +409,16 @@ export function KnowledgeRecall({ items }: {
     items: RunKnowledgeRetrieval[];
 }) {
     return <>{items.map((item, i) => <div key={`recall-${i}`} className="trace-recall"><div className="trace-recall-head"><strong>{t("知识召回")}</strong><span className="mono">{item.query}</span><span className="muted">{t("{{v0}} 条", { v0: item.sources?.length ?? 0 })}</span></div>
+    {item.routes?.map(route=><div key={route.kb_id} className="trace-recall-meta">
+        <span className="badge">{route.strategy==='hybrid'?t('wiki.agentHybrid'):route.strategy==='wiki_fallback'&&route.rag?t('wiki.agentFallbackLabel'):route.wiki?t('wiki.name'):t('wiki.rag')}</span>
+        <span className="mono muted">{route.kb_id}</span>
+    </div>)}
+    {item.routes && item.duration_ms!=null && <small className="mono muted">{seconds(item.duration_ms)}</small>}
     {!item.sources?.length && <small className="muted">{t("本次检索没有命中任何片段")}</small>}
-    {(item.sources ?? []).map((source, j) => <div key={`${source.chunk_id}-${j}`} className="trace-recall-hit"><div className="trace-recall-meta"><span className="trace-recall-rank">{j + 1}</span><strong>{source.title || t("未命名文档")}</strong>{source.version != null && <span className="mono muted">v{source.version}</span>}{(source.channels ?? []).map(channel => <span key={channel} className="badge">{channelLabel(channel)}</span>)}{source.rerank_score != null && <span className="mono muted">{t("重排 {{v0}}", { v0: score(source.rerank_score) })}</span>}<span className="mono muted" title={t("融合分是各通道排名的 RRF 分值，不是相似度；看下方通道分判断相关性。")}>{t("融合 {{v0}}", { v0: score(source.score) })}</span></div>
+    {(item.sources ?? []).map((source, j) => <div key={`${source.chunk_id}-${j}`} className="trace-recall-hit"><div className="trace-recall-meta"><span className="trace-recall-rank">{j + 1}</span><strong>{source.title || source.document_id || t("未命名文档")}</strong>
+    {source.retrieval && <span className="badge">{source.strategy==='hybrid'?t('wiki.agentHybrid')+' · ':''}{source.retrieval==='wiki'?t('wiki.name'):source.strategy==='wiki_fallback'?t('wiki.agentFallbackLabel'):t('wiki.rag')}</span>}
+    {source.page_id && <span className="mono muted">{source.page_id} · v{source.page_version}</span>}
+{source.version != null && <span className="mono muted">v{source.version}</span>}{(source.channels ?? []).map(channel => <span key={channel} className="badge">{channelLabel(channel)}</span>)}{source.rerank_score != null && <span className="mono muted">{t("重排 {{v0}}", { v0: score(source.rerank_score) })}</span>}{source.score!=null&&<span className="mono muted" title={t("融合分是各通道排名的 RRF 分值，不是相似度；看下方通道分判断相关性。")}>{t("融合 {{v0}}", { v0: score(source.score) })}</span>}</div>
     {source.scores && <div className="mono muted trace-recall-scores">{(source.channels ?? Object.keys(source.scores)).map(channel => `${channelLabel(channel)} ${score(source.scores?.[channel])}`).join(' · ')}</div>}
     <p className="trace-recall-text">{source.excerpt || t("（无摘录）")}</p></div>)}
     </div>)}</>;
@@ -415,7 +429,22 @@ export function Trace({ runId }: {
     return <RunTrace key={runId} runId={runId}/>;
 }
 
+function SystemPrompt({ runId }: { runId: string }) {
+    const [open, setOpen] = useState(false);
+    const { data, error, loading } = useResource<{ prompt: string | null }>(
+        open ? '/runs/' + encodeURIComponent(runId) + '/system-prompt' : null,
+    );
+    return <details className="run-system-prompt" onToggle={event => setOpen(event.currentTarget.open)}>
+        <summary>{t('runDetail.actualPrompt')}</summary>
+        {open && (error ? <Alert error={error}/> : loading || !data ? t('managed.loading') :
+            data.prompt ? <Typography.Paragraph copyable={{ text: data.prompt }}>
+                {data.prompt}
+            </Typography.Paragraph> : t('runDetail.noPrompt'))}
+    </details>;
+}
+
 function RunTrace({runId}:{runId:string|null}) {
+    const { permissions } = useAccess();
     const { events, rounds, tools, error, finished } = useRunStream(runId);
     const [filter,setFilter]=useState('');
     if (!runId)
@@ -426,7 +455,9 @@ function RunTrace({runId}:{runId:string|null}) {
     const modelMs = rounds.reduce((sum, r) => sum + (r.durationMs || 0), 0);
     const toolMs = tools.reduce((sum, x) => sum + (x.durationMs || 0), 0);
     const tokens = rounds.reduce((sum, r) => sum + (r.tokens || 0), 0);
-    return <div className="trace"><RunOverview key={runId} id={runId} events={events} finished={finished}/><Alert error={error}/>
+    return <div className="trace"><RunOverview key={runId} id={runId} events={events} finished={finished}/>
+    {permissions.includes('agent.manage') && <SystemPrompt runId={runId}/>}
+    <Alert error={error}/>
     {(rounds.length > 0 || tools.length > 0) && <div className="trace-summary"><div className="trace-totals"><span>{t("共 {{v0}} 轮", { v0: rounds.length })}</span><span className="mono">{t("模型 {{v0}}", { v0: seconds(modelMs) })}</span><span className="mono">{t("工具 {{v0}}", { v0: seconds(toolMs) })}</span>{tokens > 0 && <span className="mono">{tokens.toLocaleString()} tokens</span>}</div>
     {rounds.map(r => <div key={r.round} className={`trace-verdict ${r.toolCalls ? 'is-preamble' : 'is-answer'}`}><strong>{t("第 {{v0}} 轮", { v0: r.round })}</strong><Badge value={r.toolCalls ? t("过程") : t("最终回答")}/><span className="mono muted">{seconds(r.durationMs)}</span>{r.firstTokenMs != null && <span className="mono muted">{t("首字 {{v0}}", { v0: `${r.firstTokenMs}ms` })}</span>}{r.toolCalls ? <span className="muted">{t("调用 {{v0}} 个工具", { v0: r.toolCalls })}</span> : null}{r.tokens ? <span className="mono muted">{r.tokens.toLocaleString()} tokens</span> : null}</div>)}
     {tools.map((x, i) => <div key={`${x.callId}-${i}`} className="trace-verdict"><Badge value={x.ok ? t("成功") : t("失败")}/><span className="mono">{x.name}</span><span className="mono muted">{seconds(x.durationMs)}</span>{x.error && <small className="error-text">{x.error}</small>}</div>)}

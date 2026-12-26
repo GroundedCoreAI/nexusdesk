@@ -1,6 +1,7 @@
-import { Materials, lengthWithFiles, type Material } from './Delivery';
+import { Materials, ready, attachmentIds, lengthWithFiles, type Material } from './Delivery';
 import { useState } from 'react';
 import { SearchOutlined, TeamOutlined } from '@ant-design/icons';
+import { EntityAvatar } from '../../shared/EntityAvatar';
 import { Availability, eligible, useMutation, useResource, type Assignment, type DispatchMode, type TeamDetail, type TeamSummary } from './api';
 import c from './zh-CN.json';
 
@@ -27,7 +28,7 @@ export function Teams() {
     {teams?.length === 0 && <p>{c.empty}</p>}
     <div className="cards">{teams?.map(team => <article className="ws-box ws-card" key={team.id}>
       <small>{categories(team).map(id => c.apps[id]).join(' · ')}</small>
-      <h2><TeamOutlined/> {team.name}</h2>
+      <h2><EntityAvatar className="ws-team-avatar" url={team.avatar_url} fallback={<TeamOutlined/>}/> {team.name}</h2>
       <p>{team.description || team.settings.duties.join(' · ')}</p>
       <div>{c.owner} · {team.owner_name || '—'}　{c.members} · {team.member_count}</div>
       <div>{c.executor} · {team.executor_name || '—'}</div>
@@ -66,15 +67,16 @@ export function Dispatch({initialFiles, id, operator, draft, changeDraft, onCrea
   const multi = mode !== 'single';
   const limit = multi ? 5000 : 8000;
   const selected = plan.map(item => team.members.find(m => m.agent_id === item.agent_id));
-  const used = lengthWithFiles(draft, files);
-  const valid = !reading && operator && eligible(team) && draft.trim() && used <= limit &&
+  const used = Array.from(draft).length;
+  const tooLong = used > limit || lengthWithFiles(draft, files) > (multi ? 192000 : 200000);
+  const valid = ready(files) && !reading && operator && eligible(team) && draft.trim() && !tooLong &&
     (!multi || (plan.length && plan.every((item,i) => item.instruction.trim() && selected[i] && eligible(selected[i]))));
   function toggle(agent_id: string, checked: boolean) {
     setPlan(checked ? [...plan, {agent_id, instruction: ''}] : plan.filter(a => a.agent_id !== agent_id));
   }
   return <section className="page">
     <a className="ws-link" href="#/directory/teams">← {c.back}</a>
-    <div className="actions"><h1>{team.name}</h1><button disabled={busy} onClick={refresh}>{c.refresh}</button></div>
+    <div className="actions"><h1><EntityAvatar className="ws-team-avatar ws-team-avatar-lg" url={team.avatar_url} fallback={<TeamOutlined/>}/>{team.name}</h1><button disabled={busy} onClick={refresh}>{c.refresh}</button></div>
     <p>{team.description} {team.settings.duties.join(' · ')}</p>
     <p>{c.owner} · {team.owner_name || '—'}　{c.executor} · {team.executor_name}　<Availability entry={team}/></p>
     {team.demo_cases?.length && <div className="ws-box">
@@ -97,7 +99,7 @@ export function Dispatch({initialFiles, id, operator, draft, changeDraft, onCrea
     <form onSubmit={e => {
       e.preventDefault();
       if (!valid || busy) return;
-      void submit({materials: files, content: draft.trim(), team_revision: team.revision, timeout_minutes: Number(minutes), mode,
+      void submit({materials: [], attachment_ids: attachmentIds(files), content: draft.trim(), team_revision: team.revision, timeout_minutes: Number(minutes), mode,
         assignments: multi ? plan.map(a => ({...a, instruction: a.instruction.trim()})) : []});
     }}>
       <fieldset disabled={busy || !operator} className="ws-form">
@@ -115,6 +117,7 @@ export function Dispatch({initialFiles, id, operator, draft, changeDraft, onCrea
             {multi && <input type="checkbox" checked={index >= 0}
               disabled={index < 0 && (!eligible(member) || plan.length >= 10)}
               onChange={e => toggle(member.agent_id, e.target.checked)}/>}
+            <EntityAvatar className="ws-member-avatar" url={member.avatar_url} fallback={Array.from(member.name || '?')[0]} />
             <strong>{member.name}</strong><span>{member.role} · {member.responsibility}</span><Availability entry={member}/>
           </label>;
         })}
@@ -124,8 +127,8 @@ export function Dispatch({initialFiles, id, operator, draft, changeDraft, onCrea
             onChange={e => setPlan(plan.map(a => a === item ? {...a, instruction: e.target.value} : a))}/>
           <button type="button" aria-label={c.remove} onClick={() => toggle(item.agent_id,false)}>×</button>
         </label>)}
-        <Materials files={files} change={setFiles} reading={reading} setReading={setReading}/>
-        {used > limit && <p role="alert">{c.tooLong}</p>}
+        <Materials team files={files} change={setFiles} reading={reading} setReading={setReading}/>
+        {tooLong && <p role="alert">{c.tooLong}</p>}
         <div className="composer">
           <textarea aria-label={c.prompt} placeholder={c.prompt} maxLength={limit} value={draft} onChange={e => changeDraft(e.target.value)}/>
           <div className="composer-tools"><span>{used} / {limit}</span>

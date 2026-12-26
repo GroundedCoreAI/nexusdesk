@@ -63,12 +63,13 @@ from agent_platform.applications.platform_runtime.team_health import (
 from agent_platform.applications.platform_runtime.worker_probe import (
     has_verified_runtime_worker,
     runtime_worker_probes,
+    validation_workers_ready,
 )
 from agent_platform.applications.security_audit import (
     CATEGORY_AGENT_SCOPE_NOT_FOUND,
     record_request_rejection,
 )
-from agent_platform.business_capabilities.agent_config import teams
+from agent_platform.business_capabilities.agent_config import avatars, teams
 from agent_platform.business_capabilities.agent_config.catalog import config_schema
 from agent_platform.business_capabilities.agent_config.service import (
     AgentDraft,
@@ -577,7 +578,11 @@ async def agents(
     q: str = Query(default="", max_length=100),
     include_archived: bool = False,
 ):
-    return await business(request).agents.list(user.tenant, q, include_archived)
+    rows = await business(request).agents.list(user.tenant, q, include_archived)
+    scope = persisted_scope(user.tenant, request.state.business_scope)
+    async with business(request).agents.engine.connect() as connection:
+        await avatars.attach(connection, scope, "agent", rows)
+    return rows
 
 
 @router.get("/agents/counts")
@@ -607,7 +612,7 @@ async def agent_catalog(
     team_id: UUID | None = None,
     archived_only: bool = False,
 ):
-    return await business(request).agents.catalog(
+    result = await business(request).agents.catalog(
         user.tenant,
         q,
         include_archived or archived_only,
@@ -622,6 +627,10 @@ async def agent_catalog(
         team_id=team_id,
         archived_only=archived_only,
     )
+    scope = persisted_scope(user.tenant, request.state.business_scope)
+    async with business(request).agents.engine.connect() as connection:
+        await avatars.attach(connection, scope, "agent", result["items"])
+    return result
 
 
 @router.get("/agents/catalog/filters")
@@ -702,6 +711,10 @@ async def execution_adapters(request: Request, user: ExecutionManage):
                 )
                 is None
             )
+        if available and descriptor.protocol_id == "app_server":
+            available = await validation_workers_ready(
+                runtime(request).engine, settings, user.tenant
+            )
         entries.append(
             {
                 "engine_id": descriptor.engine_id,
@@ -740,10 +753,22 @@ async def agent_config_schema(request: Request, user: AgentRead):
     )
     return {
         **config_schema(),
+        "knowledge_runtime_scoped": settings.knowledge_directory_scope is not None
+        and settings.knowledge_directory_scope.scope
+        == persisted_scope(user.tenant, request.state.business_scope),
         "codex": {
             "unavailable_reason": reason,
             "allowed_versions": list(settings.codex_allowed_versions) if reason is None else [],
             "persistent_sessions": reason is None,
+            **(
+                {"app_server": True}
+                if reason is None
+                and await validation_workers_ready(runtime(request).engine, settings, user.tenant)
+                and _adapter_registered(
+                    business(request).agents.adapter_registry, "codex", "app_server", "v1"
+                )
+                else {}
+            ),
         },
     }
 
@@ -971,6 +996,7 @@ async def list_ai_teams(request: Request, user: TeamRead) -> list[dict]:
         await team_dispatch.diagnose(business(request), connection, scope, people)
         for row in rows:
             teams.summarize(row, people)
+        await avatars.attach(connection, scope, "team", rows)
     for row in rows:
         row["mine"] = bool(user.user_id and str(row["owner_user_id"]) == user.user_id)
     return rows
@@ -980,7 +1006,15 @@ async def list_ai_teams(request: Request, user: TeamRead) -> list[dict]:
 async def ai_team_options(request: Request, user: TeamManage) -> dict:
     scope = persisted_scope(user.tenant, request.state.business_scope)
     async with business(request).agents.engine.connect() as connection:
-        return await teams.team_options(connection, scope)
+        options = await teams.team_options(connection, scope)
+        await team_dispatch.diagnose(
+            business(request),
+            connection,
+            scope,
+            {person["id"]: person for person in options["agents"]},
+        )
+        await avatars.attach(connection, scope, "agent", options["agents"])
+        return options
 
 
 @router.post("/ai-teams", status_code=201)
@@ -998,6 +1032,8 @@ async def get_ai_team(team_id: UUID, request: Request, user: TeamRead) -> dict:
         people = {member["agent_id"]: member for member in detail["members"]}
         await team_dispatch.diagnose(business(request), connection, scope, people)
         teams.summarize(detail, people)
+        await avatars.attach(connection, scope, "team", [detail])
+        await avatars.attach(connection, scope, "agent", detail["members"], key="agent_id")
         return detail
 
 
@@ -1133,6 +1169,7 @@ async def control_team_task(
             id=body.id,
             content=body.content if body.action == "revise" else previous["content"],
             materials=previous["materials"],
+            attachment_ids=previous.get("attachment_ids", []),
             timeout_minutes=previous["timeout_minutes"],
             mode=previous["mode"],
             assignments=[
@@ -1158,7 +1195,11 @@ async def control_team_task(
 
 @router.get("/agents/{aid}")
 async def agent_detail(aid: UUID, request: Request, user: AgentRead):
-    return await business(request).agents.get(user.tenant, aid)
+    row = await business(request).agents.get(user.tenant, aid)
+    scope = persisted_scope(user.tenant, request.state.business_scope)
+    async with business(request).agents.engine.connect() as connection:
+        await avatars.attach(connection, scope, "agent", [row])
+    return row
 
 
 ACTIVITY_MAX_DAYS = 90
@@ -1505,12 +1546,23 @@ async def publish(aid: UUID, body: RevisionInput, request: Request, user: AgentP
         aid,
         body.revision,
         persistent_cli_unavailable_reason=reason,
+        app_server_ready=await validation_workers_ready(
+            runtime(request).engine, settings, user.tenant
+        ),
     )
 
 
 @router.post("/agents/{aid}/rollback")
 async def rollback(aid: UUID, body: VersionInput, request: Request, user: AgentPublish):
-    return await business(request).agents.rollback(user.tenant, user.actor, aid, body.version)
+    return await business(request).agents.rollback(
+        user.tenant,
+        user.actor,
+        aid,
+        body.version,
+        app_server_ready=await validation_workers_ready(
+            runtime(request).engine, runtime(request).settings, user.tenant
+        ),
+    )
 
 
 @router.get("/tools")

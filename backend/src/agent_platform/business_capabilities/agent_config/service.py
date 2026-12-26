@@ -46,6 +46,7 @@ from .config_models import (
     AgentProfileSuggest,
     canonical_config_diff,
 )
+from .global_resources import publication_config
 from .publishing import PublishingMixin
 from .suggestions import SuggestionMixin
 from .validation import ValidationMixin, standalone_execution_registry
@@ -393,7 +394,7 @@ class AgentService(ValidationMixin, PublishingMixin, SuggestionMixin):
                 is_example=body.is_example,
                 creator=actor,
             )
-            await validate_skill_bindings(c, tenant, row["id"], body.config)
+            await validate_skill_bindings(c, tenant, row["id"], publication_config(body.config))
             await audit(c, tenant, actor, "agent.created", row["id"])
             return row
 
@@ -435,7 +436,7 @@ class AgentService(ValidationMixin, PublishingMixin, SuggestionMixin):
             )
             if not row:
                 raise DomainError("agent_missing_or_revision_conflict", 409)
-            await validate_skill_bindings(c, tenant, aid, body.config)
+            await validate_skill_bindings(c, tenant, aid, publication_config(body.config))
             # Pop the snapshot columns so the API response keeps its old shape.
             old_draft = row.pop("old_draft") or {}
             old_values = {

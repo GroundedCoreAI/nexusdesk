@@ -8,7 +8,8 @@ import pytest
 from pydantic import ValidationError
 from sqlalchemy import text
 from test_authorization_phase_3_profiles import _member, _settings
-from test_platform_postgres import create_agent, platform  # noqa: F401
+from test_platform_postgres import create_agent
+from test_platform_postgres import platform as _platform
 
 from agent_platform.applications.customer_service.main import create_app
 from agent_platform.business_capabilities.knowledge.runtime_authorization import (
@@ -18,6 +19,7 @@ from agent_platform.core_platform.agent_runtime.schemas import RuntimeFault
 from agent_platform.core_platform.authorization.ledger import DecisionLedger
 from agent_platform.core_platform.platform_services.platform_settings.settings import Settings
 
+platform = _platform
 ROOT = "/api/v1/knowledge-workspace"
 GRANTS = "/api/v1/authorization/grants"
 RUNS = "/api/v1/runs"
@@ -46,7 +48,12 @@ def test_protected_runtime_is_turned_on_by_its_scope_not_a_switch():
 
 @pytest.mark.postgres
 @pytest.mark.asyncio
-async def test_protected_tool_replay_uses_live_document_and_tool_grants(platform, monkeypatch):  # noqa: F811
+@pytest.mark.parametrize("strategy", ["rag", "wiki", "hybrid"])
+async def test_protected_tool_replay_uses_live_document_and_tool_grants(
+    platform,
+    monkeypatch,
+    strategy,
+):
     base, runtime, settings = platform
     admin = await _member(base, "knowledge-runtime-admin", "admin")
     operator = await _member(base, "knowledge-runtime-operator", "operator")
@@ -63,7 +70,52 @@ async def test_protected_tool_replay_uses_live_document_and_tool_grants(platform
         json={"title": "Denied synthetic policy", "content": f"compensation {DENIED_MARKER}"},
     )
     assert denied_doc.status_code == 201, denied_doc.text
-    agent, _ = await create_agent(base, ["knowledge_search"], [kb])
+    if strategy == "rag":
+        agent, _ = await create_agent(base, ["knowledge_search"], [kb])
+    else:
+        url = f"{ROOT}/libraries/{kb}"
+        assert (await base.post(url + "/publish")).status_code == 202
+        assert await runtime.groups.business.knowledge_workspace.run_next(settings.tenant_id)
+        wiki = url + "/wiki"
+        assert (await base.put(wiki, json={"enabled": True, "generation": 0})).status_code == 200
+        async with runtime.repository.engine.connect() as c:
+            chunk = (
+                await c.execute(
+                    text("SELECT id FROM knowledge_chunks WHERE document_id=:d"),
+                    {"d": UUID(created.json()["id"])},
+                )
+            ).scalar_one()
+        page = await base.post(
+            wiki + "/pages",
+            json={
+                "title": "Compensation digest",
+                "generation": 1,
+                "expected_version": 0,
+                "body": f"wiki-only-token {MARKER}",
+                "sources": [
+                    {
+                        "chunk_id": str(chunk),
+                        "published_version": 1,
+                        "document_id": created.json()["id"],
+                    }
+                ],
+            },
+        )
+        assert page.status_code == 201, page.text
+        agent, body = await create_agent(base, ["knowledge_search"], [kb], publish=False)
+        body["config"]["knowledge_strategies"] = {kb: strategy}
+        path = f"/api/v1/agents/{agent['id']}"
+        saved = await base.put(path, json={**body, "revision": 1})
+        assert saved.status_code == 200, saved.text
+        assert (await base.post(path + "/publish", json={"revision": 2})).status_code == 409
+        assert (
+            await base.post(
+                wiki + "/pages/" + page.json()["id"] + "/publish",
+                json={"generation": 1, "expected_version": 1},
+            )
+        ).status_code == 200
+        published = await base.post(path + "/publish", json={"revision": 2})
+        assert published.status_code == 200, published.text
     assert (await base.post(f"{GRANTS}/seed", headers=admin)).status_code == 201
     engine = runtime.repository.engine
     params = {"tenant": settings.tenant_id, "kb": UUID(kb)}
@@ -115,6 +167,20 @@ async def test_protected_tool_replay_uses_live_document_and_tool_grants(platform
                 },
             )
             assert acl.status_code == 201, acl.text
+            if strategy != "rag":
+                read = await client.post(
+                    f"{ROOT}/acl/bindings",
+                    headers=admin | {"Idempotency-Key": str(uuid4())},
+                    json={
+                        "target_kind": "KB",
+                        "target_id": kb,
+                        "subject_type": "ROLE",
+                        "subject_id": "operator",
+                        "action": "READ",
+                        "effect": "ALLOW",
+                    },
+                )
+                assert read.status_code == 201, read.text
             forbidden = await client.post(
                 f"{ROOT}/acl/bindings",
                 headers=admin | {"Idempotency-Key": str(uuid4())},
@@ -241,6 +307,12 @@ async def test_protected_tool_replay_uses_live_document_and_tool_grants(platform
                 event["data"] for event in events if event["type"] == "knowledge.retrieved"
             )
             assert MARKER not in str(retrieval)
+            if strategy != "rag":
+                assert "wiki-only-token" in payloads[-1]
+                assert {s["retrieval"] for s in retrieval["sources"]} == (
+                    {"wiki", "rag"} if strategy == "hybrid" else {"wiki"}
+                )
+                assert any(s.get("page_id") == page.json()["id"] for s in retrieval["sources"])
             assert retrieval["sources"][0]["document_id"] == created.json()["id"]
             assert retrieval["sources"][0]["kb_id"] == kb
 

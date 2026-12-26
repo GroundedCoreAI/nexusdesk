@@ -1,13 +1,16 @@
+import { KnowledgeStrategy, strategyLabel } from './KnowledgeStrategy';
 import { EmployeeSkills, usePinnedSkills, skillEngine } from './EmployeeSkills';
 import { SearchField } from '../../shared/components/SearchField';
 import { StatusLabel } from '../../shared/components/StatusLabel';
 import {consoleTheme} from '../../styles/theme';
 import { t, number, dateTime, errorText } from '../../i18n/index';
 import { useEffect, useRef, useState } from 'react';
-import { Avatar, Button, Card, Checkbox, ConfigProvider, Descriptions, Drawer, Dropdown, Empty, Input, InputNumber, Modal, Pagination, Radio, Select, Space, Spin, Switch, Tag, Tooltip } from 'antd';
+import { Button, Card, Checkbox, ConfigProvider, Descriptions, Drawer, Dropdown, Empty, Input, InputNumber, Modal, Pagination, Radio, Select, Space, Spin, Switch, Tag, Tooltip } from 'antd';
 import { ArrowLeftOutlined, ClockCircleOutlined, EditOutlined, ExperimentOutlined, FullscreenExitOutlined, FullscreenOutlined, HistoryOutlined, MoreOutlined, PlusOutlined, ReloadOutlined, RobotOutlined, SaveOutlined, SendOutlined } from '@ant-design/icons';
-import { api, patch, post, put, currentReactBinding, engineUsesPlatformModel, normalizeExecutionForEngine, readExecution, type Agent, type AgentConfig, type AgentConfigSchema, type AgentProfile, type KnowledgeBase, type MemoryConfigCaps, type ReactExecutionConfig, type ToolCatalog } from '../../shared/api/client';
+import { api, patch, post, put, currentReactBinding, engineUsesPlatformModel, normalizeExecutionForEngine, readExecution, type Agent, type AgentConfig, type AgentConfigSchema, type AgentProfile, type AvatarResult, type KnowledgeBase, type MemoryConfigCaps, type ReactExecutionConfig, type ToolCatalog } from '../../shared/api/client';
 import { Alert, Field, time, toast, useAccess, useAction, useResource } from '../../shared/components/ui';
+import { AvatarImage } from '../../shared/components/AvatarImage';
+import { AvatarEditor } from '../../shared/components/AvatarEditor';
 import { useCatalogOptions } from '../models/useCatalogOptions';
 import { ConnectorBindings } from './ConnectorBindings';
 import { ConnectorPicker } from './ConnectorPicker';
@@ -212,6 +215,7 @@ export function AgentsPage({ onWorkspaceChange, onGuardChange, onConfigureModels
     // once per editor lifetime, alongside the memory caps. A failed read leaves
     // `flags` null, and the section fails closed by hiding the entries.
     const caps = memoryCaps.data;
+    const globalMode = config.resource_mode === "global";
     const formDisabled = !admin || action.busy || !!selected?.archived;
     // Memory read/write/summary are the Agent's own statement, so there is no
     // platform-side off state to project into the form any more; only the
@@ -252,6 +256,10 @@ export function AgentsPage({ onWorkspaceChange, onGuardChange, onConfigureModels
         e.preventDefault();
         e.returnValue = '';
     } }; window.addEventListener('beforeunload', listener); return () => window.removeEventListener('beforeunload', listener); }, [dirty, action.busy]);
+    function applyAvatar(result: AvatarResult) {
+        setSelected(previous => previous ? { ...previous, avatar_url: result.avatar_url, avatar_source: result.avatar_source } : previous);
+        rows.refresh();
+    }
     function apply(agent: Agent) { const draft = withRememberedBinding(agent.id, withConfigDefaults(agent.draft, configSchema.data)); setSelected(previous => previous?.id === agent.id ? { ...previous, ...agent } : agent); setName(agent.name); setDescription(agent.description); setDutiesDraft(null); setConfig(draft); setNameEditing(false); setPreset(null); setMemoryDraft(null); setSaved(JSON.stringify({ name: agent.name, description: agent.description, config: draft })); setSavedAt(agent.updated_at || ''); }
     function updateMemoryDraft(changes: Partial<ReturnType<typeof memorySettings>>) {
         setMemoryDraft(current => current && { ...current, ...changes });
@@ -516,7 +524,16 @@ export function AgentsPage({ onWorkspaceChange, onGuardChange, onConfigureModels
             }
         }, t("智能体已永久删除，历史对话和运行记录已保留"));
     }
-    function toggle(key: 'tool_names' | 'knowledge_base_ids', id: string) { setConfig(c => ({ ...c, [key]: c[key].includes(id) ? c[key].filter(x => x !== id) : [...c[key], id] })); }
+    function toggle(key: 'tool_names' | 'knowledge_base_ids', id: string) {
+        setConfig(c => {
+            const next = { ...c, [key]: c[key].includes(id) ? c[key].filter(x => x !== id) : [...c[key], id] };
+            if (key === 'knowledge_base_ids' && c.knowledge_strategies) {
+                next.knowledge_strategies = { ...c.knowledge_strategies };
+                delete next.knowledge_strategies[id];
+            }
+            return next;
+        });
+    }
     // 发布态（配置维度）与接单态（运营维度）并列展示，互不替代：published_version 是
     // 运行时硬依赖——运行时用它 join agent_versions 取 config，取不到就 409
     // agent_not_published；团队默认执行者判定也是 published_version AND work_enabled。
@@ -547,7 +564,10 @@ export function AgentsPage({ onWorkspaceChange, onGuardChange, onConfigureModels
             return <StatusLabel status="unpublished">{t("未发布")}</StatusLabel>;
         return null;
     }
-    function showValue(field: string, value: unknown) { if (value == null)
+    function showValue(field: string, value: unknown) {
+        if (field==='knowledge_strategies' && value && typeof value==='object')
+            return Object.entries(value).map(([id,mode])=>(bases.data?.find(b=>b.id===id)?.name||id)+' · '+strategyLabel(mode)).join('、')||t('wiki.rag');
+        if (value == null)
         return t("未设置"); if (Array.isArray(value))
         return value.map(id => field === 'skill_refs' ? id.id + ' v' + id.version : field === 'knowledge_base_ids' ? bases.data?.find(b => b.id === id)?.name || id : id).join('、') || t("无"); if (field === 'model_profile_id')
         return models.data?.find(m => m.id === value)?.name || String(value); return String(value); }
@@ -565,7 +585,7 @@ export function AgentsPage({ onWorkspaceChange, onGuardChange, onConfigureModels
     {!admin && <p className="agent-muted">{t("当前为只读角色，可查看配置和对话记录。")}</p>}
     <Alert error={rows.error || action.error}/>{rows.error && <Button onClick={rows.refresh}>{t("重新加载")}</Button>}
     <Spin spinning={rows.loading}><div className="agent-card-grid">{displayedAgents.map((agent, index) => <Card key={agent.id} className={`agent-card ui-card-interactive ${agent.archived ? 'is-archived' : ''}`}>
-      <button className="agent-card-main" onClick={() => open(agent)} aria-label={t('employeeDetail.open {{v0}}', { v0: agent.name })}><span className={`agent-card-icon tone-${index % 4}`} aria-hidden="true"><RobotOutlined /></span><div className="agent-card-body"><div className="agent-card-title"><h2 title={agent.name}>{agent.name}</h2><span className="agent-card-badges">{cardPublishBadge(agent)}{workBadges(agent)}</span></div><p>{agent.profile?.job_description || t("这个员工还没有填写岗位职责")}</p></div></button>
+      <button className="agent-card-main" onClick={() => open(agent)} aria-label={t('employeeDetail.open {{v0}}', { v0: agent.name })}><span className={`agent-card-icon tone-${index % 4}`} aria-hidden="true"><AvatarImage url={agent.avatar_url} fallback={<RobotOutlined />} /></span><div className="agent-card-body"><div className="agent-card-title"><h2 title={agent.name}>{agent.name}</h2><span className="agent-card-badges">{cardPublishBadge(agent)}{workBadges(agent)}</span></div><p>{agent.profile?.job_description || t("这个员工还没有填写岗位职责")}</p></div></button>
       {(agent.profile?.employee_no || agent.profile?.job_title || agent.profile?.department_name || agent.team_names?.length) ? (
         <div className="agent-card-employee-meta">
           {[agent.profile?.employee_no, agent.profile?.job_title, agent.profile?.department_name, ...(agent.team_names ?? [])].filter(Boolean).join(' · ')}
@@ -627,7 +647,7 @@ export function AgentsPage({ onWorkspaceChange, onGuardChange, onConfigureModels
     <div className="employee-overview-back">
       <Button type="text" icon={<ArrowLeftOutlined />} onClick={back} disabled={action.busy}>{t("返回列表")}</Button>
     </div>
-    <header className="agent-topbar"><div className="agent-topbar-identity"><Avatar size={46} shape="square" icon={<RobotOutlined />} /><div className="agent-topbar-copy"><Space wrap size={6}>{nameEditing && !wizard && targetId !== 'new'
+    <header className="agent-topbar"><div className="agent-topbar-identity">{selected ? <AvatarEditor entity="agent" id={selected.id} url={selected.avatar_url} source={selected.avatar_source} className="agent-topbar-avatar" disabled={!admin || !!selected.archived || action.busy} fallback={<RobotOutlined />} onChanged={applyAvatar} /> : <span className="agent-topbar-avatar avatar-editor"><span className="avatar-editor-face"><RobotOutlined /></span></span>}<div className="agent-topbar-copy"><Space wrap size={6}>{nameEditing && !wizard && targetId !== 'new'
       ? <input ref={nameInput} className="agent-name-input" aria-label={t("Agent 名称")} required maxLength={100} value={name}
           onChange={e => setName(e.target.value)}
           onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); commitName(); } else if (e.key === 'Escape') { setName(selected?.name ?? ''); setNameEditing(false); } }}
@@ -641,9 +661,9 @@ export function AgentsPage({ onWorkspaceChange, onGuardChange, onConfigureModels
         <Button disabled={action.busy} onClick={() => setWorkEnabled(selected, !selected.work_enabled)}>
           {t(selected.work_enabled ? 'employeeProfile.disable' : 'employeeProfile.enable')}
         </Button>}
-{!wizard && <><Button icon={<HistoryOutlined aria-hidden/>} disabled={!selected} onClick={() => setHistory(true)}>{t("版本历史")}</Button><Button icon={<SaveOutlined aria-hidden/>} disabled={!admin || selected?.archived} loading={action.busy} onClick={() => submit()}>{t("保存草稿")}</Button><Button type="primary" icon={<SendOutlined aria-hidden/>} disabled={!admin || selected?.archived} loading={action.busy} onClick={() => submit(true)}>{t("发布")}</Button></>}</Space></header>
+{!wizard && <><Button icon={<HistoryOutlined aria-hidden/>} disabled={!selected} onClick={() => setHistory(true)}>{t("版本历史")}</Button><Button icon={<SaveOutlined aria-hidden/>} disabled={!admin || selected?.archived} loading={action.busy} onClick={() => submit()}>{t("保存草稿")}</Button><Button type="primary" icon={<SendOutlined aria-hidden/>} disabled={formDisabled} loading={action.busy} onClick={() => submit(true)}>{t("发布")}</Button></>}</Space></header>
     {!wizard && selected && <nav className="agent-config-tabs employee-detail-tabs" aria-label={t('employeeDetail.navigation')}>
-      {employeeTabs.map(([section, label]) => <button type="button" key={section}
+      {employeeTabs.map(([section, label]) => <button type="button" key={section} disabled={section === 'memory'}
         aria-current={view === section ? 'page' : undefined} onClick={() => setView(section)}>{label}</button>)}
     </nav>}
     {view === 'overview' && selected && <div className="employee-overview">
@@ -691,11 +711,14 @@ export function AgentsPage({ onWorkspaceChange, onGuardChange, onConfigureModels
               ]} />}
         </Card>
         <Card title={t('employeeDetail.summary')} extra={<Button type="link" onClick={() => setView('config')}>{t("查看配置")}</Button>}>
-          <Descriptions column={1} size="small" items={[
+          {selected.draft.resource_mode === 'global' ? <>
+            <Tag color="blue">{t('employeeDetail.globalMode')}</Tag>
+            <p className="agent-section-description">{t('employeeDetail.globalActive')}</p>
+          </> : <Descriptions column={1} size="small" items={[
             { key: 'tools', label: t("能力与工具"), children: selected.draft.tool_names?.length ?? 0 },
             { key: 'skills', label: t('employeeDetail.skills'), children: selected.draft.skill_refs?.length ?? 0 },
             { key: 'bases', label: t("知识库"), children: selected.draft.knowledge_base_ids?.length ?? 0 },
-          ]} />
+          ]} />}
         </Card>
       </div>
     </div>}
@@ -750,11 +773,25 @@ export function AgentsPage({ onWorkspaceChange, onGuardChange, onConfigureModels
         modelPicker={engineUsesPlatformModel(config) ? <AgentModelPicker key={selected?.id || 'new'} config={config} onChange={setConfig} profiles={models.data} refresh={models.refresh} onConfigure={onConfigureModels} disabled={!admin || action.busy || !!selected?.archived}/> : null}/>
     </section>}
     {!wizard && promptSection}
+    {!wizard && <section id="agent-resource-mode">
+      <div className="agent-section-heading">
+        <h2 id="global-mode-label">{t('employeeDetail.globalMode')}</h2>
+        <Switch aria-labelledby="global-mode-label" aria-describedby="global-mode-help"
+          checked={globalMode} disabled={formDisabled}
+          onChange={checked => setConfig(current => ({ ...current, resource_mode: checked ? 'global' : 'manual' }))}/>
+      </div>
+      <p id="global-mode-help" role="status" className="agent-section-description">
+        {globalMode ? t('employeeDetail.globalActive') : t('employeeDetail.globalHint')}
+      </p>
+    </section>}
     {!wizard && <EmployeeSkills key={selected?.id + skillMode} engine={skillMode} pinned={pinned} onLibrary={() => onNavigate('/skills')} value={config.skill_refs ?? []}
-      disabled={!admin || action.busy || !!selected?.archived}
+      disabled={formDisabled || globalMode}
       onChange={skill_refs => setConfig(current => ({ ...current, skill_refs }))}/>}
-    {!wizard && <section id="agent-tools"><div className="agent-section-heading"><h2>{t('employeeDetail.connectors')}</h2><Button type="text" icon={<PlusOutlined aria-hidden/>} disabled={!admin || action.busy || selected?.archived} onClick={() => setPicker('tools')}>{t("添加")}</Button></div><div className="agent-setting-card"><ConnectorBindings catalog={catalog.data} selected={config.tool_names} disabled={!admin || action.busy || selected?.archived} onRemove={name => toggle('tool_names', name)}/></div></section>}
-    {!wizard && <section id="agent-knowledge"><div className="agent-section-heading"><h2>{t("知识库")}</h2><Button type="text" icon={<PlusOutlined aria-hidden/>} disabled={!admin || action.busy || selected?.archived} onClick={() => { setPickQuery(''); setPicker('knowledge'); }}>{t("添加")}</Button></div><div className="agent-setting-card">{config.knowledge_base_ids.length ? config.knowledge_base_ids.map(id => <div className="agent-binding" key={id}><span>{bases.data?.find(b => b.id === id)?.name || id}</span><Button type="text" disabled={!admin || action.busy || selected?.archived} onClick={() => toggle('knowledge_base_ids', id)}>{t("移除")}</Button></div>) : <div className="agent-binding-empty">{t("点击「添加」选择")}{t("可访问的知识库")}</div>}</div></section>}
+    {!wizard && <section id="agent-tools"><div className="agent-section-heading"><h2>{t('employeeDetail.connectors')}</h2><Button type="text" icon={<PlusOutlined aria-hidden/>} disabled={formDisabled || globalMode} onClick={() => setPicker('tools')}>{t("添加")}</Button></div><div className="agent-setting-card"><ConnectorBindings catalog={catalog.data} selected={config.tool_names} disabled={formDisabled || globalMode} onRemove={name => toggle('tool_names', name)}/></div></section>}
+    {!wizard && <section id="agent-knowledge"><div className="agent-section-heading"><h2>{t("知识库")}</h2><Button type="text" icon={<PlusOutlined aria-hidden/>} disabled={formDisabled || globalMode} onClick={() => { setPickQuery(''); setPicker('knowledge'); }}>{t("添加")}</Button></div><div className="agent-setting-card">{config.knowledge_base_ids.length ? config.knowledge_base_ids.map(id => <div className="agent-binding" key={id}><KnowledgeStrategy id={id} name={bases.data?.find(b => b.id === id)?.name || id}
+          scoped={configSchema.data?.knowledge_runtime_scoped} config={config} disabled={formDisabled || globalMode} onChange={mode=>setConfig(current=>{
+              return {...current,knowledge_strategies:{...current.knowledge_strategies,[id]:mode}};
+          })}/><Button type="text" disabled={formDisabled || globalMode} onClick={() => toggle('knowledge_base_ids', id)}>{t("移除")}</Button></div>) : <div className="agent-binding-empty">{t("点击「添加」选择")}{t("可访问的知识库")}</div>}</div></section>}
     </fieldset>
     {!wizard && view !== 'memory' && memorySection}
 

@@ -201,6 +201,8 @@ class ProcessSupervisor:
         pump = started.pump
         exit_task = asyncio.create_task(started.process.wait())
         watch: dict[asyncio.Future, HostReasonCode] = {exit_task: REASON_EXITED}
+        if hasattr(pump, "stop_requested"):
+            watch[asyncio.create_task(pump.stop_requested.wait())] = REASON_CANCELLED
         watch[asyncio.create_task(pump.stdout.overflowed.wait())] = REASON_OUTPUT_LIMIT_EXCEEDED
         watch[asyncio.create_task(pump.stderr.overflowed.wait())] = REASON_OUTPUT_LIMIT_EXCEEDED
         watch[asyncio.create_task(pump.stdout.error_event.wait())] = REASON_PIPE_SETUP_FAILED
