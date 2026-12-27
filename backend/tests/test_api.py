@@ -6,9 +6,10 @@ client = TestClient(create_app())
 
 
 def test_health_contract():
+    assert client.app.version == "0.4.0"
     response = client.get("/api/v1/health")
     assert response.status_code == 200
-    assert response.json() == {"status": "ok", "version": "0.1.0"}
+    assert response.json() == {"status": "ok", "version": client.app.version}
 
 
 def test_module_catalog_contract():

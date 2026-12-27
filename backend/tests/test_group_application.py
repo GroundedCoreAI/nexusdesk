@@ -43,7 +43,7 @@ def test_group_entrypoint_mounts_customer_service_under_business_prefix():
     response = client.get("/api/v1/customer-service/health")
 
     assert response.status_code == 200
-    assert response.json() == {"status": "ok", "version": "0.1.0"}
+    assert response.json() == {"status": "ok", "version": client.app.version}
 
 
 def test_group_entrypoint_mounts_itsm_under_a_second_business_prefix():
@@ -66,7 +66,9 @@ def test_group_entrypoint_does_not_claim_legacy_business_root():
 def test_business_registry_resolves_longest_business_prefix():
     registry = BusinessRegistry((customer_service_application("/customer-service"),))
 
-    assert registry.resolve_business_id("/api/v1/customer-service/conversations") == "customer-service"
+    assert (
+        registry.resolve_business_id("/api/v1/customer-service/conversations") == "customer-service"
+    )
     assert registry.resolve_business_id("/api/v1/model-gateway/profiles") is None
 
 
