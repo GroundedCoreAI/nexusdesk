@@ -13,6 +13,7 @@ from uuid import UUID, uuid4
 
 import pytest
 from test_memory_customers_postgres import (
+    CHANNEL_TICKET_GAP,
     conversation_detail,
     extract_tasks,
     ingest,
@@ -24,6 +25,7 @@ from test_memory_customers_postgres import (
 )
 from test_memory_events_postgres import items_by_key, run_event_tasks
 from test_memory_postgres import RecordingGateway, audit_records
+from test_memory_search_tool import execute_memory_handler, memory_contribution
 from test_platform_postgres import create_agent, execute_next
 from test_platform_postgres import platform as _platform
 
@@ -99,13 +101,14 @@ def tool_names(tools):
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.pg_memory
 async def test_p5_it_01_master_switch_off_disables_injection_and_extract(platform):
     client, services, settings = platform
     engine, tenant = services.repository.engine, settings.tenant_id
     agent, body = await create_agent(client)
     channel = await make_channel(client, agent)
     # Seed one profile item while memory is fully on.
-    first = await ingest(client, channel, "m1", "customer1", "我叫张三")
+    first = await ingest(services, client, channel, "m1", "customer1", "我叫张三")
     await execute_next(services, settings)
     assert (await conversation_detail(client, first["conversation_id"]))["customer_id"]
     worker = make_worker(
@@ -116,11 +119,14 @@ async def test_p5_it_01_master_switch_off_disables_injection_and_extract(platfor
         ),
     )
     assert await worker.run_once() is True
-    # Flip the master switch off and publish.
+    # Flip the master switch off and publish. A channel conversation pins the
+    # release it was opened with, exactly like production, so the switch reaches
+    # new conversations only - same customer identity, fresh channel.
     body["config"]["memory_enabled"] = False
     await set_config(client, agent, body, 1, 2)
     # A new session neither injects the existing memory nor dispatches extract.
-    await ingest(client, channel, "m2", "customer1", "我又来了")
+    off_channel = await make_channel(client, agent)
+    await ingest(services, client, off_channel, "m2", "customer1", "我又来了")
     row = await services.repository.claim(services.worker.owner, 30, tenant)
     assert await services.worker._customer_memory(row) is None
     await services.worker._execute(row)
@@ -129,16 +135,17 @@ async def test_p5_it_01_master_switch_off_disables_injection_and_extract(platfor
     # a direct/hallucinated call is refused (AC-2).
     tools = tools_for(settings, _SearchStore(), {"memory_enabled": False})
     assert "memory_search" not in tool_names(tools)
-    refused = await tools._execute("memory_search", {"query": "x"})
+    refused = await execute_memory_handler(tools, {"query": "x"})
     assert refused == {"ok": False, "error": "memory_search_unavailable"}
 
 
+@pytest.mark.pg_memory
 async def test_p5_it_02_read_only_injects_but_never_writes(platform):
     client, services, settings = platform
     engine, tenant = services.repository.engine, settings.tenant_id
     agent, body = await create_agent(client)
     channel = await make_channel(client, agent)
-    first = await ingest(client, channel, "m1", "customer1", "我叫张三")
+    first = await ingest(services, client, channel, "m1", "customer1", "我叫张三")
     await execute_next(services, settings)
     customer_id = (await conversation_detail(client, first["conversation_id"]))["customer_id"]
     worker = make_worker(
@@ -152,7 +159,7 @@ async def test_p5_it_02_read_only_injects_but_never_writes(platform):
     # Write off, read on.
     body["config"]["memory_write"] = False
     await set_config(client, agent, body, 1, 2)
-    await ingest(client, channel, "m2", "customer1", "我又来了")
+    await ingest(services, client, channel, "m2", "customer1", "我又来了")
     row = await services.repository.claim(services.worker.owner, 30, tenant)
     injection = await services.worker._customer_memory(row)
     assert injection and "name: 张三" in injection
@@ -161,6 +168,7 @@ async def test_p5_it_02_read_only_injects_but_never_writes(platform):
     assert {item["key"] for item in await items_of(engine, tenant, customer_id)} == {"name"}
 
 
+@pytest.mark.pg_memory
 async def test_p5_it_03_review_routes_high_confidence_to_pending(platform):
     client, services, settings = platform
     engine, tenant = services.repository.engine, settings.tenant_id
@@ -168,7 +176,7 @@ async def test_p5_it_03_review_routes_high_confidence_to_pending(platform):
     body["config"]["memory_write_mode"] = "review"
     await set_config(client, agent, body, 1, 2)
     channel = await make_channel(client, agent)
-    first = await ingest(client, channel, "m1", "customer1", "我叫张三")
+    first = await ingest(services, client, channel, "m1", "customer1", "我叫张三")
     await execute_next(services, settings)
     customer_id = (await conversation_detail(client, first["conversation_id"]))["customer_id"]
     worker = make_worker(
@@ -182,7 +190,7 @@ async def test_p5_it_03_review_routes_high_confidence_to_pending(platform):
     items = await items_of(engine, tenant, customer_id)
     assert len(items) == 1 and items[0]["status"] == "pending"
     # AC-4: before confirmation the pending item is invisible to injection...
-    await ingest(client, channel, "m2", "customer1", "在吗")
+    await ingest(services, client, channel, "m2", "customer1", "在吗")
     row = await services.repository.claim(services.worker.owner, 30, tenant)
     assert await services.worker._customer_memory(row) is None
     await services.worker._execute(row)
@@ -190,7 +198,7 @@ async def test_p5_it_03_review_routes_high_confidence_to_pending(platform):
     response = await client.post(f"/api/v1/memory/items/{items[0]['id']}/confirm")
     assert response.status_code == 200, response.text
     assert response.json()["status"] == "active"
-    await ingest(client, channel, "m3", "customer1", "还在吗")
+    await ingest(services, client, channel, "m3", "customer1", "还在吗")
     row = await services.repository.claim(services.worker.owner, 30, tenant)
     injection = await services.worker._customer_memory(row)
     assert "name: 张三" in injection
@@ -204,7 +212,7 @@ async def test_p5_it_04_review_snapshot_survives_later_config_change(platform):
     body["config"]["memory_write_mode"] = "review"
     await set_config(client, agent, body, 1, 2)
     channel = await make_channel(client, agent)
-    first = await ingest(client, channel, "m1", "customer1", "我叫张三")
+    first = await ingest(services, client, channel, "m1", "customer1", "我叫张三")
     # The queued run snapshots review; flip the agent back to auto before it runs.
     body["config"]["memory_write_mode"] = "auto"
     await set_config(client, agent, body, 2, 3)
@@ -222,6 +230,7 @@ async def test_p5_it_04_review_snapshot_survives_later_config_change(platform):
     assert len(items) == 1 and items[0]["status"] == "pending"
 
 
+@pytest.mark.pg_memory
 async def test_p5_it_05_inject_cap_bounds_prompt_items(platform):
     client, services, settings = platform
     engine, tenant = services.repository.engine, settings.tenant_id
@@ -229,7 +238,7 @@ async def test_p5_it_05_inject_cap_bounds_prompt_items(platform):
     body["config"]["memory_inject_max_items"] = 2
     await set_config(client, agent, body, 1, 2)
     channel = await make_channel(client, agent)
-    first = await ingest(client, channel, "m1", "customer1", "我叫张三")
+    first = await ingest(services, client, channel, "m1", "customer1", "我叫张三")
     await execute_next(services, settings)
     customer_id = (await conversation_detail(client, first["conversation_id"]))["customer_id"]
     worker = make_worker(
@@ -243,12 +252,13 @@ async def test_p5_it_05_inject_cap_bounds_prompt_items(platform):
     )
     assert await worker.run_once() is True
     assert len(await items_of(engine, tenant, customer_id)) == 3
-    await ingest(client, channel, "m2", "customer1", "我又来了")
+    await ingest(services, client, channel, "m2", "customer1", "我又来了")
     row = await services.repository.claim(services.worker.owner, 30, tenant)
     injection = await services.worker._customer_memory(row)
     assert len([line for line in injection.splitlines() if line.startswith("- ")]) == 2
 
 
+@pytest.mark.pg_memory
 async def test_types_filter_drops_disallowed_extracted_types(platform):
     _client, services, settings = platform
     engine, tenant = services.repository.engine, settings.tenant_id
@@ -272,6 +282,7 @@ async def test_types_filter_drops_disallowed_extracted_types(platform):
     assert {item["key"] for item in await items_of(engine, tenant, customer_id)} == {"name"}
 
 
+@pytest.mark.pg_memory
 async def test_p5_it_06_search_limit_clamps_and_switch_unregisters(platform):
     """C-4: the effective search limit tightens the model-supplied one; with
     search off the tool is not registered and a direct call is refused."""
@@ -279,27 +290,31 @@ async def test_p5_it_06_search_limit_clamps_and_switch_unregisters(platform):
     store = _SearchStore()
     # search_limit=2 clamps the model-supplied limit=10 down to 2.
     tools = tools_for(settings, store, {"memory_search_limit": 2})
-    assert "memory_search" in tool_names(tools)
-    result = await tools._execute("memory_search", {"query": "退货", "limit": 10})
+    assert memory_contribution(tools).visible(tools.row)
+    assert "memory_search" not in tool_names(tools)
+    result = await execute_memory_handler(tools, {"query": "退货", "limit": 10})
     assert result["ok"] is True and len(result["data"]) == 2
     assert store.limits[-1] == 2
     # search_enabled=false: not registered, and a direct call is refused.
     off = tools_for(settings, store, {"memory_search_enabled": False})
     assert "memory_search" not in tool_names(off)
-    refused = await off._execute("memory_search", {"query": "x"})
+    refused = await execute_memory_handler(off, {"query": "x"})
     assert refused == {"ok": False, "error": "memory_search_unavailable"}
 
 
+@pytest.mark.pg_memory
 async def test_p5_it_07_event_written_but_not_injected_without_event_type(platform):
     """D3: the event write path is independent of the agent types (global event
     switch on → still written), while injection follows "event" in types."""
     client, services, settings = platform
     engine, tenant = services.repository.engine, settings.tenant_id
+    pytest.skip(CHANNEL_TICKET_GAP)
     agent, body = await create_agent(client, ["propose_ticket"])
     body["config"]["memory_types"] = ["profile"]  # no "event"
     await set_config(client, agent, body, 1, 2)
     channel = await make_channel(client, agent)
     incoming = await ingest(
+        services,
         client, channel, "m-" + uuid4().hex[:8], "customer1", "请创建维修工单"
     )
     assert (await execute_next(services, settings))["status"] == "completed"
@@ -368,6 +383,7 @@ async def test_p5_it_08_inflight_run_keeps_submit_time_snapshot(platform):
     assert new_snapshot["memory_read_enabled"] is False
 
 
+@pytest.mark.pg_memory
 async def test_p5_it_09_default_injection_is_byte_identical_to_phase2_fixture(platform):
     """AC-9: under the all-default (Phase 5) config the rendered injection is
     byte-identical to the Phase 2 fixture."""
@@ -401,7 +417,7 @@ async def test_p5_it_10_blacklist_handoff_sinks_to_agent_switch(platform):
     body["config"]["memory_blacklist_auto_handoff"] = True
     await set_config(client, agent, body, 1, 2)
     channel = await make_channel(client, agent)
-    first = await ingest(client, channel, "m1", "customer1", "你好")
+    first = await ingest(services, client, channel, "m1", "customer1", "你好")
     await execute_next(services, settings)
     customer_id = (await conversation_detail(client, first["conversation_id"]))["customer_id"]
     assert customer_id
@@ -458,6 +474,7 @@ async def test_p5_api_01_config_save_read_roundtrip_and_rbac(platform):
     ).status_code == 401
 
 
+@pytest.mark.pg_memory
 async def test_p5_api_02_invalid_config_returns_422(platform):
     client, _, _ = platform
     # Only lower-bound/enum/type violations are rejected; the error detail
@@ -485,15 +502,16 @@ async def test_p5_api_02_invalid_config_returns_422(platform):
     assert response.json()["draft"]["memory_inject_max_items"] == 999
 
 
+@pytest.mark.pg_memory
 async def test_p5_api_03_caps_endpoint_matches_settings(platform):
     client, _, settings = platform
     settings.memory_inject_max_items = 30
     response = await client.get("/api/v1/agents/memory-config-caps")
     assert response.status_code == 200, response.text
+    # Only ceilings and the one deployment-level business policy remain: the
+    # three platform memory switches are gone, so there is no "platform
+    # disabled" hint for the form to render.
     assert response.json() == {
-        "summary_enabled": settings.summary_enabled,
-        "memory_inject_enabled": settings.memory_inject_enabled,
-        "memory_extract_enabled": settings.memory_extract_enabled,
         "memory_inject_max_items": 30,
         "memory_search_limit": settings.memory_search_limit,
         "memory_blacklist_auto_handoff": settings.memory_blacklist_auto_handoff,

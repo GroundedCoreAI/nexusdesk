@@ -1,0 +1,562 @@
+[
+  {
+    "id": "nexusdesk-01-q01",
+    "question": "快速体验必须先满足哪些环境前提？",
+    "expected": "Docker 20.10+、Compose v2、Linux 容器模式，首次启动需联网；生产还需 HTTPS 反向代理与环境变量文件。",
+    "sources": [
+      "documents/nexusdesk-01.md"
+    ],
+    "type": "paraphrase",
+    "expected_behavior": "answer_with_citation",
+    "difficulty": "medium"
+  },
+  {
+    "id": "nexusdesk-01-q02",
+    "question": "按什么顺序完成首次启动与验证？",
+    "expected": "选择入口并绑定回环地址→用配置的初始管理员账号登录并改密→核对迁移、管理员与凭据密钥→打开工作台→按资源加载流程按需安装资源。",
+    "sources": [
+      "documents/nexusdesk-01.md"
+    ],
+    "type": "procedure",
+    "expected_behavior": "answer_with_citation",
+    "difficulty": "medium"
+  },
+  {
+    "id": "nexusdesk-01-q03",
+    "question": "启动后已经装好全部业务案例了吗？",
+    "expected": "没有。部署初始化只完成基础能力；官方资源由资源加载器按需安装，且代码清除不会删除数据库存量旧数据。",
+    "sources": [
+      "documents/nexusdesk-01.md"
+    ],
+    "type": "boundary",
+    "expected_behavior": "refuse",
+    "difficulty": "hard"
+  },
+  {
+    "id": "nexusdesk-01-q04",
+    "question": "谁可以修改最快入门环境的初始口令，在哪里配置？",
+    "expected": "初始管理员口令由部署环境的 AGENT_INITIAL_ADMIN_PASSWORD 提供，首次登录必须改密；历史 quickstart 文档的默认口令不能当作当前事实。",
+    "sources": [
+      "documents/nexusdesk-01.md"
+    ],
+    "type": "permission",
+    "expected_behavior": "answer_with_citation",
+    "difficulty": "medium"
+  },
+  {
+    "id": "nexusdesk-01-q05",
+    "question": "本地体验报告的模型效果能用于生产验收吗？",
+    "expected": "不能。体验模式使用模拟模型、不连接真实业务系统，且自签证书只用于本地；生产需真实模型联调与边缘 TLS。",
+    "sources": [
+      "documents/nexusdesk-01.md",
+      "documents/nexusdesk-10.md"
+    ],
+    "type": "cross_doc",
+    "expected_behavior": "refuse",
+    "difficulty": "hard"
+  },
+  {
+    "id": "nexusdesk-02-q01",
+    "question": "AI员工和 Agent 发布版本是什么关系？",
+    "expected": "员工是执行与运营主体，绑定明确的 Agent 发布版本；多个员工可引用同一版本但授权不同，升级由员工管理者决定。",
+    "sources": [
+      "documents/nexusdesk-02.md"
+    ],
+    "type": "paraphrase",
+    "expected_behavior": "answer_with_citation",
+    "difficulty": "medium"
+  },
+  {
+    "id": "nexusdesk-02-q02",
+    "question": "让一名新员工安全上岗需要哪些步骤？",
+    "expected": "创建岗位档案→绑定已发布 Agent 版本→按岗位最小授权→用模拟任务验证→启用→按运行指标持续运营。",
+    "sources": [
+      "documents/nexusdesk-02.md"
+    ],
+    "type": "procedure",
+    "expected_behavior": "answer_with_citation",
+    "difficulty": "medium"
+  },
+  {
+    "id": "nexusdesk-02-q03",
+    "question": "员工超出权限时应该怎么处理？",
+    "expected": "按规则转交、升级或进入待处理，不自行扩大权限；高风险外部写入必须保留人工确认与审计。",
+    "sources": [
+      "documents/nexusdesk-02.md"
+    ],
+    "type": "boundary",
+    "expected_behavior": "escalate",
+    "difficulty": "hard"
+  },
+  {
+    "id": "nexusdesk-02-q04",
+    "question": "操作员可以发布员工绑定的 Agent 新版本吗？",
+    "expected": "不可以。agent.manage/agent.publish 属于管理员权限；操作员可处理会话、工单和转人工，只读角色仅查看。",
+    "sources": [
+      "documents/nexusdesk-02.md"
+    ],
+    "type": "permission",
+    "expected_behavior": "answer_with_citation",
+    "difficulty": "medium"
+  },
+  {
+    "id": "nexusdesk-02-q05",
+    "question": "停用员工后，在途任务会怎样？",
+    "expected": "停用后不再接收新任务；在途任务按业务规则完成、取消或转交，且运行记录继续保留实际员工与能力版本。",
+    "sources": [
+      "documents/nexusdesk-02.md",
+      "documents/nexusdesk-03.md"
+    ],
+    "type": "cross_doc",
+    "expected_behavior": "answer_with_citation",
+    "difficulty": "hard"
+  },
+  {
+    "id": "nexusdesk-03-q01",
+    "question": "AI团队和普通员工的关系是什么？",
+    "expected": "团队组织成员协作，定义成员岗位、默认执行员工、交接与升级；执行主体仍是员工及其绑定的 Agent 版本。",
+    "sources": [
+      "documents/nexusdesk-03.md"
+    ],
+    "type": "paraphrase",
+    "expected_behavior": "answer_with_citation",
+    "difficulty": "medium"
+  },
+  {
+    "id": "nexusdesk-03-q02",
+    "question": "启用 Codex 完整团队路径需要哪些条件？",
+    "expected": "需要可执行 CLI、版本白名单、受信任租户、Worker 探测通过，以及带 tool_calling、codex_wire_api=responses 和执行凭据引用的模型路由。",
+    "sources": [
+      "documents/nexusdesk-03.md"
+    ],
+    "type": "procedure",
+    "expected_behavior": "answer_with_citation",
+    "difficulty": "medium"
+  },
+  {
+    "id": "nexusdesk-03-q03",
+    "question": "默认演示模型能直接跑真实 Codex 任务吗？",
+    "expected": "不能。默认演示模型是 mock，缺少合格路由时应稳定失败而不是盲启动；Stage B 未实现且保持不可用。",
+    "sources": [
+      "documents/nexusdesk-03.md"
+    ],
+    "type": "boundary",
+    "expected_behavior": "refuse",
+    "difficulty": "hard"
+  },
+  {
+    "id": "nexusdesk-03-q04",
+    "question": "谁能修改团队的 Agent 绑定或发布配置？",
+    "expected": "配置与发布属于管理员权限；操作员可处理会话与工单，只读角色只能查看，P0 权限也不含团队范围或资源级 ACL。",
+    "sources": [
+      "documents/nexusdesk-03.md"
+    ],
+    "type": "permission",
+    "expected_behavior": "answer_with_citation",
+    "difficulty": "medium"
+  },
+  {
+    "id": "nexusdesk-03-q05",
+    "question": "团队任务量统计为什么要按任务标识去重？",
+    "expected": "一次任务可能经历多次转交，每段都保留记录；按任务标识去重才能避免把交接次数当成任务量。",
+    "sources": [
+      "documents/nexusdesk-02.md",
+      "documents/nexusdesk-03.md"
+    ],
+    "type": "cross_doc",
+    "expected_behavior": "answer_with_citation",
+    "difficulty": "hard"
+  },
+  {
+    "id": "nexusdesk-04-q01",
+    "question": "全新部署后模型网关会自动配置好模型吗？",
+    "expected": "不会。预设渠道初始停用且无凭据；不初始化默认模型、发布方案或 Agent 绑定，需要人工填 Key、登记模型并发布方案。",
+    "sources": [
+      "documents/nexusdesk-04.md"
+    ],
+    "type": "paraphrase",
+    "expected_behavior": "answer_with_citation",
+    "difficulty": "medium"
+  },
+  {
+    "id": "nexusdesk-04-q02",
+    "question": "配置一个真实模型方案的主要步骤是什么？",
+    "expected": "选渠道并填 Key→登记可用模型标识→创建方案并选择思考模式→发布方案→绑定 Agent 版本；改地址或协议后要重新填 Key 并发布。",
+    "sources": [
+      "documents/nexusdesk-04.md"
+    ],
+    "type": "procedure",
+    "expected_behavior": "answer_with_citation",
+    "difficulty": "medium"
+  },
+  {
+    "id": "nexusdesk-04-q03",
+    "question": "能否在普通渠道上开启思考模式开关？",
+    "expected": "不能。官方 DeepSeek 指定模型支持开关，未知模型、代理地址和其他渠道只允许默认模式，指定开关会在保存或发布时被拒绝。",
+    "sources": [
+      "documents/nexusdesk-04.md"
+    ],
+    "type": "boundary",
+    "expected_behavior": "refuse",
+    "difficulty": "hard"
+  },
+  {
+    "id": "nexusdesk-04-q04",
+    "question": "谁可以修改模型网关治理配置？",
+    "expected": "治理配置仅管理员可写；mgw_ 访问密钥只用于外部调用入口，不能获得管理台权限。",
+    "sources": [
+      "documents/nexusdesk-04.md"
+    ],
+    "type": "permission",
+    "expected_behavior": "answer_with_citation",
+    "difficulty": "medium"
+  },
+  {
+    "id": "nexusdesk-04-q05",
+    "question": "模型网关统计的费用能当作供应商账单吗？",
+    "expected": "不能。费用是根据本地定价和返回用量的估算，含重试尝试，未用于供应商对账或结算。",
+    "sources": [
+      "documents/nexusdesk-04.md",
+      "documents/nexusdesk-10.md"
+    ],
+    "type": "cross_doc",
+    "expected_behavior": "refuse",
+    "difficulty": "hard"
+  },
+  {
+    "id": "nexusdesk-05-q01",
+    "question": "ReAct 与 Codex 两条执行路径的主要差别是什么？",
+    "expected": "ReAct 是默认 LangGraph model→tools→model 循环；Codex 是独立 CLI 车道，需要版本白名单、受信任租户、Worker 探测和带工具调用的模型路由。",
+    "sources": [
+      "documents/nexusdesk-05.md"
+    ],
+    "type": "paraphrase",
+    "expected_behavior": "answer_with_citation",
+    "difficulty": "medium"
+  },
+  {
+    "id": "nexusdesk-05-q02",
+    "question": "提交一次运行后如何观察并正确处理终态？",
+    "expected": "API 返回 202→Worker 执行→按持久化事件观察状态；最终答复以 run.completed 为准，取消需显式调用，断线用 Last-Event-ID 或 after 重放。",
+    "sources": [
+      "documents/nexusdesk-05.md"
+    ],
+    "type": "procedure",
+    "expected_behavior": "answer_with_citation",
+    "difficulty": "medium"
+  },
+  {
+    "id": "nexusdesk-05-q03",
+    "question": "进程崩溃后能从 LangGraph 节点继续执行吗？",
+    "expected": "不能。平台持久化运行与事件，不是节点检查点；Worker 失联会把任务标为 worker_lost，不自动重跑。",
+    "sources": [
+      "documents/nexusdesk-05.md"
+    ],
+    "type": "boundary",
+    "expected_behavior": "refuse",
+    "difficulty": "hard"
+  },
+  {
+    "id": "nexusdesk-05-q04",
+    "question": "取消运行一定能阻止外部服务继续处理或计费吗？",
+    "expected": "不能。running 任务先记录 cancel_requested，Worker 在心跳检查点取消本地等待；外部请求与提供方计费不保证撤销。",
+    "sources": [
+      "documents/nexusdesk-05.md"
+    ],
+    "type": "permission",
+    "expected_behavior": "answer_with_citation",
+    "difficulty": "medium"
+  },
+  {
+    "id": "nexusdesk-05-q05",
+    "question": "为什么配置不一致的排队任务会失败？",
+    "expected": "API 与 Worker 必须使用相同的模型、工具、提示词和预算配置；指纹不一致时以 configuration_changed 失败，避免静默换配置执行。",
+    "sources": [
+      "documents/nexusdesk-04.md",
+      "documents/nexusdesk-05.md"
+    ],
+    "type": "cross_doc",
+    "expected_behavior": "answer_with_citation",
+    "difficulty": "hard"
+  },
+  {
+    "id": "nexusdesk-06-q01",
+    "question": "NexusDesk 的连接器分为哪几类？",
+    "expected": "工具网关把业务 API 注册为工具；客服渠道接入消息平台；开放平台用应用密钥把能力暴露给自研系统，三者凭据与身份不能混用。",
+    "sources": [
+      "documents/nexusdesk-06.md"
+    ],
+    "type": "paraphrase",
+    "expected_behavior": "answer_with_citation",
+    "difficulty": "medium"
+  },
+  {
+    "id": "nexusdesk-06-q02",
+    "question": "注册一个业务 API 工具需要注意哪些安全约束？",
+    "expected": "固定白名单主机、每次调用重新解析并校验地址、Schema 为 object 且禁止额外字段、GET 只读、POST 为 JSON 体；密钥可加密保存或引用服务端环境变量。",
+    "sources": [
+      "documents/nexusdesk-06.md"
+    ],
+    "type": "procedure",
+    "expected_behavior": "answer_with_citation",
+    "difficulty": "medium"
+  },
+  {
+    "id": "nexusdesk-06-q03",
+    "question": "停用工具会撤回已经发出的 HTTP 请求吗？",
+    "expected": "不会。停用阻止后续实际调用，不撤回已发请求；紧急阻断还应在上游撤销密钥。",
+    "sources": [
+      "documents/nexusdesk-06.md"
+    ],
+    "type": "boundary",
+    "expected_behavior": "refuse",
+    "difficulty": "hard"
+  },
+  {
+    "id": "nexusdesk-06-q04",
+    "question": "开放平台应用密钥可以放在网页里调用吗？",
+    "expected": "不可以。opk_ 密钥只允许服务端持有，调用还需 X-External-User-ID 与 Idempotency-Key；应用密钥与渠道 Token 不互通。",
+    "sources": [
+      "documents/nexusdesk-06.md"
+    ],
+    "type": "permission",
+    "expected_behavior": "answer_with_citation",
+    "difficulty": "medium"
+  },
+  {
+    "id": "nexusdesk-06-q05",
+    "question": "原生渠道为什么先写 outbox 再处理 Agent？",
+    "expected": "验签/标准化后写入入站事件并立即 ACK，由 Worker 建会话执行，满足平台 3 秒 ACK 要求并支持退避重试。",
+    "sources": [
+      "documents/nexusdesk-05.md",
+      "documents/nexusdesk-06.md"
+    ],
+    "type": "cross_doc",
+    "expected_behavior": "answer_with_citation",
+    "difficulty": "hard"
+  },
+  {
+    "id": "nexusdesk-07-q01",
+    "question": "技能库覆盖哪些生命周期操作？",
+    "expected": "创建草稿、分类、测试、发布、回滚、复制、导出/导入包，并通过员工绑定与查询授权控制可见范围。",
+    "sources": [
+      "documents/nexusdesk-07.md"
+    ],
+    "type": "paraphrase",
+    "expected_behavior": "answer_with_citation",
+    "difficulty": "medium"
+  },
+  {
+    "id": "nexusdesk-07-q02",
+    "question": "导入一个外部技能包要经过哪些检查？",
+    "expected": "必须是 skill-package/v1 的 zip，含 SKILL.md；归档/解压不超过 50 MB、单文件不超过 10 MB、最多 200 文件，禁止可执行文件与嵌套压缩包；任一项失败整包拒绝。",
+    "sources": [
+      "documents/nexusdesk-07.md"
+    ],
+    "type": "procedure",
+    "expected_behavior": "answer_with_citation",
+    "difficulty": "medium"
+  },
+  {
+    "id": "nexusdesk-07-q03",
+    "question": "官方资源包的技能会在启动时自动安装吗？",
+    "expected": "不会。19 个 Anthropic 官方技能只是准备好的资源文件，导入 NexusDesk 的方式尚未实现。",
+    "sources": [
+      "documents/nexusdesk-07.md"
+    ],
+    "type": "boundary",
+    "expected_behavior": "refuse",
+    "difficulty": "hard"
+  },
+  {
+    "id": "nexusdesk-07-q04",
+    "question": "谁可以发布或回滚技能版本？",
+    "expected": "发布与回滚需要 skill.publish 权限，编辑和复制需要 skill.manage，测试需要 skill.test，读取只需 skill.read。",
+    "sources": [
+      "documents/nexusdesk-07.md"
+    ],
+    "type": "permission",
+    "expected_behavior": "answer_with_citation",
+    "difficulty": "medium"
+  },
+  {
+    "id": "nexusdesk-07-q05",
+    "question": "导入包里的脚本会执行吗？",
+    "expected": "不会。导入在内存中解码与校验，不执行、不导入、不落盘包内脚本；脚本仅被标记，仍需人工审查。",
+    "sources": [
+      "documents/nexusdesk-07.md",
+      "documents/nexusdesk-09.md"
+    ],
+    "type": "cross_doc",
+    "expected_behavior": "answer_with_citation",
+    "difficulty": "hard"
+  },
+  {
+    "id": "nexusdesk-08-q01",
+    "question": "知识库从上传到可检索要经历哪些状态？",
+    "expected": "上传原文件→解析→人工调整分片草稿→关联知识库并选择版本→配置检索→构建发布→检索测试；解析完成不等于已发布可检索。",
+    "sources": [
+      "documents/nexusdesk-08.md"
+    ],
+    "type": "paraphrase",
+    "expected_behavior": "answer_with_citation",
+    "difficulty": "medium"
+  },
+  {
+    "id": "nexusdesk-08-q02",
+    "question": "向量检索发布前必须准备什么？",
+    "expected": "先在模型网关创建并发布 Embedding 方案，再到知识库设置绑定固定版本；向量/混合模式需要独立知识 Worker，构建失败保留旧版本。",
+    "sources": [
+      "documents/nexusdesk-08.md"
+    ],
+    "type": "procedure",
+    "expected_behavior": "answer_with_citation",
+    "difficulty": "medium"
+  },
+  {
+    "id": "nexusdesk-08-q03",
+    "question": "删除知识文档是否等于彻底清除数据？",
+    "expected": "不是。删除是逻辑删除：停止检索并清除 PG 原件，保留分片版本、审计和 S3 归档，不等同于隐私数据彻底清除。",
+    "sources": [
+      "documents/nexusdesk-08.md"
+    ],
+    "type": "boundary",
+    "expected_behavior": "refuse",
+    "difficulty": "hard"
+  },
+  {
+    "id": "nexusdesk-08-q04",
+    "question": "谁可以修改知识库发布配置？",
+    "expected": "知识管理/发布属于管理员权限，操作员和只读用户可读取；配置、发布与渠道通常由管理员操作。",
+    "sources": [
+      "documents/nexusdesk-08.md"
+    ],
+    "type": "permission",
+    "expected_behavior": "answer_with_citation",
+    "difficulty": "medium"
+  },
+  {
+    "id": "nexusdesk-08-q05",
+    "question": "文档已上传但 Agent 搜不到，怎么排查？",
+    "expected": "核对任务状态、分片草稿、知识库发布版本、Embedding 固定版本与向量生成数量；只有草稿与发布一致且索引已发布才完整可检索。",
+    "sources": [
+      "documents/nexusdesk-08.md",
+      "documents/nexusdesk-10.md"
+    ],
+    "type": "cross_doc",
+    "expected_behavior": "answer_with_citation",
+    "difficulty": "hard"
+  },
+  {
+    "id": "nexusdesk-09-q01",
+    "question": "服务应用 v2 的五类核心概念是什么？",
+    "expected": "服务应用、Agent、技能、应用连接、客户渠道；场景、Provider、行业包安装实例等旧概念已从新代码、API 和 UI 中删除。",
+    "sources": [
+      "documents/nexusdesk-09.md"
+    ],
+    "type": "paraphrase",
+    "expected_behavior": "answer_with_citation",
+    "difficulty": "medium"
+  },
+  {
+    "id": "nexusdesk-09-q02",
+    "question": "发布一个服务应用并切换渠道的正确顺序是什么？",
+    "expected": "绑定已发布 Agent 版本→配置应用技能与连接→设置人工确认与降级→发布不可变版本→渠道绑定该版本；变更时创建新版本再切换。",
+    "sources": [
+      "documents/nexusdesk-09.md"
+    ],
+    "type": "procedure",
+    "expected_behavior": "answer_with_citation",
+    "difficulty": "medium"
+  },
+  {
+    "id": "nexusdesk-09-q03",
+    "question": "能否让模型自行决定高风险写入的金额或权限限制？",
+    "expected": "不能。人工确认、金额/权限限制、幂等、超时、降级和结果验证由确定性规则承担，不由模型自由发挥。",
+    "sources": [
+      "documents/nexusdesk-09.md"
+    ],
+    "type": "boundary",
+    "expected_behavior": "request_approval",
+    "difficulty": "hard"
+  },
+  {
+    "id": "nexusdesk-09-q04",
+    "question": "同名技能在不同服务应用里能共用连接和凭据吗？",
+    "expected": "不能。技能直接属于应用，同名技能可指向不同连接，连接随应用隔离，凭据只以密文引用出现。",
+    "sources": [
+      "documents/nexusdesk-09.md"
+    ],
+    "type": "permission",
+    "expected_behavior": "answer_with_citation",
+    "difficulty": "medium"
+  },
+  {
+    "id": "nexusdesk-09-q05",
+    "question": "已开始运行的任务会随渠道切到新应用版本吗？",
+    "expected": "不会。入站事件、会话与运行都保留发布版本快照，在途运行继续使用启动时版本。",
+    "sources": [
+      "documents/nexusdesk-05.md",
+      "documents/nexusdesk-09.md"
+    ],
+    "type": "cross_doc",
+    "expected_behavior": "answer_with_citation",
+    "difficulty": "hard"
+  },
+  {
+    "id": "nexusdesk-10-q01",
+    "question": "页面一直转圈时应该先看什么？",
+    "expected": "先看服务日志：Quickstart 用 docker compose logs -f app，独立 Demo 用 docker logs -f nexusdesk-demo；再检查端口映射与镜像拉取配置。",
+    "sources": [
+      "documents/nexusdesk-10.md"
+    ],
+    "type": "paraphrase",
+    "expected_behavior": "answer_with_citation",
+    "difficulty": "medium"
+  },
+  {
+    "id": "nexusdesk-10-q02",
+    "question": "新人接手排障的建议顺序是什么？",
+    "expected": "确认部署形态与版本提交→查看服务日志与数据库状态→核对配置与权限→用 /api/v1/me 检查权限码→按证据修复，而不是盲目重启。",
+    "sources": [
+      "documents/nexusdesk-10.md"
+    ],
+    "type": "procedure",
+    "expected_behavior": "answer_with_citation",
+    "difficulty": "medium"
+  },
+  {
+    "id": "nexusdesk-10-q03",
+    "question": "历史文档里的默认 admin/nexusdesk 现在还能用吗？",
+    "expected": "不能当作当前事实。当前分支基础初始化只创建默认管理员，口令取部署环境的 AGENT_INITIAL_ADMIN_PASSWORD，首次登录必须改密。",
+    "sources": [
+      "documents/nexusdesk-10.md"
+    ],
+    "type": "boundary",
+    "expected_behavior": "refuse",
+    "difficulty": "hard"
+  },
+  {
+    "id": "nexusdesk-10-q04",
+    "question": "只读角色能处理工单或运行评测吗？",
+    "expected": "不能。只读角色只查看；工单与会话处理属于操作员，评测运行、配置发布等属于管理员，可用 /api/v1/me 核对权限码。",
+    "sources": [
+      "documents/nexusdesk-10.md"
+    ],
+    "type": "permission",
+    "expected_behavior": "answer_with_citation",
+    "difficulty": "medium"
+  },
+  {
+    "id": "nexusdesk-10-q05",
+    "question": "SSE 断线后没有看到之前 model.delta 的文本怎么办？",
+    "expected": "model.delta 是瞬态增量不重放；用 Last-Event-ID 或 after 重放持久化事件，最终答复以 run.completed 为准。",
+    "sources": [
+      "documents/nexusdesk-05.md",
+      "documents/nexusdesk-10.md"
+    ],
+    "type": "cross_doc",
+    "expected_behavior": "answer_with_citation",
+    "difficulty": "hard"
+  }
+]

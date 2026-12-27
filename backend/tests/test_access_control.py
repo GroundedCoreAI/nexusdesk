@@ -2,11 +2,6 @@
 import pytest
 from test_platform_postgres import platform  # noqa: F401
 
-from agent_platform.core_platform.platform_services.identity.permissions import (
-    ROLE_PERMISSIONS,
-    permissions_for,
-)
-
 pytestmark = pytest.mark.postgres
 
 
@@ -51,16 +46,6 @@ async def login(client, username, password="member-password-2026"):
     return response.json(), {"Authorization": "Bearer " + response.json()["access_token"]}
 
 
-def test_fixed_role_permission_mapping():
-    assert permissions_for("admin") == ROLE_PERMISSIONS["admin"]
-    assert "member.manage" in permissions_for("admin")
-    assert "member.manage" not in permissions_for("operator")
-    assert "conversation.write" in permissions_for("operator")
-    assert "conversation.write" not in permissions_for("viewer")
-    assert "session.self" in permissions_for("viewer")
-    assert permissions_for(None) == frozenset()
-
-
 @pytest.mark.asyncio
 async def test_member_invite_role_sessions_and_audit(platform):
     client, runtime, settings = platform
@@ -77,15 +62,17 @@ async def test_member_invite_role_sessions_and_audit(platform):
 
     authenticated, headers = await activate(client, "alice", temporary_password)
     assert authenticated["user"]["role"] == "operator"
-    me = (await client.get("/api/v1/me", headers=headers)).json()
+    unscoped = (await client.get("/api/v1/me", headers=headers)).json()
+    assert "conversation.write" not in unscoped["permissions"]
+    assert not unscoped["can_operate"]
+    assert any(w["workspace_id"] == "default" for w in unscoped["eligible_workspaces"])
+    me = (await client.get("/api/v1/me", headers={**headers, "X-Workspace-ID": "default"})).json()
     assert me["user_id"] == member["id"]
     assert me["auth_source"] == "local"
     assert "conversation.write" in me["permissions"]
     assert (await client.get("/api/v1/members", headers=headers)).status_code == 403
 
-    sessions = (
-        await client.get(f"/api/v1/members/{member['id']}/sessions")
-    ).json()["items"]
+    sessions = (await client.get(f"/api/v1/members/{member['id']}/sessions")).json()["items"]
     assert len(sessions) == 1
     assert sessions[0]["auth_source"] == "local"
     assert sessions[0]["current"] is False

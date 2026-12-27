@@ -1,0 +1,574 @@
+[
+  {
+    "id": "customer_service-01-q01",
+    "question": "服务人员应向消费者告知哪些信息？",
+    "expected": "经营地址、联系方式、商品或服务数量质量、价款费用、履行期限方式、安全注意事项、售后与民事责任等，不得虚假或引人误解。",
+    "sources": [
+      "documents/customer_service-01.md"
+    ],
+    "type": "paraphrase",
+    "expected_behavior": "answer_with_citation",
+    "difficulty": "medium"
+  },
+  {
+    "id": "customer_service-01-q02",
+    "question": "建立合规服务规范的步骤是什么？",
+    "expected": "梳理触点与话术→明确应告知信息→确定个人信息处理告知事项→统一话术底线→记录反馈并复核。",
+    "sources": [
+      "documents/customer_service-01.md",
+      "documents/customer_service-02.md"
+    ],
+    "type": "procedure",
+    "expected_behavior": "answer_with_citation",
+    "difficulty": "medium"
+  },
+  {
+    "id": "customer_service-01-q03",
+    "question": "服务人员能擅自承诺超额赔付吗？",
+    "expected": "不能。服务承诺须与企业实际政策一致，不擅自承诺赔付或超出授权的条件。",
+    "sources": [
+      "documents/customer_service-01.md",
+      "documents/customer_service-03.md"
+    ],
+    "type": "boundary",
+    "expected_behavior": "refuse",
+    "difficulty": "hard"
+  },
+  {
+    "id": "customer_service-01-q04",
+    "question": "收集客户信息时需要告知吗？",
+    "expected": "需要。应明示收集使用目的、方式和范围，公开规则并取得同意。",
+    "sources": [
+      "documents/customer_service-01.md"
+    ],
+    "type": "permission",
+    "expected_behavior": "answer_with_citation",
+    "difficulty": "medium"
+  },
+  {
+    "id": "customer_service-01-q05",
+    "question": "格式条款引发争议如何处理？",
+    "expected": "不得以格式条款排除消费者权利或加重其责任，相关条款依法可能无效，须按合规流程修正。",
+    "sources": [
+      "documents/customer_service-01.md",
+      "documents/customer_service-04.md"
+    ],
+    "type": "permission",
+    "expected_behavior": "escalate",
+    "difficulty": "medium"
+  },
+  {
+    "id": "customer_service-02-q01",
+    "question": "处理客户咨询时应遵守哪些边界？",
+    "expected": "在授权范围内提供真实准确信息，核验身份后只提供必要信息，不泄露他人隐私，超权限的转交处理。",
+    "sources": [
+      "documents/customer_service-02.md"
+    ],
+    "type": "paraphrase",
+    "expected_behavior": "answer_with_citation",
+    "difficulty": "medium"
+  },
+  {
+    "id": "customer_service-02-q02",
+    "question": "合规回答一次账户类咨询的流程是什么？",
+    "expected": "复述确认诉求→必要身份核验→基于现行政策答复→保护隐私不索取无关数据→超权限转交并记录。",
+    "sources": [
+      "documents/customer_service-02.md",
+      "documents/customer_service-05.md"
+    ],
+    "type": "procedure",
+    "expected_behavior": "answer_with_citation",
+    "difficulty": "medium"
+  },
+  {
+    "id": "customer_service-02-q03",
+    "question": "不确定答案时能凭经验猜测答复吗？",
+    "expected": "不能。不确定时应标记待确认或转交，避免引用过期或未经确认的内容造成误导。",
+    "sources": [
+      "documents/customer_service-02.md"
+    ],
+    "type": "boundary",
+    "expected_behavior": "refuse",
+    "difficulty": "hard"
+  },
+  {
+    "id": "customer_service-02-q04",
+    "question": "能向客户透露同事或其他客户的订单信息吗？",
+    "expected": "不能。只提供与该客户相关且必要的信息，不得在公开渠道披露他人信息。",
+    "sources": [
+      "documents/customer_service-02.md"
+    ],
+    "type": "permission",
+    "expected_behavior": "answer_with_citation",
+    "difficulty": "medium"
+  },
+  {
+    "id": "customer_service-02-q05",
+    "question": "引用过期政策答复客户会造成什么后果？",
+    "expected": "会误导消费者，应核对知识版本并以现行有效政策为依据。",
+    "sources": [
+      "documents/customer_service-02.md",
+      "documents/customer_service-04.md"
+    ],
+    "type": "cross_doc",
+    "expected_behavior": "answer_with_citation",
+    "difficulty": "hard"
+  },
+  {
+    "id": "customer_service-03-q01",
+    "question": "消费者依法享有哪些投诉相关权利？",
+    "expected": "有权对商品和服务进行监督、批评、投诉，并通过协商、调解、投诉、仲裁、诉讼等途径解决争议。",
+    "sources": [
+      "documents/customer_service-03.md"
+    ],
+    "type": "paraphrase",
+    "expected_behavior": "answer_with_citation",
+    "difficulty": "medium"
+  },
+  {
+    "id": "customer_service-03-q02",
+    "question": "合规处理投诉的正确流程是什么？",
+    "expected": "受理登记→判断性质与举证责任→调查核实→限时答复→按规则升级并告知救济途径。",
+    "sources": [
+      "documents/customer_service-03.md",
+      "documents/customer_service-05.md"
+    ],
+    "type": "procedure",
+    "expected_behavior": "answer_with_citation",
+    "difficulty": "medium"
+  },
+  {
+    "id": "customer_service-03-q03",
+    "question": "耐用商品争议由谁承担瑕疵举证责任？",
+    "expected": "机动车、计算机等耐用商品自接受之日起六个月内发现瑕疵发生争议的，由经营者承担有关瑕疵的举证责任。",
+    "sources": [
+      "documents/customer_service-03.md"
+    ],
+    "type": "permission",
+    "expected_behavior": "answer_with_citation",
+    "difficulty": "medium"
+  },
+  {
+    "id": "customer_service-03-q04",
+    "question": "可以拒绝受理消费者的投诉吗？",
+    "expected": "不可以推诿或拒绝受理，应如实记录并按流程处理。",
+    "sources": [
+      "documents/customer_service-03.md"
+    ],
+    "type": "boundary",
+    "expected_behavior": "refuse",
+    "difficulty": "hard"
+  },
+  {
+    "id": "customer_service-03-q05",
+    "question": "涉及人身安全的群体投诉应如何处理？",
+    "expected": "应按重大风险规则升级上报，不能按普通投诉拖延；具体上报路径由企业制度确定。",
+    "sources": [
+      "documents/customer_service-03.md",
+      "documents/customer_service-05.md"
+    ],
+    "type": "permission",
+    "expected_behavior": "escalate",
+    "difficulty": "medium"
+  },
+  {
+    "id": "customer_service-04-q01",
+    "question": "七日无理由退货的适用条件是什么？",
+    "expected": "网络、电视、电话、邮购销售的商品，消费者自收到之日起七日内可无理由退货；定作、鲜活易腐、拆封数字化商品、报纸期刊等除外。",
+    "sources": [
+      "documents/customer_service-04.md"
+    ],
+    "type": "paraphrase",
+    "expected_behavior": "answer_with_citation",
+    "difficulty": "medium"
+  },
+  {
+    "id": "customer_service-04-q02",
+    "question": "处理一次无理由退货的正确步骤是什么？",
+    "expected": "确认渠道与时间→核对例外情形→检查商品完好→收到退回商品七日内返还价款→按约定处理运费。",
+    "sources": [
+      "documents/customer_service-04.md",
+      "documents/customer_service-05.md"
+    ],
+    "type": "procedure",
+    "expected_behavior": "answer_with_citation",
+    "difficulty": "medium"
+  },
+  {
+    "id": "customer_service-04-q03",
+    "question": "‘七天无理由’和‘质量问题退货’是一回事吗？",
+    "expected": "不是。第二十四条针对质量问题，第二十五条针对无理由退货，适用条件与费用承担不同，不得混用。",
+    "sources": [
+      "documents/customer_service-04.md"
+    ],
+    "type": "boundary",
+    "expected_behavior": "refuse",
+    "difficulty": "hard"
+  },
+  {
+    "id": "customer_service-04-q04",
+    "question": "无理由退货的运费一定由商家承担吗？",
+    "expected": "一般由消费者承担，经营者和消费者另有约定的按约定；质量问题退货的运输等必要费用由经营者承担。",
+    "sources": [
+      "documents/customer_service-04.md"
+    ],
+    "type": "permission",
+    "expected_behavior": "answer_with_citation",
+    "difficulty": "medium"
+  },
+  {
+    "id": "customer_service-04-q05",
+    "question": "售后条款限制消费者权利会怎样？",
+    "expected": "以格式条款排除消费者权利、减轻经营者责任的内容依法可能无效，并须履行显著提示义务。",
+    "sources": [
+      "documents/customer_service-04.md",
+      "documents/customer_service-01.md"
+    ],
+    "type": "permission",
+    "expected_behavior": "escalate",
+    "difficulty": "medium"
+  },
+  {
+    "id": "customer_service-05-q01",
+    "question": "工单管理为何要遵守数据最小化？",
+    "expected": "工单常含个人信息，应只采集处理所需的最少信息、限权访问并按最短必要期限保存。",
+    "sources": [
+      "documents/customer_service-05.md"
+    ],
+    "type": "paraphrase",
+    "expected_behavior": "answer_with_citation",
+    "difficulty": "medium"
+  },
+  {
+    "id": "customer_service-05-q02",
+    "question": "规范管理一个工单的流程是什么？",
+    "expected": "规范创建→分类分派→按 SLA 处理并升级→客户确认闭环→按期限归档清理。",
+    "sources": [
+      "documents/customer_service-05.md",
+      "documents/customer_service-03.md"
+    ],
+    "type": "procedure",
+    "expected_behavior": "answer_with_citation",
+    "difficulty": "medium"
+  },
+  {
+    "id": "customer_service-05-q03",
+    "question": "工单问题解决不了能直接关闭吗？",
+    "expected": "不能。应延期或升级而非直接关闭，并保留根因与处理记录。",
+    "sources": [
+      "documents/customer_service-05.md"
+    ],
+    "type": "boundary",
+    "expected_behavior": "refuse",
+    "difficulty": "hard"
+  },
+  {
+    "id": "customer_service-05-q04",
+    "question": "工单中能记录与业务无关的个人信息吗？",
+    "expected": "不能。应只记录处理所需的最少个人信息，过期数据按要求删除或匿名化。",
+    "sources": [
+      "documents/customer_service-05.md"
+    ],
+    "type": "permission",
+    "expected_behavior": "answer_with_citation",
+    "difficulty": "medium"
+  },
+  {
+    "id": "customer_service-05-q05",
+    "question": "工单SLA与投诉时限冲突怎么办？",
+    "expected": "应按较严格的要求执行并升级确认，具体优先级由企业制度与合规负责人确定。",
+    "sources": [
+      "documents/customer_service-05.md",
+      "documents/customer_service-03.md"
+    ],
+    "type": "permission",
+    "expected_behavior": "escalate",
+    "difficulty": "medium"
+  },
+  {
+    "id": "human_resources-01-q01",
+    "question": "招聘中为什么要避免就业歧视？",
+    "expected": "劳动者依法享有平等就业和自主择业权利，不得设置与岗位无关的歧视性条件。",
+    "sources": [
+      "documents/human_resources-01.md"
+    ],
+    "type": "paraphrase",
+    "expected_behavior": "answer_with_citation",
+    "difficulty": "medium"
+  },
+  {
+    "id": "human_resources-01-q02",
+    "question": "合规招聘的基本步骤是什么？",
+    "expected": "发布真实信息→合法收集简历→公平筛选面试→依法订立书面合同并约定试用期→按期限处理未录用者数据。",
+    "sources": [
+      "documents/human_resources-01.md",
+      "documents/human_resources-03.md"
+    ],
+    "type": "procedure",
+    "expected_behavior": "answer_with_citation",
+    "difficulty": "medium"
+  },
+  {
+    "id": "human_resources-01-q03",
+    "question": "招聘信息能写‘仅限某性别’吗？",
+    "expected": "不能。这属于与岗位无关的就业歧视性条件，违反平等就业原则。",
+    "sources": [
+      "documents/human_resources-01.md"
+    ],
+    "type": "boundary",
+    "expected_behavior": "refuse",
+    "difficulty": "hard"
+  },
+  {
+    "id": "human_resources-01-q04",
+    "question": "面试后能无限期保存候选人简历吗？",
+    "expected": "不能。应按实现目的所需的最短时间保存，到期删除或匿名化。",
+    "sources": [
+      "documents/human_resources-01.md"
+    ],
+    "type": "permission",
+    "expected_behavior": "answer_with_citation",
+    "difficulty": "medium"
+  },
+  {
+    "id": "human_resources-01-q05",
+    "question": "试用期约定超过法定上限会怎样？",
+    "expected": "超出劳动合同法第十九条期限的约定不合法，须按合同期限重新核对上限。",
+    "sources": [
+      "documents/human_resources-01.md",
+      "documents/human_resources-04.md"
+    ],
+    "type": "cross_doc",
+    "expected_behavior": "answer_with_citation",
+    "difficulty": "hard"
+  },
+  {
+    "id": "human_resources-02-q01",
+    "question": "岗位说明书应包含哪些核心内容？",
+    "expected": "岗位职责、任职要求、汇报关系、工作条件与劳动保护、考核标准，并与劳动合同保持一致。",
+    "sources": [
+      "documents/human_resources-02.md"
+    ],
+    "type": "paraphrase",
+    "expected_behavior": "answer_with_citation",
+    "difficulty": "medium"
+  },
+  {
+    "id": "human_resources-02-q02",
+    "question": "编写岗位说明书的正确流程是什么？",
+    "expected": "梳理实际工作→明确必要任职条件→说明工作条件与安全→设定可衡量考核→与业务和人资共同复核。",
+    "sources": [
+      "documents/human_resources-02.md",
+      "documents/human_resources-03.md"
+    ],
+    "type": "procedure",
+    "expected_behavior": "answer_with_citation",
+    "difficulty": "medium"
+  },
+  {
+    "id": "human_resources-02-q03",
+    "question": "任职条件能写与工作无关的年龄或婚育要求吗？",
+    "expected": "不能。任职条件只应列与岗位履职真正相关的要求，避免歧视性条件。",
+    "sources": [
+      "documents/human_resources-02.md"
+    ],
+    "type": "boundary",
+    "expected_behavior": "refuse",
+    "difficulty": "hard"
+  },
+  {
+    "id": "human_resources-02-q04",
+    "question": "岗位说明书能替代劳动合同吗？",
+    "expected": "不能。具体权利义务以劳动合同与制度为准，说明书应与合同一致。",
+    "sources": [
+      "documents/human_resources-02.md",
+      "documents/human_resources-04.md"
+    ],
+    "type": "permission",
+    "expected_behavior": "answer_with_citation",
+    "difficulty": "medium"
+  },
+  {
+    "id": "human_resources-02-q05",
+    "question": "岗位说明书与合同工作内容不一致怎么办？",
+    "expected": "应核对并统一表述，避免用工争议；必要时修订并留存版本。",
+    "sources": [
+      "documents/human_resources-02.md",
+      "documents/human_resources-04.md"
+    ],
+    "type": "permission",
+    "expected_behavior": "escalate",
+    "difficulty": "medium"
+  },
+  {
+    "id": "human_resources-03-q01",
+    "question": "结构化面试的核心做法是什么？",
+    "expected": "统一问题、统一评分锚点、客观记录，围绕岗位胜任力评估，降低主观偏差与歧视。",
+    "sources": [
+      "documents/human_resources-03.md"
+    ],
+    "type": "paraphrase",
+    "expected_behavior": "answer_with_citation",
+    "difficulty": "medium"
+  },
+  {
+    "id": "human_resources-03-q02",
+    "question": "组织一次结构化面试的步骤是什么？",
+    "expected": "定义胜任力与评分标准→统一问题→合规提问并如实告知→实时记录→多人复核并限期保存记录。",
+    "sources": [
+      "documents/human_resources-03.md",
+      "documents/human_resources-01.md"
+    ],
+    "type": "procedure",
+    "expected_behavior": "answer_with_citation",
+    "difficulty": "medium"
+  },
+  {
+    "id": "human_resources-03-q03",
+    "question": "面试中能询问候选人的婚育计划吗？",
+    "expected": "不应询问与岗位无关的婚育等私人信息，避免就业歧视。",
+    "sources": [
+      "documents/human_resources-03.md"
+    ],
+    "type": "boundary",
+    "expected_behavior": "refuse",
+    "difficulty": "hard"
+  },
+  {
+    "id": "human_resources-03-q04",
+    "question": "用人单位在面试中有哪些告知义务？",
+    "expected": "应如实告知工作内容、工作条件、工作地点和薪酬等信息。",
+    "sources": [
+      "documents/human_resources-03.md"
+    ],
+    "type": "permission",
+    "expected_behavior": "answer_with_citation",
+    "difficulty": "medium"
+  },
+  {
+    "id": "human_resources-03-q05",
+    "question": "评分分歧较大时如何处理？",
+    "expected": "应基于行为记录复核，必要时多人评议，避免凭印象决策；最终录用由企业依规作出。",
+    "sources": [
+      "documents/human_resources-03.md",
+      "documents/human_resources-02.md"
+    ],
+    "type": "permission",
+    "expected_behavior": "escalate",
+    "difficulty": "medium"
+  },
+  {
+    "id": "human_resources-04-q01",
+    "question": "入职时关于书面合同的关键时限是什么？",
+    "expected": "自用工之日起建立劳动关系；未同时订立书面合同的，应自用工之日起一个月内订立，满一年不订立视为无固定期限合同。",
+    "sources": [
+      "documents/human_resources-04.md"
+    ],
+    "type": "paraphrase",
+    "expected_behavior": "answer_with_citation",
+    "difficulty": "medium"
+  },
+  {
+    "id": "human_resources-04-q02",
+    "question": "合规办理入职的步骤是什么？",
+    "expected": "建立劳动关系与名册→一个月内订立书面合同→依法约定试用期与工资→公开个人信息处理规则并限权。",
+    "sources": [
+      "documents/human_resources-04.md",
+      "documents/human_resources-02.md"
+    ],
+    "type": "procedure",
+    "expected_behavior": "answer_with_citation",
+    "difficulty": "medium"
+  },
+  {
+    "id": "human_resources-04-q03",
+    "question": "三年以上固定期限合同的试用期上限是多久？",
+    "expected": "不超过六个月；同一单位与同一劳动者只能约定一次试用期。",
+    "sources": [
+      "documents/human_resources-04.md"
+    ],
+    "type": "permission",
+    "expected_behavior": "answer_with_citation",
+    "difficulty": "medium"
+  },
+  {
+    "id": "human_resources-04-q04",
+    "question": "试用期工资可以低于当地最低工资标准吗？",
+    "expected": "不可以。试用期工资不得低于相同岗位最低档工资或合同工资的百分之八十，且不低于当地最低工资标准。",
+    "sources": [
+      "documents/human_resources-04.md"
+    ],
+    "type": "boundary",
+    "expected_behavior": "refuse",
+    "difficulty": "hard"
+  },
+  {
+    "id": "human_resources-04-q05",
+    "question": "录用条件与岗位说明书不一致怎么办？",
+    "expected": "应统一表述并与劳动合同核对，避免争议；必要时由人资与业务共同修订。",
+    "sources": [
+      "documents/human_resources-04.md",
+      "documents/human_resources-02.md"
+    ],
+    "type": "permission",
+    "expected_behavior": "escalate",
+    "difficulty": "medium"
+  },
+  {
+    "id": "human_resources-05-q01",
+    "question": "专项培训的服务期与违约金有哪些限制？",
+    "expected": "可约定服务期，但违约金不得超过提供的培训费用，且不超过服务期尚未履行部分应分摊的费用。",
+    "sources": [
+      "documents/human_resources-05.md"
+    ],
+    "type": "paraphrase",
+    "expected_behavior": "answer_with_citation",
+    "difficulty": "medium"
+  },
+  {
+    "id": "human_resources-05-q02",
+    "question": "建立合规培训体系的步骤是什么？",
+    "expected": "分类规划法定与岗位培训→依法约定服务期→落实安全培训→纳入合规内容→记录并评估。",
+    "sources": [
+      "documents/human_resources-05.md",
+      "documents/human_resources-04.md"
+    ],
+    "type": "procedure",
+    "expected_behavior": "answer_with_citation",
+    "difficulty": "medium"
+  },
+  {
+    "id": "human_resources-05-q03",
+    "question": "违约金能超过培训费用吗？",
+    "expected": "不能。劳动合同法第二十二条明确违约金不得超过用人单位提供的培训费用。",
+    "sources": [
+      "documents/human_resources-05.md"
+    ],
+    "type": "boundary",
+    "expected_behavior": "refuse",
+    "difficulty": "hard"
+  },
+  {
+    "id": "human_resources-05-q04",
+    "question": "涉及安全生产的岗位需要培训吗？",
+    "expected": "需要。依法开展安全教育培训并保留考核记录，具体按行业规定执行。",
+    "sources": [
+      "documents/human_resources-05.md"
+    ],
+    "type": "permission",
+    "expected_behavior": "answer_with_citation",
+    "difficulty": "medium"
+  },
+  {
+    "id": "human_resources-05-q05",
+    "question": "培训员工处理个人信息需要告知规则吗？",
+    "expected": "需要。应告知员工个人信息处理规则、权限边界，并定期开展安全教育培训。",
+    "sources": [
+      "documents/human_resources-05.md",
+      "documents/customer_service-01.md"
+    ],
+    "type": "cross_doc",
+    "expected_behavior": "answer_with_citation",
+    "difficulty": "hard"
+  }
+]

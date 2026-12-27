@@ -15,6 +15,13 @@ services:
       timeout: 3s
       retries: 20
   app:
+    # CD deploys the exact CI-verified SHA by exporting NEXUSDESK_VERSION for
+    # its own `up -d` shell, but never writes that value back into the host's
+    # deploy/quickstart/.env. A later manual `docker compose up -d` without
+    # `export NEXUSDESK_VERSION=<deployed-sha>` therefore resolves this image
+    # from the stale tag still in that .env and silently rolls the container
+    # back. Always export the deployed SHA (or remove the key) before a manual
+    # up, and confirm with `docker compose config` afterwards.
     image: ${NEXUSDESK_IMAGE_REGISTRY:-}nexusdesk-quickstart:${NEXUSDESK_VERSION:-local}
     build:
       context: ../..
@@ -27,30 +34,133 @@ services:
         # visitors do not have to copy it out of the README.
         VITE_PREFILL_LOGIN: "true"
     restart: unless-stopped
+    # The bundled Codex CLI runs tool calls under its own bwrap sandbox, which
+    # needs unprivileged user namespaces. Docker's default seccomp profile
+    # blocks unshare(CLONE_NEWUSER), so every command_execution fails with
+    # "bwrap: No permissions to create a new namespace" and the agent cannot
+    # run any local command. Quickstart is the single-tenant demo host and
+    # ships Codex enabled, so it opts out of the default profile here.
+    # Production keeps Docker's default seccomp (see deploy/production);
+    # enabling tool execution there is a separate deployment-hardening decision.
+    security_opt:
+      - seccomp:unconfined
     ports:
       - "${NEXUSDESK_BIND:-127.0.0.1}:${NEXUSDESK_PORT:-8080}:8080"
     environment:
       AGENT_DATABASE_URL: postgresql+asyncpg://nexusdesk:nexusdesk_local_only@postgres:5432/nexusdesk
       AGENT_ENVIRONMENT: production
       AGENT_QUICKSTART_MODE: "true"
-      AGENT_SEED_INDUSTRIES: "true"
-      # Language of the seeded memory demo datasets, matching the console i18n
-      # bundles: zh-CN (default), zh-TW, en, hi. First-boot only:
-      # NEXUSDESK_SEED_LOCALE=en docker compose ... up on a fresh volume.
-      AGENT_SEED_LOCALE: ${NEXUSDESK_SEED_LOCALE:-zh-CN}
-      AGENT_MODEL_BACKEND: demo
+      AGENT_SEED_EXECUTION_GOVERNANCE_DEMO: "${AGENT_SEED_EXECUTION_GOVERNANCE_DEMO:-true}"
+      # Pin the bundled resource catalog path (uv non-editable installs place
+      # the package under .venv, breaking catalog.py's __file__-relative default).
+      NEXUSDESK_RESOURCES_ROOT: ${NEXUSDESK_RESOURCES_ROOT:-/app/examples/resources}
+      # Model-gateway egress allowlist (JSON array), APPEND-ONLY: whatever is set
+      # here is merged on top of the built-in list of bundled-channel hosts, so
+      # leaving it empty still reaches every seeded channel. Add a custom
+      # OpenAI-compatible provider here (or in deploy/quickstart/.env, which this
+      # file interpolates) or saving its connection answers model_address_not_allowed;
+      # ["*"] disables the hostname check.
+      AGENT_MODEL_GATEWAY_ALLOWED_HOSTS: '${AGENT_MODEL_GATEWAY_ALLOWED_HOSTS:-[]}'
+      # Opt in to console-managed egress hosts (public HTTPS only). On by
+      # default; rows added in the console are additive to the list above.
+      AGENT_MODEL_GATEWAY_UI_ALLOWED_HOSTS: ${AGENT_MODEL_GATEWAY_UI_ALLOWED_HOSTS:-true}
       AGENT_TENANT_ID: local
+      # Bundled example skills point at the mock-business service; override
+      # when the demo catalog is reached through another host from the app.
+      AGENT_EXAMPLE_MOCK_BASE_URL: ${AGENT_EXAMPLE_MOCK_BASE_URL:-http://mock-business:8010}
       # Extra names and IP addresses for the self-signed certificate, so a browser
       # reaching the demo over a LAN address gets a name match. Comma-separated,
       # for example NEXUSDESK_TLS_HOSTS=192.168.1.50,nexusdesk.test
       AGENT_TLS_HOSTS: ${NEXUSDESK_TLS_HOSTS:-}
-      AGENT_EMBEDDED_WORKER: "true"
+      # This demo image ships the Codex CLI, so a Codex engine is selectable on
+      # first login. The execution platform itself is unconditional now: there is
+      # no Phase 2/3 rollout switch to opt into.
+      # Phase 4 Runtime Host. The Host subsystem assembles ONLY when a stable
+      # AGENT_EXECUTION_RUNTIME_HOST_ID is set for the process that owns the
+      # execution root (08 R-7), and the id below is that statement -- no switch
+      # travels with it. The default 5s+5s cancel/kill windows fit the 45s
+      # stop_grace_period; raising execution_process_* values requires raising
+      # that grace too (03 §4.3).
+      AGENT_EXECUTION_WORKDIR_ROOT: /data/execution
+      AGENT_EXECUTION_PROCESS_CANCEL_GRACE_SECONDS: "5"
+      AGENT_EXECUTION_PROCESS_KILL_TIMEOUT_SECONDS: "5"
+      # Phase 6 keeps untrusted execution off in quickstart; Outbox publication
+      # and historical event cleanup are unconditional parts of the event store.
+      AGENT_EXECUTION_UNTRUSTED_TENANTS_ENABLED: ${AGENT_EXECUTION_UNTRUSTED_TENANTS_ENABLED:-false}
+      AGENT_EXECUTION_SANDBOX_PROVIDER: ${AGENT_EXECUTION_SANDBOX_PROVIDER:-local}
+      AGENT_EXECUTION_CREDENTIAL_GRANT_TTL_SECONDS: ${AGENT_EXECUTION_CREDENTIAL_GRANT_TTL_SECONDS:-300}
+      AGENT_EXECUTION_CREDENTIAL_KEY_FILE: /data/credentials/execution.key
+      AGENT_EXECUTION_EVENT_RETENTION_DAYS: ${AGENT_EXECUTION_EVENT_RETENTION_DAYS:-30}
+      # Phase 5 Codex is ON in quickstart because this image ships the CLI (see
+      # the Dockerfile `codex-cli` stage): the Stage A decision is recorded here
+      # for the demo tenant, and both allowlists name exactly what the image
+      # contains. The gate is unchanged — clearing either list, pinning another
+      # version, or leaving AGENT_CODEX_CLI_EXECUTABLE_PATH empty still fails
+      # closed (05 §4). Stage B (app-server) has no implementation in this phase
+      # and remains hardwired off in the composition, so no switch is offered.
+      # AGENT_CODEX_PATH_ENV IS read by the backend (Q5): the composition root
+      # passes it into the Codex adapter, which uses it as the single effective
+      # child PATH, overriding the per-Agent codex.path_env even for Agents that
+      # were published before this change. Changing it requires a backend restart.
+      # The defaults repeat the image ENV rather than hiding it: a compose
+      # `environment:` entry always wins over the image value, so leaving them
+      # at the old `/usr/local/bin:/usr/bin:/bin` + empty path would make the
+      # bundled CLI invisible to the adapter.
+      # Must equal the CLI version the image was built with. A concentrated
+      # test pins this default against the Dockerfile ARG, because a mismatch
+      # only surfaces at Run time as `incompatible`.
+      AGENT_CODEX_ALLOWED_VERSIONS: '${AGENT_CODEX_ALLOWED_VERSIONS:-["0.177.0"]}'
+      # The demo tenant is AGENT_TENANT_ID below (`local`), which is also the
+      # tenant the seeded admin belongs to.
+      AGENT_CODEX_TRUSTED_TENANTS: '${AGENT_CODEX_TRUSTED_TENANTS:-["local"]}'
+      AGENT_CODEX_PATH_ENV: ${AGENT_CODEX_PATH_ENV:-/opt/nexusdesk/codex/bin:/usr/local/bin:/usr/bin:/bin}
+      # P4/G4 trusted target: defaults to the CLI bundled in this image. Data
+      # only — it still registers nothing until the Stage A gate above opens.
+      # Set the full Stage A gate before pointing this anywhere else.
+      AGENT_CODEX_CLI_EXECUTABLE_PATH: ${AGENT_CODEX_CLI_EXECUTABLE_PATH:-/opt/nexusdesk/codex/bin/codex}
+      # P5/G6: deployment-owned provider metadata for the key-free config.toml.
+      # Only variable NAMES are configured here; no key value ever enters the
+      # app container environment or this compose file.
+      AGENT_CODEX_MODEL: ${AGENT_CODEX_MODEL:-deepseek-flash}
+      AGENT_CODEX_MODEL_PROVIDER: ${AGENT_CODEX_MODEL_PROVIDER:-deepseek}
+      AGENT_CODEX_MODEL_BASE_URL: ${AGENT_CODEX_MODEL_BASE_URL:-https://api.deepseek.com/v1}
+      AGENT_CODEX_CREDENTIAL_ENV_KEY: ${AGENT_CODEX_CREDENTIAL_ENV_KEY:-OPENAI_API_KEY}
+      # Legacy-lane credential override. This is a UUID *reference* minted by the
+      # admin execution-credentials API, NEVER a secret value; no key belongs in
+      # this file or in any container env var. ModelGateway-bound Agents derive
+      # their reference from the connection instead. Requires a backend restart.
+      AGENT_CODEX_CREDENTIAL_REF: ${AGENT_CODEX_CREDENTIAL_REF:-}
+      # The settings validator refuses a fully staged Codex lane below 1 GiB
+      # RLIMIT_AS, so this default is the floor and not a tuning knob. D-3
+      # measured it against the Node-based CLI (V8 reserves a large code range);
+      # the bundled binary is a native executable, but the floor is still
+      # enforced and 2 GiB stays the recommendation once tools get heavy.
+      AGENT_EXECUTION_RESOURCE_MEMORY_BYTES: ${AGENT_EXECUTION_RESOURCE_MEMORY_BYTES:-1073741824}
+      # Runtime Host identity, pinned together with the switch above: without
+      # it the Host subsystem never assembles (08 R-7), the trusted-target
+      # registry stays empty and every Codex Run is refused before spawn.
+      AGENT_EXECUTION_RUNTIME_HOST_ID: ${AGENT_EXECUTION_RUNTIME_HOST_ID:-quickstart-runtime}
       AGENT_WORKER_CONCURRENCY: "2"
       AGENT_DATABASE_POOL_SIZE: "5"
       AGENT_REQUIRE_PASSWORD_CHANGE: "false"
       AGENT_MODEL_CREDENTIAL_KEY_FILE: /data/credentials/master.key
+      # The demo profile's upstream is reachable as mock-business inside this
+      # compose network, and resolves to a private 172.x address. The default
+      # allowlist covers loopback only, so add the service name and let the
+      # egress guard accept private addresses. Override to tighten the list.
+      AGENT_TOOL_ALLOWED_HOSTS: '${NEXUSDESK_TOOL_ALLOWED_HOSTS:-["127.0.0.1","localhost","::1","mock-business"]}'
+      AGENT_TOOL_ALLOW_PRIVATE_NETWORKS: "true"
     volumes:
       - app_data:/data
+      # P5/G6 narrow, read-only CLI override. The bundled CLI already lives in
+      # the image under /opt/nexusdesk/codex/{bin,vendor}; these two mounts
+      # land on a SEPARATE `override/` directory so an empty default cannot
+      # shadow the bundled `/opt/nexusdesk/codex/bin`. To run a different
+      # build, point the two variables at explicit absolute host directories
+      # and set AGENT_CODEX_CLI_EXECUTABLE_PATH (plus PATH_ENV) at the override
+      # paths. Never mount ~/.codex, auth.json, .env or the whole /home/nexus.
+      - ${NEXUSDESK_CODEX_BIN_DIR:-./codex-empty}:/opt/nexusdesk/codex/override/bin:ro
+      - ${NEXUSDESK_CODEX_NODE_DIR:-./codex-empty}:/opt/nexusdesk/codex/override/node:ro
     depends_on:
       postgres:
         condition: service_healthy
@@ -61,6 +171,33 @@ services:
       start_period: 120s
       retries: 5
     stop_grace_period: 45s
+
+  # Demo upstream (25 business endpoints) for the service application examples'
+  # connections. Starts by default so copied examples can be configured without
+  # an external business system. To bring up only the app and its database:
+  #   docker compose -f deploy/quickstart/compose.yaml up -d postgres app
+  # Inside the compose network the app reaches it at http://mock-business:8010,
+  # which is also the address to put in 服务应用 → 应用连接 → 服务地址.
+  # 127.0.0.1:8010 on the host is the same service, handy for curl debugging.
+  mock-business:
+    build:
+      context: ../../backend/examples/mock_business
+      args:
+        PYTHON_IMAGE: ${PYTHON_IMAGE:-python:3.12-slim-bookworm}
+    image: ${NEXUSDESK_MOCK_IMAGE:-nexusdesk/mock-business-api:local}
+    restart: unless-stopped
+    environment:
+      MOCK_AUTH_TOKEN: ${MOCK_AUTH_TOKEN:-}
+      MOCK_LATENCY_MS: ${MOCK_LATENCY_MS:-0}
+    ports:
+      - "127.0.0.1:${NEXUSDESK_MOCK_PORT:-8010}:8010"
+    healthcheck:
+      test: [CMD, python, -c, "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8010/health', timeout=2)"]
+      interval: 10s
+      timeout: 3s
+      start_period: 5s
+      retries: 5
+
 volumes:
   postgres_data:
   app_data:

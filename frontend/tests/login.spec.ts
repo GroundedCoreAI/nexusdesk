@@ -77,7 +77,7 @@ test('enterprise tab authenticates through trusted popup',async({page})=>{
 test('login layout fits desktop and mobile with initialization guidance',async({page},testInfo)=>{
   await mock(page,{initialized:false});await page.goto('/');
   await expect(page.getByText('本地管理员尚未初始化，请联系部署管理员完成设置。')).toBeVisible();
-  await expect(page).toHaveTitle(/nexusdesk/);
+  await expect(page).toHaveTitle(/NexusDesk/);
   await page.screenshot({path:testInfo.outputPath('login-desktop.png'),fullPage:true});
   await page.setViewportSize({width:390,height:844});
   expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBe(390);
@@ -152,4 +152,28 @@ test('deployment administrator must change password before workspace access',asy
   await expect(page.getByRole('heading',{name:'欢迎回来'})).toBeVisible();
   await page.getByLabel('账号',{exact:true}).fill('admin');await page.getByLabel('密码',{exact:true}).fill('new-personal-password');await page.getByRole('button',{name:'登录',exact:true}).click();
   await expect(page.getByRole('button',{name:'账户菜单'})).toBeVisible();
+});
+
+test('local status retries after a temporary failure without reporting missing setup', async ({page}) => {
+  await mock(page);
+  let available = false;
+  await page.route('**/api/v1/auth/local/status', route => {
+    if (!available) return route.fulfill({status: 503, json: {detail: 'unavailable'}});
+    return route.fulfill({json: {initialized: true, development_access: false, password_min_length: 6, password_policy: 'simple'}});
+  });
+  await page.goto('/#/login');
+  await expect(page.getByText('登录服务暂不可用，请稍后重试')).toBeVisible();
+  await expect(page.getByText('本地管理员尚未初始化，请联系部署管理员完成设置。')).toHaveCount(0);
+  available = true;
+  const recovered = page.waitForResponse(response => response.url().endsWith('/auth/local/status') && response.ok());
+  await page.getByRole('button', {name: /重\s*试/}).click();
+  await recovered;
+  await expect(page.getByText('登录服务暂不可用，请稍后重试')).toHaveCount(0);
+  await signIn(page);
+  await page.getByRole('button', {name: '账户菜单'}).click();
+  await page.getByRole('menuitem', {name: '修改密码'}).click();
+  const modal = page.getByRole('dialog');
+  await expect(modal.getByText('密码需要 6–128 个字符')).toBeVisible();
+  await modal.getByLabel('新密码', {exact: true}).fill('      ');
+  await expect(modal.getByText('密码不能全为空白字符')).toBeVisible();
 });

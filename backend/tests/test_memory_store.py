@@ -120,14 +120,29 @@ def test_probe_stays_quiet_when_pgvector_entirely_absent(monkeypatch, caplog):
     assert not caplog.records
 
 
+def test_column_without_a_bound_profile_serves_keyword_mode(monkeypatch, caplog):
+    # Every migration to head lands the column, so its presence only says the
+    # schema is current. Vector search runs when a profile is bound; without one
+    # the deployment never asked for vectors, and refusing to start would break
+    # every deployment that upgraded without configuring a profile.
+    _stub_probe(monkeypatch, column=True, extension=True)
+    with caplog.at_level(logging.INFO):
+        picked = asyncio.run(store_module.build_memory_store(None, None, Settings(_env_file=None)))
+    assert picked.available() == "text"
+    assert any("no embedding profile is bound" in r.message for r in caplog.records)
+
+
 def test_probe_failure_degrades_instead_of_crashing(monkeypatch, caplog):
-    # D4: a database outage at startup must not crash the lifespan — degrade
-    # to keyword mode with a warning; readiness owns the 503 contract.
+    # D4: a database outage at startup must not crash the lifespan. This is the
+    # one non-choice left: the schema could not be read at all, so the store
+    # serves keyword mode and logs the traceback at error level (the next start
+    # re-probes) instead of pretending a mode was configured.
     async def boom(engine):
         raise ConnectionRefusedError("Connection refused")
 
     monkeypatch.setattr(store_module, "_has_vector_column", boom)
-    with caplog.at_level(logging.WARNING):
+    with caplog.at_level(logging.ERROR):
         picked = asyncio.run(store_module.build_memory_store(None, None, Settings()))
     assert picked.available() == "text"
-    assert any("Memory store probe failed" in r.message for r in caplog.records)
+    assert any("Memory schema probe failed" in r.message for r in caplog.records)
+    assert all(r.levelno >= logging.ERROR for r in caplog.records)

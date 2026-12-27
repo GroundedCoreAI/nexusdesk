@@ -1,0 +1,105 @@
+"""Credential profiles frozen at the scoped-role cutover.
+
+These allowlists are independent of human role changes. The legacy code is
+only a credential selector and policy lookup key. Staff tokens have no
+administrator class. Human-only endpoints also verify a session identity.
+"""
+
+_MACHINE_READ = {
+    "platform.read",
+    "workspace.metadata.read",
+    "authorization.catalog.read",
+    "session.self",
+    "conversation.read",
+    "agent.read",
+    "knowledge.read",
+    "knowledge.browse",
+    "ticket.read",
+    "approval.read",
+    "evaluation.read",
+    "observability.read",
+    "application.experience.read",
+    "skill.read",
+    "tool.read",
+    "model.read",
+    "channel.read",
+    "memory.browse",
+    "team.read",
+    "team.task.read",
+    "application.read",
+    "open-platform.read",
+    "monitoring.read",
+    "settings.read",
+    "runtime.read",
+    "metric.read",
+}
+_MACHINE_OPERATE = _MACHINE_READ | {
+    "platform.operate",
+    "conversation.write",
+    "handoff.manage",
+    "ticket.manage",
+    "skill.test",
+    "confirmation.decide",
+    "approval.submit",
+    "approval.process",
+    "model.invoke",
+    "memory.manage",
+    "team.task.manage",
+    "team.task.submit",
+    "team.task.control",
+    "team.task.review",
+    "application.run",
+    "runtime.run",
+}
+_MACHINE_ADMIN = _MACHINE_OPERATE | {
+    "platform.admin",
+    "member.read",
+    "member.manage",
+    "role.read",
+    "role.manage",
+    "role.assign",
+    "session.read",
+    "session.revoke",
+    "credential.read",
+    "credential.manage",
+    "agent.manage",
+    "agent.publish",
+    "knowledge.manage",
+    "knowledge.publish",
+    "knowledge.acl.manage",
+    "model.manage",
+    "tool.manage",
+    "channel.manage",
+    "evaluation.run",
+    "evaluation.manage",
+    "audit.read",
+    "extension.read",
+    "extension.manage",
+    "approval.manage",
+    "memory.read",
+    "skill.manage",
+    "skill.publish",
+    "handoff.override",
+    "team.manage",
+    "application.manage",
+    "application.publish",
+    "open-platform.manage",
+    "identity.manage",
+    "monitoring.manage",
+    "settings.manage",
+    "execution.manage",
+    "execution.audit",
+    "metric.seal",
+}
+
+MACHINE_PROFILES = {
+    ("service_token", "viewer"): frozenset(_MACHINE_READ),
+    ("service_token", "operator"): frozenset(_MACHINE_OPERATE),
+    ("service_token", "admin"): frozenset(_MACHINE_ADMIN),
+    ("service_credential", "viewer"): frozenset(_MACHINE_READ),
+    ("service_credential", "operator"): frozenset(_MACHINE_OPERATE),
+}
+
+
+def machine_permissions(source: str, profile: str) -> frozenset[str]:
+    return MACHINE_PROFILES.get((source, profile), frozenset())

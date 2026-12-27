@@ -1,0 +1,139 @@
+{
+  "key": "examples.customer_service.connectors",
+  "name": "客户服务连接器模板",
+  "type": "http",
+  "description": "订单查询与退款申请的连接器模板；默认禁用，需管理员填写真实地址与凭据。",
+  "base_url": null,
+  "auth": {
+    "type": "bearer_token",
+    "credential_ref": null
+  },
+  "enabled": false,
+  "operations": [
+    {
+      "name": "order_lookup",
+      "description": "按订单号查询订单状态与物流信息（只读）。",
+      "method": "GET",
+      "path": "/orders/{order_id}",
+      "path_params": [
+        {
+          "name": "order_id",
+          "type": "string",
+          "required": true
+        }
+      ],
+      "query_params": [
+        {
+          "name": "include_logistics",
+          "type": "boolean",
+          "required": false
+        }
+      ],
+      "request_example": {
+        "path": {
+          "order_id": "<订单号>"
+        },
+        "query": {
+          "include_logistics": true
+        }
+      },
+      "response_mapping": {
+        "order_id": "data.order_id",
+        "status": "data.status",
+        "logistics_company": "data.logistics.company",
+        "tracking_no": "data.logistics.tracking_no",
+        "latest_event": "data.logistics.latest_event",
+        "estimated_delivery": "data.logistics.estimated_delivery"
+      },
+      "tool_schema": {
+        "name": "order_lookup",
+        "description": "查询指定订单的状态和物流进度；调用前必须已核验客户身份。",
+        "input_schema": {
+          "type": "object",
+          "properties": {
+            "order_id": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "order_id"
+          ]
+        }
+      },
+      "read_only": true,
+      "requires_approval": false,
+      "enabled": false
+    },
+    {
+      "name": "refund_request",
+      "description": "为订单提交退款申请（写操作，需人工审批后执行）。",
+      "method": "POST",
+      "path": "/orders/{order_id}/refunds",
+      "path_params": [
+        {
+          "name": "order_id",
+          "type": "string",
+          "required": true
+        }
+      ],
+      "body_schema": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": "string",
+            "enum": [
+              "quality",
+              "seven_day_no_reason",
+              "other"
+            ]
+          },
+          "note": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason"
+        ]
+      },
+      "request_example": {
+        "path": {
+          "order_id": "<订单号>"
+        },
+        "body": {
+          "reason": "quality",
+          "note": "<凭证说明>"
+        }
+      },
+      "response_mapping": {
+        "refund_id": "data.refund_id",
+        "status": "data.status"
+      },
+      "tool_schema": {
+        "name": "refund_request",
+        "description": "提交退款申请；属于写操作，必须先获得审批，不能由 Agent 自行决定。",
+        "input_schema": {
+          "type": "object",
+          "properties": {
+            "order_id": {
+              "type": "string"
+            },
+            "reason": {
+              "type": "string"
+            },
+            "note": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "order_id",
+            "reason"
+          ]
+        }
+      },
+      "read_only": false,
+      "requires_approval": true,
+      "enabled": false
+    }
+  ],
+  "note": "仅提供配置模板，不包含真实地址、认证信息或模拟订单；管理员填写并完成权限审批后再启用。"
+}

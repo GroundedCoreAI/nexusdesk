@@ -6,6 +6,9 @@ from uuid import uuid4
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from agent_platform.business_capabilities.knowledge.acl_legacy import (
+    require_legacy_libraries,
+)
 from agent_platform.business_capabilities.knowledge.chunking import ChunkingPolicy, chunk_pages
 from agent_platform.core_platform.platform_services.persistence.store import (
     DomainError,
@@ -33,6 +36,7 @@ class KnowledgeSync:
         app = await self.s.check(c, identity, lock=True)
         if kid not in app["knowledge_base_ids"]:
             raise DomainError("knowledge_base_not_authorized", 403)
+        await require_legacy_libraries(c, identity.tenant, [kid])
         return required(
             await one(
                 c,

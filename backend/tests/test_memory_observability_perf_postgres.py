@@ -165,6 +165,7 @@ async def _explain(engine, sql) -> str:
     return "\n".join(row[0] for row in rows)
 
 
+@pytest.mark.pg_memory
 async def test_p7_it13_observability_performance_at_10k_scale(platform):
     _client, services, settings = platform
     engine, tenant = services.repository.engine, settings.tenant_id

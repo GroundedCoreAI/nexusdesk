@@ -71,24 +71,25 @@ export function ConversationSidebar({
             if (onFilterAgentChange) onFilterAgentChange('');
           }}
         >
-          <Field label={t('使用的 Agent')}>
+          {agents && <Field label={t('使用的 Agent')}>
             <select value={effectiveAgentId || ''} onChange={event => { if (onFilterAgentChange) onFilterAgentChange(event.target.value); }} disabled={locked}>
               {!locked && <option value="">{t('默认 Runtime')}</option>}
               {optionAgents.map(agent => (
                 <option value={agent.id} key={agent.id}>{agent.name}{agent.published_version ? ` · v${agent.published_version}` : ''}</option>
               ))}
             </select>
-          </Field>
-          <button disabled={busy}>{t('新建会话')}</button>
+          </Field>}
+          <button className="button-primary" disabled={busy}>{t('新建会话')}</button>
         </form>
       )}
       {locked && <p className="hint">{t('当前仅查看 {{v0}} 的会话', { v0: lockedName })}</p>}
-      <div className="c-filter-tabs">
+      <div className="c-filter-tabs ui-filter-options">
         {statusOptions.map(([value, label]) => (
           <button
             key={value}
             type="button"
-            className={`c-filter-tab ${status === value ? 'is-active' : ''}`}
+            className={`c-filter-tab workspace-choice ${status === value ? 'is-active' : ''}`}
+            aria-pressed={status === value}
             onClick={() => {
               if (onStatusChange) onStatusChange(value);
             }}
@@ -99,7 +100,8 @@ export function ConversationSidebar({
       </div>
       {(conversations || []).map(item => (
         <button
-          className={`list-item ${selected === item.id ? 'selected' : ''}`}
+          type="button"
+          className={`list-item workspace-choice ${selected === item.id ? 'selected' : ''}`}
           key={item.id}
           onClick={() => onSelect(item.id)}
         >

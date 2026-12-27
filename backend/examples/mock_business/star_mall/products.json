@@ -1,0 +1,142 @@
+[
+  {
+    "sku": "SKU001",
+    "name": "星辰 Air Lite",
+    "price": 199,
+    "category": "蓝牙耳机",
+    "spec": "半入耳，单次续航6小时"
+  },
+  {
+    "sku": "SKU002",
+    "name": "星辰 Air Pro",
+    "price": 399,
+    "category": "降噪耳机",
+    "spec": "入耳式，主动降噪，单次续航8小时"
+  },
+  {
+    "sku": "SKU003",
+    "name": "星辰 Watch S",
+    "price": 599,
+    "category": "智能手表",
+    "spec": "1.6英寸屏，日常续航7天"
+  },
+  {
+    "sku": "SKU004",
+    "name": "星辰 Nova 5",
+    "price": 2699,
+    "category": "手机",
+    "spec": "256GB，双卡，5000mAh"
+  },
+  {
+    "sku": "SKU005",
+    "name": "星辰 Book Pro",
+    "price": 5999,
+    "category": "笔记本",
+    "spec": "14英寸，32GB内存，1TB存储"
+  },
+  {
+    "sku": "SKU006",
+    "name": "星辰 Nova Mini",
+    "price": 1899,
+    "category": "手机",
+    "spec": "128GB，6.1英寸，单卡"
+  },
+  {
+    "sku": "SKU007",
+    "name": "星辰 Book Air",
+    "price": 4299,
+    "category": "笔记本",
+    "spec": "13英寸，16GB内存，512GB存储"
+  },
+  {
+    "sku": "SKU008",
+    "name": "星辰 Pad S",
+    "price": 2099,
+    "category": "平板",
+    "spec": "11英寸，128GB，WiFi"
+  },
+  {
+    "sku": "SKU009",
+    "name": "星辰 Pad Max",
+    "price": 3399,
+    "category": "平板",
+    "spec": "13英寸，256GB，手写笔另购"
+  },
+  {
+    "sku": "SKU010",
+    "name": "星辰 Watch Mini",
+    "price": 359,
+    "category": "智能手表",
+    "spec": "1.3英寸屏，日常续航5天"
+  },
+  {
+    "sku": "SKU011",
+    "name": "星辰 Power 10",
+    "price": 129,
+    "category": "移动电源",
+    "spec": "10000mAh，20W"
+  },
+  {
+    "sku": "SKU012",
+    "name": "星辰 Power 20",
+    "price": 229,
+    "category": "移动电源",
+    "spec": "20000mAh，45W"
+  },
+  {
+    "sku": "SKU013",
+    "name": "星辰 Charge 30",
+    "price": 79,
+    "category": "充电器",
+    "spec": "单口USB-C，30W"
+  },
+  {
+    "sku": "SKU014",
+    "name": "星辰 Charge 65",
+    "price": 159,
+    "category": "充电器",
+    "spec": "双口USB-C，合计65W"
+  },
+  {
+    "sku": "SKU015",
+    "name": "星辰 Link C",
+    "price": 39,
+    "category": "数据线",
+    "spec": "双头USB-C，60W，1米"
+  },
+  {
+    "sku": "SKU016",
+    "name": "星辰 Link Pro",
+    "price": 69,
+    "category": "数据线",
+    "spec": "双头USB-C，100W，2米"
+  },
+  {
+    "sku": "SKU017",
+    "name": "星辰 Pen S",
+    "price": 299,
+    "category": "手写笔",
+    "spec": "仅匹配Pad S"
+  },
+  {
+    "sku": "SKU018",
+    "name": "星辰 Pen Max",
+    "price": 399,
+    "category": "手写笔",
+    "spec": "仅匹配Pad Max"
+  },
+  {
+    "sku": "SKU019",
+    "name": "星辰 Dock 4",
+    "price": 199,
+    "category": "扩展坞",
+    "spec": "4口，HDMI 4K 30Hz"
+  },
+  {
+    "sku": "SKU020",
+    "name": "星辰 Dock 7",
+    "price": 329,
+    "category": "扩展坞",
+    "spec": "7口，HDMI 4K 60Hz"
+  }
+]

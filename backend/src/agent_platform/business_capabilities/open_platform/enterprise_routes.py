@@ -4,12 +4,17 @@ import secrets
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Header, Query, Request
+from fastapi import APIRouter, Header, Path, Query, Request
 from fastapi.encoders import jsonable_encoder
 from fastapi.responses import HTMLResponse, RedirectResponse
 from pydantic import BaseModel, ConfigDict, Field
 
-from agent_platform.core_platform.platform_services.identity.access import Admin
+from agent_platform.core_platform.platform_services.identity.guards import (
+    IdentityManage,
+    MemberManage,
+    MemberRead,
+    OpenPlatformManage,
+)
 from agent_platform.core_platform.platform_services.persistence.audit_context import client_ip
 from agent_platform.core_platform.platform_services.persistence.store import (
     DomainError,
@@ -27,6 +32,14 @@ from .service import digest
 management = APIRouter(prefix="/open-platform", tags=["enterprise-identity"])
 public = APIRouter(prefix="/sso", tags=["enterprise-sso"])
 tokens = APIRouter(tags=["enterprise-chat"], route_class=PublicRoute)
+hosted = APIRouter(prefix="/hosted", tags=["hosted-web"])
+
+# One public page load mints one visitor session and then reuses it for the
+# whole conversation, so this ceiling is about link floods, not traffic.
+HOSTED_SESSIONS_PER_MINUTE = 120
+HOSTED_SESSION_TTL_MINUTES = 720
+
+HostedKey = Annotated[str, Path(min_length=8, max_length=64, pattern=r"^[A-Za-z0-9_-]+$")]
 
 
 def ent(request):
@@ -34,7 +47,7 @@ def ent(request):
 
 
 @management.get("/identity/providers")
-async def providers(request: Request, user: Admin):
+async def providers(request: Request, user: IdentityManage):
     async with ent(request).engine.connect() as c:
         return [
             ent(request).public_provider(p)
@@ -47,26 +60,26 @@ async def providers(request: Request, user: Admin):
 
 
 @management.post("/identity/providers", status_code=201)
-async def create_provider(body: ProviderInput, request: Request, user: Admin):
+async def create_provider(body: ProviderInput, request: Request, user: IdentityManage):
     return await ent(request).save_provider(user.actor, body)
 
 
 @management.put("/identity/providers/{pid}")
-async def update_provider(pid: UUID, body: ProviderInput, request: Request, user: Admin):
+async def update_provider(pid: UUID, body: ProviderInput, request: Request, user: IdentityManage):
     return await ent(request).save_provider(user.actor, body, pid)
 
 
 @management.get("/identity/users")
 async def users(
     request: Request,
-    user: Admin,
+    user: MemberRead,
     q: str = Query(default="", max_length=100),
     page: int = Query(default=1, ge=1),
 ):
     async with ent(request).engine.connect() as c:
         rows = await many(
             c,
-            """SELECT u.*,COALESCE((SELECT jsonb_agg(jsonb_build_object('id',i.id,'source',i.source,'subject',i.subject))
+            """SELECT u.*,projected_role(u.id) AS role,COALESCE((SELECT jsonb_agg(jsonb_build_object('id',i.id,'source',i.source,'subject',i.subject))
             FROM enterprise_identities i WHERE i.user_id=u.id),'[]') AS identities FROM enterprise_users u
             WHERE u.tenant_id=:t AND (u.name ILIKE :q OR u.id::text ILIKE :q) ORDER BY u.created_at DESC,u.id LIMIT 20 OFFSET :off""",
             t=user.tenant,
@@ -83,7 +96,7 @@ async def users(
 
 
 @management.put("/identity/users/{uid}")
-async def update_user(uid: UUID, body: UserInput, request: Request, user: Admin):
+async def update_user(uid: UUID, body: UserInput, request: Request, user: MemberManage):
     return await ent(request).update_user(user.actor, uid, body)
 
 
@@ -92,20 +105,27 @@ class LinkInput(BaseModel):
 
 
 @management.post("/identity/identities/{iid}/link")
-async def link_identity(iid: UUID, body: LinkInput, request: Request, user: Admin):
+async def link_identity(iid: UUID, body: LinkInput, request: Request, user: MemberManage):
     return await ent(request).link_identity(user.actor, iid, body.user_id)
 
 
 @management.get("/applications/{app_id}/embed")
-async def embed_config(app_id: UUID, request: Request, user: Admin):
+async def embed_config(app_id: UUID, request: Request, user: OpenPlatformManage):
     async with ent(request).engine.connect() as c:
         await service(request).application(c, user.tenant, app_id)
         return await one(c, "SELECT * FROM open_embed_configs WHERE app_id=:a", a=app_id)
 
 
 @management.put("/applications/{app_id}/embed")
-async def save_embed(app_id: UUID, body: EmbedInput, request: Request, user: Admin):
+async def save_embed(app_id: UUID, body: EmbedInput, request: Request, user: OpenPlatformManage):
     return await ent(request).save_embed(user.actor, app_id, body)
+
+
+@management.post("/applications/{app_id}/embed/hosted-key")
+async def rotate_hosted_key(app_id: UUID, request: Request, user: OpenPlatformManage):
+    """Regenerate the public link of a hosted page and revoke open sessions."""
+
+    return await ent(request).rotate_hosted_key(user.actor, app_id)
 
 
 @public.get("/providers")
@@ -356,3 +376,64 @@ async def chat_token(body: ChatTokenInput, request: Request, identity: Identity)
             ip=client_ip(request.scope),
             user_agent=request.headers.get("user-agent", ""),
         )
+
+
+class HostedVisitorInput(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    # The page keeps this identifier in local storage, so a reload lands in the
+    # same visitor namespace instead of creating a second anonymous customer.
+    visitor_id: str = Field(default="", max_length=64, pattern=r"^[A-Za-z0-9_-]*$")
+
+
+@hosted.get("/{key}")
+async def hosted_page(key: HostedKey, request: Request):
+    """Public metadata of a hosted page. Unknown and disabled links look alike."""
+
+    async with ent(request).engine.connect() as c:
+        cfg = await ent(request).hosted(c, key)
+        return {
+            "title": cfg["title"],
+            "color": cfg["color"],
+            "welcome": cfg["welcome"],
+            "application": cfg["app_name"],
+        }
+
+
+@hosted.post("/{key}/sessions", status_code=201)
+async def hosted_session(key: HostedKey, request: Request, body: HostedVisitorInput | None = None):
+    """Mint a short-lived chat credential for an anonymous page visitor.
+
+    The visitor gets the same token shape an enterprise SSO session produces, so
+    the open API, quota accounting and conversation isolation stay unchanged.
+    Nothing about the application's API keys reaches the browser.
+    """
+
+    e = ent(request)
+    async with e.engine.begin() as c:
+        cfg = await e.hosted(c, key, lock=True)
+        recent = await one(
+            c,
+            """SELECT count(*) AS n FROM enterprise_sessions WHERE tenant_id=:t AND app_id=:a
+            AND provider_id IS NULL AND embed_revision IS NULL
+            AND created_at > now() - interval '1 minute'""",
+            t=e.tenant,
+            a=cfg["app_id"],
+        )
+        if recent["n"] >= HOSTED_SESSIONS_PER_MINUTE:
+            raise DomainError("hosted_session_rate_limit", 429)
+        visitor = (body.visitor_id if body else "") or secrets.token_hex(8)
+        user = await e.resolve(
+            c,
+            "hosted:" + str(cfg["app_id"]),
+            visitor,
+            "网页访客-" + visitor[-6:],
+        )
+        session = await e.issue(
+            c,
+            user,
+            cfg["app_id"],
+            ttl_minutes=HOSTED_SESSION_TTL_MINUTES,
+            ip=client_ip(request.scope),
+            user_agent=request.headers.get("user-agent", ""),
+        )
+        return {**session, "visitor_id": visitor}

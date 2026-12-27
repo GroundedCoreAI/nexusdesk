@@ -1,13 +1,40 @@
+import base64
+import binascii
 import hashlib
 import json
+from collections import Counter
+from datetime import UTC, datetime, timedelta
 from uuid import UUID, uuid4
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from agent_platform.business_capabilities.agent_config.memory import resolve_agent_memory
+from agent_platform.business_capabilities.conversation import personal_assistant
+from agent_platform.business_capabilities.conversation.customer_scope import customer_scope
+from agent_platform.business_capabilities.conversation.execution import RunSubmission
 from agent_platform.business_capabilities.conversation.service import add_message
+from agent_platform.business_capabilities.customer_service.routing.decision import (
+    RoutingDecision,
+    decide_ingress,
+)
+from agent_platform.business_capabilities.customer_service.routing.repository import (
+    list_decisions,
+    record,
+    summarize_decisions,
+)
+from agent_platform.business_capabilities.customer_service.routing.settings import (
+    CustomerServiceRoutingSettings,
+    load_customer_service_routing_settings,
+)
+from agent_platform.business_capabilities.customer_service.service_apps.business_conversations import (
+    BusinessConversationService,
+)
+from agent_platform.business_capabilities.customer_service.service_apps.runtime import (
+    ApplicationRuntimeContext,
+    ApplicationRuntimeResolver,
+)
 from agent_platform.business_capabilities.memory.events import enqueue_event_task
-from agent_platform.core_platform.agent_runtime.schemas import RunRequest
+from agent_platform.core_platform.agent_runtime.lineage import RunOrigin
+from agent_platform.core_platform.authorization.bindings import RunIdentity, check_row_owner
 from agent_platform.core_platform.platform_services.persistence.store import (
     DomainError,
     audit,
@@ -23,6 +50,8 @@ from agent_platform.core_platform.platform_services.tenant_isolation.service imp
 )
 from agent_platform.extension_contracts import BusinessScope, EventEnvelope, EventPublisher
 
+from .service_apps.reception import route_turn
+
 
 class TicketProposal(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
@@ -30,7 +59,7 @@ class TicketProposal(BaseModel):
     description: str = Field(min_length=1, max_length=8000)
 
 
-TICKET_VIEW = """SELECT t.*,d.description,d.resolution,
+TICKET_FROM = """d.description,d.resolution,
     COALESCE((SELECT l.content FROM ticket_process_log l WHERE l.ticket_id=t.id
         AND l.tenant_id=t.tenant_id AND l.business_id=t.business_id
         AND l.workspace_id=t.workspace_id
@@ -43,6 +72,8 @@ TICKET_VIEW = """SELECT t.*,d.description,d.resolution,
     FROM tickets t JOIN tickets_detail d
         ON d.ticket_id=t.id AND d.tenant_id=t.tenant_id
         AND d.business_id=t.business_id AND d.workspace_id=t.workspace_id """
+
+TICKET_VIEW = "SELECT t.*," + TICKET_FROM
 
 # Sentinel for "the caller did not mention due_at" — distinct from an
 # explicit None, which clears the column (R12).
@@ -60,6 +91,8 @@ class CustomerService:
         snapshot,
         memory=None,
         events: EventPublisher | None = None,
+        routing_settings: CustomerServiceRoutingSettings | None = None,
+        application_runtime: ApplicationRuntimeResolver | None = None,
     ):
         self.engine, self.repository, self.agents, self.handoffs = (
             engine,
@@ -68,10 +101,17 @@ class CustomerService:
             handoffs,
         )
         self.settings, self.snapshot = settings, snapshot
+        self.submission = RunSubmission(repository, settings, snapshot)
         # Phase 4 (R13): optional memory service for the blacklist auto
         # handoff; None keeps every legacy wiring unchanged.
         self.memory = memory
         self.events = events
+        self.routing_settings = routing_settings or load_customer_service_routing_settings()
+        self.application_runtime = application_runtime
+        # Process-local diagnostics. The durable routing table remains the source
+        # of truth; this counter makes isolated insert failures visible without
+        # turning observability into a second persistence system.
+        self._routing_write_failures: Counter[str] = Counter()
 
     async def _publish_ticket_event(
         self,
@@ -108,6 +148,11 @@ class CustomerService:
         message,
         connection=None,
         scope: BusinessScope | None = None,
+        application_context: ApplicationRuntimeContext | None = None,
+        *,
+        run_identity: RunIdentity | None = None,
+        attachment_ids=(),
+        attachment_revision: int | None = None,
     ):
         resolved = resolve_scope(tenant, scope)
         scope_sql, scope_params = scope_predicate(resolved)
@@ -126,90 +171,344 @@ class CustomerService:
                     **scope_params,
                 )
             )
-            if conv["mode"] == "closed":
-                raise DomainError("conversation_closed", 409)
-            if message.strip() in {"转人工", "人工客服"}:
-                await add_message(c, cid, "user", message)
-                handoff = await self.handoffs.request(
+            check_row_owner(run_identity, conv)
+            await personal_assistant.validate_session(c, self.settings, run_identity, conv)
+            if len(message) > 8000 and conv.get("channel") != "workspace":
+                raise DomainError("invalid_message_length", 422)
+            conversation_application_id = conv.get("application_id")
+            conversation_application_version = conv.get("application_version")
+            if application_context is None and (
+                conversation_application_id or conversation_application_version
+            ):
+                if not conversation_application_id or not conversation_application_version:
+                    raise DomainError("conversation_application_context_incomplete", 409)
+                if self.application_runtime is None:
+                    raise DomainError("application_runtime_unavailable", 503)
+                application_context = await self.application_runtime.resolve_conversation(
+                    c,
                     tenant,
-                    actor,
-                    cid,
-                    "用户请求人工服务",
-                    c,
-                    scope=resolved,
+                    conv,
                 )
-                return {"conversation_id": cid, "run": None, "handoff": handoff}
-            if conv["mode"] in {"human", "waiting"}:
-                await add_message(c, cid, "user", message)
-                await execute(
-                    c,
-                    "UPDATE runtime_conversations SET history=CAST(:msg AS jsonb) WHERE id=:id",
-                    id=cid,
-                    msg=json.dumps(
-                        (
-                            [*conv["history"], {"role": "user", "content": message}][
-                                -self.settings.history_turns * 2 :
-                            ]
-                        )
-                        if self.settings.history_turns
-                        else []
-                    ),
-                )
-                return {"conversation_id": cid, "run": None}
-            # Phase 5 (C-4): the agent snapshot is fetched up front (when the
-            # conversation is agent-bound) so its blacklist-handoff switch can
-            # combine with the platform one; a conversation without an agent
-            # falls back to the platform value. Fetched once and reused for the
-            # run below, so the non-blacklist path gains no extra query.
-            agent_snapshot = None
-            if conv["agent_id"]:
-                agent_snapshot = await self.agents.snapshot(tenant, conv["agent_id"], c)
-            # Phase 4 (R13): a blacklisted customer goes straight to a human.
-            # The message is recorded and the handoff requested inside this
-            # transaction — no run is submitted. Enabling is the tightening
-            # direction, so the effective value is platform OR agent.
-            if self.memory is not None and conv["customer_id"]:
-                effective = resolve_agent_memory(
-                    agent_snapshot.get("config") if agent_snapshot else None, self.settings
-                )
-                if effective.blacklist_auto_handoff:
-                    flags = await self.memory.active_flags(
-                        tenant,
-                        conv["customer_id"],
-                        getattr(self.settings, "memory_flag_inject_max", 3),
+            if application_context is not None:
+                if (
+                    conversation_application_id is not None
+                    and UUID(str(conversation_application_id)) != application_context.application_id
+                ):
+                    raise DomainError("conversation_application_mismatch", 409)
+                if (
+                    conversation_application_id != application_context.application_id
+                    or conv.get("application_version") != application_context.application_version
+                    or conv.get("agent_id") != application_context.agent_id
+                    or conv.get("agent_version") != application_context.agent_version
+                ):
+                    await execute(
+                        c,
+                        """UPDATE runtime_conversations
+                        SET application_id=:application_id,
+                            application_version=:application_version,
+                            agent_id=:agent_id,
+                            agent_version=:agent_version
+                        WHERE id=:id""",
+                        id=conv["id"],
+                        application_id=application_context.application_id,
+                        application_version=application_context.application_version,
+                        agent_id=application_context.agent_id,
+                        agent_version=application_context.agent_version,
                     )
-                    if any(flag["key"] == "blacklist" for flag in flags):
-                        await add_message(c, cid, "user", message)
-                        handoff = await self.handoffs.request(
-                            tenant,
-                            actor,
-                            cid,
-                            "黑名单客户自动转人工",
-                            c,
-                            scope=resolved,
-                        )
-                        return {"conversation_id": cid, "run": None, "handoff": handoff}
-            snapshot = dict(self.snapshot)
-            if agent_snapshot is not None:
-                snapshot["agent"] = agent_snapshot
-            elif self.settings.model_backend == "unconfigured":
-                raise DomainError("model_not_configured", 409)
-            row = await self.repository.submit(
-                tenant,
-                RunRequest(conversation_id=conv["external_id"], message=message),
-                snapshot,
-                self.settings.queue_capacity,
-                self.settings.tenant_capacity,
-                self.settings.queue_timeout_seconds,
-                scope=BusinessScope(
-                    tenant_id=conv["tenant_id"],
-                    business_id=conv["business_id"],
-                    workspace_id=conv["workspace_id"],
-                ),
-                connection=c,
+                    conv = {
+                        **conv,
+                        "application_id": application_context.application_id,
+                        "application_version": application_context.application_version,
+                        "agent_id": application_context.agent_id,
+                        "agent_version": application_context.agent_version,
+                    }
+            routed_conv = conv
+            if application_context is not None:
+                routed_conv = {
+                    **conv,
+                    "agent_id": application_context.agent_id,
+                    "agent_version": application_context.agent_version,
+                }
+            ingress = await decide_ingress(
+                run_identity=run_identity,
+                conn=c,
+                conv=routed_conv,
+                message=message,
+                request_id=uuid4(),
+                agents=self.agents,
+                memory=self.memory,
+                settings=self.settings,
+                routing_settings=self.routing_settings,
             )
-            await audit(c, tenant, actor, "run.submitted", row["id"])
-            return {"conversation_id": cid, "run": {"id": row["id"], "status": row["status"]}}
+            if (
+                application_context
+                and application_context.reception
+                and ingress.decision.action == "submit_agent_run"
+            ):
+                selected = await route_turn(
+                    c, tenant, cid, message, application_context, self.agents
+                )
+                if selected is None:
+                    from dataclasses import replace
+
+                    ingress = replace(
+                        ingress,
+                        decision=replace(
+                            ingress.decision,
+                            action="request_handoff",
+                            disposition="handoff",
+                            execution_tier=None,
+                            reason_code="service_reception",
+                            matched_rule_id="service_reception",
+                        ),
+                    )
+                else:
+                    application_context = selected
+            await self._record_decision(c, ingress.decision)
+            if attachment_ids and (
+                conv.get("channel") != "workspace"
+                or application_context
+                or len(message) > 8000
+                or ingress.decision.action != "submit_agent_run"
+            ):
+                raise DomainError("attachments_require_workspace_run", 422)
+            result = await self._apply_decision(
+                c,
+                conv,
+                ingress.decision,
+                application_context.agent_snapshot
+                if application_context is not None
+                else ingress.agent_snapshot,
+                message,
+                tenant,
+                actor,
+                resolved,
+                application_context,
+                run_identity,
+            )
+
+            if (
+                conv.get("channel") == "workspace"
+                and not application_context
+                and result.get("run")
+                and (run_identity or attachment_ids)
+            ):
+                from agent_platform.business_capabilities.attachments.conversation import bind_turn
+
+                await bind_turn(
+                    c, run_identity, cid, result["run"]["id"], attachment_ids, attachment_revision
+                )
+            return result
+
+    async def _record_decision(self, conn, decision: RoutingDecision) -> bool:
+        if not self.routing_settings.trace_enabled:
+            return False
+        recorded = await record(conn, decision)
+        if not recorded:
+            self._routing_write_failures[decision.tenant_id] += 1
+        return recorded
+
+    async def _apply_decision(
+        self,
+        conn,
+        conv: dict[str, object],
+        decision: RoutingDecision,
+        agent_snapshot: dict[str, object] | None,
+        message: str,
+        tenant: str,
+        actor: str,
+        resolved: BusinessScope,
+        application_context: ApplicationRuntimeContext | None,
+        run_identity: RunIdentity | None,
+    ) -> dict[str, object]:
+        cid = conv["id"]
+        if decision.action == "reject":
+            return {
+                "conversation_id": cid,
+                "run": None,
+                "rejected": decision.reason_code,
+            }
+        if decision.action == "request_handoff":
+            await add_message(conn, cid, "user", message)
+            reason = (
+                "黑名单客户自动转人工"
+                if decision.reason_code == "blacklist_flag"
+                else "用户请求人工服务"
+            )
+            if decision.matched_rule_id == "service_reception":
+                reason = "接待策略转人工"
+            handoff = await self.handoffs.request(
+                tenant,
+                actor,
+                cid,
+                reason,
+                conn,
+                scope=resolved,
+            )
+            return {"conversation_id": cid, "run": None, "handoff": handoff}
+        if decision.action == "defer":
+            await add_message(conn, cid, "user", message)
+            await execute(
+                conn,
+                "UPDATE runtime_conversations SET history=CAST(:msg AS jsonb) WHERE id=:id",
+                id=cid,
+                msg=json.dumps(
+                    (
+                        [*conv["history"], {"role": "user", "content": message}][
+                            -self.settings.history_turns * 2 :
+                        ]
+                    )
+                    if self.settings.history_turns
+                    else []
+                ),
+            )
+            return {"conversation_id": cid, "run": None}
+        if decision.action == "submit_agent_run":
+            return await self._submit_run(
+                conn,
+                conv,
+                agent_snapshot,
+                message,
+                tenant,
+                actor,
+                application_context,
+                run_identity,
+            )
+        raise DomainError("routing_action_unhandled", 500)
+
+    async def _submit_run(
+        self,
+        conn,
+        conv: dict[str, object],
+        agent_snapshot: dict[str, object] | None,
+        message: str,
+        tenant: str,
+        actor: str,
+        application_context: ApplicationRuntimeContext | None,
+        run_identity: RunIdentity | None,
+    ) -> dict[str, object]:
+        snapshot = dict(self.snapshot)
+        if application_context is not None:
+            snapshot["agent"] = application_context.agent_snapshot
+            snapshot["application"] = application_context.snapshot()
+        elif agent_snapshot is not None:
+            snapshot["agent"] = agent_snapshot
+        elif self.settings.model_backend == "unconfigured":
+            # Defensive only: decide_ingress turns this path into a persisted reject.
+            raise DomainError("model_not_configured", 409)
+        origin = (
+            RunOrigin(entry_point="workspace_assistant")
+            if personal_assistant.is_session(conv)
+            else None
+        )
+        row = await self.submission.submit(
+            conn, conv, snapshot, message, actor, run_identity, origin=origin
+        )
+        if application_context is not None and self.application_runtime is not None:
+            await self.application_runtime.record_trace(
+                conn,
+                tenant,
+                application_context,
+                conversation_id=UUID(str(conv["id"])),
+                run_id=UUID(str(row["id"])),
+            )
+        return {
+            "conversation_id": conv["id"],
+            "run": {"id": row["id"], "status": row["status"]},
+        }
+
+    async def list_routing_decisions(
+        self,
+        tenant: str,
+        cid: UUID,
+        *,
+        before: str | None,
+        limit: int,
+        scope: BusinessScope | None = None,
+    ) -> dict[str, object]:
+        resolved = resolve_scope(tenant, scope)
+        if limit < 1 or limit > 200:
+            raise DomainError("routing_limit_invalid", 400)
+        before_at, before_id = self._decode_routing_cursor(before)
+        async with self.engine.connect() as conn:
+            items = await list_decisions(
+                conn,
+                tenant_id=resolved.tenant_id,
+                business_id=resolved.business_id,
+                workspace_id=resolved.workspace_id,
+                conversation_id=cid,
+                before_at=before_at,
+                before_id=before_id,
+                limit=limit,
+            )
+        next_before = self._encode_routing_cursor(items[-1]) if len(items) == limit else None
+        return {"items": items, "next_before": next_before}
+
+    async def routing_summary(
+        self,
+        tenant: str,
+        *,
+        since: datetime | None,
+        until: datetime | None,
+        scope: BusinessScope | None = None,
+    ) -> dict[str, object]:
+        resolved = resolve_scope(tenant, scope)
+        since, until = self._resolve_summary_window(since, until)
+        async with self.engine.connect() as conn:
+            summary = await summarize_decisions(
+                conn,
+                tenant_id=resolved.tenant_id,
+                business_id=resolved.business_id,
+                workspace_id=resolved.workspace_id,
+                since=since,
+                until=until,
+            )
+        return {
+            **summary,
+            "since": since,
+            "until": until,
+            "routing_write_failures": self.routing_write_failure_count(tenant),
+        }
+
+    def routing_write_failure_count(self, tenant: str) -> int:
+        return self._routing_write_failures[tenant]
+
+    @staticmethod
+    def _encode_routing_cursor(row: dict[str, object]) -> str:
+        raw = f"{row['created_at'].isoformat()}|{row['id']}"
+        return base64.urlsafe_b64encode(raw.encode()).decode()
+
+    @staticmethod
+    def _decode_routing_cursor(before: str | None) -> tuple[datetime | None, UUID | None]:
+        if before is None:
+            return None, None
+        try:
+            padded = before + "=" * (-len(before) % 4)
+            raw = base64.urlsafe_b64decode(padded.encode()).decode()
+            timestamp, cursor_id = raw.split("|", 1)
+            before_at = datetime.fromisoformat(timestamp)
+            if before_at.tzinfo is None:
+                before_at = before_at.replace(tzinfo=UTC)
+            return before_at, UUID(cursor_id)
+        except (binascii.Error, ValueError, UnicodeDecodeError, TypeError) as exc:
+            raise DomainError("routing_cursor_invalid", 400) from exc
+
+    @staticmethod
+    def _resolve_summary_window(
+        since: datetime | None,
+        until: datetime | None,
+    ) -> tuple[datetime, datetime]:
+        resolved_until = until or datetime.now(UTC)
+        resolved_since = since or (resolved_until - timedelta(days=7))
+        if resolved_since.tzinfo is None:
+            resolved_since = resolved_since.replace(tzinfo=UTC)
+        if resolved_until.tzinfo is None:
+            resolved_until = resolved_until.replace(tzinfo=UTC)
+        if resolved_since >= resolved_until:
+            raise DomainError("routing_time_range_invalid", 400)
+        if resolved_until - resolved_since > timedelta(days=31):
+            raise DomainError("routing_time_range_too_large", 400)
+        return resolved_since, resolved_until
 
     async def propose(self, tenant, cid, run_id, body, scope: BusinessScope | None = None):
         resolved = resolve_scope(tenant, scope)
@@ -325,9 +624,7 @@ class CustomerService:
             )
             existing = await one(
                 c,
-                TICKET_VIEW
-                + " WHERE t.action_id=:id AND t.tenant_id=:t AND "
-                + ticket_scope_sql,
+                TICKET_VIEW + " WHERE t.action_id=:id AND t.tenant_id=:t AND " + ticket_scope_sql,
                 id=aid,
                 t=tenant,
                 **scope_params,
@@ -354,8 +651,7 @@ class CustomerService:
                 await execute(
                     c,
                     "UPDATE pending_actions SET status='rejected' "
-                    "WHERE id=:id AND tenant_id=:t AND "
-                    + scope_sql,
+                    "WHERE id=:id AND tenant_id=:t AND " + scope_sql,
                     id=aid,
                     t=tenant,
                     **scope_params,
@@ -475,14 +771,22 @@ class CustomerService:
                 await execute(
                     c,
                     "UPDATE pending_actions SET status='confirmed' "
-                    "WHERE id=:id AND tenant_id=:t AND "
-                    + scope_sql,
+                    "WHERE id=:id AND tenant_id=:t AND " + scope_sql,
                     id=aid,
                     t=tenant,
                     **scope_params,
                 )
                 content = f"工单 {row['id']} 已创建：{body.title}"
-                await add_message(c, conv["id"], "system", content)
+                runtime_message_id = await add_message(c, conv["id"], "system", content)
+                await BusinessConversationService.append_runtime_message(
+                    c,
+                    tenant_id=tenant,
+                    runtime_conversation_id=conv["id"],
+                    role="system",
+                    content=content,
+                    runtime_message_id=runtime_message_id,
+                    scope=resolved,
+                )
                 history = (
                     (
                         [*conv["history"], {"role": "assistant", "content": content}][
@@ -495,8 +799,7 @@ class CustomerService:
                 await execute(
                     c,
                     "UPDATE runtime_conversations SET history=CAST(:h AS jsonb) "
-                    "WHERE id=:id AND tenant_id=:t AND "
-                    + scope_sql,
+                    "WHERE id=:id AND tenant_id=:t AND " + scope_sql,
                     id=conv["id"],
                     t=tenant,
                     **scope_params,
@@ -506,7 +809,7 @@ class CustomerService:
                 # Phase 3 event memory: dispatch inside this transaction so the
                 # event task can never reference an uncommitted ticket. Gated on
                 # the write-side kill switch and the customer link (R6/R10).
-                if self.settings.memory_event_enabled and customer_id:
+                if customer_id:
                     await enqueue_event_task(c, tenant, tid, "created")
                 result = row
                 event_type = "ticket.created"
@@ -531,16 +834,43 @@ class CustomerService:
             )
         return result
 
-    async def tickets(self, tenant, scope: BusinessScope | None = None):
+    async def tickets(
+        self,
+        tenant,
+        scope: BusinessScope | None = None,
+        *,
+        run_identity=None,
+        cid: UUID | None = None,
+        tid: UUID | None = None,
+        open_only: bool = False,
+    ):
         resolved = resolve_scope(tenant, scope)
         scope_sql, scope_params = scope_predicate(resolved, alias="t")
         async with self.engine.connect() as c:
             return await many(
                 c,
-                TICKET_VIEW
-                + " WHERE t.tenant_id=:t AND "
+                """SELECT t.*,v.channel,v.application_id,v.application_version,
+                  (SELECT s.name FROM staff_accounts s WHERE s.id=t.assignee_id AND s.tenant_id=t.tenant_id) AS assignee_name,
+                  (SELECT jsonb_agg(l ORDER BY l.id DESC) FROM (
+                    SELECT id,actor_id,action_type,content,old_status,new_status,created_at,new_assignee_id
+                    FROM ticket_process_log WHERE ticket_id=t.id AND tenant_id=t.tenant_id
+                    AND business_id=t.business_id AND workspace_id=t.workspace_id ORDER BY id DESC LIMIT 50
+                  ) l) AS timeline,"""
+                + TICKET_FROM
+                + """ JOIN runtime_conversations v ON (v.id,v.tenant_id,v.business_id,v.workspace_id)
+                     =(t.conversation_id,t.tenant_id,t.business_id,t.workspace_id)
+                     WHERE t.tenant_id=:t AND (NOT :open_only OR t.status='open')
+                     AND (CAST(:cid AS uuid) IS NULL OR t.conversation_id=:cid)
+                     AND (CAST(:tid AS uuid) IS NULL OR t.id=:tid) AND """
+                + customer_scope("v")
+                + " AND "
                 + scope_sql
                 + " ORDER BY t.created_at DESC,t.id DESC LIMIT 100",
+                cid=cid,
+                tid=tid,
+                open_only=open_only,
+                bound_owner=run_identity.principal_id if run_identity else None,
+                bound_workspace=run_identity.workspace_id if run_identity else None,
                 t=tenant,
                 **scope_params,
             )
@@ -576,10 +906,13 @@ class CustomerService:
         revision,
         is_commitment=False,
         due_at=UNSET,
+        assignee_id=UNSET,
         scope: BusinessScope | None = None,
+        *,
+        run_identity: RunIdentity | None,
     ):
         resolved = resolve_scope(tenant, scope)
-        scope_sql, scope_params = scope_predicate(resolved)
+        scope_sql, scope_params = scope_predicate(resolved, alias="t")
         transitions = {
             "open": {"in_progress", "closed"},
             "in_progress": {"waiting_customer", "resolved", "closed"},
@@ -592,9 +925,16 @@ class CustomerService:
             row = required(
                 await one(
                     c,
-                    "SELECT * FROM tickets WHERE id=:id AND tenant_id=:t AND "
+                    """SELECT t.* FROM tickets t
+                    JOIN runtime_conversations v ON (v.id,v.tenant_id,v.business_id,v.workspace_id)
+                        =(t.conversation_id,t.tenant_id,t.business_id,t.workspace_id)
+                    WHERE t.id=:id AND t.tenant_id=:t AND """
                     + scope_sql
-                    + " FOR UPDATE",
+                    + " AND "
+                    + customer_scope("v")
+                    + " FOR UPDATE OF t FOR SHARE OF v",
+                    bound_owner=run_identity.principal_id if run_identity else None,
+                    bound_workspace=run_identity.workspace_id if run_identity else None,
                     id=tid,
                     t=tenant,
                     **scope_params,
@@ -628,12 +968,11 @@ class CustomerService:
                 status=status,
                 **scope_params,
             )
-            if status == "resolved":
+            if status == "resolved" and (note.strip() or row["status"] != status):
                 await execute(
                     c,
                     "UPDATE tickets_detail SET resolution=:note "
-                    "WHERE ticket_id=:id AND tenant_id=:t AND "
-                    + scope_sql,
+                    "WHERE ticket_id=:id AND tenant_id=:t AND " + scope_sql,
                     note=note,
                     id=tid,
                     t=tenant,
@@ -659,14 +998,46 @@ class CustomerService:
                     new=status,
                     note=note,
                 )
+            if due_at is not UNSET and due_at is not None and due_at.tzinfo is None:
+                raise DomainError("ticket_deadline_timezone_required", 422)
+            if assignee_id is not UNSET and row["assignee_id"] != assignee_id:
+                if assignee_id and not await one(
+                    c,
+                    """SELECT id FROM staff_accounts
+                    WHERE tenant_id=:t AND id=:aid AND role='operator' AND enabled FOR SHARE""",
+                    t=tenant,
+                    aid=assignee_id,
+                ):
+                    raise DomainError("ticket_assignee_unavailable", 422)
+                await execute(
+                    c,
+                    "UPDATE tickets SET assignee_id=:aid WHERE id=:id AND tenant_id=:t AND "
+                    + scope_sql,
+                    id=tid,
+                    t=tenant,
+                    aid=assignee_id,
+                    **scope_params,
+                )
+                await execute(
+                    c,
+                    """INSERT INTO ticket_process_log(tenant_id,business_id,workspace_id,
+                    ticket_id,actor_type,actor_id,action_type,old_assignee_id,new_assignee_id)
+                    VALUES(:t,:b,:w,:id,'staff',:actor,'assigned',:old,:new)""",
+                    t=tenant,
+                    b=resolved.business_id,
+                    w=resolved.workspace_id,
+                    id=tid,
+                    actor=actor,
+                    old=row["assignee_id"],
+                    new=assignee_id,
+                )
             # Phase 4 (R12): operators may set or clear due_at; the built-in
             # complaint-risk rule scans this column. Every change is logged
             # with the field-change action type.
             if due_at is not UNSET and due_at != row["due_at"]:
                 await execute(
                     c,
-                    "UPDATE tickets SET due_at=:due WHERE id=:id AND tenant_id=:t AND "
-                    + scope_sql,
+                    "UPDATE tickets SET due_at=:due WHERE id=:id AND tenant_id=:t AND " + scope_sql,
                     due=due_at,
                     id=tid,
                     t=tenant,
@@ -763,7 +1134,7 @@ class CustomerService:
             # Phase 3 event memory: lifecycle transitions and commitment
             # remarks dispatch event_write tasks in this same transaction.
             # Gated on the write-side kill switch and the customer link.
-            if self.settings.memory_event_enabled and row["customer_id"]:
+            if row["customer_id"]:
                 if status != row["status"] and status in {"resolved", "closed"}:
                     await enqueue_event_task(c, tenant, tid, status)
                 if is_commitment and note.strip():

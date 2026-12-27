@@ -22,6 +22,14 @@ NexusDesk 当前的"上下文"仅有 `runtime_conversations.history` JSONB 滑�
 3. **记忆严格按 `tenant_id + customer_id` 维度隔离**：跨客户共享知识是知识库的职责，不属于记忆系统。
 4. **错误记忆必须可人工纠正**：所有自动写入的记忆都可查询、可编辑、可删除、可溯源。
 
+> **2026-12-13 配置收敛**：平台级记忆开关已全部删除——`summary_enabled` / `memory_extract_enabled` /
+> `memory_inject_enabled` / `memory_event_enabled` / `memory_decay_enabled` /
+> `memory_injection_log_enabled` / `memory_alert_enabled` / `memory_vector_enabled` 不再存在。
+> 记忆读、写、检索、摘要由 Agent 自身配置唯一决定，摘要生成、抽取、事件写入、衰退、注入明细与告警恒执行；
+> 检索模式改由 schema 决定（有 `memory_items.embedding` 列即向量，否则关键词），有列但 embedding
+> profile 不可用属配置故障、启动即失败，不再降级为关键词而让运维误判。下文各阶段文档中的开关条目
+> 均为历史设计记录，实现以本节为准。
+
 ## 阶段路线图
 
 | 阶段 | 主题 | 核心价值 | 难度 | 预估 | 目录 |

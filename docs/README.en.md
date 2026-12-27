@@ -7,7 +7,7 @@ Documentation is grouped by purpose. The code and section 1 of each module READM
 ## Quick links
 
 - [Project home](../README.md)
-- [Onboarding guide](onboarding/README.en.md)
+- [Quickstart guide](getting-started/quickstart.en.md)
 - [Platform guide](guides/platform.en.md)
 - [Local development](development/local-development.en.md)
 
@@ -16,7 +16,7 @@ Documentation is grouped by purpose. The code and section 1 of each module READM
 | Document | Contents |
 |---|---|
 | [Module architecture](architecture/overview.en.md) | Module boundaries, dependencies, and platform responsibilities |
-| [Agent execution platform v2](architecture/agent-execution-platform-v2.md) (Chinese) | Target architecture for the Agent execution platform |
+| [Agent execution platform v2](architecture/agent-execution-platform-v2.en.md) | Target architecture for the Agent execution platform |
 | [Runtime documentation](architecture/runtime.en.md) | Agent Runtime, tool calls, and the standalone worker |
 | [Streaming design](architecture/streaming-design.en.md) | Streaming execution and response protocol design |
 
@@ -39,7 +39,7 @@ Documentation is grouped by purpose. The code and section 1 of each module READM
 | [Local development](development/local-development.en.md) | Dependencies, environment configuration, and startup |
 | [Capability development and extension rules](development/module-development.en.md) | Module boundaries, shared contracts, and delivery rules |
 | [Internationalization](development/internationalization.md) (Chinese) | Frontend localization conventions |
-| [UI design system](development/ui-design-system.md) (Chinese) | Theme, layout, and component styling conventions |
+| [UI design spec](design/ui-spec.md) (Chinese) | Single blue visual system, component contracts, and page declarations |
 
 ## Deployment and operations
 
@@ -57,5 +57,5 @@ Documentation is grouped by purpose. The code and section 1 of each module READM
 
 ## Requirements and historical records
 
-- Requirement lifecycle documentation: [Agent Memory](requirement/agent-memory/README.md), [Architecture Refactor](requirement/architecture-refactor/README.en.md), [Agent Evaluation](requirement/agent-evaluation/01-p2-roadmap.md), [P0 Production Readiness](requirement/p0-production-readiness/README.md) (some documents are Chinese only)
+- Requirement lifecycle documentation: [Agent Memory](requirement/agent-memory/README.md), [Architecture Refactor](requirement/architecture-refactor/README.en.md), [Agent Execution Platform v2](requirement/agent-execution-platform-v2/README.en.md), [Agent Evaluation](requirement/agent-evaluation/01-p2-roadmap.md), [P0 Production Readiness](requirement/p0-production-readiness/README.md), [Service Application Platform v2](requirement/service-application-platform-v2/README.en.md) (some documents are Chinese only)
 - [Historical archive](archive/README.en.md): superseded implementation progress, early validation, and environment-specific records; these are not sources of current status

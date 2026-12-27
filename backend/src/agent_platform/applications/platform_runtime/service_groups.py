@@ -2,6 +2,7 @@
 
 from dataclasses import dataclass
 
+from agent_platform.business_capabilities.conversation.execution import RunSubmission
 from agent_platform.extension_contracts import RuntimeBindings
 
 
@@ -36,11 +37,14 @@ class BusinessCapabilityServices:
     vector_index: object
     knowledge_workspace: object
     retrieval: object
+    skill_library: object
     memory: object
     memory_store: object
     conversations: object
     handoffs: object
+    submission: RunSubmission
     customer: object
+    service_apps: object
     confirmation: object
     channels: object
 
@@ -50,6 +54,7 @@ class ApplicationOnlyServices:
     staff: object
     members: object
     observability: object
+    monitoring: object
     open_platform: object
     evaluation: object | None
 
@@ -92,11 +97,14 @@ def build_service_groups(services: object) -> PlatformServiceGroups:
             vector_index=services.vector_index,
             knowledge_workspace=services.knowledge_workspace,
             retrieval=services.retrieval,
+            skill_library=services.skill_library,
             memory=services.memory,
             memory_store=services.memory_store,
             conversations=services.conversations,
             handoffs=services.handoffs,
+            submission=services.submission,
             customer=services.customer,
+            service_apps=getattr(services, "service_apps", None),
             confirmation=services.confirmation,
             channels=services.channels,
         ),
@@ -104,6 +112,7 @@ def build_service_groups(services: object) -> PlatformServiceGroups:
             staff=services.staff,
             members=services.members,
             observability=services.observability,
+            monitoring=services.monitoring,
             open_platform=services.open_platform,
             evaluation=services.evaluation,
         ),

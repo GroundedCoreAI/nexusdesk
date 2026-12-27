@@ -94,6 +94,8 @@ class RuntimeRetrievalPort(Protocol):
         tenant_id: str,
         query: str,
         knowledge_base_ids: list[UUID],
+        *,
+        agent_id: str | None = None,
     ) -> list[dict[str, object]]:
         """Search only the knowledge bases granted to the current run."""
 

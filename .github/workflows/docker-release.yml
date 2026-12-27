@@ -1,0 +1,57 @@
+name: Publish Docker deployment package
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: write
+  packages: read
+
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Package published images and attach the archive
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+          OWNER: ${{ github.repository_owner }}
+        run: |
+          set -euo pipefail
+          [[ "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-rc\.[0-9]+)?$ ]]
+          commit=$(git rev-parse HEAD)
+          git fetch origin main
+          git merge-base --is-ancestor "$commit" FETCH_HEAD
+          registry="ghcr.io/${OWNER,,}/"
+          tag="${commit:0:12}"
+          package="$RUNNER_TEMP/nexusdesk-docker"
+          mkdir -p "$package"
+          git archive HEAD -- nexusdesk nexusdesk.ps1 deploy/demo deploy/production deploy/knowledge/embedEtcd.yaml deploy/README.md scripts/init-production.sh scripts/deploy-production.sh | tar -x -C "$package"
+          {
+            printf 'NEXUSDESK_IMAGE_REGISTRY=%s\nNEXUSDESK_VERSION=%s\n' "$registry" "$tag"
+            for image in demo backend web; do
+              ref="${registry}nexusdesk-${image}"
+              image_tag="$tag"
+              if [[ "$image" == demo ]]; then
+                ref="${registry}nexusdesk-quickstart"
+                image_tag="${tag}-standalone"
+              fi
+              digest=$(docker buildx imagetools inspect "${ref}:${image_tag}" --format '{{.Manifest.Digest}}')
+              [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
+              printf 'NEXUSDESK_%s_IMAGE=%s@%s\n' "${image^^}" "$ref" "$digest"
+            done
+          } > "$package/deploy/release.env"
+          archive="$RUNNER_TEMP/nexusdesk-docker-${RELEASE_TAG}.zip"
+          (cd "$RUNNER_TEMP" && zip -qr "$archive" nexusdesk-docker)
+          gh release upload "$RELEASE_TAG" "$archive"

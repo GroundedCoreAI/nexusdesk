@@ -7,25 +7,19 @@ import {
   Form,
   Input,
   Modal,
-  Select,
   Space,
   Switch,
   Table,
   Tag,
   Typography,
 } from 'antd';
-import type { TableColumnsType } from 'antd';
 import {
-  CheckOutlined,
-  CloseOutlined,
-  PlusOutlined,
-  ReloadOutlined,
   SafetyCertificateOutlined,
   TeamOutlined,
 } from '@ant-design/icons';
 import { t } from '../../i18n';
 import { patch, post } from '../../shared/api/client';
-import { Alert as InlineAlert, time, useAccess, useResource } from '../../shared/components/ui';
+import { Alert as InlineAlert, time, useResource } from '../../shared/components/ui';
 import './access-control.css';
 
 interface MemberIdentity {
@@ -34,10 +28,9 @@ interface MemberIdentity {
   subject: string;
 }
 
-interface Member {
+export interface Member {
   id: string;
   name: string;
-  role: string | null;
   enabled: boolean;
   revision: number;
   username: string | null;
@@ -50,7 +43,7 @@ interface Member {
   created_at: string;
 }
 
-interface MemberPage {
+export interface MemberPage {
   items: Member[];
   total: number;
   page: number;
@@ -69,31 +62,9 @@ interface Session {
   current: boolean;
 }
 
-interface Role {
-  name: string;
-  permissions: string[];
-}
-
-interface Permission {
-  code: string;
-  description: string;
-}
-
-const ROLE_OPTIONS = [
-  ['admin', '管理员'],
-  ['operator', '客服操作员'],
-  ['viewer', '只读查看'],
-] as const;
-
-const roleLabel = (role: string | null) =>
-  role ? t(ROLE_OPTIONS.find(item => item[0] === role)?.[1] || role) : t('未授权');
-
-const roleColor = (role: string | null) =>
-  role === 'admin' ? 'purple' : role === 'operator' ? 'blue' : 'default';
-
 const errorOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
-function AuthSourceTags({ member }: { member: Member }) {
+export function AuthSourceTags({ member }: { member: Member }) {
   const sources = member.identities.map(identity => identity.source);
   if (member.has_local_credential) sources.push('local');
   if (!sources.length) return <Tag>{t('未认证')}</Tag>;
@@ -170,14 +141,8 @@ function SessionTable({
   );
 }
 
-export function MembersPage() {
-  const { admin } = useAccess();
+export function useMemberAccounts(refresh: () => void, userId?: string) {
   const { message, modal } = App.useApp();
-  const [query, setQuery] = useState('');
-  const [role, setRole] = useState<string>();
-  const [status, setStatus] = useState<string>('all');
-  const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(10);
   const [inviteOpen, setInviteOpen] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
   const [editing, setEditing] = useState<Member | null>(null);
@@ -188,21 +153,9 @@ export function MembersPage() {
   const [inviteForm] = Form.useForm();
   const [editForm] = Form.useForm();
 
-  const params = [
-    `page=${page}`,
-    `page_size=${pageSize}`,
-    `q=${encodeURIComponent(query)}`,
-    role ? `role=${role}` : '',
-    `status=${status}`,
-  ].filter(Boolean).join('&');
-  const members = useResource<MemberPage>(admin ? `/members?${params}` : null);
   const sessions = useResource<{ items: Session[] }>(
-    admin && selected ? `/members/${selected.id}/sessions` : null,
+    selected ? `/members/${selected.id}/sessions` : null,
   );
-
-  if (!admin) return <Alert type="warning" showIcon title={t('仅管理员可管理成员')} />;
-
-  const refresh = () => members.refresh();
   const toggle = async (member: Member) => {
     setError('');
     try {
@@ -248,83 +201,30 @@ export function MembersPage() {
     }
   };
 
-  const columns: TableColumnsType<Member> = [
-    {
-      title: t('成员'),
-      render: (_, member) => (
-        <div className="access-member-cell">
-          <strong>{member.name}</strong>
-          <small>{member.username || member.id}</small>
-        </div>
-      ),
-    },
-    {
-      title: t('角色'),
-      dataIndex: 'role',
-      render: value => <Tag color={roleColor(value)}>{roleLabel(value)}</Tag>,
-    },
-    {
-      title: t('认证来源'),
-      render: (_, member) => <AuthSourceTags member={member} />,
-    },
-    {
-      title: t('状态'),
-      render: (_, member) => (
-        <Space size={4} wrap>
-          <Tag color={member.enabled ? 'success' : 'default'}>
-            {member.enabled ? t('已启用') : t('已停用')}
-          </Tag>
-          {member.is_emergency && <Tag color="red">{t('应急管理员')}</Tag>}
-          {!member.role && <Tag color="orange">{t('待分配')}</Tag>}
-        </Space>
-      ),
-    },
-    {
-      title: t('最近登录'),
-      dataIndex: 'last_login_at',
-      render: value => (value ? time(value) : '—'),
-    },
-    {
-      title: t('操作'),
-      width: 270,
-      render: (_, member) => (
-        <Space size={0} wrap>
-          <Button
-            type="link"
-            onClick={() => {
-              setEditing(member);
-              editForm.setFieldsValue({
-                name: member.name,
-                role: member.role,
-                enabled: member.enabled,
-              });
-              setEditOpen(true);
-            }}
-          >
-            {t('编辑')}
-          </Button>
-          <Button type="link" onClick={() => setSelected(member)}>
-            {t('会话')}
-          </Button>
-          <Button type="link" onClick={() => resetPassword(member)}>
-            {t('重置密码')}
-          </Button>
-          <Button
-            type="link"
-            danger={member.enabled}
-            disabled={member.is_emergency && member.enabled}
-            onClick={() => void toggle(member)}
-          >
-            {member.enabled ? t('停用') : t('启用')}
-          </Button>
-        </Space>
-      ),
-    },
-  ];
+  function edit(member: Member) {
+    setError('');
+    setEditing(member);
+    editForm.setFieldsValue({ name: member.name, enabled: member.enabled });
+    setEditOpen(true);
+  }
 
-  return (
-    <div className="access-control-page">
-      <InlineAlert error={error || members.error} />
+  function actions(member: Member) {
+    const protectedAccount = member.is_emergency || member.id === userId;
+    return [
+      { key: 'edit', label: t('编辑'), disabled: member.is_emergency, onClick: () => edit(member) },
+      { key: 'sessions', label: t('会话'), onClick: () => setSelected(member) },
+      { key: 'reset', label: t('重置密码'), disabled: protectedAccount || !member.has_local_credential,
+        onClick: () => resetPassword(member) },
+      { key: 'toggle', label: t(member.enabled ? '停用' : '启用'), danger: member.enabled,
+        disabled: protectedAccount, onClick: () => modal.confirm({
+          title: t(member.enabled ? '停用' : '启用'), content: member.name,
+          onOk: () => toggle(member),
+        }) },
+    ];
+  }
+  const dialogs = (
+    <>
+      {!inviteOpen && !editOpen && <InlineAlert error={error} />}
       {credential && (
         <Alert
           className="access-credential"
@@ -341,75 +241,6 @@ export function MembersPage() {
           }
         />
       )}
-      <div className="access-toolbar">
-        <Input.Search
-          className="access-search"
-          allowClear
-          placeholder={t('搜索姓名、用户名、身份或 ID')}
-          onSearch={value => {
-            setQuery(value);
-            setPage(1);
-          }}
-        />
-        <Select
-          allowClear
-          className="access-filter"
-          placeholder={t('全部角色')}
-          value={role}
-          onChange={value => {
-            setRole(value);
-            setPage(1);
-          }}
-          options={ROLE_OPTIONS.map(([value, label]) => ({ value, label: t(label) }))}
-        />
-        <Select
-          className="access-filter"
-          value={status}
-          onChange={value => {
-            setStatus(value);
-            setPage(1);
-          }}
-          options={[
-            { value: 'all', label: t('全部状态') },
-            { value: 'enabled', label: t('已启用') },
-            { value: 'disabled', label: t('已停用') },
-            { value: 'pending', label: t('待分配') },
-          ]}
-        />
-        <Button icon={<ReloadOutlined />} onClick={() => refresh()}>
-          {t('刷新')}
-        </Button>
-        <Button type="primary" icon={<PlusOutlined />} onClick={() => setInviteOpen(true)}>
-          {t('新增成员')}
-        </Button>
-      </div>
-      <div className="access-counts">
-        <span>{t('共 {{v0}} 名成员', { v0: members.data?.counts.total ?? '—' })}</span>
-        <span className="ok">{t('启用 {{v0}}', { v0: members.data?.counts.enabled ?? '—' })}</span>
-        <span className="danger">{t('停用 {{v0}}', { v0: members.data?.counts.disabled ?? '—' })}</span>
-        <span className="warn">{t('待分配 {{v0}}', { v0: members.data?.counts.pending ?? '—' })}</span>
-      </div>
-      <Table<Member>
-        rowKey="id"
-        loading={members.loading}
-        columns={columns}
-        dataSource={members.data?.items || []}
-        scroll={{ x: 1100 }}
-        locale={{ emptyText: t('暂无成员') }}
-        pagination={{
-          current: page,
-          pageSize,
-          total: members.data?.total || 0,
-          showSizeChanger: true,
-          pageSizeOptions: [10, 20, 50],
-          showTotal: total => t('共 {{v0}} 条', { v0: total }),
-          onChange: (next, size) => {
-            setPage(size === pageSize ? next : 1);
-            setPageSize(size);
-          },
-        }}
-      />
-
       <Modal
         open={inviteOpen}
         title={t('新增成员')}
@@ -418,17 +249,17 @@ export function MembersPage() {
         onCancel={() => setInviteOpen(false)}
         onOk={() => inviteForm.submit()}
       >
+        <InlineAlert error={error} />
         <Form
           form={inviteForm}
           layout="vertical"
-          initialValues={{ role: 'operator' }}
           onFinish={async values => {
             setBusy(true);
             setError('');
             try {
               const result = await post<{ temporary_password: string; member: Member }>(
                 '/members/invite',
-                values,
+                { ...values, role: null },
               );
               setCredential({ name: result.member.name, password: result.temporary_password });
               inviteForm.resetFields();
@@ -445,7 +276,7 @@ export function MembersPage() {
             type="info"
             showIcon
             title={t('创建本地成员账号')}
-            description={t('适合未接入企业 SSO 的团队。首次登录后必须修改临时密码。')}
+            description={t('memberConsole.invitePending')}
             style={{ marginBottom: 18 }}
           />
           <Form.Item name="name" label={t('姓名')} rules={[{ required: true }]}>
@@ -459,9 +290,6 @@ export function MembersPage() {
           >
             <Input autoComplete="off" maxLength={64} />
           </Form.Item>
-          <Form.Item name="role" label={t('角色')} rules={[{ required: true }]}>
-            <Select options={ROLE_OPTIONS.map(([value, label]) => ({ value, label: t(label) }))} />
-          </Form.Item>
         </Form>
       </Modal>
 
@@ -473,6 +301,7 @@ export function MembersPage() {
         onCancel={() => setEditOpen(false)}
         onOk={() => editForm.submit()}
       >
+        <InlineAlert error={error} />
         <Form
           form={editForm}
           layout="vertical"
@@ -483,7 +312,6 @@ export function MembersPage() {
             try {
               await patch(`/members/${editing.id}`, {
                 name: values.name,
-                role: values.role || null,
                 enabled: values.enabled,
                 revision: editing.revision,
               });
@@ -500,20 +328,13 @@ export function MembersPage() {
           <Form.Item name="name" label={t('姓名')} rules={[{ required: true }]}>
             <Input maxLength={100} />
           </Form.Item>
-          <Form.Item name="role" label={t('角色')}>
-            <Select
-              allowClear
-              placeholder={t('未授权')}
-              options={ROLE_OPTIONS.map(([value, label]) => ({ value, label: t(label) }))}
-            />
-          </Form.Item>
           <Form.Item name="enabled" label={t('启用')} valuePropName="checked">
-            <Switch />
+            <Switch disabled={editing?.id === userId} />
           </Form.Item>
           <Alert
             type="warning"
             showIcon
-            title={t('修改角色或停用会立即撤销该成员现有会话。')}
+            title={t('memberConsole.disableWarning')}
           />
         </Form>
       </Modal>
@@ -545,68 +366,9 @@ export function MembersPage() {
         </div>
         <SessionTable sessions={sessions.data?.items || []} onRevoke={session => void revoke(session)} />
       </Drawer>
-    </div>
+    </>
   );
-}
-
-export function RolesPage() {
-  const { admin } = useAccess();
-  const roles = useResource<{ items: Role[] }>(admin ? '/roles' : null);
-  const permissions = useResource<{ items: Permission[] }>(admin ? '/permissions' : null);
-  if (!admin) return <Alert type="warning" showIcon title={t('仅管理员可查看角色与权限')} />;
-
-  const byRole = (name: string) => roles.data?.items.find(item => item.name === name);
-  const columns: TableColumnsType<Permission> = [
-    {
-      title: t('权限'),
-      dataIndex: 'code',
-      render: value => <Typography.Text code>{value}</Typography.Text>,
-    },
-    {
-      title: t('管理员'),
-      render: (_, row) => <PermissionMark value={!!byRole('admin')?.permissions.includes(row.code)} />,
-    },
-    {
-      title: t('客服操作员'),
-      render: (_, row) => <PermissionMark value={!!byRole('operator')?.permissions.includes(row.code)} />,
-    },
-    {
-      title: t('只读查看'),
-      render: (_, row) => <PermissionMark value={!!byRole('viewer')?.permissions.includes(row.code)} />,
-    },
-  ];
-
-  return (
-    <div className="access-control-page">
-      <InlineAlert error={roles.error || permissions.error} />
-      <Alert
-        type="info"
-        showIcon
-        title={t('P0 固定角色权限矩阵')}
-        description={t('当前阶段提供固定三角色。资源级授权、自定义角色和团队范围将在后续阶段开放。')}
-        style={{ marginBottom: 20 }}
-      />
-      <Table<Permission>
-        rowKey="code"
-        loading={roles.loading || permissions.loading}
-        dataSource={permissions.data?.items || []}
-        pagination={{
-          pageSize: 10,
-          showSizeChanger: false,
-          showTotal: total => t('共 {{v0}} 条', { v0: total }),
-        }}
-        columns={columns}
-      />
-    </div>
-  );
-}
-
-function PermissionMark({ value }: { value: boolean }) {
-  return value ? (
-    <span className="permission-yes"><CheckOutlined /> {t('允许')}</span>
-  ) : (
-    <span className="permission-no"><CloseOutlined /> {t('不允许')}</span>
-  );
+  return { dialogs, actions, edit, invite: () => { setError(''); setInviteOpen(true); } };
 }
 
 export function SecurityPage() {

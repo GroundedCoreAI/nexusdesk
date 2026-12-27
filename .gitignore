@@ -27,6 +27,9 @@ scripts/*
 !scripts/ai-pr-review/
 # The architecture gate is source and runs in CI.
 !scripts/check_architecture.py
+# The one-command production deploy is source, not a local scratch script.
+!scripts/deploy-production.sh
+!scripts/init-production.sh
 .run-logs/
 # Local agent artifacts (memory, plan drafts, probe scripts)
 .workbuddy/
@@ -38,3 +41,31 @@ work/
 
 # Agent skills bundled helper scripts are source, not artifacts
 !.agents/skills/**/scripts/
+
+# Local dev-server logs and pytest scratch directories
+.uvicorn*.log
+.vite*.log
+backend/backend-uvicorn*.log
+backend/mock-business*.log
+backend/uvicorn-*.log
+frontend/vite-dev*.log
+pytest-of-*/
+frontend/.tmp/
+frontend/.tmp-*
+
+# Local verification screenshots and scratch outputs
+outputs/
+customer-preview-*.png
+frontend/shot-*.png
+
+# Local dev-server runner logs
+backend/*-run.log
+backend/*-listen.log
+frontend/*-listen.log
+
+# Scratch space for local probes and spawned dev-server output
+.tmp/
+
+# Coverage artifacts produced by local pytest runs
+.coverage
+.coverage.*

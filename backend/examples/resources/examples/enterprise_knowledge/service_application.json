@@ -1,0 +1,27 @@
+{
+  "key": "examples.enterprise_knowledge.app",
+  "name": "企业知识助手",
+  "description": "基于官方企业知识助手与企业制度示例知识构建的知识问答草稿。",
+  "type": "chat_assistant",
+  "employee_ref": "office-knowledge",
+  "knowledge_refs": [
+    "knowledge/01-retrieval-and-citation-policy.md",
+    "knowledge/02-document-version-and-approval.md",
+    "knowledge/03-answer-templates-and-gaps.md"
+  ],
+  "connector_ref": "connector.json",
+  "evaluation_ref": "evaluation.json",
+  "channel": {
+    "type": "web_chat",
+    "config": null
+  },
+  "status": "draft",
+  "publish": false,
+  "setup_steps": [
+    "替换为经审核的企业制度文档并建立知识库",
+    "配置检索连接器并继承文档权限",
+    "运行评测用例验证引用、冲突与拒答行为",
+    "绑定渠道后由管理员发布"
+  ],
+  "note": "复用官方员工 office-knowledge；不自动生成制度文档、反馈记录或问答历史。"
+}

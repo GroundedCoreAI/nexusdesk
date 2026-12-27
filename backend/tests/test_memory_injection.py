@@ -148,18 +148,13 @@ async def test_p6_ut_02_worker_collects_log_entries_and_switch_gate():
     ]
     assert row["_memory_injected"]["item_ids"] == [str(item_id)]
 
-    # Switch on (default): the detail rows ride to finish() alongside the event.
+    # The detail rows always ride to finish() alongside the counts event: a
+    # deployment can no longer drop them and leave the console with counts it
+    # cannot explain.
     context = worker._memory_context(row, [])
     assert context["injection_log"] == row["_memory_injection_log"]
     assert context["injected"]["items"] == 1
-
-    # Switch off (C5 degradation): the counts event survives, the detail rows
-    # are dropped before they ever reach the repository.
-    off_conf = settings(memory_injection_log_enabled=False)
-    off = RuntimeWorker(None, None, off_conf, "fp", memory=MemoryInjection(None))
-    context = off._memory_context(row, [])
-    assert "injection_log" not in context
-    assert context["injected"]["items"] == 1
+    assert "memory_injection_log_enabled" not in Settings.model_fields
 
 
 # ---------------------------------------------------------------------------
@@ -206,11 +201,6 @@ async def test_p6_ut_05_no_injection_leaves_no_log_context():
     # Run not bound to a customer.
     await assert_clean(
         worker_with(settings(), _FakeMemory(uuid4(), 0.9)), base_row()
-    )
-    # Agent read switch off: the lookup never happens.
-    await assert_clean(
-        worker_with(settings(memory_inject_enabled=False), _FakeMemory(uuid4(), 0.9)),
-        base_row(customer_id=str(uuid4())),
     )
 
 

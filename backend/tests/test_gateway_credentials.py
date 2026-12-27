@@ -106,7 +106,8 @@ async def test_credentials_validation_permissions_and_missing_master(gateway_pla
     catalog.vault = CredentialVault(path)
     assert await catalog.credential_for(settings.tenant_id, row["id"], row["spec"]) == secret
     path.unlink()
-    with pytest.raises(DomainError, match="model_credential_key_unavailable"):
+    # A deleted key file is reported as missing, distinct from a corrupt one.
+    with pytest.raises(DomainError, match="model_credential_key_missing"):
         await catalog.credential_for(settings.tenant_id, row["id"], row["spec"])
     replaced = await client.put(ROOT + f"/connections/{row['id']}?revision=1", json=body)
     assert replaced.status_code == 503 and not path.exists()

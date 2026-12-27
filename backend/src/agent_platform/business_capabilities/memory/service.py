@@ -241,7 +241,8 @@ class MemoryService:
         return getattr(self.settings, "memory_pii_masking_enabled", True)
 
     def _decay_enabled(self):
-        return getattr(self.settings, "memory_decay_enabled", False)
+        # Decay is how memory stays bounded; there is no off state to read.
+        return True
 
     async def resolve_customer(self, c, tenant, source, external_key):
         """Resolve (or create) the customer for one external identity (P2-UT-01/02/03).

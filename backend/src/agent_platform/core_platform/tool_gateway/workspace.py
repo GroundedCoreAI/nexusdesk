@@ -1,7 +1,6 @@
 """Collection management; execution always uses immutable per-API snapshots."""
 
 import asyncio
-import hashlib
 import json
 from typing import Literal
 from urllib.parse import unquote, urlsplit
@@ -18,6 +17,7 @@ from agent_platform.core_platform.platform_services.persistence.store import (
     required,
 )
 
+from .catalog import fingerprint, platform_connectors
 from .egress import ToolEgressPolicy
 from .service import HttpTool, ToolInput
 
@@ -74,18 +74,6 @@ def endpoint(base, path):
     ):
         raise DomainError("invalid_tool_relative_path", 422)
     return base.rstrip("/") + path
-
-
-def fingerprint(group, row):
-    if not row["workspace_managed"]:
-        return None
-    spec = group["spec"]
-    value = {"url": spec["url"], "headers": spec.get("headers", {})}
-    if row["auth_mode"] == "inherit":
-        value.update(
-            {k: spec.get(k) for k in ("credential_id", "stored_headers", "headers_from_env")}
-        )
-    return hashlib.sha256(json.dumps(value, sort_keys=True).encode()).hexdigest()
 
 
 class ToolWorkspace:
@@ -159,7 +147,16 @@ class ToolWorkspace:
                     if any(self.changed(g, a) for a in apis)
                     else "published"
                 )
-            return {"items": rows, "total": total, "page": page, "page_size": page_size}
+            # The connector center renders these two next to the collections, so
+            # the definition has to come from the same place the Agent picker
+            # reads it — otherwise the two pages disagree about what exists.
+            return {
+                "items": rows,
+                "platform": [] if archived else platform_connectors(self.registry),
+                "total": total,
+                "page": page,
+                "page_size": page_size,
+            }
 
     @staticmethod
     def changed(g, row):

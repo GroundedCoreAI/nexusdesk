@@ -9,6 +9,7 @@ from agent_platform.core_platform.platform_services.persistence.store import exe
 from agent_platform.extension_contracts import IdentityBindings
 
 from .context import ExecutionContext
+from .machine_profiles import machine_permissions
 from .permissions import permissions_for
 
 
@@ -42,10 +43,18 @@ class Principal:
     session_id: str | None = None
     business_id: str | None = None
     workspace_id: str | None = None
+    # Human-readable label for the account (enterprise_users.name /
+    # staff_accounts.name). None for machine principals such as service tokens,
+    # which have no user record behind them.
+    display_name: str | None = None
+    workspace_actions: frozenset[str] = frozenset()
+    resolved_permissions: frozenset[str] | None = None
 
     @property
     def permissions(self) -> frozenset[str]:
-        return permissions_for(self.role)
+        if self.resolved_permissions is not None:
+            return self.resolved_permissions
+        return permissions_for(self.role) | self.workspace_actions
 
     def can(self, permission: str) -> bool:
         return permission in self.permissions
@@ -73,7 +82,9 @@ async def principal(request: Request, authorization: Annotated[str | None, Heade
         engine = identity_bindings(request).engine
         try:
             async with engine.begin() as c:
-                session = await LocalAdmin(engine, settings.tenant_id).session(c, authorization[7:])
+                session = await LocalAdmin(
+                    engine, settings.tenant_id, settings.password_policy
+                ).session(c, authorization[7:], scope=scope)
                 await execute(
                     c,
                     """UPDATE local_admin_sessions SET last_seen_at=now()
@@ -98,8 +109,16 @@ async def principal(request: Request, authorization: Annotated[str | None, Heade
                 session_id=str(session["session_id"]),
                 business_id=business_id,
                 workspace_id=workspace_id,
+                display_name=session["name"],
+                resolved_permissions=session["permissions"],
             )
             await _validate_business_scope(request)
+            # R-13: expose the resolved trusted principal to application-level
+            # error handlers (the 422 forged-field audit reads tenant/actor
+            # from here — never from request input). Dependencies have already
+            # run by the time a body-validation error is raised, so any row
+            # written for a rejected request describes an authenticated face.
+            request.state.principal = principal_value
             return principal_value
         except DomainError as exc:
             raise HTTPException(exc.status, exc.code) from None
@@ -109,7 +128,7 @@ async def principal(request: Request, authorization: Annotated[str | None, Heade
         enterprise = identity_bindings(request).enterprise
         try:
             async with enterprise.engine.begin() as c:
-                session = await enterprise.validate_session(c, token=authorization[7:])
+                session = await enterprise.validate_session(c, token=authorization[7:], scope=scope)
                 await execute(
                     c,
                     """UPDATE enterprise_sessions SET last_seen_at=now()
@@ -134,8 +153,16 @@ async def principal(request: Request, authorization: Annotated[str | None, Heade
                 business_id=business_id,
                 workspace_id=workspace_id,
                 session_id=str(session["id"]),
+                display_name=session["name"],
+                resolved_permissions=session["permissions"],
             )
             await _validate_business_scope(request)
+            # R-13: expose the resolved trusted principal to application-level
+            # error handlers (the 422 forged-field audit reads tenant/actor
+            # from here — never from request input). Dependencies have already
+            # run by the time a body-validation error is raised, so any row
+            # written for a rejected request describes an authenticated face.
+            request.state.principal = principal_value
             return principal_value
         except DomainError as exc:
             raise HTTPException(exc.status, exc.code) from None
@@ -152,17 +179,24 @@ async def principal(request: Request, authorization: Annotated[str | None, Heade
                 role,
                 role,
                 auth_source="service_token",
+                resolved_permissions=machine_permissions("service_token", role),
                 business_id=business_id,
                 workspace_id=workspace_id,
             )
             await _validate_business_scope(request)
+            # R-13: expose the resolved trusted principal to application-level
+            # error handlers (the 422 forged-field audit reads tenant/actor
+            # from here — never from request input). Dependencies have already
+            # run by the time a body-validation error is raised, so any row
+            # written for a rejected request describes an authenticated face.
+            request.state.principal = principal_value
             return principal_value
     if (authorization or "").startswith("Bearer staff_"):
         digest = hashlib.sha256(authorization[7:].encode()).hexdigest()
         async with identity_bindings(request).engine.connect() as c:
             staff = await one(
                 c,
-                "SELECT id,role FROM staff_accounts WHERE tenant_id=:t AND token_hash=:hash AND enabled",
+                "SELECT id,name,role FROM staff_accounts WHERE tenant_id=:t AND token_hash=:hash AND enabled",
                 t=settings.tenant_id,
                 hash=digest,
             )
@@ -172,10 +206,18 @@ async def principal(request: Request, authorization: Annotated[str | None, Heade
                 staff["role"],
                 "staff:" + str(staff["id"]),
                 auth_source="service_credential",
+                resolved_permissions=machine_permissions("service_credential", staff["role"]),
                 business_id=business_id,
                 workspace_id=workspace_id,
+                display_name=staff["name"],
             )
             await _validate_business_scope(request)
+            # R-13: expose the resolved trusted principal to application-level
+            # error handlers (the 422 forged-field audit reads tenant/actor
+            # from here — never from request input). Dependencies have already
+            # run by the time a body-validation error is raised, so any row
+            # written for a rejected request describes an authenticated face.
+            request.state.principal = principal_value
             return principal_value
         raise HTTPException(401, "invalid_api_token")
     if not settings.api_token and settings.environment == "development" and not authorization:
@@ -195,29 +237,24 @@ async def principal(request: Request, authorization: Annotated[str | None, Heade
                 workspace_id=workspace_id,
             )
             await _validate_business_scope(request)
+            # R-13: expose the resolved trusted principal to application-level
+            # error handlers (the 422 forged-field audit reads tenant/actor
+            # from here — never from request input). Dependencies have already
+            # run by the time a body-validation error is raised, so any row
+            # written for a rejected request describes an authenticated face.
+            request.state.principal = principal_value
             return principal_value
     raise HTTPException(401, "invalid_api_token")
 
 
-def require(*roles):
+def require_permission(permission: str, *alternatives: str):
     def dependency(user: Annotated[Principal, Depends(principal)]):
-        if user.role not in roles:
-            raise HTTPException(403, "insufficient_role")
-        return user
-
-    return dependency
-
-
-def require_permission(permission: str):
-    def dependency(user: Annotated[Principal, Depends(principal)]):
-        if not user.can(permission):
+        if not user.can(permission) and not any(user.can(code) for code in alternatives):
             raise HTTPException(403, "insufficient_permission")
         return user
 
     return dependency
 
 
-Admin = Annotated[Principal, Depends(require("admin"))]
 ExtensionAdmin = Annotated[Principal, Depends(require_permission("extension.manage"))]
-Operator = Annotated[Principal, Depends(require("admin", "operator"))]
-Reader = Annotated[Principal, Depends(principal)]
+Authenticated = Annotated[Principal, Depends(principal)]

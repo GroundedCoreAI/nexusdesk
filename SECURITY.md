@@ -2,9 +2,14 @@
 
 ## Reporting a vulnerability
 
-Please report suspected vulnerabilities **privately**, using GitHub Security Advisories:
+Please report suspected vulnerabilities **privately**, preferably through GitHub
+Security Advisories, which has private vulnerability reporting enabled:
 
 <https://github.com/GroundedCoreAI/nexusdesk/security/advisories/new>
+
+If the private report form is unavailable, email the project security contact at
+**groundedcore@outlook.com**. This is the `GroundedCore` maintainer identity used in
+the repository's commit history; it is not a personal contact address.
 
 Do not open a public issue for a suspected vulnerability.
 

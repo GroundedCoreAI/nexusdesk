@@ -8,4 +8,4 @@ contact_links:
     about: 部署、中间件、架构、Runtime、知识库、模型网关等文档入口都在 README 里。
   - name: 安全问题（请勿公开提交）
     url: https://github.com/GroundedCoreAI/nexusdesk/blob/main/SECURITY.md
-    about: 涉及安全漏洞请按 SECURITY.md 的方式私下报告，不要开公开 issue。
+    about: 优先通过 GitHub Security Advisories 私下报告；表单不可用时发邮件至 groundedcore@outlook.com。不要开公开 issue。

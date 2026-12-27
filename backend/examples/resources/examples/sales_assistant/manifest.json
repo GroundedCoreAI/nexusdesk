@@ -1,0 +1,44 @@
+{
+  "schema_version": "2.0.0",
+  "resource_key": "examples.sales_assistant",
+  "key": "sales_assistant",
+  "name": "智能销售助手",
+  "description": "需求澄清、产品资料引用、报价审批的 ReAct 销售助手案例模板。",
+  "category": "sales_assistant",
+  "source": "examples",
+  "version": "1.0.0",
+  "engine": "react",
+  "install_mode": "manual",
+  "status": "template",
+  "employee_policy": "reuse_official",
+  "employee_ref": "marketing-23",
+  "capabilities": [
+    "knowledge",
+    "connector"
+  ],
+  "knowledge": [
+    {
+      "path": "knowledge/01-sales-inquiry-process.md",
+      "title": "销售咨询流程（示例）"
+    },
+    {
+      "path": "knowledge/02-product-comparison-sample.md",
+      "title": "产品对比说明（示例）"
+    },
+    {
+      "path": "knowledge/03-quotation-and-approval.md",
+      "title": "报价与商务审批规范（示例）"
+    }
+  ],
+  "connector": "connector.json",
+  "service_application": "service_application.json",
+  "evaluation": "evaluation.json",
+  "files": [
+    "knowledge/01-sales-inquiry-process.md",
+    "knowledge/02-product-comparison-sample.md",
+    "knowledge/03-quotation-and-approval.md",
+    "connector.json",
+    "service_application.json",
+    "evaluation.json"
+  ]
+}

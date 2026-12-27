@@ -6,7 +6,7 @@ and application-owned trusted extension bindings. Runtime construction stays in
 runtime in one process.
 """
 
-from collections.abc import Callable, Iterable
+from collections.abc import Awaitable, Callable, Iterable
 from dataclasses import dataclass
 
 from fastapi import FastAPI
@@ -15,6 +15,10 @@ from agent_platform.core_platform.extension_platform import CapabilityImplementa
 
 BusinessRouteRegistrar = Callable[[FastAPI, str, str], None]
 TrustedExtensionBinder = Callable[[CapabilityImplementationRegistry, object], None]
+# Applies the permission baseline a business slice ships with, against the
+# runtime engine and the deployment settings. It takes no operator input: the
+# baseline is packaged business data, so running the process is what applies it.
+BaselineProvisioner = Callable[[object, object], Awaitable[None]]
 
 
 def _normalize_prefix(value: str) -> str:
@@ -32,6 +36,7 @@ class BusinessApplication:
     route_prefix: str
     register_routes: BusinessRouteRegistrar
     trusted_extension_binder: TrustedExtensionBinder | None = None
+    provision_baseline: BaselineProvisioner | None = None
 
     def __post_init__(self) -> None:
         if not self.business_id.strip():
@@ -95,6 +100,13 @@ class BusinessRegistry:
                 application.trusted_extension_binder(registry, platform)
 
     def register_routes(self, app: FastAPI) -> None:
+        """Mount each business surface under its own business prefix.
+
+        The platform surface is mounted by the composition root
+        (``application_factory``), so it exists even when no business is
+        registered and can never be mounted twice by two businesses.
+        """
+
         for application in self._applications.values():
             application.register_routes(
                 app,

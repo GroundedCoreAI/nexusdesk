@@ -1,27 +1,29 @@
-"""memory_search tool unit tests: registration gate and execution rendering.
-
-P3-UT-09/10 pure parts; the end-to-end tool call through a run lives in the
-PostgreSQL integration suites. ``_execute`` is called directly so no database
-is needed (``execute`` only adds the tool_calls ledger around it).
-"""
+"""Memory capability behavior and Phase 0 Runtime dispatch restrictions."""
 
 from dataclasses import replace
 from types import SimpleNamespace
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
+from pydantic import ValidationError
 
 from agent_platform.applications.platform_runtime.tool_defaults import (
     BUILTIN_SCHEMAS,
     default_tool_contributions,
 )
 from agent_platform.business_capabilities.memory.store import current_search_mode
+from agent_platform.business_capabilities.memory.tools import MemoryToolContribution
 from agent_platform.core_platform.platform_services.integrations.business_tools.platform_tools import (
     PlatformTools,
 )
 from agent_platform.core_platform.tool_gateway.replay import ProcessToolReplayCache
 from agent_platform.core_platform.tool_gateway.service import HttpTool
-from agent_platform.extension_contracts import EventEnvelope, RuntimeBindings
+from agent_platform.extension_contracts import (
+    EventEnvelope,
+    RuntimeBindings,
+    ToolExecutionContext,
+    ToolExecutionRequest,
+)
 
 
 class _Policy:
@@ -80,27 +82,61 @@ def make_row(customer=True, memory_enabled=None):
     }
 
 
-def names(tools):
-    return {schema["function"]["name"] for schema in tools.schemas}
+def memory_contribution(tools):
+    return next(
+        contribution
+        for contribution in tools.bindings.tool_contributions
+        if isinstance(contribution, MemoryToolContribution)
+    )
+
+
+async def execute_memory_handler(tools, arguments):
+    """Test capability predicates and rendering independently of dispatch."""
+    handler = tools.handlers.resolve("memory_search")
+    try:
+        result = await handler.execute(
+            ToolExecutionRequest(
+                definition=handler.definition,
+                context=ToolExecutionContext(
+                    tenant_id=tools.row["tenant_id"],
+                    run_id=UUID(tools.row["id"]),
+                    conversation_id=UUID(tools.row["conversation_id"]),
+                    source="runtime",
+                ),
+                arguments=arguments,
+            )
+        )
+    except ValidationError:
+        return {"ok": False, "error": "invalid_arguments"}
+    payload = {"ok": result.status == "succeeded"}
+    if result.data is not None:
+        payload["data"] = result.data
+    if result.message is not None:
+        payload["message"] = result.message
+    if result.error_code is not None:
+        payload["error"] = result.error_code
+    return payload
 
 
 def test_schema_is_registered_with_customer_and_memory_enabled():
     tools = make_tools(make_row(), ["memory_search"])
-    assert "memory_search" in names(tools)
+    assert memory_contribution(tools).visible(tools.row)
+    assert tools.schemas == []
 
 
 def test_schema_hidden_without_customer():
-    assert "memory_search" not in names(make_tools(make_row(customer=False), ["memory_search"]))
+    tools = make_tools(make_row(customer=False), ["memory_search"])
+    assert not memory_contribution(tools).visible(tools.row)
 
 
 def test_schema_hidden_when_memory_disabled():
     tools = make_tools(make_row(memory_enabled=False), ["memory_search"])
-    assert "memory_search" not in names(tools)
+    assert not memory_contribution(tools).visible(tools.row)
 
 
 def test_schema_hidden_when_removed_from_draft():
     tools = make_tools(make_row(), ["knowledge_search"])
-    assert "memory_search" not in names(tools)
+    assert all(d.name != "memory_search" for d in tools.handlers.definitions(tools.allowed))
 
 
 def test_schema_description_and_parameters():
@@ -120,7 +156,7 @@ async def test_execute_renders_hits_and_forwards_arguments():
         "score": 0.87654321,
     }
     tools = make_tools(make_row(), ["memory_search"], [hit])
-    result = await tools._execute("memory_search", {"query": "补发"})
+    result = await execute_memory_handler(tools, {"query": "补发"})
     assert result["ok"] and result["data"][0]["content"] == hit["content"]
     assert result["data"][0]["score"] == 0.876543
     _tenant, _customer, query, limit = tools.bindings.memory_store.calls[0]
@@ -138,7 +174,7 @@ async def test_execute_publishes_memory_search_event_contract():
     row = make_row()
     tools = make_tools(row, ["memory_search"], events=Publisher())
 
-    result = await tools._execute("memory_search", {"query": "补发"})
+    result = await execute_memory_handler(tools, {"query": "补发"})
 
     assert result["ok"]
     assert len(events) == 1
@@ -153,14 +189,14 @@ async def test_execute_publishes_memory_search_event_contract():
 @pytest.mark.asyncio
 async def test_execute_empty_result_has_explicit_message():
     tools = make_tools(make_row(), ["memory_search"])
-    result = await tools._execute("memory_search", {"query": "不存在"})
+    result = await execute_memory_handler(tools, {"query": "不存在"})
     assert result == {"ok": True, "data": [], "message": "未找到相关历史记录"}
 
 
 @pytest.mark.asyncio
 async def test_execute_rejected_when_not_registered():
     tools = make_tools(make_row(customer=False), ["memory_search"])
-    result = await tools._execute("memory_search", {"query": "x"})
+    result = await execute_memory_handler(tools, {"query": "x"})
     assert result == {"ok": False, "error": "memory_search_unavailable"}
     assert tools.bindings.memory_store.calls == []
 
@@ -168,11 +204,11 @@ async def test_execute_rejected_when_not_registered():
 @pytest.mark.asyncio
 async def test_execute_invalid_arguments():
     tools = make_tools(make_row(), ["memory_search"])
-    assert await tools._execute("memory_search", {"query": ""}) == {
+    assert await execute_memory_handler(tools, {"query": ""}) == {
         "ok": False,
         "error": "invalid_arguments",
     }
-    assert await tools._execute("memory_search", {"query": "x", "limit": 0}) == {
+    assert await execute_memory_handler(tools, {"query": "x", "limit": 0}) == {
         "ok": False,
         "error": "invalid_arguments",
     }
@@ -204,7 +240,7 @@ HIT = {
 async def test_event_payload_has_mode_hits_and_returned():
     emit, emitted = capture_emit()
     tools = make_tools(make_row(), ["memory_search"], [HIT], emit=emit)
-    result = await tools._execute("memory_search", {"query": "补发"})
+    result = await execute_memory_handler(tools, {"query": "补发"})
     assert result["ok"]
     assert emitted == [
         ("memory_search.completed", {"mode": "text", "hits": 1, "returned": 1})
@@ -223,7 +259,7 @@ async def test_event_payload_mode_from_store_stamp():
         emit=emit,
         store=_StampedStore([HIT], mode="vector"),
     )
-    await tools._execute("memory_search", {"query": "补发"})
+    await execute_memory_handler(tools, {"query": "补发"})
     assert emitted[0][1] == {"mode": "vector", "hits": 1, "returned": 1}
 
     emit, emitted = capture_emit()
@@ -233,7 +269,7 @@ async def test_event_payload_mode_from_store_stamp():
         emit=emit,
         store=_StampedStore([], mode="keyword_fallback"),
     )
-    await tools._execute("memory_search", {"query": "补发"})
+    await execute_memory_handler(tools, {"query": "补发"})
     assert emitted[0][1] == {"mode": "keyword_fallback", "hits": 0, "returned": 0}
 
 
@@ -246,10 +282,10 @@ async def test_event_payload_mode_does_not_bleed_across_calls():
     stamped = make_tools(
         row, ["memory_search"], emit=emit, store=_StampedStore([], "keyword_fallback")
     )
-    await stamped._execute("memory_search", {"query": "x"})
+    await execute_memory_handler(stamped, {"query": "x"})
     # Same task, a different (unstamped) store on the next call.
     plain = make_tools(row, ["memory_search"], [HIT], emit=emit)
-    await plain._execute("memory_search", {"query": "y"})
+    await execute_memory_handler(plain, {"query": "y"})
     assert emitted[0][1]["mode"] == "keyword_fallback"
     assert emitted[1][1]["mode"] == "text"
 
@@ -261,13 +297,14 @@ async def test_execute_records_through_operation_ledger_port():
 
     result = await tools.execute("memory_search", {"query": "补发"})
 
-    assert result["execution_status"] == "succeeded"
+    assert result["execution_status"] == "failed"
+    assert result["error"] == "LEDGER_WRITE_FAILED"
     assert len(ledger.records) == 1
     assert ledger.records[0].tool_name == "memory_search"
 
 
 @pytest.mark.asyncio
-async def test_idempotent_write_replays_completed_result_within_process():
+async def test_unbound_write_never_invokes_transport_or_uses_replay():
     calls = []
 
     async def execute(name, arguments):
@@ -302,5 +339,6 @@ async def test_idempotent_write_replays_completed_result_within_process():
     first = await tools.execute("write_order", {})
     second = await tools.execute("write_order", {})
 
-    assert first == second
-    assert calls == [("write_order", {})]
+    assert first["ok"] is second["ok"] is False
+    assert first["error"] == second["error"] == "LEDGER_WRITE_FAILED"
+    assert calls == []

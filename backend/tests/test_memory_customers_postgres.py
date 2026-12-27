@@ -7,14 +7,19 @@ Runs only with TEST_DATABASE_URL (CI Backend job); skipped locally.
 import asyncio
 import json
 import logging
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
 from sqlalchemy import text
 from test_memory_postgres import RecordingGateway, audit_records, force_claimable, memory_tasks
 from test_open_platform import application, session
-from test_platform_postgres import create_agent, execute_next
+from test_platform_postgres import (
+    claim_next,
+    create_agent,
+    create_published_application,
+    execute_next,
+)
 from test_platform_postgres import platform as _platform
 
 from agent_platform.business_capabilities.channel.service import session_id_hash
@@ -27,6 +32,18 @@ from agent_platform.core_platform.platform_services.persistence.store import Dom
 
 platform = _platform
 pytestmark = [pytest.mark.asyncio, pytest.mark.postgres]
+
+# A customer-bound run authorises exactly the release's own skills
+# (``service_apps/runtime.py`` refuses to read the Agent's ``tool_names`` as a
+# second, silent permission source), and a release can only publish HTTP-backed
+# ``query``/``action`` skills. There is no way to declare the built-in
+# ``propose_ticket`` tool on an application yet, so a channel conversation cannot
+# propose one. Cases that assert on that proposal skip with this reason instead of
+# being deleted: the gap is real and belongs in the open, not in a deleted test.
+CHANNEL_TICKET_GAP = (
+    "channel runs authorise only application skills; propose_ticket is not "
+    "declarable on a release yet"
+)
 
 
 # ---------------------------------------------------------------------------
@@ -71,21 +88,68 @@ async def identities_of(engine, tenant):
 
 
 async def make_channel(client, agent):
+    application = await create_published_application(client, agent)
     response = await client.post(
-        "/api/v1/channels", json={"name": "官网", "agent_id": agent["id"]}
+        "/api/v1/channels",
+        json={
+            "name": "官网",
+            "application_id": application["id"],
+            "application_version": application["published_version"],
+        },
     )
     assert response.status_code == 201, response.text
     return response.json()
 
 
-async def ingest(client, channel, message_id, session_id, text):
+async def inbound_conversation(services, channel, message_id, *, timeout=10.0):
+    """Drive the inbound outbox until this message is bound to a conversation.
+
+    Ingest is deliberately asynchronous: the POST appends one
+    ``channel_inbound_events`` row and answers 202, and a worker turns that event
+    into a conversation plus a queued run. These tests assert on the conversation
+    right after the POST, so they pump the same queue the embedded worker drains
+    instead of racing it. The run stays queued: executing it is still the test's
+    explicit ``execute_next`` step.
+    """
+
+    channels = services.groups.business.channels
+    engine = services.repository.engine
+    deadline = asyncio.get_running_loop().time() + timeout
+    while True:
+        await channels.run_next_inbound()
+        async with engine.connect() as c:
+            row = (
+                (
+                    await c.execute(
+                        text(
+                            "SELECT status,conversation_id,run_id FROM channel_inbound_events "
+                            "WHERE channel_id=:channel AND external_message_id=:message "
+                            "ORDER BY created_at DESC LIMIT 1"
+                        ),
+                        {"channel": channel["id"], "message": message_id},
+                    )
+                )
+                .mappings()
+                .first()
+            )
+        if row and row["status"] == "failed":
+            raise AssertionError(f"inbound failed: {dict(row)}")
+        if row and row["conversation_id"]:
+            return str(row["conversation_id"])
+        assert asyncio.get_running_loop().time() < deadline, "inbound never bound a conversation"
+        await asyncio.sleep(0.02)
+
+
+async def ingest(services, client, channel, message_id, session_id, text):
     response = await client.post(
         f"/api/v1/ingress/channels/{channel['id']}/messages",
         headers={"X-Channel-Token": channel["token"]},
         json={"message_id": message_id, "session_id": session_id, "text": text},
     )
     assert response.status_code == 202, response.text
-    return response.json()
+    payload = response.json()
+    payload["conversation_id"] = await inbound_conversation(services, channel, message_id)
+    return payload
 
 
 async def conversation_detail(client, cid):
@@ -96,7 +160,7 @@ async def conversation_detail(client, cid):
 
 async def claim_and_run(services, settings):
     """Claim the next run and execute it through the wired worker."""
-    row = await services.repository.claim(services.worker.owner, 30, settings.tenant_id)
+    row = await claim_next(services, settings)
     assert row is not None
     await services.worker._execute(row)
     return row
@@ -141,6 +205,7 @@ def op_add(item_type, key, content, confidence=0.9):
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.pg_memory
 async def test_p2_ut_01_resolve_customer_creates_both_rows(platform):
     _client, services, settings = platform
     memory, engine = services.groups.business.memory, services.repository.engine
@@ -156,6 +221,7 @@ async def test_p2_ut_01_resolve_customer_creates_both_rows(platform):
     assert (identities[0]["source"], identities[0]["external_key"]) == ("channel", "key-1")
 
 
+@pytest.mark.pg_memory
 async def test_p2_ut_02_resolve_customer_hit_reuses_existing(platform):
     _client, services, settings = platform
     memory, engine = services.groups.business.memory, services.repository.engine
@@ -214,6 +280,7 @@ async def test_p2_ut_03_concurrent_resolution_loser_rereads_winner(platform):
     assert [row["id"] for row in customers] == [winner_id]
 
 
+@pytest.mark.pg_memory
 async def test_p2_ut_08_same_key_update_merges_with_prev_content(platform):
     _client, services, settings = platform
     memory, engine = services.groups.business.memory, services.repository.engine
@@ -233,8 +300,16 @@ async def test_p2_ut_08_same_key_update_merges_with_prev_content(platform):
             c,
             tenant,
             customer_id,
-            [{"op": "update", "type": "profile", "key": "name", "content": "张工",
-              "confidence": 0.9, "reason": ""}],
+            [
+                {
+                    "op": "update",
+                    "type": "profile",
+                    "key": "name",
+                    "content": "张工",
+                    "confidence": 0.9,
+                    "reason": "",
+                }
+            ],
             "conv-2",
             0.8,
             0.5,
@@ -249,6 +324,7 @@ async def test_p2_ut_08_same_key_update_merges_with_prev_content(platform):
     assert merged["updated_at"] >= first["updated_at"]
 
 
+@pytest.mark.pg_memory
 async def test_p2_ut_09_add_on_existing_key_does_nothing(platform):
     _client, services, settings = platform
     memory, engine = services.groups.business.memory, services.repository.engine
@@ -283,8 +359,16 @@ async def test_extracted_update_never_clobbers_human_edit(platform):
             c,
             tenant,
             customer_id,
-            [{"op": "update", "type": "profile", "key": "name", "content": "张四",
-              "confidence": 0.95, "reason": ""}],
+            [
+                {
+                    "op": "update",
+                    "type": "profile",
+                    "key": "name",
+                    "content": "张四",
+                    "confidence": 0.95,
+                    "reason": "",
+                }
+            ],
             "conv-9",
             0.8,
             0.5,
@@ -308,7 +392,7 @@ async def test_p2_it_01_returning_channel_customer_accumulates_memory(platform):
     agent, _ = await create_agent(client)
     channel = await make_channel(client, agent)
     first = await ingest(
-        client, channel, "m1", "customer1", "我叫张三，电话 13800001111，以后用英文回复我"
+        services, client, channel, "m1", "customer1", "我叫张三，电话 13800001111，以后用英文回复我"
     )
     final = await execute_next(services, settings)
     assert final["status"] == "completed", final
@@ -348,7 +432,7 @@ async def test_p2_it_01_returning_channel_customer_accumulates_memory(platform):
     assert "受控词表" in request["messages"][0]["content"]
     # Second contact on the same session resolves to the same customer, and
     # the next run injects the accumulated memory.
-    second = await ingest(client, channel, "m2", "customer1", "我又来了")
+    second = await ingest(services, client, channel, "m2", "customer1", "我又来了")
     assert second["conversation_id"] == first["conversation_id"]
     row = await services.repository.claim(services.worker.owner, 30, tenant)
     assert str(row["customer_id"]) == customer_id
@@ -373,7 +457,7 @@ async def test_p2_it_02_open_platform_identity_is_separate_from_channel(platform
     ]
     # A channel session never collides with the open-platform customer.
     channel = await make_channel(client, agent)
-    incoming = await ingest(client, channel, "m1", "employee-9", "你好")
+    incoming = await ingest(services, client, channel, "m1", "employee-9", "你好")
     channel_detail = await conversation_detail(client, incoming["conversation_id"])
     assert channel_detail["customer_id"] != open_customer
     customers = await db_rows(
@@ -382,6 +466,7 @@ async def test_p2_it_02_open_platform_identity_is_separate_from_channel(platform
     assert len(customers) == 2
 
 
+@pytest.mark.pg_memory
 async def test_p2_it_03_resolution_failure_never_blocks_conversation(platform, caplog):
     client, services, settings = platform
     agent, _ = await create_agent(client)
@@ -395,7 +480,7 @@ async def test_p2_it_03_resolution_failure_never_blocks_conversation(platform, c
     services.groups.business.conversations.memory = BrokenMemory()
     try:
         with caplog.at_level(logging.WARNING):
-            incoming = await ingest(client, channel, "m1", "customer1", "你好")
+            incoming = await ingest(services, client, channel, "m1", "customer1", "你好")
     finally:
         services.groups.business.conversations.memory = original
     detail = await conversation_detail(client, incoming["conversation_id"])
@@ -407,23 +492,34 @@ async def test_p2_it_03_resolution_failure_never_blocks_conversation(platform, c
     assert await extract_tasks(services.repository.engine, settings.tenant_id) == []
 
 
+@pytest.mark.pg_memory
 async def test_p2_it_04_playground_and_example_agents_stay_out_of_memory(platform):
     client, services, settings = platform
+    from test_access_control import activate, invite
+
+    member = await invite(client, "playground-owner", "operator")
+    _, owner_headers = await activate(client, "playground-owner", member["temporary_password"])
+    owner_headers["X-Workspace-ID"] = "default"
+
     engine, tenant = services.repository.engine, settings.tenant_id
     agent, _ = await create_agent(client)
     response = await client.post(
         "/api/v1/conversations",
+        headers=owner_headers,
         json={"external_id": str(uuid4()), "agent_id": agent["id"], "source": "playground"},
     )
     assert response.status_code == 201, response.text
     conv = response.json()
     await client.post(
         f"/api/v1/conversations/{conv['id']}/messages",
+        headers=owner_headers,
         json={"content": "我叫李四，电话 13900002222"},
     )
     final = await execute_next(services, settings)
     assert final["status"] == "completed", final
-    assert (await conversation_detail(client, conv["id"]))["customer_id"] is None
+    detail = await client.get(f"/api/v1/conversations/{conv['id']}", headers=owner_headers)
+    assert detail.status_code == 200, detail.text
+    assert detail.json()["customer_id"] is None
     # Example agent reached through a channel: no identity, no tasks either.
     example, body = await create_agent(client)
     body["is_example"] = True
@@ -434,38 +530,42 @@ async def test_p2_it_04_playground_and_example_agents_stay_out_of_memory(platfor
         await client.post(f"/api/v1/agents/{example['id']}/publish", json={"revision": 2})
     ).status_code == 200
     channel = await make_channel(client, example)
-    incoming = await ingest(client, channel, "m1", "customer2", "我叫王五")
+    incoming = await ingest(services, client, channel, "m1", "customer2", "我叫王五")
     final = await execute_next(services, settings)
     assert final["status"] == "completed", final
     assert (await conversation_detail(client, incoming["conversation_id"]))["customer_id"] is None
     assert await memory_tasks(engine, tenant) == []
     assert await identities_of(engine, tenant) == []
-    assert await db_rows(engine, "SELECT id FROM memory_customers WHERE tenant_id=:t", t=tenant) == []
+    assert (
+        await db_rows(engine, "SELECT id FROM memory_customers WHERE tenant_id=:t", t=tenant) == []
+    )
 
 
+@pytest.mark.pg_memory
 async def test_p2_it_05_extraction_debounces_per_conversation(platform):
     client, services, settings = platform
     engine, tenant = services.repository.engine, settings.tenant_id
     agent, _ = await create_agent(client)
     channel = await make_channel(client, agent)
-    await ingest(client, channel, "m1", "customer1", "第一轮")
+    await ingest(services, client, channel, "m1", "customer1", "第一轮")
     await execute_next(services, settings)
-    await ingest(client, channel, "m2", "customer1", "第二轮")
+    await ingest(services, client, channel, "m2", "customer1", "第二轮")
     await execute_next(services, settings)
     assert len(await extract_tasks(engine, tenant)) == 1
     # Five minutes later (constructed, not waited) the next run dispatches again.
     await age_memory_tasks(engine, tenant)
-    await ingest(client, channel, "m3", "customer1", "第三轮")
+    await ingest(services, client, channel, "m3", "customer1", "第三轮")
     await execute_next(services, settings)
     assert len(await extract_tasks(engine, tenant)) == 2
 
 
+@pytest.mark.pg_memory
 async def test_p2_it_06_correction_updates_instead_of_stacking(platform):
     client, services, settings = platform
     engine, tenant = services.repository.engine, settings.tenant_id
     agent, _ = await create_agent(client)
     channel = await make_channel(client, agent)
-    first = await ingest(client, channel, "m1", "customer1", "我叫张三")
+    first = await ingest(services, client, channel, "m1", "customer1", "我叫张三")
     await execute_next(services, settings)
     customer_id = (await conversation_detail(client, first["conversation_id"]))["customer_id"]
     gateway = RecordingGateway(
@@ -477,7 +577,7 @@ async def test_p2_it_06_correction_updates_instead_of_stacking(platform):
     rows = await items_of(engine, tenant, customer_id)
     assert len(rows) == 1 and rows[0]["content"] == "张三" and rows[0]["revision"] == 1
     await age_memory_tasks(engine, tenant)
-    await ingest(client, channel, "m2", "customer1", "其实叫我张工就行")
+    await ingest(services, client, channel, "m2", "customer1", "其实叫我张工就行")
     await execute_next(services, settings)
     assert await worker.run_once() is True
     rows = await items_of(engine, tenant, customer_id)
@@ -486,12 +586,13 @@ async def test_p2_it_06_correction_updates_instead_of_stacking(platform):
     assert rows[0]["revision"] == 2
 
 
+@pytest.mark.pg_memory
 async def test_p2_it_07_medium_confidence_waits_for_human_confirmation(platform):
     client, services, settings = platform
     engine, tenant = services.repository.engine, settings.tenant_id
     agent, _ = await create_agent(client)
     channel = await make_channel(client, agent)
-    first = await ingest(client, channel, "m1", "customer1", "我叫张三")
+    first = await ingest(services, client, channel, "m1", "customer1", "我叫张三")
     await execute_next(services, settings)
     customer_id = (await conversation_detail(client, first["conversation_id"]))["customer_id"]
     gateway = RecordingGateway(
@@ -502,7 +603,7 @@ async def test_p2_it_07_medium_confidence_waits_for_human_confirmation(platform)
     rows = await items_of(engine, tenant, customer_id)
     assert len(rows) == 1 and rows[0]["status"] == "pending"
     # Pending items are invisible to injection.
-    await ingest(client, channel, "m2", "customer1", "在吗")
+    await ingest(services, client, channel, "m2", "customer1", "在吗")
     row = await services.repository.claim(services.worker.owner, 30, tenant)
     assert await services.worker._customer_memory(row) is None
     await services.worker._execute(row)
@@ -510,13 +611,14 @@ async def test_p2_it_07_medium_confidence_waits_for_human_confirmation(platform)
     response = await client.post(f"/api/v1/memory/items/{rows[0]['id']}/confirm")
     assert response.status_code == 200, response.text
     assert response.json()["status"] == "active"
-    await ingest(client, channel, "m3", "customer1", "还在吗")
+    await ingest(services, client, channel, "m3", "customer1", "还在吗")
     row = await services.repository.claim(services.worker.owner, 30, tenant)
     injection = await services.worker._customer_memory(row)
     assert "name: 张三" in injection
     await services.worker._execute(row)
 
 
+@pytest.mark.pg_memory
 async def test_p2_it_08_injection_sits_between_summary_and_history(platform):
     client, services, settings = platform
     engine, tenant = services.repository.engine, settings.tenant_id
@@ -576,13 +678,15 @@ async def test_p2_it_09_agent_switches_split_read_and_write(platform):
     engine, tenant = services.repository.engine, settings.tenant_id
     agent, body = await create_agent(client)
     channel = await make_channel(client, agent)
-    first = await ingest(client, channel, "m1", "customer1", "我叫张三")
+    first = await ingest(services, client, channel, "m1", "customer1", "我叫张三")
     await execute_next(services, settings)
     customer_id = (await conversation_detail(client, first["conversation_id"]))["customer_id"]
     worker = make_worker(
         services,
         settings,
-        RecordingGateway('[{"op":"add","type":"profile","key":"name","content":"张三","confidence":0.9}]'),
+        RecordingGateway(
+            '[{"op":"add","type":"profile","key":"name","content":"张三","confidence":0.9}]'
+        ),
     )
     assert await worker.run_once() is True
     assert len(await items_of(engine, tenant, customer_id)) == 1
@@ -595,7 +699,10 @@ async def test_p2_it_09_agent_switches_split_read_and_write(platform):
         await client.post(f"/api/v1/agents/{agent['id']}/publish", json={"revision": 2})
     ).status_code == 200
     await age_memory_tasks(engine, tenant)
-    await ingest(client, channel, "m2", "customer1", "还记得我吗")
+    # A channel conversation pins the release it opened with, so a config change
+    # reaches new conversations only. Same customer identity, fresh channel.
+    write_off_channel = await make_channel(client, agent)
+    await ingest(services, client, write_off_channel, "m2", "customer1", "还记得我吗")
     await execute_next(services, settings)
     assert [task["status"] for task in await extract_tasks(engine, tenant)] == ["done"]
     # Phase 5 (C-3) upgraded memory_enabled to a master switch: with it off,
@@ -609,32 +716,22 @@ async def test_p2_it_09_agent_switches_split_read_and_write(platform):
     assert (
         await client.post(f"/api/v1/agents/{agent['id']}/publish", json={"revision": 3})
     ).status_code == 200
-    await ingest(client, channel, "m3", "customer1", "再看看")
+    master_off_channel = await make_channel(client, agent)
+    await ingest(services, client, master_off_channel, "m3", "customer1", "再看看")
     row = await services.repository.claim(services.worker.owner, 30, tenant)
     assert await services.worker._customer_memory(row) is None
     await services.worker._execute(row)
     assert [task["status"] for task in await extract_tasks(engine, tenant)] == ["done"]
 
 
-async def test_p2_it_10_global_extract_switch_off_dispatches_nothing(platform):
-    client, services, settings = platform
-    settings.memory_extract_enabled = False
-    agent, _ = await create_agent(client)
-    channel = await make_channel(client, agent)
-    incoming = await ingest(client, channel, "m1", "customer1", "我叫张三")
-    final = await execute_next(services, settings)
-    assert final["status"] == "completed", final
-    # Identity resolution is independent of the write-side kill switch.
-    assert (await conversation_detail(client, incoming["conversation_id"]))["customer_id"]
-    assert await memory_tasks(services.repository.engine, settings.tenant_id) == []
-
-
+@pytest.mark.pg_memory
 async def test_p2_it_11_ticket_from_bound_conversation_carries_customer(platform):
     client, services, settings = platform
     tenant = settings.tenant_id
+    pytest.skip(CHANNEL_TICKET_GAP)
     agent, _ = await create_agent(client, ["propose_ticket"])
     channel = await make_channel(client, agent)
-    incoming = await ingest(client, channel, "m1", "customer1", "请创建维修工单")
+    incoming = await ingest(services, client, channel, "m1", "customer1", "请创建维修工单")
     final = await execute_next(services, settings)
     assert final["status"] == "completed", final
     detail = await conversation_detail(client, incoming["conversation_id"])
@@ -657,6 +754,7 @@ async def test_p2_it_11_ticket_from_bound_conversation_carries_customer(platform
     assert rows[0]["customer_id"] == customer_id
 
 
+@pytest.mark.pg_memory
 async def test_p2_it_12_ticket_without_customer_stays_null(platform):
     client, services, settings = platform
     agent, _ = await create_agent(client, ["propose_ticket"])
@@ -671,13 +769,26 @@ async def test_p2_it_12_ticket_without_customer_stays_null(platform):
     assert final["status"] == "completed", final
     detail = await conversation_detail(client, conv["id"])
     assert detail["customer_id"] is None
-    action = detail["actions"][0]
+    assert detail["actions"] == []
+    from agent_platform.business_capabilities.customer_service.service import TicketProposal
+
+    proposal = await services.groups.business.customer.propose(
+        settings.tenant_id,
+        UUID(conv["id"]),
+        final["id"],
+        TicketProposal(title="Repair", description="Synthetic support request"),
+    )
+    detail = (await client.get(f"/api/v1/conversations/{conv['id']}")).json()
+    action = next(
+        item for item in detail["actions"] if str(item["id"]) == str(proposal["action_id"])
+    )
     assert action["payload"]["customer_id"] is None
     response = await client.post(f"/api/v1/actions/{action['id']}/decision", json={"approve": True})
     assert response.status_code == 200, response.text
     assert response.json()["customer_id"] is None
 
 
+@pytest.mark.pg_memory
 async def test_p2_it_13_legacy_conversation_without_customer_is_unaffected(platform):
     client, services, settings = platform
     agent, _ = await create_agent(client)
@@ -699,7 +810,7 @@ async def test_extraction_failure_retries_then_fails_with_kind_audit(platform, c
     engine, tenant = services.repository.engine, settings.tenant_id
     agent, _ = await create_agent(client)
     channel = await make_channel(client, agent)
-    await ingest(client, channel, "m1", "customer1", "我叫张三")
+    await ingest(services, client, channel, "m1", "customer1", "我叫张三")
     await execute_next(services, settings)
     assert len(await extract_tasks(engine, tenant)) == 1
     gateway = RecordingGateway(error=DomainError("model_provider_unavailable", 502))
@@ -750,7 +861,9 @@ async def test_p2_api_01_authorization_matrix(platform):
         assert (await client.get(path, headers=ANONYMOUS)).status_code == 401
     # Writes: viewer forbidden on every mutation verb.
     assert (
-        await client.patch(f"/api/v1/memory/items/{active['id']}", headers=VIEWER, json={"content": "x"})
+        await client.patch(
+            f"/api/v1/memory/items/{active['id']}", headers=VIEWER, json={"content": "x"}
+        )
     ).status_code == 403
     assert (
         await client.delete(f"/api/v1/memory/items/{active['id']}", headers=VIEWER)
@@ -779,6 +892,7 @@ async def test_p2_api_01_authorization_matrix(platform):
     ).status_code == 200
 
 
+@pytest.mark.pg_memory
 async def test_p2_api_02_customer_list_search_and_pagination(platform):
     client, services, settings = platform
     alpha = await make_customer(services, settings, "alpha-1", [op_add("profile", "name", "张三")])
@@ -795,7 +909,10 @@ async def test_p2_api_02_customer_list_search_and_pagination(platform):
     assert all(item["item_count"] == 0 and item["last_active_at"] is None for item in empties)
     searched = (await client.get("/api/v1/memory/customers", params={"q": "beta"})).json()
     assert searched["total"] == 2
-    assert {tuple(item["external_keys"]) for item in searched["items"]} == {("beta-2",), ("beta-3",)}
+    assert {tuple(item["external_keys"]) for item in searched["items"]} == {
+        ("beta-2",),
+        ("beta-3",),
+    }
     page1 = (
         await client.get("/api/v1/memory/customers", params={"page": 1, "page_size": 2})
     ).json()
@@ -806,6 +923,7 @@ async def test_p2_api_02_customer_list_search_and_pagination(platform):
     assert page2["total"] == 3
 
 
+@pytest.mark.pg_memory
 async def test_p2_api_03_edit_turns_item_human_and_keeps_previous(platform):
     client, services, settings = platform
     engine, tenant = services.repository.engine, settings.tenant_id
@@ -813,9 +931,7 @@ async def test_p2_api_03_edit_turns_item_human_and_keeps_previous(platform):
         services, settings, "edit-key", [op_add("profile", "name", "张三", 0.95)]
     )
     item = (await items_of(engine, tenant, customer_id))[0]
-    response = await client.patch(
-        f"/api/v1/memory/items/{item['id']}", json={"content": "张叁"}
-    )
+    response = await client.patch(f"/api/v1/memory/items/{item['id']}", json={"content": "张叁"})
     assert response.status_code == 200, response.text
     edited = response.json()
     assert edited["content"] == "张叁" and edited["prev_content"] == "张三"
@@ -851,6 +967,7 @@ async def test_p2_api_04_soft_delete_and_restore_control_injection(platform):
     assert (await client.post(f"/api/v1/memory/items/{item['id']}/restore")).status_code == 409
 
 
+@pytest.mark.pg_memory
 async def test_p2_api_05_pending_queue_confirm_and_reject(platform):
     client, services, settings = platform
     engine, tenant = services.repository.engine, settings.tenant_id
@@ -920,13 +1037,15 @@ async def test_p2_cm_03_mutations_leave_content_free_audit(platform):
     engine, tenant = services.repository.engine, settings.tenant_id
     agent, _ = await create_agent(client)
     channel = await make_channel(client, agent)
-    first = await ingest(client, channel, "m1", "customer1", "我叫张三")
+    first = await ingest(services, client, channel, "m1", "customer1", "我叫张三")
     await execute_next(services, settings)
     customer_id = (await conversation_detail(client, first["conversation_id"]))["customer_id"]
     worker = make_worker(
         services,
         settings,
-        RecordingGateway('[{"op":"add","type":"profile","key":"name","content":"张三","confidence":0.9}]'),
+        RecordingGateway(
+            '[{"op":"add","type":"profile","key":"name","content":"张三","confidence":0.9}]'
+        ),
     )
     assert await worker.run_once() is True
     item = (await items_of(engine, tenant, customer_id))[0]
@@ -949,13 +1068,14 @@ async def test_p2_cm_03_mutations_leave_content_free_audit(platform):
     assert applied["details"]["conversation_id"] == first["conversation_id"]
 
 
+@pytest.mark.pg_memory
 async def test_p2_cm_04_extraction_usage_lands_in_gateway_calls(platform, caplog):
     """The real gateway path (demo profile) records usage attributable to memory."""
     client, services, settings = platform
     engine, tenant = services.repository.engine, settings.tenant_id
     agent, _ = await create_agent(client)
     channel = await make_channel(client, agent)
-    await ingest(client, channel, "m1", "customer1", "我叫张三")
+    await ingest(services, client, channel, "m1", "customer1", "我叫张三")
     await execute_next(services, settings)
     # The demo model's prose is not valid JSON: the batch is dropped with a
     # warning, the task completes, and the call is still metered (宁缺毋滥).
@@ -973,3 +1093,69 @@ async def test_p2_cm_04_extraction_usage_lands_in_gateway_calls(platform, caplog
     assert len(calls) == 1 and calls[0]["status"] == "completed"
     rows = await db_rows(engine, "SELECT id FROM memory_items WHERE tenant_id=:t", t=tenant)
     assert rows == []  # nothing written
+
+
+async def test_p2_exec_it17_extract_customer_injection_and_original_row(platform):
+    """P2-IT17: verify extraction, injection and original-row reinforcement for a published agent."""
+    from test_runtime_postgres import p2_execute_next
+
+    client, services, _ = platform
+    settings = services.worker.settings
+    engine, tenant = services.repository.engine, settings.tenant_id
+    agent, _ = await create_agent(client)
+    channel = await make_channel(client, agent)
+    incoming = await ingest(
+        services, client, channel, "dual-path-1", "dual-customer", "我叫双路径，请用中文回复"
+    )
+    final = await p2_execute_next(services, settings)
+    assert final["status"] == "completed", final
+    customer_id = (await conversation_detail(client, incoming["conversation_id"]))["customer_id"]
+    assert len(await extract_tasks(engine, tenant)) == 1
+    gateway = RecordingGateway(
+        '[{"op":"add","type":"profile","key":"name","content":"双路径","confidence":0.95},'
+        '{"op":"add","type":"preference","key":"language","content":"中文","confidence":0.9}]'
+    )
+    assert await make_worker(services, settings, gateway).run_once() is True
+    items = await items_of(engine, tenant, customer_id)
+    assert {item["key"] for item in items} == {"name", "language"}
+    assert all(item["tenant_id"] == tenant for item in items)
+
+    again = await ingest(
+        services, client, channel, "dual-path-2", "dual-customer", "继续用中文回复"
+    )
+    assert again["conversation_id"] == incoming["conversation_id"]
+    claimed = await services.repository.claim(services.worker.owner, 30, tenant)
+    injection = await services.worker._customer_memory(claimed)
+    assert "name: 双路径" in injection and "language: 中文" in injection
+    assert claimed["_memory_reinforce"]
+    captured = {}
+    original_memory_context = services.worker.memory.memory_context
+
+    def capture_memory_context(row, dropped, worker_settings):
+        captured["row_id"] = row["id"]
+        captured["reinforce"] = row.get("_memory_reinforce")
+        return original_memory_context(row, dropped, worker_settings)
+
+    services.worker.memory.memory_context = capture_memory_context
+    try:
+        await services.worker._execute(claimed)
+    finally:
+        services.worker.memory.memory_context = original_memory_context
+    final = await services.repository.get(claimed["id"], tenant)
+    assert final["status"] == "completed", final
+    assert captured["row_id"] == claimed["id"]
+    assert captured["reinforce"] == claimed["_memory_reinforce"]
+    reinforce = await db_rows(
+        engine,
+        "SELECT payload FROM memory_tasks WHERE tenant_id=:t AND kind='reinforce'",
+        t=tenant,
+    )
+    assert len(reinforce) == 1
+    assert set(reinforce[0]["payload"]["hits"]) <= {str(item["id"]) for item in items}
+    logs = await db_rows(
+        engine,
+        "SELECT tenant_id,run_id,item_id FROM memory_injection_log WHERE tenant_id=:t",
+        t=tenant,
+    )
+    assert len(logs) == 2
+    assert all(row["run_id"] == claimed["id"] and row["tenant_id"] == tenant for row in logs)

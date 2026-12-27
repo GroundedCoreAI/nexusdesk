@@ -120,17 +120,11 @@ class MemoryInjection:
             memory["write_mode"] = effective.write_mode
             memory["types"] = [t for t in MEMORY_TYPES if t in effective.types]
         hits = row.get("_memory_reinforce")
-        if (
-            getattr(settings, "memory_decay_enabled", False)
-            and hits
-            and random.random() < getattr(settings, "memory_reinforce_sample_rate", 1.0)
-        ):
+        if hits and random.random() < getattr(settings, "memory_reinforce_sample_rate", 1.0):
             memory["reinforce"] = hits
         if row.get("_memory_injected"):
             memory["injected"] = row["_memory_injected"]
-        if row.get("_memory_injection_log") and getattr(
-            settings, "memory_injection_log_enabled", True
-        ):
+        if row.get("_memory_injection_log"):
             memory["injection_log"] = row["_memory_injection_log"]
         return memory or None
 

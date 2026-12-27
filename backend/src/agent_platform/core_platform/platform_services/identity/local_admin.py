@@ -15,6 +15,8 @@ from agent_platform.core_platform.platform_services.persistence.store import (
     one,
 )
 
+from .memberships import live_access, lock_memberships
+
 ITERATIONS = 600_000
 
 
@@ -25,13 +27,25 @@ def username(value):
     return value
 
 
-def validate_password(value):
-    if not 12 <= len(value) <= 128 or len(value.encode()) > 512 or value.isspace():
-        raise DomainError("password_requires_12_to_128_characters", 422)
+def password_min_length(policy: str) -> int:
+    return {"simple": 6, "complex": 12}[policy]
 
 
-def hash_password(value):
-    validate_password(value)
+def validate_password(value: str, policy: str) -> None:
+    minimum = password_min_length(policy)
+    if not minimum <= len(value) <= 128 or len(value.encode()) > 512:
+        code = (
+            "password_requires_at_least_6_characters"
+            if policy == "simple"
+            else "password_requires_12_to_128_characters"
+        )
+        raise DomainError(code, 422)
+    if value.isspace():
+        raise DomainError("password_cannot_be_blank", 422)
+
+
+def hash_password(value: str, policy: str):
+    validate_password(value, policy)
     salt = secrets.token_bytes(16)
     derived = hashlib.pbkdf2_hmac("sha256", value.encode(), salt, ITERATIONS)
     return f"pbkdf2_sha256${ITERATIONS}${salt.hex()}${derived.hex()}"
@@ -77,12 +91,13 @@ async def protect_local_admin(c, tenant, *ids):
 
 
 class LocalAdmin:
-    def __init__(self, engine, tenant):
+    def __init__(self, engine, tenant, password_policy):
         self.engine, self.tenant = engine, tenant
+        self.password_policy = password_policy
 
     async def initialize(self, login, password, name="本地应急管理员"):
         login = username(login)
-        password_hash = await asyncio.to_thread(hash_password, password)
+        password_hash = await asyncio.to_thread(hash_password, password, self.password_policy)
         async with self.engine.begin() as c:
             await execute(
                 c,
@@ -93,14 +108,16 @@ class LocalAdmin:
                 c, "SELECT user_id FROM local_admin_credentials WHERE tenant_id=:t", t=self.tenant
             ):
                 raise DomainError("local_admin_already_initialized", 409)
+            await lock_memberships(c, self.tenant)
             uid = uuid4()
             await execute(
                 c,
-                "INSERT INTO enterprise_users(id,tenant_id,name,role) VALUES(:u,:t,:n,'admin')",
+                "INSERT INTO enterprise_users(id,tenant_id,name) VALUES(:u,:t,:n)",
                 u=uid,
                 t=self.tenant,
                 n=name,
             )
+            await execute(c, "SELECT assign_builtin_role(:u,'admin')", u=uid)
             await execute(
                 c,
                 """INSERT INTO local_admin_credentials(
@@ -139,8 +156,8 @@ class LocalAdmin:
         async with self.engine.connect() as c:
             row = await one(
                 c,
-                """SELECT a.*,u.enabled,u.role,u.name FROM local_admin_credentials a
-                JOIN enterprise_users u ON u.id=a.user_id WHERE a.tenant_id=:t AND a.username=:n""",
+                """SELECT a.*,u.enabled,u.name FROM local_admin_credentials a
+                JOIN enterprise_users u ON u.id=a.user_id AND u.tenant_id=a.tenant_id WHERE a.tenant_id=:t AND a.username=:n""",
                 t=self.tenant,
                 n=login,
             )
@@ -151,8 +168,8 @@ class LocalAdmin:
             # Recheck the hash under lock: a concurrent password change must invalidate this login.
             current = await one(
                 c,
-                """SELECT a.*,u.enabled,u.role,u.name FROM local_admin_credentials a
-                JOIN enterprise_users u ON u.id=a.user_id WHERE a.tenant_id=:t AND a.username=:n FOR UPDATE OF a,u""",
+                """SELECT a.*,u.enabled,u.name FROM local_admin_credentials a
+                JOIN enterprise_users u ON u.id=a.user_id AND u.tenant_id=a.tenant_id WHERE a.tenant_id=:t AND a.username=:n FOR UPDATE OF a,u""",
                 t=self.tenant,
                 n=login,
             )
@@ -160,9 +177,11 @@ class LocalAdmin:
                 valid
                 and current
                 and current["enabled"]
-                and current["role"] in ("admin", "operator", "viewer")
                 and current["password_hash"] == row["password_hash"]
             )
+            if valid:
+                current["role"], _ = await live_access(c, self.tenant, current["user_id"])
+                valid = current["role"] is not None
             if not valid:
                 await audit(c, self.tenant, "anonymous", "local_admin.login_failed", "login")
             else:
@@ -210,19 +229,22 @@ class LocalAdmin:
             },
         }
 
-    async def session(self, c, token):
+    async def session(self, c, token, *, scope=None):
         row = await one(
             c,
-            """SELECT s.id AS session_id,s.user_id,u.name,u.role,a.must_change_password
+            """SELECT s.id AS session_id,s.user_id,u.name,a.must_change_password
             FROM local_admin_sessions s
             JOIN enterprise_users u ON u.id=s.user_id JOIN local_admin_credentials a ON a.user_id=u.id
             WHERE s.tenant_id=:t AND a.tenant_id=:t AND u.tenant_id=:t AND s.token_hash=:h
-            AND s.expires_at>now() AND u.enabled AND u.role IS NOT NULL""",
+            AND s.expires_at>now() AND u.enabled""",
             t=self.tenant,
             h=digest(token),
         )
         if not row:
             raise DomainError("invalid_local_session", 401)
+        row["role"], row["permissions"] = await live_access(c, self.tenant, row["user_id"], scope)
+        if not row["role"]:
+            raise DomainError("workbench_access_pending", 403)
         return row
 
     async def logout(self, token):
@@ -243,7 +265,7 @@ class LocalAdmin:
                 )
 
     async def change_password(self, token, old, new):
-        validate_password(new)
+        validate_password(new, self.password_policy)
         async with self.engine.connect() as c:
             session = await self.session(c, token)
             row = await one(
@@ -254,7 +276,7 @@ class LocalAdmin:
             raise DomainError("invalid_local_credentials", 401)
         if hmac.compare_digest(old.encode(), new.encode()):
             raise DomainError("new_password_must_differ", 422)
-        encoded = await asyncio.to_thread(hash_password, new)
+        encoded = await asyncio.to_thread(hash_password, new, self.password_policy)
         async with self.engine.begin() as c:
             await execute(
                 c,

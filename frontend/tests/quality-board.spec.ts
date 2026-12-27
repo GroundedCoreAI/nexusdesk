@@ -21,6 +21,6 @@ test('quality board aggregates agents, review queue and regressions', async ({ p
   await expect(page.locator('.quality-filters button.selected')).toContainText('全部');
   // 处理 routes into the agent that owns the case rather than editing it here.
   await page.locator('.quality-board .text-button').first().click();
-  await expect(page).toHaveURL(/#\/agents\/[0-9a-f-]+\/evaluation/);
+  await expect(page).toHaveURL(/#\/employees\/[0-9a-f-]+\/evaluation/);
   expect(errors).toEqual([]);
 });

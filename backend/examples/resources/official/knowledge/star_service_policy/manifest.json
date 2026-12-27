@@ -1,0 +1,232 @@
+{
+  "resource_key": "official.knowledge.star_service_policy",
+  "name": "星辰商城客服规范",
+  "source": "official",
+  "source_type": "模拟业务手册",
+  "version": "1.0.0",
+  "verified_at": "2026-12-17",
+  "applicable_version": "1.0",
+  "review_policy": "仅供演示",
+  "documents": [
+    {
+      "path": "documents/star_service_policy-01.md",
+      "title": "服务时间",
+      "format": "md",
+      "sha256": "5533f97e4be148bd436d02118e392b49f04fa94c6051717ceadb2245a9ab5150",
+      "category": "star_service_policy",
+      "tags": [
+        "星辰商城",
+        "客服规范",
+        "服务时间"
+      ],
+      "source_documents": [
+        "星辰商城模拟业务手册 · 客服规范"
+      ],
+      "verified_at": "2026-12-17",
+      "owner": "星辰商城演示运营组",
+      "version": "1.0",
+      "effective_from": "2026-12-17",
+      "review_status": "draft_needs_owner_review",
+      "characters": 795,
+      "source_type": "虚构商城演示规则"
+    },
+    {
+      "path": "documents/star_service_policy-02.md",
+      "title": "身份核验",
+      "format": "md",
+      "sha256": "316eec29027a0a863ec2af37de3255da2c68e049b7e275e416b8136ab3954bc9",
+      "category": "star_service_policy",
+      "tags": [
+        "星辰商城",
+        "客服规范",
+        "身份核验"
+      ],
+      "source_documents": [
+        "星辰商城模拟业务手册 · 客服规范"
+      ],
+      "verified_at": "2026-12-17",
+      "owner": "星辰商城演示运营组",
+      "version": "1.0",
+      "effective_from": "2026-12-17",
+      "review_status": "draft_needs_owner_review",
+      "characters": 769,
+      "source_type": "虚构商城演示规则"
+    },
+    {
+      "path": "documents/star_service_policy-03.md",
+      "title": "隐私保护",
+      "format": "md",
+      "sha256": "da15fe86190f4ed2b345a95a39643e7b7986d4ef92acc471e0bcfc48423d8165",
+      "category": "star_service_policy",
+      "tags": [
+        "星辰商城",
+        "客服规范",
+        "隐私保护"
+      ],
+      "source_documents": [
+        "星辰商城模拟业务手册 · 客服规范"
+      ],
+      "verified_at": "2026-12-17",
+      "owner": "星辰商城演示运营组",
+      "version": "1.0",
+      "effective_from": "2026-12-17",
+      "review_status": "draft_needs_owner_review",
+      "characters": 789,
+      "source_type": "虚构商城演示规则"
+    },
+    {
+      "path": "documents/star_service_policy-04.md",
+      "title": "投诉升级",
+      "format": "md",
+      "sha256": "456274109c3a53b9784c87535377236ac3e6231e157b471d2df9f490fade02e1",
+      "category": "star_service_policy",
+      "tags": [
+        "星辰商城",
+        "客服规范",
+        "投诉升级"
+      ],
+      "source_documents": [
+        "星辰商城模拟业务手册 · 客服规范"
+      ],
+      "verified_at": "2026-12-17",
+      "owner": "星辰商城演示运营组",
+      "version": "1.0",
+      "effective_from": "2026-12-17",
+      "review_status": "draft_needs_owner_review",
+      "characters": 799,
+      "source_type": "虚构商城演示规则"
+    },
+    {
+      "path": "documents/star_service_policy-05.md",
+      "title": "人工接管",
+      "format": "md",
+      "sha256": "f99c38d4c5af25276717a05d14282f4c890344407137490e14b447cec6ee6cc3",
+      "category": "star_service_policy",
+      "tags": [
+        "星辰商城",
+        "客服规范",
+        "人工接管"
+      ],
+      "source_documents": [
+        "星辰商城模拟业务手册 · 客服规范"
+      ],
+      "verified_at": "2026-12-17",
+      "owner": "星辰商城演示运营组",
+      "version": "1.0",
+      "effective_from": "2026-12-17",
+      "review_status": "draft_needs_owner_review",
+      "characters": 790,
+      "source_type": "虚构商城演示规则"
+    },
+    {
+      "path": "documents/star_service_policy-06.md",
+      "title": "操作确认",
+      "format": "md",
+      "sha256": "d4b5b60479d5f0f0063a31b4dde0778e8634b51a3e2c59628d6d7ca8d85733d1",
+      "category": "star_service_policy",
+      "tags": [
+        "星辰商城",
+        "客服规范",
+        "操作确认"
+      ],
+      "source_documents": [
+        "星辰商城模拟业务手册 · 客服规范"
+      ],
+      "verified_at": "2026-12-17",
+      "owner": "星辰商城演示运营组",
+      "version": "1.0",
+      "effective_from": "2026-12-17",
+      "review_status": "draft_needs_owner_review",
+      "characters": 789,
+      "source_type": "虚构商城演示规则"
+    },
+    {
+      "path": "documents/star_service_policy-07.md",
+      "title": "时限跟踪",
+      "format": "md",
+      "sha256": "fc99125914e0770700ec2a67f559dd9b16f3cd8de61526bec0f12229d768c7c1",
+      "category": "star_service_policy",
+      "tags": [
+        "星辰商城",
+        "客服规范",
+        "时限跟踪"
+      ],
+      "source_documents": [
+        "星辰商城模拟业务手册 · 客服规范"
+      ],
+      "verified_at": "2026-12-17",
+      "owner": "星辰商城演示运营组",
+      "version": "1.0",
+      "effective_from": "2026-12-17",
+      "review_status": "draft_needs_owner_review",
+      "characters": 800,
+      "source_type": "虚构商城演示规则"
+    },
+    {
+      "path": "documents/star_service_policy-08.md",
+      "title": "沟通话术",
+      "format": "md",
+      "sha256": "72e9255ca535b70d9f05fdf138f23b8ed0451003bf7bfb171ef97c5979f4c3e3",
+      "category": "star_service_policy",
+      "tags": [
+        "星辰商城",
+        "客服规范",
+        "沟通话术"
+      ],
+      "source_documents": [
+        "星辰商城模拟业务手册 · 客服规范"
+      ],
+      "verified_at": "2026-12-17",
+      "owner": "星辰商城演示运营组",
+      "version": "1.0",
+      "effective_from": "2026-12-17",
+      "review_status": "draft_needs_owner_review",
+      "characters": 795,
+      "source_type": "虚构商城演示规则"
+    },
+    {
+      "path": "documents/star_service_policy-09.md",
+      "title": "风险识别",
+      "format": "md",
+      "sha256": "d53a5626727b2cb136dd034abe3e606298796cb0a7e8ba70bb76fb3fd8bb4e03",
+      "category": "star_service_policy",
+      "tags": [
+        "星辰商城",
+        "客服规范",
+        "风险识别"
+      ],
+      "source_documents": [
+        "星辰商城模拟业务手册 · 客服规范"
+      ],
+      "verified_at": "2026-12-17",
+      "owner": "星辰商城演示运营组",
+      "version": "1.0",
+      "effective_from": "2026-12-17",
+      "review_status": "draft_needs_owner_review",
+      "characters": 788,
+      "source_type": "虚构商城演示规则"
+    },
+    {
+      "path": "documents/star_service_policy-10.md",
+      "title": "服务质检",
+      "format": "md",
+      "sha256": "cc40069e1b627368bc02051cb45122646dae9257f8806e0e72500fc06888d8d9",
+      "category": "star_service_policy",
+      "tags": [
+        "星辰商城",
+        "客服规范",
+        "服务质检"
+      ],
+      "source_documents": [
+        "星辰商城模拟业务手册 · 客服规范"
+      ],
+      "verified_at": "2026-12-17",
+      "owner": "星辰商城演示运营组",
+      "version": "1.0",
+      "effective_from": "2026-12-17",
+      "review_status": "draft_needs_owner_review",
+      "characters": 809,
+      "source_type": "虚构商城演示规则"
+    }
+  ]
+}

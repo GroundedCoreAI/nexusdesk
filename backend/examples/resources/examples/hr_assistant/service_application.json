@@ -1,0 +1,27 @@
+{
+  "key": "examples.hr_assistant.app",
+  "name": "企业人事助手",
+  "description": "基于官方 HRBP 与示例人事制度构建的员工咨询助手草稿。",
+  "type": "chat_assistant",
+  "employee_ref": "hr-49",
+  "knowledge_refs": [
+    "knowledge/01-leave-policy-sample.md",
+    "knowledge/02-employee-privacy-and-data.md",
+    "knowledge/03-onboarding-benefits-faq.md"
+  ],
+  "connector_ref": "connector.json",
+  "evaluation_ref": "evaluation.json",
+  "channel": {
+    "type": "web_chat",
+    "config": null
+  },
+  "status": "draft",
+  "publish": false,
+  "setup_steps": [
+    "将示例制度替换为公司正式人事制度并审核",
+    "配置制度查询连接器与员工身份核验",
+    "运行隐私与审批相关评测用例",
+    "绑定内部渠道并发布"
+  ],
+  "note": "复用官方员工 hr-49；不自动创建员工、请假单或审批记录。"
+}

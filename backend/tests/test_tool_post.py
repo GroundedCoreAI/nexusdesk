@@ -43,10 +43,8 @@ async def test_post_json_body_headers_and_invalid_arguments(monkeypatch):
     args = {"customer": {"name": "客户"}, "items": [1, 2]}
     async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as client:
         gateway = ToolGateway(client, [spec])
-        assert (await gateway.execute(spec.name, args))["ok"]
-        assert (await gateway.execute(spec.name, {"items": ["bad"]}))[
-            "error"
-        ] == "invalid_arguments"
+        assert (await gateway._send(spec.name, args))["ok"]
+        assert (await gateway._send(spec.name, {"items": ["bad"]}))["error"] == "invalid_arguments"
     assert len(seen) == 1
     request = seen[0]
     assert request.method == "POST" and not request.url.query
@@ -65,7 +63,7 @@ async def test_post_no_retry_no_redirect_and_empty_success(status):
         return httpx.Response(status, headers={"Location": "https://other.example/"})
 
     async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as client:
-        result = await ToolGateway(client, [post_tool()]).execute("create_order", {"items": [1]})
+        result = await ToolGateway(client, [post_tool()])._send("create_order", {"items": [1]})
     assert len(seen) == 1
     assert result["ok"] == (status == 204)
     if status == 204:
@@ -80,7 +78,7 @@ async def test_post_size_limit_and_get_compatibility():
         post_tool(headers={"Content-Type": "application/x-www-form-urlencoded"})
     seen = []
     async with httpx.AsyncClient(transport=httpx.MockTransport(lambda r: seen.append(r))) as client:
-        result = await ToolGateway(client, [post_tool()]).execute(
+        result = await ToolGateway(client, [post_tool()])._send(
             "create_order", {"customer": {"name": "x" * 100001}, "items": [1]}
         )
     assert result["error"] == "request_too_large" and not seen

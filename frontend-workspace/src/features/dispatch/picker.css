@@ -1,0 +1,14 @@
+.file-picker {width:min(520px,94vw);padding:20px;border:1px solid var(--line);border-radius:18px;max-height:80dvh;color:inherit}
+.file-picker::backdrop {background:#10234860}
+.file-picker :is(header,footer,.pick-row),.context-files header {display:flex;align-items:center;justify-content:space-between;gap:10px}
+.file-picker input {width:100%;border:1px solid var(--line);border-radius:10px;margin:15px 0;padding:10px}
+.file-picker .pick-row {width:100%;text-align:left;overflow-wrap:anywhere;border:0;border-bottom:1px solid var(--line);border-radius:0;padding:12px}
+.file-picker .pick-row:hover {background:#eef5ff}
+.file-picker small {white-space:nowrap;color:var(--muted)}
+.file-picker footer {margin-top:15px}
+.context-files {grid-column:1/-1;min-width:0;padding-bottom:6px;color:#354868;font-size:13px}
+.context-files button {padding:4px 7px;font-size:12px;background:transparent;border:0;color:#245599}
+.context-files .context-items {display:flex;overflow:auto;gap:6px;margin-top:4px}
+.context-items span {display:flex;align-items:center;gap:6px;border-radius:8px;background:#edf4ff;white-space:nowrap;padding:3px 7px}
+.context-items b {max-width:36vw;overflow:hidden;text-overflow:ellipsis;font-weight:500}
+.conversation .composer .ws-files:not(.composer-files) {max-height:17dvh;overflow:auto}

@@ -1,0 +1,44 @@
+{
+  "schema_version": "2.0.0",
+  "resource_key": "examples.hr_assistant",
+  "key": "hr_assistant",
+  "name": "企业人事助手",
+  "description": "休假制度、员工隐私与入离职流程咨询的 ReAct 人事助手案例模板。",
+  "category": "hr_assistant",
+  "source": "examples",
+  "version": "1.0.0",
+  "engine": "react",
+  "install_mode": "manual",
+  "status": "template",
+  "employee_policy": "reuse_official",
+  "employee_ref": "hr-49",
+  "capabilities": [
+    "knowledge",
+    "connector"
+  ],
+  "knowledge": [
+    {
+      "path": "knowledge/01-leave-policy-sample.md",
+      "title": "休假制度（示例）"
+    },
+    {
+      "path": "knowledge/02-employee-privacy-and-data.md",
+      "title": "员工信息与隐私规范（示例）"
+    },
+    {
+      "path": "knowledge/03-onboarding-benefits-faq.md",
+      "title": "入离职与福利常见问题（示例）"
+    }
+  ],
+  "connector": "connector.json",
+  "service_application": "service_application.json",
+  "evaluation": "evaluation.json",
+  "files": [
+    "knowledge/01-leave-policy-sample.md",
+    "knowledge/02-employee-privacy-and-data.md",
+    "knowledge/03-onboarding-benefits-faq.md",
+    "connector.json",
+    "service_application.json",
+    "evaluation.json"
+  ]
+}

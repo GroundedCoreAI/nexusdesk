@@ -53,6 +53,20 @@ http {
      proxy_cache off;
      proxy_read_timeout 650s;
    }
+   location = /workspace {
+     absolute_redirect off;
+     return 301 /workspace/$is_args$args;
+   }
+   location ^~ /workspace/assets/ {
+     try_files $uri =404;
+     expires 1y;
+   }
+   location = /workspace/index.html {
+     expires -1;
+   }
+   location ^~ /workspace/ {
+     try_files $uri $uri/ /workspace/index.html;
+   }
    location / { try_files $uri $uri/ /index.html; }
  }
 }

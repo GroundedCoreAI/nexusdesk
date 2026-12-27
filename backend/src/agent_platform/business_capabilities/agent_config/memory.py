@@ -32,25 +32,20 @@ class EffectiveMemoryConfig:
 
 
 def resolve_memory_config(cfg: AgentConfig, s: Settings) -> EffectiveMemoryConfig:
-    """Combine the agent config with the platform switches (C-3).
+    """Combine the agent config with the platform ceilings (C-3).
 
-    Boolean gates are ANDed so a platform-off capability stays off regardless
-    of the agent; numeric limits are ``min``-capped at the platform ceiling;
-    the blacklist handoff is ORed because enabling it is the tightening
-    direction.
+    There is no platform-level memory kill switch any more: read, write, search
+    and summary are exactly what the Agent declares, so a deployment-wide off
+    cannot silently shadow a published Agent. The platform still contributes the
+    numeric ceilings (``min``-capped) and the blacklist handoff, which is ORed
+    because enabling it is the tightening direction.
     """
     return EffectiveMemoryConfig(
-        summary=s.summary_enabled and cfg.summary_enabled,
-        read=s.memory_inject_enabled and cfg.memory_enabled and cfg.memory_read_enabled,
-        write=s.memory_extract_enabled and cfg.memory_enabled and cfg.memory_write,
+        summary=cfg.summary_enabled,
+        read=cfg.memory_enabled and cfg.memory_read_enabled,
+        write=cfg.memory_enabled and cfg.memory_write,
         types=frozenset(cfg.memory_types),
-        # memory_search is a read-side capability, so the platform read kill
-        # switch gates it too (D1): platform-off means off for every agent
-        # (AC-6 "platform closed => runtime fully closed").
-        search=s.memory_inject_enabled
-        and cfg.memory_enabled
-        and cfg.memory_read_enabled
-        and cfg.memory_search_enabled,
+        search=cfg.memory_enabled and cfg.memory_read_enabled and cfg.memory_search_enabled,
         write_mode=cfg.memory_write_mode,
         inject_max_items=min(
             cfg.memory_inject_max_items or s.memory_inject_max_items,

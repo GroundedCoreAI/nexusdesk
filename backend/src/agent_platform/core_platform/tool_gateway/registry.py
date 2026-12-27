@@ -25,11 +25,33 @@ BUILTINS = {
 }
 
 
+PUBLISHED_DATABASE_TOOLS = """
+    FROM registered_tools t
+    JOIN tool_versions v ON v.tool_id=t.id AND v.version=t.published_version
+    LEFT JOIN tool_collections g ON g.id=t.collection_id
+    WHERE t.enabled AND NOT t.archived AND (g.id IS NULL OR (g.enabled AND NOT g.archived))
+"""
+
+
+def _tool_credential_error(error: DomainError) -> DomainError:
+    # Keep the Tool API contract when the shared vault reports more specific key errors.
+    if error.code in {"model_credential_key_missing", "model_credential_key_invalid"}:
+        return DomainError("tool_credential_key_unavailable", error.status)
+    return DomainError(error.code.replace("model_", "tool_"), error.status)
+
+
 class ToolRegistry:
-    def __init__(self, engine, settings, file_specs):
+    def __init__(self, engine, settings, file_specs, builtin_schemas=None):
         self.engine, self.settings = engine, settings
         self.file_specs = {s.name: s for s in file_specs}
+        # Model-facing schemas of the handler builtins. They live in the business
+        # layer, so the composition root injects them; the gateway only needs
+        # them to describe a builtin to an operator (`/tools`, the connector view).
+        self.builtin_schemas = dict(builtin_schemas or {})
         self.vault = CredentialVault(settings.model_credential_key_file)
+
+    def local_tool_names(self) -> frozenset[str]:
+        return frozenset(BUILTINS | self.file_specs.keys())
 
     @staticmethod
     def credential_binding(spec):
@@ -55,7 +77,7 @@ class ToolRegistry:
                 self.credential_binding(spec),
             )
         except DomainError as exc:
-            raise DomainError(exc.code.replace("model_", "tool_"), exc.status) from None
+            raise _tool_credential_error(exc) from None
         return json.loads(value)
 
     async def save_credentials(self, c, tenant, tid, body, previous=None, collection=False):
@@ -98,7 +120,7 @@ class ToolRegistry:
                     create=existing["n"] == 0,
                 )
             except DomainError as exc:
-                raise DomainError(exc.code.replace("model_", "tool_"), exc.status) from None
+                raise _tool_credential_error(exc) from None
             spec.credential_id = uuid4()
             spec.stored_headers = list(headers)
             await execute(
@@ -329,7 +351,9 @@ class ToolRegistry:
                     continue
                 row = await one(
                     c,
-                    "SELECT t.id,t.published_version,v.spec FROM registered_tools t JOIN tool_versions v ON v.tool_id=t.id AND v.version=t.published_version LEFT JOIN tool_collections g ON g.id=t.collection_id WHERE t.tenant_id=:t AND t.name=:n AND t.enabled AND NOT t.archived AND (g.id IS NULL OR (g.enabled AND NOT g.archived))",
+                    "SELECT t.id,t.published_version,v.spec "
+                    + PUBLISHED_DATABASE_TOOLS
+                    + " AND t.tenant_id=:t AND t.name=:n",
                     t=tenant,
                     n=name,
                 )

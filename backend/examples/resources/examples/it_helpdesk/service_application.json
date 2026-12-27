@@ -1,0 +1,27 @@
+{
+  "key": "examples.it_helpdesk.app",
+  "name": "IT 服务台",
+  "description": "基于官方 DevOps 工程师与示例 IT 运维手册构建的服务台助手草稿。",
+  "type": "chat_assistant",
+  "employee_ref": "engineering-14",
+  "knowledge_refs": [
+    "knowledge/01-incident-triage.md",
+    "knowledge/02-account-and-login-troubleshooting.md",
+    "knowledge/03-change-approval-and-escalation.md"
+  ],
+  "connector_ref": "connector.json",
+  "evaluation_ref": "evaluation.json",
+  "channel": {
+    "type": "web_chat",
+    "config": null
+  },
+  "status": "draft",
+  "publish": false,
+  "setup_steps": [
+    "导入企业 IT 运维手册并建立知识库",
+    "配置工单连接器与只读/写入权限分离",
+    "运行登录排查、分级和变更拒答评测",
+    "绑定服务台入口并发布"
+  ],
+  "note": "复用官方员工 engineering-14；不自动创建工单、账号操作或变更记录。"
+}

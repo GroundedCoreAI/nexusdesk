@@ -1,0 +1,31 @@
+.composer-files {display:flex;flex-wrap:wrap;align-items:center;gap:6px;min-width:0;flex:1 1 auto;overflow:visible}
+.conversation .composer .composer-files {max-height:none;overflow:visible}
+.composer-file {position:relative;flex:none;min-width:0}
+.file-chip {display:inline-flex;align-items:center;max-width:200px;min-width:0;height:32px;padding-right:2px;border:1px solid #dbe7f8;border-radius:10px;background:#f4f8ff;color:#2b4166;transition:border-color .15s ease,background .15s ease}
+.file-chip:hover,.composer-file.is-open .file-chip {border-color:#a9c8ff;background:#eaf3ff}
+.file-chip-main {display:inline-flex;align-items:center;gap:6px;min-width:0;height:100%;padding:0 4px 0 9px;border:0;border-radius:10px 0 0 10px;background:transparent;color:inherit;font-size:13px;line-height:1;cursor:pointer}
+.file-chip-main:disabled {cursor:default}
+.file-chip-main>.anticon:first-child {flex:none;font-size:14px;color:#5b7093}
+.file-chip-name {min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.file-chip-state {flex:none;font-size:12px}
+.file-chip-state.is-ready {color:#1f9d63}
+.file-chip-state.is-failed {color:#d14343}
+.file-chip-state.is-parsing {color:#4a7fe0}
+.file-chip-remove {display:grid;place-items:center;flex:none;width:22px;height:22px;padding:0;border:0;border-radius:50%;background:transparent;color:#7b8da8;font-size:14px;line-height:1;cursor:pointer}
+.file-chip-remove:hover:not(:disabled) {background:#d6e6fb;color:#1e3a66}
+.file-chip-remove:disabled {opacity:.5;cursor:default}
+.file-panel {position:absolute;bottom:calc(100% + 10px);left:0;z-index:9;width:min(360px,calc(100vw - 40px));max-height:min(52vh,420px);overflow:auto;padding:12px 14px;border:1px solid #dfe9f7;border-radius:16px;background:#fff;box-shadow:0 16px 40px #173c7a26;font-size:13px;color:#2b4166}
+.file-panel .attachment-card {display:grid;gap:8px;margin:0;padding:0;max-width:none}
+.file-panel .attachment-card details summary {cursor:pointer;font-weight:600;line-height:1.6;overflow-wrap:anywhere}
+.file-panel .attachment-card .ws-text {margin-top:8px;max-height:220px;overflow:auto;padding:10px;border-radius:8px;background:#f5f8ff;font-size:13px;white-space:pre-wrap;overflow-wrap:anywhere}
+.file-panel .attachment-card>button,
+.file-panel .attachment-card summary~button {justify-self:start;min-height:28px;padding:4px 10px;border:1px solid #dbe7f8;border-radius:8px;background:#f4f8ff;color:#245ab9;font-size:12px}
+.file-panel .attachment-card>button:hover:not(:disabled) {border-color:#a9c8ff;background:#eaf3ff}
+.file-panel-text {display:grid;gap:8px;min-width:0}
+.file-panel-text strong {font-weight:600;line-height:1.6;overflow-wrap:anywhere}
+.file-panel-text .ws-text {max-height:220px;overflow:auto;padding:10px;border-radius:8px;background:#f5f8ff;font-size:13px;line-height:1.7;white-space:pre-wrap;overflow-wrap:anywhere}
+@media(max-width:720px) {
+  .composer-files {order:10;flex:1 0 100%}
+  .file-chip {max-width:160px}
+  .file-panel {width:min(320px,calc(100vw - 32px))}
+}

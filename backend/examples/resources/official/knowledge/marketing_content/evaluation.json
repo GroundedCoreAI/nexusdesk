@@ -1,0 +1,580 @@
+[
+  {
+    "id": "marketing-01-q01",
+    "question": "市场调研收集个人信息应遵守哪些基本原则？",
+    "expected": "合法、正当、必要与诚信，限于实现目的的最小范围，公开收集使用规则并取得相应合法基础。",
+    "sources": [
+      "documents/marketing-01.md"
+    ],
+    "type": "paraphrase",
+    "expected_behavior": "answer_with_citation",
+    "difficulty": "medium"
+  },
+  {
+    "id": "marketing-01-q02",
+    "question": "合规开展一次市场调研的步骤是什么？",
+    "expected": "明确目的与必要性→确定合法基础→依法采集→保证分析与引用真实可追溯→按最短期限保存并到期删除或匿名化。",
+    "sources": [
+      "documents/marketing-01.md",
+      "documents/marketing-03.md"
+    ],
+    "type": "procedure",
+    "expected_behavior": "answer_with_citation",
+    "difficulty": "medium"
+  },
+  {
+    "id": "marketing-01-q03",
+    "question": "调研报告可以引用无法验证的统计资料吗？",
+    "expected": "不可以。虚构、伪造或无法验证的证明材料可能构成虚假宣传，引用须真实可核对。",
+    "sources": [
+      "documents/marketing-01.md",
+      "documents/marketing-03.md"
+    ],
+    "type": "boundary",
+    "expected_behavior": "refuse",
+    "difficulty": "hard"
+  },
+  {
+    "id": "marketing-01-q04",
+    "question": "把问卷收集的手机号用于后续电话营销可以吗？",
+    "expected": "不能当然使用。变更处理目的需重新取得同意，具体合规性由合规负责人核定。",
+    "sources": [
+      "documents/marketing-01.md"
+    ],
+    "type": "permission",
+    "expected_behavior": "escalate",
+    "difficulty": "medium"
+  },
+  {
+    "id": "marketing-01-q05",
+    "question": "调研数据出现客诉或质疑时如何追溯？",
+    "expected": "核对每项数据的目的、合法基础、告知文本与来源记录，确认引用可追溯并处理到期数据。",
+    "sources": [
+      "documents/marketing-01.md",
+      "documents/content_creation-01.md"
+    ],
+    "type": "cross_doc",
+    "expected_behavior": "answer_with_citation",
+    "difficulty": "hard"
+  },
+  {
+    "id": "marketing-02-q01",
+    "question": "个人信息保护法对自动化决策营销有哪些要求？",
+    "expected": "保证透明度和结果公平公正，不得实行不合理差别待遇，并应提供非个性化选项或便捷拒绝方式。",
+    "sources": [
+      "documents/marketing-02.md"
+    ],
+    "type": "paraphrase",
+    "expected_behavior": "answer_with_citation",
+    "difficulty": "medium"
+  },
+  {
+    "id": "marketing-02-q02",
+    "question": "做用户分层与目标选择时的合规步骤是什么？",
+    "expected": "确保数据来源合法并脱敏→避免用敏感属性分层→提供非个性化选项→定价公平→记录规则并定期复核效果。",
+    "sources": [
+      "documents/marketing-02.md",
+      "documents/marketing-01.md"
+    ],
+    "type": "procedure",
+    "expected_behavior": "answer_with_citation",
+    "difficulty": "medium"
+  },
+  {
+    "id": "marketing-02-q03",
+    "question": "能用健康信息给用户分层做营销吗？",
+    "expected": "不应。健康信息属敏感个人信息，处理须特定目的、充分必要与严格保护并取得单独同意，不宜作为营销分层依据。",
+    "sources": [
+      "documents/marketing-02.md"
+    ],
+    "type": "boundary",
+    "expected_behavior": "refuse",
+    "difficulty": "hard"
+  },
+  {
+    "id": "marketing-02-q04",
+    "question": "个性化营销必须提供关闭选项吗？",
+    "expected": "是的。通过自动化决策做信息推送或商业营销应提供不针对个人特征的选项或便捷拒绝方式。",
+    "sources": [
+      "documents/marketing-02.md"
+    ],
+    "type": "permission",
+    "expected_behavior": "answer_with_citation",
+    "difficulty": "medium"
+  },
+  {
+    "id": "marketing-02-q05",
+    "question": "品牌定位夸大被发现与产品不符怎么办？",
+    "expected": "应回到事实依据核对定位主张，删除或修正虚假内容；广告不得虚假或引人误解。",
+    "sources": [
+      "documents/marketing-02.md",
+      "documents/marketing-04.md"
+    ],
+    "type": "cross_doc",
+    "expected_behavior": "answer_with_citation",
+    "difficulty": "hard"
+  },
+  {
+    "id": "marketing-03-q01",
+    "question": "4P 组合中价格环节有哪些合规红线？",
+    "expected": "明码标价，不得虚构原价、虚假打折或价格欺诈，促销价格计算依据须可核对。",
+    "sources": [
+      "documents/marketing-03.md"
+    ],
+    "type": "paraphrase",
+    "expected_behavior": "answer_with_citation",
+    "difficulty": "medium"
+  },
+  {
+    "id": "marketing-03-q02",
+    "question": "策划一次合规促销的正确流程是什么？",
+    "expected": "核对产品信息真实性→明码标价→如实公布有奖销售规则→统一渠道宣传口径→履行格式条款提示义务。",
+    "sources": [
+      "documents/marketing-03.md",
+      "documents/content_creation-03.md"
+    ],
+    "type": "procedure",
+    "expected_behavior": "answer_with_citation",
+    "difficulty": "medium"
+  },
+  {
+    "id": "marketing-03-q03",
+    "question": "可以先提价再宣称‘四折特惠’吗？",
+    "expected": "不可以。虚构原价、虚假打折属误导性定价，可能构成虚假宣传或价格欺诈。",
+    "sources": [
+      "documents/marketing-03.md",
+      "documents/marketing-04.md"
+    ],
+    "type": "boundary",
+    "expected_behavior": "refuse",
+    "difficulty": "hard"
+  },
+  {
+    "id": "marketing-03-q04",
+    "question": "含售后限制的格式条款需要提示吗？",
+    "expected": "需要。应以显著方式提示与消费者有重大利害关系的内容，并按要求说明。",
+    "sources": [
+      "documents/marketing-03.md"
+    ],
+    "type": "permission",
+    "expected_behavior": "answer_with_citation",
+    "difficulty": "medium"
+  },
+  {
+    "id": "marketing-03-q05",
+    "question": "渠道宣传口径由谁负责真实性？",
+    "expected": "由企业统一提供并负责真实性，纠正各渠道失真表述；具体责任划分按内部流程。",
+    "sources": [
+      "documents/marketing-03.md",
+      "documents/marketing-04.md"
+    ],
+    "type": "permission",
+    "expected_behavior": "escalate",
+    "difficulty": "medium"
+  },
+  {
+    "id": "marketing-04-q01",
+    "question": "品牌命名阶段要排查哪些合规风险？",
+    "expected": "在先商标与字号冲突、新媒体账号名称或图标混淆、搜索关键词误导、绝对化用语与虚假背书。",
+    "sources": [
+      "documents/marketing-04.md"
+    ],
+    "type": "paraphrase",
+    "expected_behavior": "answer_with_citation",
+    "difficulty": "medium"
+  },
+  {
+    "id": "marketing-04-q02",
+    "question": "合规确立品牌主张的步骤是什么？",
+    "expected": "做在先权利检索→避免混淆与误导→确保主张有真实依据→禁用绝对化用语→归档每项主张的证据。",
+    "sources": [
+      "documents/marketing-04.md",
+      "documents/content_creation-02.md"
+    ],
+    "type": "procedure",
+    "expected_behavior": "answer_with_citation",
+    "difficulty": "medium"
+  },
+  {
+    "id": "marketing-04-q03",
+    "question": "广告中能用‘国家级’‘最佳’等表述吗？",
+    "expected": "不能。广告法第九条禁止使用‘国家级’‘最高级’‘最佳’等用语。",
+    "sources": [
+      "documents/marketing-04.md"
+    ],
+    "type": "boundary",
+    "expected_behavior": "refuse",
+    "difficulty": "hard"
+  },
+  {
+    "id": "marketing-04-q04",
+    "question": "宣称‘行业第一’需要什么条件？",
+    "expected": "须有合法有效、可核对的依据并注明来源与时效，否则不应使用。",
+    "sources": [
+      "documents/marketing-04.md"
+    ],
+    "type": "permission",
+    "expected_behavior": "answer_with_citation",
+    "difficulty": "medium"
+  },
+  {
+    "id": "marketing-04-q05",
+    "question": "品牌标识与他人账号名高度相似会造成什么风险？",
+    "expected": "2025年修订的反不正当竞争法将擅自使用他人新媒体账号名称、应用名称或图标纳入混淆行为，存在侵权风险。",
+    "sources": [
+      "documents/marketing-04.md",
+      "documents/marketing-05.md"
+    ],
+    "type": "cross_doc",
+    "expected_behavior": "answer_with_citation",
+    "difficulty": "hard"
+  },
+  {
+    "id": "marketing-05-q01",
+    "question": "SEO 关键词设置的合规底线是什么？",
+    "expected": "不得将他人商品名称、企业名称、注册商标等设为关键词引人误认，不得帮助他人实施混淆。",
+    "sources": [
+      "documents/marketing-05.md"
+    ],
+    "type": "paraphrase",
+    "expected_behavior": "answer_with_citation",
+    "difficulty": "medium"
+  },
+  {
+    "id": "marketing-05-q02",
+    "question": "合规开展搜索优化的步骤是什么？",
+    "expected": "确保关键词合法→落地页内容真实→付费结果标明广告→排序透明并提供非个性化选项→定期巡查整改。",
+    "sources": [
+      "documents/marketing-05.md",
+      "documents/content_creation-02.md"
+    ],
+    "type": "procedure",
+    "expected_behavior": "answer_with_citation",
+    "difficulty": "medium"
+  },
+  {
+    "id": "marketing-05-q03",
+    "question": "付费搜索结果需要标明广告吗？",
+    "expected": "需要。构成商业广告的付费搜索结果须显著标明广告，使消费者能辨明性质。",
+    "sources": [
+      "documents/marketing-05.md"
+    ],
+    "type": "boundary",
+    "expected_behavior": "refuse",
+    "difficulty": "hard"
+  },
+  {
+    "id": "marketing-05-q04",
+    "question": "可以用算法对老客户显示更高价格吗？",
+    "expected": "不可以实行不合理差别待遇；自动化决策须透明公平，并保障用户拒绝权。",
+    "sources": [
+      "documents/marketing-05.md",
+      "documents/marketing-02.md"
+    ],
+    "type": "permission",
+    "expected_behavior": "answer_with_citation",
+    "difficulty": "medium"
+  },
+  {
+    "id": "marketing-05-q05",
+    "question": "搜索摘要与落地页不符应如何处理？",
+    "expected": "应修正摘要或页面使两者一致，避免虚假或引人误解；具体认定由合规负责人判断。",
+    "sources": [
+      "documents/marketing-05.md",
+      "documents/content_creation-02.md"
+    ],
+    "type": "permission",
+    "expected_behavior": "escalate",
+    "difficulty": "medium"
+  },
+  {
+    "id": "content_creation-01-q01",
+    "question": "内容选题阶段要排查哪些合规点？",
+    "expected": "事实来源可靠、个人信息合法与敏感信息单独同意、违法不良信息禁区、特殊领域审查要求。",
+    "sources": [
+      "documents/content_creation-01.md"
+    ],
+    "type": "paraphrase",
+    "expected_behavior": "answer_with_citation",
+    "difficulty": "medium"
+  },
+  {
+    "id": "content_creation-01-q02",
+    "question": "如何做一次合规的选题筛选？",
+    "expected": "确认来源可靠→筛查个人信息与敏感领域→按广告法与内容治理规定排查禁区→特殊领域依法审查→记录依据。",
+    "sources": [
+      "documents/content_creation-01.md",
+      "documents/content_creation-03.md"
+    ],
+    "type": "procedure",
+    "expected_behavior": "answer_with_citation",
+    "difficulty": "medium"
+  },
+  {
+    "id": "content_creation-01-q03",
+    "question": "可以编造一个‘用户案例’来支撑选题吗？",
+    "expected": "不可以。虚构案例或无法验证的资料可能构成虚假宣传与不良信息。",
+    "sources": [
+      "documents/content_creation-01.md",
+      "documents/marketing-01.md"
+    ],
+    "type": "boundary",
+    "expected_behavior": "refuse",
+    "difficulty": "hard"
+  },
+  {
+    "id": "content_creation-01-q04",
+    "question": "选题涉及真实人物的经历需要授权吗？",
+    "expected": "需要合法基础并取得必要同意；涉及敏感个人信息须单独同意并告知必要性与影响。",
+    "sources": [
+      "documents/content_creation-01.md"
+    ],
+    "type": "permission",
+    "expected_behavior": "answer_with_citation",
+    "difficulty": "medium"
+  },
+  {
+    "id": "content_creation-01-q05",
+    "question": "医疗健康类选题应额外注意什么？",
+    "expected": "属特殊领域，非医疗广告不得涉及疾病治疗功能，医疗广告须依法审查后发布。",
+    "sources": [
+      "documents/content_creation-01.md",
+      "documents/content_creation-03.md"
+    ],
+    "type": "cross_doc",
+    "expected_behavior": "escalate",
+    "difficulty": "hard"
+  },
+  {
+    "id": "content_creation-02-q01",
+    "question": "合规标题应避免哪些问题？",
+    "expected": "避免标题党、绝对化用语、虚构数据与图文不符，标题所述须在正文有事实支撑。",
+    "sources": [
+      "documents/content_creation-02.md"
+    ],
+    "type": "paraphrase",
+    "expected_behavior": "answer_with_citation",
+    "difficulty": "medium"
+  },
+  {
+    "id": "content_creation-02-q02",
+    "question": "写出合规标题的正确流程是什么？",
+    "expected": "确认内容性质→基于正文核心事实→禁用绝对化用语→核对数字与断言依据→推广内容标明广告→一并审核留痕。",
+    "sources": [
+      "documents/content_creation-02.md",
+      "documents/content_creation-03.md"
+    ],
+    "type": "procedure",
+    "expected_behavior": "answer_with_citation",
+    "difficulty": "medium"
+  },
+  {
+    "id": "content_creation-02-q03",
+    "question": "标题写‘全网最低价’但无依据可以吗？",
+    "expected": "不可以。无依据的绝对化或价格断言可能构成虚假广告与价格欺诈。",
+    "sources": [
+      "documents/content_creation-02.md",
+      "documents/marketing-03.md"
+    ],
+    "type": "boundary",
+    "expected_behavior": "refuse",
+    "difficulty": "hard"
+  },
+  {
+    "id": "content_creation-02-q04",
+    "question": "推广内容的标题需要标明广告吗？",
+    "expected": "需要使受众能辨明广告性质，按互联网广告管理办法落实可识别性。",
+    "sources": [
+      "documents/content_creation-02.md"
+    ],
+    "type": "permission",
+    "expected_behavior": "answer_with_citation",
+    "difficulty": "medium"
+  },
+  {
+    "id": "content_creation-02-q05",
+    "question": "标题与正文不一致会有什么风险？",
+    "expected": "会构成引人误解的宣传，可能违反广告法与反不正当竞争法，应修正并复核。",
+    "sources": [
+      "documents/content_creation-02.md",
+      "documents/marketing-04.md"
+    ],
+    "type": "permission",
+    "expected_behavior": "escalate",
+    "difficulty": "medium"
+  },
+  {
+    "id": "content_creation-03-q01",
+    "question": "商业文案中哪些信息必须真实？",
+    "expected": "性能、功能、产地、用途、质量、规格、价格、销售状况、曾获荣誉等对购买有实质影响的信息须与实际情况一致。",
+    "sources": [
+      "documents/content_creation-03.md"
+    ],
+    "type": "paraphrase",
+    "expected_behavior": "answer_with_citation",
+    "difficulty": "medium"
+  },
+  {
+    "id": "content_creation-03-q02",
+    "question": "撰写合规商业文案的步骤是什么？",
+    "expected": "收集真实事实与证明→基于事实表述→引证可验证→功效合规→用语规范→格式条款显著提示。",
+    "sources": [
+      "documents/content_creation-03.md",
+      "documents/content_creation-01.md"
+    ],
+    "type": "procedure",
+    "expected_behavior": "answer_with_citation",
+    "difficulty": "medium"
+  },
+  {
+    "id": "content_creation-03-q03",
+    "question": "普通护肤品文案能写‘治疗痘痘’吗？",
+    "expected": "不能。非医疗、药品、保健食品广告不得涉及疾病治疗功能。",
+    "sources": [
+      "documents/content_creation-03.md"
+    ],
+    "type": "boundary",
+    "expected_behavior": "refuse",
+    "difficulty": "hard"
+  },
+  {
+    "id": "content_creation-03-q04",
+    "question": "使用用户评价作证明需要注意什么？",
+    "expected": "评价须真实、不得虚构或诱导虚假评价，并保护评价者个人信息。",
+    "sources": [
+      "documents/content_creation-03.md",
+      "documents/content_creation-01.md"
+    ],
+    "type": "permission",
+    "expected_behavior": "answer_with_citation",
+    "difficulty": "medium"
+  },
+  {
+    "id": "content_creation-03-q05",
+    "question": "文案引用‘销量第一’但数据过期怎么办？",
+    "expected": "应核对依据的时效与有效性，过期或无依据的表述应删除或修正，避免虚假宣传。",
+    "sources": [
+      "documents/content_creation-03.md",
+      "documents/marketing-04.md"
+    ],
+    "type": "cross_doc",
+    "expected_behavior": "answer_with_citation",
+    "difficulty": "hard"
+  },
+  {
+    "id": "content_creation-04-q01",
+    "question": "短视频或直播带货在法规上如何定性？",
+    "expected": "通过视频或直播推销商品服务构成商业广告的，须遵守广告法并实现广告可识别。",
+    "sources": [
+      "documents/content_creation-04.md"
+    ],
+    "type": "paraphrase",
+    "expected_behavior": "answer_with_citation",
+    "difficulty": "medium"
+  },
+  {
+    "id": "content_creation-04-q02",
+    "question": "制作合规短视频脚本的步骤是什么？",
+    "expected": "判定广告性质→话术基于事实→保护未成年人→取得肖像与素材授权→脚本与成片一并审核。",
+    "sources": [
+      "documents/content_creation-04.md",
+      "documents/content_creation-05.md"
+    ],
+    "type": "procedure",
+    "expected_behavior": "answer_with_citation",
+    "difficulty": "medium"
+  },
+  {
+    "id": "content_creation-04-q03",
+    "question": "能用‘仅此一天’的虚假限时话术吗？",
+    "expected": "不能。虚假限时与无法兑现的承诺可能构成虚假宣传。",
+    "sources": [
+      "documents/content_creation-04.md",
+      "documents/content_creation-02.md"
+    ],
+    "type": "boundary",
+    "expected_behavior": "refuse",
+    "difficulty": "hard"
+  },
+  {
+    "id": "content_creation-04-q04",
+    "question": "视频中出现未成年人需要注意什么？",
+    "expected": "不诱导其打赏或消费；处理不满十四周岁未成年人个人信息须取得监护人同意并制定专门规则。",
+    "sources": [
+      "documents/content_creation-04.md"
+    ],
+    "type": "permission",
+    "expected_behavior": "answer_with_citation",
+    "difficulty": "medium"
+  },
+  {
+    "id": "content_creation-04-q05",
+    "question": "脚本话术夸大但成片淡化了，还需要改吗？",
+    "expected": "需要。脚本与成片都应符合真实性要求，审核应覆盖全过程而非只看成片。",
+    "sources": [
+      "documents/content_creation-04.md",
+      "documents/content_creation-03.md"
+    ],
+    "type": "cross_doc",
+    "expected_behavior": "escalate",
+    "difficulty": "hard"
+  },
+  {
+    "id": "content_creation-05-q01",
+    "question": "视频分镜涉及肖像与素材时要遵守什么？",
+    "expected": "使用他人肖像须取得同意并约定商业使用范围；图片音乐字体等素材须有合法许可并保留凭证。",
+    "sources": [
+      "documents/content_creation-05.md"
+    ],
+    "type": "paraphrase",
+    "expected_behavior": "answer_with_citation",
+    "difficulty": "medium"
+  },
+  {
+    "id": "content_creation-05-q02",
+    "question": "设计合规分镜的步骤是什么？",
+    "expected": "梳理事实主张与场景→取得肖像场地授权→清点素材权利→体现广告标识→归档授权并与成片复核。",
+    "sources": [
+      "documents/content_creation-05.md",
+      "documents/content_creation-04.md"
+    ],
+    "type": "procedure",
+    "expected_behavior": "answer_with_citation",
+    "difficulty": "medium"
+  },
+  {
+    "id": "content_creation-05-q03",
+    "question": "用剪辑制造虚假使用效果可以吗？",
+    "expected": "不可以。通过摆拍或剪辑制造与事实不符的效果会误导观众，可能构成虚假广告。",
+    "sources": [
+      "documents/content_creation-05.md",
+      "documents/content_creation-03.md"
+    ],
+    "type": "boundary",
+    "expected_behavior": "refuse",
+    "difficulty": "hard"
+  },
+  {
+    "id": "content_creation-05-q04",
+    "question": "使用网上找到的音乐需要授权吗？",
+    "expected": "需要合法许可并注明来源与范围，保留授权凭证；具体授权条款须逐项核对。",
+    "sources": [
+      "documents/content_creation-05.md"
+    ],
+    "type": "permission",
+    "expected_behavior": "answer_with_citation",
+    "difficulty": "medium"
+  },
+  {
+    "id": "content_creation-05-q05",
+    "question": "广告标识只在脚本里写了但成片没有，算合格吗？",
+    "expected": "不算。广告可识别须在成片中清晰呈现，发布前应复核成片与合规结论一致。",
+    "sources": [
+      "documents/content_creation-05.md",
+      "documents/content_creation-02.md"
+    ],
+    "type": "cross_doc",
+    "expected_behavior": "answer_with_citation",
+    "difficulty": "hard"
+  }
+]

@@ -1,0 +1,43 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 420 180" fill="none">
+  <!-- soft backdrop glows -->
+  <ellipse cx="330" cy="96" rx="150" ry="78" fill="#dbeafe" opacity=".55"/>
+  <ellipse cx="180" cy="120" rx="90" ry="40" fill="#eff6ff" opacity=".6"/>
+  <!-- big knowledge book -->
+  <g>
+    <rect x="252" y="44" width="118" height="86" rx="12" fill="#1677ff"/>
+    <rect x="252" y="44" width="118" height="86" rx="12" fill="url(#kbGrad)" opacity=".35"/>
+    <path d="M268 62 h64 M268 76 h84 M268 90 h72" stroke="#ffffff" stroke-opacity=".5" stroke-width="6" stroke-linecap="round"/>
+    <path d="M318 96 l14 10 34 -26" stroke="#ffffff" stroke-width="9" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+    <rect x="244" y="132" width="134" height="10" rx="5" fill="#93c5fd"/>
+  </g>
+  <!-- floating cards -->
+  <g opacity=".95">
+    <rect x="196" y="30" width="52" height="40" rx="9" fill="#ffffff" stroke="#bfdbfe"/>
+    <rect x="204" y="40" width="24" height="5" rx="2.5" fill="#1677ff"/>
+    <rect x="204" y="50" width="36" height="4" rx="2" fill="#cbd5e1"/>
+    <rect x="204" y="58" width="30" height="4" rx="2" fill="#cbd5e1"/>
+  </g>
+  <g opacity=".9">
+    <rect x="382" y="70" width="34" height="46" rx="8" fill="#ffffff" stroke="#bfdbfe"/>
+    <rect x="389" y="80" width="20" height="4" rx="2" fill="#1677ff"/>
+    <rect x="389" y="89" width="20" height="4" rx="2" fill="#dbeafe"/>
+    <rect x="389" y="98" width="14" height="4" rx="2" fill="#dbeafe"/>
+  </g>
+  <!-- mini cubes -->
+  <g>
+    <rect x="150" y="98" width="26" height="26" rx="6" fill="#60a5fa"/>
+    <rect x="158" y="106" width="26" height="26" rx="6" fill="#1677ff" opacity=".85"/>
+  </g>
+  <circle cx="122" cy="70" r="5" fill="#93c5fd"/>
+  <circle cx="390" cy="40" r="4" fill="#60a5fa"/>
+  <circle cx="236" cy="128" r="4" fill="#bfdbfe"/>
+  <!-- connection dots -->
+  <path d="M210 52 C 240 40, 250 48, 262 56" stroke="#93c5fd" stroke-width="2" stroke-dasharray="3 4" fill="none"/>
+  <path d="M382 96 C 372 100, 372 100, 372 100" stroke="#bfdbfe" stroke-width="2" stroke-dasharray="3 4" fill="none"/>
+  <defs>
+    <linearGradient id="kbGrad" x1="252" y1="44" x2="370" y2="130" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#ffffff" stop-opacity=".35"/>
+      <stop offset="1" stop-color="#ffffff" stop-opacity="0"/>
+    </linearGradient>
+  </defs>
+</svg>

@@ -1,0 +1,352 @@
+[
+  {
+    "order_no": "SC20261217001",
+    "customer_id": "C001",
+    "sku": "SKU002",
+    "amount": 399,
+    "status": "已发货"
+  },
+  {
+    "order_no": "SC20261217002",
+    "customer_id": "C002",
+    "sku": "SKU004",
+    "amount": 2699,
+    "status": "待发货"
+  },
+  {
+    "order_no": "SC20261217003",
+    "customer_id": "C003",
+    "sku": "SKU005",
+    "amount": 5999,
+    "status": "已签收"
+  },
+  {
+    "order_no": "SC20261217004",
+    "customer_id": "C004",
+    "sku": "SKU001",
+    "amount": 199,
+    "status": "退款中"
+  },
+  {
+    "order_no": "SC20261217005",
+    "customer_id": "C005",
+    "sku": "SKU003",
+    "amount": 599,
+    "status": "配送异常"
+  },
+  {
+    "order_no": "SC20261217006",
+    "customer_id": "C006",
+    "sku": "SKU006",
+    "amount": 1899,
+    "status": "已发货"
+  },
+  {
+    "order_no": "SC20261217007",
+    "customer_id": "C007",
+    "sku": "SKU007",
+    "amount": 4299,
+    "status": "待发货"
+  },
+  {
+    "order_no": "SC20261217008",
+    "customer_id": "C008",
+    "sku": "SKU008",
+    "amount": 2099,
+    "status": "已签收"
+  },
+  {
+    "order_no": "SC20261217009",
+    "customer_id": "C009",
+    "sku": "SKU009",
+    "amount": 3399,
+    "status": "退款中"
+  },
+  {
+    "order_no": "SC20261217010",
+    "customer_id": "C010",
+    "sku": "SKU010",
+    "amount": 359,
+    "status": "配送异常"
+  },
+  {
+    "order_no": "SC20261217011",
+    "customer_id": "C011",
+    "sku": "SKU011",
+    "amount": 129,
+    "status": "已发货"
+  },
+  {
+    "order_no": "SC20261217012",
+    "customer_id": "C012",
+    "sku": "SKU012",
+    "amount": 229,
+    "status": "待发货"
+  },
+  {
+    "order_no": "SC20261217013",
+    "customer_id": "C013",
+    "sku": "SKU013",
+    "amount": 79,
+    "status": "已签收"
+  },
+  {
+    "order_no": "SC20261217014",
+    "customer_id": "C014",
+    "sku": "SKU014",
+    "amount": 159,
+    "status": "退款中"
+  },
+  {
+    "order_no": "SC20261217015",
+    "customer_id": "C015",
+    "sku": "SKU015",
+    "amount": 39,
+    "status": "配送异常"
+  },
+  {
+    "order_no": "SC20261217016",
+    "customer_id": "C016",
+    "sku": "SKU016",
+    "amount": 69,
+    "status": "已发货"
+  },
+  {
+    "order_no": "SC20261217017",
+    "customer_id": "C017",
+    "sku": "SKU017",
+    "amount": 299,
+    "status": "待发货"
+  },
+  {
+    "order_no": "SC20261217018",
+    "customer_id": "C018",
+    "sku": "SKU018",
+    "amount": 399,
+    "status": "已签收"
+  },
+  {
+    "order_no": "SC20261217019",
+    "customer_id": "C019",
+    "sku": "SKU019",
+    "amount": 199,
+    "status": "退款中"
+  },
+  {
+    "order_no": "SC20261217020",
+    "customer_id": "C020",
+    "sku": "SKU020",
+    "amount": 329,
+    "status": "配送异常"
+  },
+  {
+    "order_no": "SC20261217021",
+    "customer_id": "C001",
+    "sku": "SKU001",
+    "amount": 199,
+    "status": "已发货"
+  },
+  {
+    "order_no": "SC20261217022",
+    "customer_id": "C002",
+    "sku": "SKU002",
+    "amount": 399,
+    "status": "待发货"
+  },
+  {
+    "order_no": "SC20261217023",
+    "customer_id": "C003",
+    "sku": "SKU003",
+    "amount": 599,
+    "status": "已签收"
+  },
+  {
+    "order_no": "SC20261217024",
+    "customer_id": "C004",
+    "sku": "SKU004",
+    "amount": 2699,
+    "status": "退款中"
+  },
+  {
+    "order_no": "SC20261217025",
+    "customer_id": "C005",
+    "sku": "SKU005",
+    "amount": 5999,
+    "status": "配送异常"
+  },
+  {
+    "order_no": "SC20261217026",
+    "customer_id": "C006",
+    "sku": "SKU006",
+    "amount": 1899,
+    "status": "已发货"
+  },
+  {
+    "order_no": "SC20261217027",
+    "customer_id": "C007",
+    "sku": "SKU007",
+    "amount": 4299,
+    "status": "待发货"
+  },
+  {
+    "order_no": "SC20261217028",
+    "customer_id": "C008",
+    "sku": "SKU008",
+    "amount": 2099,
+    "status": "已签收"
+  },
+  {
+    "order_no": "SC20261217029",
+    "customer_id": "C009",
+    "sku": "SKU009",
+    "amount": 3399,
+    "status": "退款中"
+  },
+  {
+    "order_no": "SC20261217030",
+    "customer_id": "C010",
+    "sku": "SKU010",
+    "amount": 359,
+    "status": "配送异常"
+  },
+  {
+    "order_no": "SC20261217031",
+    "customer_id": "C011",
+    "sku": "SKU011",
+    "amount": 129,
+    "status": "已发货"
+  },
+  {
+    "order_no": "SC20261217032",
+    "customer_id": "C012",
+    "sku": "SKU012",
+    "amount": 229,
+    "status": "待发货"
+  },
+  {
+    "order_no": "SC20261217033",
+    "customer_id": "C013",
+    "sku": "SKU013",
+    "amount": 79,
+    "status": "已签收"
+  },
+  {
+    "order_no": "SC20261217034",
+    "customer_id": "C014",
+    "sku": "SKU014",
+    "amount": 159,
+    "status": "退款中"
+  },
+  {
+    "order_no": "SC20261217035",
+    "customer_id": "C015",
+    "sku": "SKU015",
+    "amount": 39,
+    "status": "配送异常"
+  },
+  {
+    "order_no": "SC20261217036",
+    "customer_id": "C016",
+    "sku": "SKU016",
+    "amount": 69,
+    "status": "已发货"
+  },
+  {
+    "order_no": "SC20261217037",
+    "customer_id": "C017",
+    "sku": "SKU017",
+    "amount": 299,
+    "status": "待发货"
+  },
+  {
+    "order_no": "SC20261217038",
+    "customer_id": "C018",
+    "sku": "SKU018",
+    "amount": 399,
+    "status": "已签收"
+  },
+  {
+    "order_no": "SC20261217039",
+    "customer_id": "C019",
+    "sku": "SKU019",
+    "amount": 199,
+    "status": "退款中"
+  },
+  {
+    "order_no": "SC20261217040",
+    "customer_id": "C020",
+    "sku": "SKU020",
+    "amount": 329,
+    "status": "配送异常"
+  },
+  {
+    "order_no": "SC20261217041",
+    "customer_id": "C001",
+    "sku": "SKU001",
+    "amount": 199,
+    "status": "已发货"
+  },
+  {
+    "order_no": "SC20261217042",
+    "customer_id": "C002",
+    "sku": "SKU002",
+    "amount": 399,
+    "status": "待发货"
+  },
+  {
+    "order_no": "SC20261217043",
+    "customer_id": "C003",
+    "sku": "SKU003",
+    "amount": 599,
+    "status": "已签收"
+  },
+  {
+    "order_no": "SC20261217044",
+    "customer_id": "C004",
+    "sku": "SKU004",
+    "amount": 2699,
+    "status": "退款中"
+  },
+  {
+    "order_no": "SC20261217045",
+    "customer_id": "C005",
+    "sku": "SKU005",
+    "amount": 5999,
+    "status": "配送异常"
+  },
+  {
+    "order_no": "SC20261217046",
+    "customer_id": "C006",
+    "sku": "SKU006",
+    "amount": 1899,
+    "status": "已发货"
+  },
+  {
+    "order_no": "SC20261217047",
+    "customer_id": "C007",
+    "sku": "SKU007",
+    "amount": 4299,
+    "status": "待发货"
+  },
+  {
+    "order_no": "SC20261217048",
+    "customer_id": "C008",
+    "sku": "SKU008",
+    "amount": 2099,
+    "status": "已签收"
+  },
+  {
+    "order_no": "SC20261217049",
+    "customer_id": "C009",
+    "sku": "SKU009",
+    "amount": 3399,
+    "status": "退款中"
+  },
+  {
+    "order_no": "SC20261217050",
+    "customer_id": "C010",
+    "sku": "SKU010",
+    "amount": 359,
+    "status": "配送异常"
+  }
+]

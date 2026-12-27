@@ -1,0 +1,143 @@
+{
+  "key": "examples.sales_assistant.connectors",
+  "name": "销售产品与报价连接器模板",
+  "type": "http",
+  "description": "产品资料查询与报价单创建（需审批）的连接器模板；默认禁用。",
+  "base_url": null,
+  "auth": {
+    "type": "bearer_token",
+    "credential_ref": null
+  },
+  "enabled": false,
+  "operations": [
+    {
+      "name": "product_lookup",
+      "description": "按产品编号查询已核实的资料与适用条件（只读）。",
+      "method": "GET",
+      "path": "/catalog/products/{product_id}",
+      "path_params": [
+        {
+          "name": "product_id",
+          "type": "string",
+          "required": true
+        }
+      ],
+      "request_example": {
+        "path": {
+          "product_id": "<产品编号>"
+        }
+      },
+      "response_mapping": {
+        "name": "data.name",
+        "version": "data.version",
+        "updated_at": "data.updated_at",
+        "deployment": "data.deployment",
+        "scale": "data.scale",
+        "features": "data.features[]"
+      },
+      "tool_schema": {
+        "name": "product_lookup",
+        "description": "查询已核实的产品资料、部署方式和适用规模；只读。",
+        "input_schema": {
+          "type": "object",
+          "properties": {
+            "product_id": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "product_id"
+          ]
+        }
+      },
+      "read_only": true,
+      "requires_approval": false,
+      "enabled": false
+    },
+    {
+      "name": "quote_request",
+      "description": "创建报价单草稿（写操作，需销售负责人审批后生效）。",
+      "method": "POST",
+      "path": "/quotes",
+      "body_schema": {
+        "type": "object",
+        "properties": {
+          "account_ref": {
+            "type": "string"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "product_id": {
+                  "type": "string"
+                },
+                "quantity": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "product_id",
+                "quantity"
+              ]
+            }
+          },
+          "discount_pct": {
+            "type": "number"
+          },
+          "valid_until": {
+            "type": "string",
+            "format": "date"
+          }
+        },
+        "required": [
+          "items"
+        ]
+      },
+      "request_example": {
+        "body": {
+          "account_ref": "<经确认的客户编号>",
+          "items": [
+            {
+              "product_id": "<产品编号>",
+              "quantity": 1
+            }
+          ],
+          "discount_pct": 0,
+          "valid_until": "2026-03-31"
+        }
+      },
+      "response_mapping": {
+        "quote_id": "data.id",
+        "status": "data.status",
+        "total": "data.total"
+      },
+      "tool_schema": {
+        "name": "quote_request",
+        "description": "创建报价单草稿；写操作，折扣和条款需审批，Agent 不得自行发送正式报价。",
+        "input_schema": {
+          "type": "object",
+          "properties": {
+            "items": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            },
+            "discount_pct": {
+              "type": "number"
+            }
+          },
+          "required": [
+            "items"
+          ]
+        }
+      },
+      "read_only": false,
+      "requires_approval": true,
+      "enabled": false
+    }
+  ],
+  "note": "未接入真实价格库或 CRM；由管理员配置产品数据源、凭据和审批流后启用。"
+}

@@ -1,0 +1,34 @@
+.ui-status-label {
+  --status-bg: var(--sk-status-neutral-bg);
+  --status-ink: var(--sk-status-neutral-ink);
+  --status-dot: var(--sk-status-neutral-dot);
+  display: inline-flex;
+  align-items: baseline;
+  gap: 5px;
+  max-width: 100%;
+  padding: 2px 8px;
+  border-radius: var(--sk-r-pill);
+  background: var(--status-bg);
+  color: var(--status-ink);
+  font-size: 12px;
+  font-weight: 550;
+  line-height: 1.5;
+  vertical-align: middle;
+  overflow-wrap: anywhere;
+}
+.ui-status-label::before {
+  content: '';
+  flex: 0 0 5px;
+  height: 5px;
+  align-self: center;
+  border-radius: 50%;
+  background: var(--status-dot);
+}
+.ui-status-label[data-tone=info]    { --status-bg: var(--sk-status-info-bg); --status-ink: var(--sk-status-info-ink); --status-dot: var(--sk-status-info-dot); }
+.ui-status-label[data-tone=success] { --status-bg: var(--sk-status-success-bg); --status-ink: var(--sk-status-success-ink); --status-dot: var(--sk-status-success-dot); }
+.ui-status-label[data-tone=warning] { --status-bg: var(--sk-status-warning-bg); --status-ink: var(--sk-status-warning-ink); --status-dot: var(--sk-status-warning-dot); }
+.ui-status-label[data-tone=danger]  { --status-bg: var(--sk-status-danger-bg); --status-ink: var(--sk-status-danger-ink); --status-dot: var(--sk-status-danger-dot); }
+@media (forced-colors: active) {
+  .ui-status-label { border: 1px solid CanvasText; }
+  .ui-status-label::before { border: 1px solid CanvasText; }
+}

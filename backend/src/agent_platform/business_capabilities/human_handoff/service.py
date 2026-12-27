@@ -1,6 +1,11 @@
-from uuid import uuid4
+from uuid import UUID, uuid4
 
+from agent_platform.business_capabilities.conversation.customer_scope import customer_scope
 from agent_platform.business_capabilities.conversation.service import add_message
+from agent_platform.business_capabilities.customer_service.service_apps.business_conversations import (
+    BusinessConversationService,
+)
+from agent_platform.core_platform.authorization.bindings import RunIdentity
 from agent_platform.core_platform.platform_services.persistence.store import (
     DomainError,
     audit,
@@ -16,26 +21,68 @@ from agent_platform.core_platform.platform_services.tenant_isolation.service imp
 )
 from agent_platform.extension_contracts import BusinessScope
 
+from .context import build_handoff_context
+
 
 class HandoffService:
     def __init__(self, engine, repository):
         self.engine, self.repository = engine, repository
 
-    async def list(self, tenant, scope: BusinessScope | None = None):
+    async def list(
+        self,
+        tenant,
+        scope: BusinessScope | None = None,
+        *,
+        cid: UUID | None = None,
+        waiting_first: bool = False,
+        run_identity: RunIdentity | None = None,
+    ):
         resolved = resolve_scope(tenant, scope)
         scope_sql, scope_params = scope_predicate(resolved, "h")
         async with self.engine.connect() as c:
             return await many(
                 c,
                 """SELECT h.*,v.external_id FROM handoffs h
-                JOIN runtime_conversations v ON v.id=h.conversation_id
-                WHERE h.tenant_id=:t AND """
+                JOIN runtime_conversations v ON (v.id,v.tenant_id,v.business_id,v.workspace_id)
+                =(h.conversation_id,h.tenant_id,h.business_id,h.workspace_id)
+                WHERE h.tenant_id=:t AND (CAST(:cid AS uuid) IS NULL OR h.conversation_id=:cid) AND """
                 + scope_sql
+                + " AND "
+                + customer_scope("v")
                 + """
-                ORDER BY h.created_at DESC LIMIT 100""",
+                ORDER BY CASE WHEN :waiting_first AND h.status='waiting' THEN 0 ELSE 1 END,
+                    h.created_at DESC LIMIT 100""",
+                waiting_first=waiting_first,
                 t=tenant,
+                cid=cid,
                 **scope_params,
+                bound_owner=run_identity.principal_id if run_identity else None,
+                bound_workspace=run_identity.workspace_id if run_identity else None,
             )
+
+    async def context(self, tenant, hid, scope: BusinessScope | None = None):
+        """Aggregate scenario, object, facts, decisions and execution evidence.
+
+        The handoff row is read with the caller's tenant and business scope, so a
+        cross-scope identifier always resolves to 404 instead of partial data.
+        """
+
+        resolved = resolve_scope(tenant, scope)
+        scope_sql, scope_params = scope_predicate(resolved)
+        async with self.engine.connect() as c:
+            handoff = required(
+                await one(
+                    c,
+                    """SELECT * FROM handoffs
+                    WHERE id=:id AND tenant_id=:t AND """
+                    + scope_sql,
+                    id=hid,
+                    t=tenant,
+                    **scope_params,
+                ),
+                "handoff_not_found",
+            )
+            return await build_handoff_context(c, tenant, resolved, handoff)
 
     async def request(
         self,
@@ -113,6 +160,15 @@ class HandoffService:
                         "UPDATE runtime_runs SET cancel_requested=true,status='cancelled',finished_at=now() WHERE id=:id",
                         id=run["id"],
                     )
+                    await BusinessConversationService.finish_turn_from_runtime(
+                        c,
+                        runtime_run_id=run["id"],
+                        tenant_id=tenant,
+                        business_id=conv["business_id"],
+                        workspace_id=conv["workspace_id"],
+                        status="cancelled",
+                        error_code=None,
+                    )
                     await self.repository._event(
                         c, run["id"], "run.cancelled", {"reason": "human_handoff"}
                     )
@@ -125,7 +181,30 @@ class HandoffService:
                     await self.repository._event(
                         c, run["id"], "run.cancel_requested", {"reason": "human_handoff"}
                     )
-            await add_message(c, cid, "system", "已申请人工服务，自动回复暂停。")
+            system_content = "已申请人工服务，自动回复暂停。"
+            runtime_message_id = await add_message(c, cid, "system", system_content)
+            handoff_scope = BusinessScope(
+                tenant_id=tenant,
+                business_id=conv["business_id"],
+                workspace_id=conv["workspace_id"],
+            )
+            await BusinessConversationService.set_status_for_runtime(
+                c,
+                tenant=tenant,
+                runtime_conversation_id=cid,
+                status="waiting",
+                assigned_to=conv.get("assigned_to"),
+                scope=handoff_scope,
+            )
+            await BusinessConversationService.append_runtime_message(
+                c,
+                tenant_id=tenant,
+                runtime_conversation_id=cid,
+                role="system",
+                content=system_content,
+                runtime_message_id=runtime_message_id,
+                scope=handoff_scope,
+            )
             await audit(c, tenant, actor, "handoff.requested", row["id"])
             return row
 
@@ -200,6 +279,18 @@ class HandoffService:
                     id=ref["conversation_id"],
                     who=assignee or actor,
                 )
+                await BusinessConversationService.set_status_for_runtime(
+                    c,
+                    tenant=tenant,
+                    runtime_conversation_id=ref["conversation_id"],
+                    status="human",
+                    assigned_to=assignee or actor,
+                    scope=BusinessScope(
+                        tenant_id=tenant,
+                        business_id=handoff["business_id"],
+                        workspace_id=handoff["workspace_id"],
+                    ),
+                )
             else:
                 if handoff["status"] != "active":
                     raise DomainError("handoff_not_active", 409)
@@ -214,11 +305,36 @@ class HandoffService:
                     id=ref["conversation_id"],
                     mode="bot" if operation == "resume" else "closed",
                 )
-                await add_message(
+                system_content = (
+                    "人工服务结束，已恢复自动服务。" if operation == "resume" else "会话已结束。"
+                )
+                runtime_message_id = await add_message(
                     c,
                     ref["conversation_id"],
                     "system",
-                    "人工服务结束，已恢复自动服务。" if operation == "resume" else "会话已结束。",
+                    system_content,
+                )
+                handoff_scope = BusinessScope(
+                    tenant_id=tenant,
+                    business_id=handoff["business_id"],
+                    workspace_id=handoff["workspace_id"],
+                )
+                await BusinessConversationService.set_status_for_runtime(
+                    c,
+                    tenant=tenant,
+                    runtime_conversation_id=ref["conversation_id"],
+                    status="open" if operation == "resume" else "closed",
+                    assigned_to=None,
+                    scope=handoff_scope,
+                )
+                await BusinessConversationService.append_runtime_message(
+                    c,
+                    tenant_id=tenant,
+                    runtime_conversation_id=ref["conversation_id"],
+                    role="system",
+                    content=system_content,
+                    runtime_message_id=runtime_message_id,
+                    scope=handoff_scope,
                 )
             await audit(c, tenant, actor, "handoff." + operation, hid)
             return row

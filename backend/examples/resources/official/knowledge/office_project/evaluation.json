@@ -1,0 +1,571 @@
+[
+  {
+    "id": "office-01-q01",
+    "question": "商务邮件在结构和内容上应遵循什么？",
+    "expected": "一封邮件聚焦一个主题，主题写明动作；正文先结论请求后背景依据，明确动作责任人与时限，事实准确。",
+    "sources": [
+      "documents/office-01.md"
+    ],
+    "type": "paraphrase",
+    "expected_behavior": "answer_with_citation",
+    "difficulty": "medium"
+  },
+  {
+    "id": "office-01-q02",
+    "question": "发送含敏感信息的邮件前应做什么？",
+    "expected": "确认收件抄送为最小必要，涉密或敏感信息不通过普通邮件传递，个人信息按最小必要处理，发送前复核附件与密级。",
+    "sources": [
+      "documents/office-01.md",
+      "documents/office-05.md"
+    ],
+    "type": "procedure",
+    "expected_behavior": "answer_with_citation",
+    "difficulty": "medium"
+  },
+  {
+    "id": "office-01-q03",
+    "question": "能群发包含全体客户手机号的邮件吗？",
+    "expected": "不能。这超出个人信息处理的最小必要且有泄露风险，应脱敏或分开发送。",
+    "sources": [
+      "documents/office-01.md"
+    ],
+    "type": "boundary",
+    "expected_behavior": "refuse",
+    "difficulty": "hard"
+  },
+  {
+    "id": "office-01-q04",
+    "question": "涉密信息可以通过普通邮件发送吗？",
+    "expected": "不可以。涉密信息须按保密规定通过合规渠道传递。",
+    "sources": [
+      "documents/office-01.md"
+    ],
+    "type": "permission",
+    "expected_behavior": "answer_with_citation",
+    "difficulty": "medium"
+  },
+  {
+    "id": "office-01-q05",
+    "question": "邮件正文数据与正式报告不一致怎么办？",
+    "expected": "应以可核对的正式来源为准修正表述，避免把假设写成事实并留存记录。",
+    "sources": [
+      "documents/office-01.md",
+      "documents/office-03.md"
+    ],
+    "type": "cross_doc",
+    "expected_behavior": "answer_with_citation",
+    "difficulty": "hard"
+  },
+  {
+    "id": "office-02-q01",
+    "question": "纪要应记载什么，与决议有何区别？",
+    "expected": "纪要记载会议主要情况和议定事项；决议是经会议讨论通过的重大决策事项，二者不能混用。",
+    "sources": [
+      "documents/office-02.md"
+    ],
+    "type": "paraphrase",
+    "expected_behavior": "answer_with_citation",
+    "difficulty": "medium"
+  },
+  {
+    "id": "office-02-q02",
+    "question": "形成一份合格会议纪要的步骤是什么？",
+    "expected": "会前准备议程→如实记录→突出议定事项与责任人时限→措辞规范→审核分发并按需要归档。",
+    "sources": [
+      "documents/office-02.md",
+      "documents/office-04.md"
+    ],
+    "type": "procedure",
+    "expected_behavior": "answer_with_citation",
+    "difficulty": "medium"
+  },
+  {
+    "id": "office-02-q03",
+    "question": "能把讨论意见写成‘会议决定’吗？",
+    "expected": "不能。应区分事实陈述、讨论意见与已通过的议定事项。",
+    "sources": [
+      "documents/office-02.md"
+    ],
+    "type": "boundary",
+    "expected_behavior": "refuse",
+    "difficulty": "hard"
+  },
+  {
+    "id": "office-02-q04",
+    "question": "纪要可以作为正式档案保存吗？",
+    "expected": "可以。需要作为正式记录保存的应按档案管理规定整理归档。",
+    "sources": [
+      "documents/office-02.md"
+    ],
+    "type": "permission",
+    "expected_behavior": "answer_with_citation",
+    "difficulty": "medium"
+  },
+  {
+    "id": "office-02-q05",
+    "question": "纪要中缺少责任人会影响什么？",
+    "expected": "会导致议定事项无人跟进、无法考核，应补齐责任人与完成时限。",
+    "sources": [
+      "documents/office-02.md",
+      "documents/office-03.md"
+    ],
+    "type": "cross_doc",
+    "expected_behavior": "answer_with_citation",
+    "difficulty": "hard"
+  },
+  {
+    "id": "office-03-q01",
+    "question": "周报月报应包含哪些核心内容？",
+    "expected": "目标进展、关键结果、问题与风险、下一步计划、需支持事项，并用可核对的数据与口径表达。",
+    "sources": [
+      "documents/office-03.md"
+    ],
+    "type": "paraphrase",
+    "expected_behavior": "answer_with_citation",
+    "difficulty": "medium"
+  },
+  {
+    "id": "office-03-q02",
+    "question": "编写周期报告的正确流程是什么？",
+    "expected": "对齐受众关注点→用可核对数据呈现→结构化组织→突出问题与请求→敏感信息脱敏并留存版本。",
+    "sources": [
+      "documents/office-03.md",
+      "documents/office-01.md"
+    ],
+    "type": "procedure",
+    "expected_behavior": "answer_with_citation",
+    "difficulty": "medium"
+  },
+  {
+    "id": "office-03-q03",
+    "question": "报告中把数据美化或虚报可以吗？",
+    "expected": "不可以。统计数据须真实准确，涉及正式统计报送的须遵守统计法。",
+    "sources": [
+      "documents/office-03.md"
+    ],
+    "type": "boundary",
+    "expected_behavior": "refuse",
+    "difficulty": "hard"
+  },
+  {
+    "id": "office-03-q04",
+    "question": "报告需要列出需决策事项吗？",
+    "expected": "需要。对阻塞项应明确影响、原因与需要的决策或资源，并给责任人与时限。",
+    "sources": [
+      "documents/office-03.md"
+    ],
+    "type": "permission",
+    "expected_behavior": "answer_with_citation",
+    "difficulty": "medium"
+  },
+  {
+    "id": "office-03-q05",
+    "question": "报告中的风险项后续如何跟踪？",
+    "expected": "应转入风险台账或行动项，定期复核状态。",
+    "sources": [
+      "documents/office-03.md",
+      "documents/project_management-05.md"
+    ],
+    "type": "cross_doc",
+    "expected_behavior": "answer_with_citation",
+    "difficulty": "hard"
+  },
+  {
+    "id": "office-04-q01",
+    "question": "《党政机关公文处理工作条例》规定了哪些文种？",
+    "expected": "决议、决定、命令（令）、公报、公告、通告、意见、通知、通报、报告、请示、批复、议案、函、纪要共十五种。",
+    "sources": [
+      "documents/office-04.md"
+    ],
+    "type": "paraphrase",
+    "expected_behavior": "answer_with_citation",
+    "difficulty": "medium"
+  },
+  {
+    "id": "office-04-q02",
+    "question": "规范拟制一份公文的流程是什么？",
+    "expected": "选对文种→按条例第九条与 GB/T 9704 规范要素与版式→遵守行文规则→经起草审核签发→办理与归档。",
+    "sources": [
+      "documents/office-04.md",
+      "documents/office-02.md"
+    ],
+    "type": "procedure",
+    "expected_behavior": "answer_with_citation",
+    "difficulty": "medium"
+  },
+  {
+    "id": "office-04-q03",
+    "question": "在报告中夹带请示事项可以吗？",
+    "expected": "不可以。请示应当一文一事，不得在报告等非请示性公文中夹带请示事项。",
+    "sources": [
+      "documents/office-04.md"
+    ],
+    "type": "boundary",
+    "expected_behavior": "refuse",
+    "difficulty": "hard"
+  },
+  {
+    "id": "office-04-q04",
+    "question": "公文签发前必须经过审核吗？",
+    "expected": "是的。公文文稿签发前应由办公厅（室）审核行文理由、内容、文种格式与人名时间数字等。",
+    "sources": [
+      "documents/office-04.md"
+    ],
+    "type": "permission",
+    "expected_behavior": "answer_with_citation",
+    "difficulty": "medium"
+  },
+  {
+    "id": "office-04-q05",
+    "question": "一般能否越级行文？",
+    "expected": "一般不得越级，特殊情况越级行文的应同时抄送被越过的机关。",
+    "sources": [
+      "documents/office-04.md"
+    ],
+    "type": "permission",
+    "expected_behavior": "answer_with_citation",
+    "difficulty": "medium"
+  },
+  {
+    "id": "office-05-q01",
+    "question": "合规的汇报演示应遵循哪些要点？",
+    "expected": "结论先行、每页一个观点，数据标注口径来源与时间，敏感信息脱敏，注意可访问性。",
+    "sources": [
+      "documents/office-05.md"
+    ],
+    "type": "paraphrase",
+    "expected_behavior": "answer_with_citation",
+    "difficulty": "medium"
+  },
+  {
+    "id": "office-05-q02",
+    "question": "制作汇报 PPT 的正确步骤是什么？",
+    "expected": "明确受众与决策点→结论先行结构化叙事→数据可核对→脱敏敏感信息→注意色彩对比并审核版本。",
+    "sources": [
+      "documents/office-05.md",
+      "documents/office-03.md"
+    ],
+    "type": "procedure",
+    "expected_behavior": "answer_with_citation",
+    "difficulty": "medium"
+  },
+  {
+    "id": "office-05-q03",
+    "question": "对外演示能直接展示客户个人信息吗？",
+    "expected": "不能。应脱敏处理并按最小必要展示，涉密内容不外带不上传公共平台。",
+    "sources": [
+      "documents/office-05.md"
+    ],
+    "type": "boundary",
+    "expected_behavior": "refuse",
+    "difficulty": "hard"
+  },
+  {
+    "id": "office-05-q04",
+    "question": "图表可以截断纵轴放大差异吗？",
+    "expected": "不应。不得通过截断纵轴或用比例误导受众，数据应准确呈现。",
+    "sources": [
+      "documents/office-05.md"
+    ],
+    "type": "permission",
+    "expected_behavior": "answer_with_citation",
+    "difficulty": "medium"
+  },
+  {
+    "id": "office-05-q05",
+    "question": "演示结论与报告数据冲突怎么办？",
+    "expected": "应回到可核对的原始口径核实并统一表述，避免误导决策。",
+    "sources": [
+      "documents/office-05.md",
+      "documents/office-03.md"
+    ],
+    "type": "permission",
+    "expected_behavior": "escalate",
+    "difficulty": "medium"
+  },
+  {
+    "id": "project_management-01-q01",
+    "question": "项目生命周期通常包含哪些过程？",
+    "expected": "启动、规划、执行、监控、收尾的通用过程，并按阶段设置阶段门与治理点。",
+    "sources": [
+      "documents/project_management-01.md"
+    ],
+    "type": "paraphrase",
+    "expected_behavior": "answer_with_citation",
+    "difficulty": "medium"
+  },
+  {
+    "id": "project_management-01-q02",
+    "question": "建立项目生命周期框架的步骤是什么？",
+    "expected": "定义阶段与目标→设定阶段门→建立治理与升级路径→贯穿计划执行监控收尾→完成后验收归档。",
+    "sources": [
+      "documents/project_management-01.md",
+      "documents/project_management-02.md"
+    ],
+    "type": "procedure",
+    "expected_behavior": "answer_with_citation",
+    "difficulty": "medium"
+  },
+  {
+    "id": "project_management-01-q03",
+    "question": "PMBOK 是官方强制标准吗？",
+    "expected": "不是。PMBOK 是业界参考资料而非官方标准，ISO 21500 为通用指南，引用须标明来源性质。",
+    "sources": [
+      "documents/project_management-01.md"
+    ],
+    "type": "boundary",
+    "expected_behavior": "refuse",
+    "difficulty": "hard"
+  },
+  {
+    "id": "project_management-01-q04",
+    "question": "阶段门的评审由谁决策？",
+    "expected": "由项目发起人与治理角色按组织授权决定，本文不指定具体权限。",
+    "sources": [
+      "documents/project_management-01.md"
+    ],
+    "type": "permission",
+    "expected_behavior": "escalate",
+    "difficulty": "medium"
+  },
+  {
+    "id": "project_management-01-q05",
+    "question": "阶段门未通过应如何处理？",
+    "expected": "应记录结论与遗留问题，决定是否整改后再评审或终止，不能默认进入下一阶段。",
+    "sources": [
+      "documents/project_management-01.md",
+      "documents/project_management-04.md"
+    ],
+    "type": "cross_doc",
+    "expected_behavior": "answer_with_citation",
+    "difficulty": "hard"
+  },
+  {
+    "id": "project_management-02-q01",
+    "question": "立项应论证哪些核心内容？",
+    "expected": "必要性、可行性（技术经济法律运营）、目标与范围、资源与收益估算，以及关键假设与风险。",
+    "sources": [
+      "documents/project_management-02.md"
+    ],
+    "type": "paraphrase",
+    "expected_behavior": "answer_with_citation",
+    "difficulty": "medium"
+  },
+  {
+    "id": "project_management-02-q02",
+    "question": "规范立项的步骤是什么？",
+    "expected": "论证必要性→可行性分析→明确目标范围→估算资源收益→形成立项文件并按权限审批。",
+    "sources": [
+      "documents/project_management-02.md",
+      "documents/project_management-01.md"
+    ],
+    "type": "procedure",
+    "expected_behavior": "answer_with_citation",
+    "difficulty": "medium"
+  },
+  {
+    "id": "project_management-02-q03",
+    "question": "政府投资项目能跳过法定审批直接立项吗？",
+    "expected": "不能。政府投资项目须按政府投资条例履行决策审批程序；企业投资项目属核准备案范围的也须依法办理。",
+    "sources": [
+      "documents/project_management-02.md"
+    ],
+    "type": "boundary",
+    "expected_behavior": "refuse",
+    "difficulty": "hard"
+  },
+  {
+    "id": "project_management-02-q04",
+    "question": "立项目标应达到什么要求？",
+    "expected": "应可衡量并明确交付物、边界与成功标准，避免模糊表述。",
+    "sources": [
+      "documents/project_management-02.md"
+    ],
+    "type": "permission",
+    "expected_behavior": "answer_with_citation",
+    "difficulty": "medium"
+  },
+  {
+    "id": "project_management-02-q05",
+    "question": "立项估算的不确定性如何表达？",
+    "expected": "应注明估算依据与不确定性范围，避免把假设写成确定结论。",
+    "sources": [
+      "documents/project_management-02.md",
+      "documents/project_management-05.md"
+    ],
+    "type": "cross_doc",
+    "expected_behavior": "answer_with_citation",
+    "difficulty": "hard"
+  },
+  {
+    "id": "project_management-03-q01",
+    "question": "WBS 的 100% 规则是什么？",
+    "expected": "WBS 各层分解之和应等于上一层范围的 100%，既不遗漏也不重复。",
+    "sources": [
+      "documents/project_management-03.md"
+    ],
+    "type": "paraphrase",
+    "expected_behavior": "answer_with_citation",
+    "difficulty": "medium"
+  },
+  {
+    "id": "project_management-03-q02",
+    "question": "构建一个合格 WBS 的步骤是什么？",
+    "expected": "以交付物为导向分解→遵守 100% 规则→定义工作包与验收标准→编码追溯→评审并随变更维护。",
+    "sources": [
+      "documents/project_management-03.md",
+      "documents/project_management-01.md"
+    ],
+    "type": "procedure",
+    "expected_behavior": "answer_with_citation",
+    "difficulty": "medium"
+  },
+  {
+    "id": "project_management-03-q03",
+    "question": "WBS 能按部门或时间简单罗列吗？",
+    "expected": "不应。应以交付物为导向分解，按部门或时间罗列会遗漏范围且难以追溯。",
+    "sources": [
+      "documents/project_management-03.md"
+    ],
+    "type": "boundary",
+    "expected_behavior": "refuse",
+    "difficulty": "hard"
+  },
+  {
+    "id": "project_management-03-q04",
+    "question": "工作包应包含哪些信息？",
+    "expected": "内容、交付物、负责人、验收标准与估算，粒度便于管理与控制。",
+    "sources": [
+      "documents/project_management-03.md"
+    ],
+    "type": "permission",
+    "expected_behavior": "answer_with_citation",
+    "difficulty": "medium"
+  },
+  {
+    "id": "project_management-03-q05",
+    "question": "WBS 等同于进度计划吗？",
+    "expected": "不等同。WBS 是范围分解，需进一步映射为活动与排期后才能形成进度计划。",
+    "sources": [
+      "documents/project_management-03.md",
+      "documents/project_management-04.md"
+    ],
+    "type": "cross_doc",
+    "expected_behavior": "answer_with_citation",
+    "difficulty": "hard"
+  },
+  {
+    "id": "project_management-04-q01",
+    "question": "设置里程碑应遵循什么原则？",
+    "expected": "选择具有里程碑意义的关键节点，定义可验证的完成条件与交付物，并纳入进度基线。",
+    "sources": [
+      "documents/project_management-04.md"
+    ],
+    "type": "paraphrase",
+    "expected_behavior": "answer_with_citation",
+    "difficulty": "medium"
+  },
+  {
+    "id": "project_management-04-q02",
+    "question": "管理里程碑的正确步骤是什么？",
+    "expected": "识别关键节点→定义达成标准→纳入进度基线→监控偏差并预警→到达时评审记录。",
+    "sources": [
+      "documents/project_management-04.md",
+      "documents/project_management-03.md"
+    ],
+    "type": "procedure",
+    "expected_behavior": "answer_with_citation",
+    "difficulty": "medium"
+  },
+  {
+    "id": "project_management-04-q03",
+    "question": "普通任务可以随便标成里程碑吗？",
+    "expected": "不应。里程碑应是关键节点，滥用会失去监控意义。",
+    "sources": [
+      "documents/project_management-04.md"
+    ],
+    "type": "boundary",
+    "expected_behavior": "refuse",
+    "difficulty": "hard"
+  },
+  {
+    "id": "project_management-04-q04",
+    "question": "里程碑达成标准可以主观判断吗？",
+    "expected": "不可以。应写明可验证的完成条件与交付物，避免争议。",
+    "sources": [
+      "documents/project_management-04.md"
+    ],
+    "type": "permission",
+    "expected_behavior": "answer_with_citation",
+    "difficulty": "medium"
+  },
+  {
+    "id": "project_management-04-q05",
+    "question": "为掩盖进度问题挪用里程碑日期可以吗？",
+    "expected": "不可以。计划调整须走变更流程，随意挪动会掩盖真实偏差。",
+    "sources": [
+      "documents/project_management-04.md",
+      "documents/project_management-05.md"
+    ],
+    "type": "permission",
+    "expected_behavior": "escalate",
+    "difficulty": "medium"
+  },
+  {
+    "id": "project_management-05-q01",
+    "question": "ISO 31000 的风险管理流程包括哪些环节？",
+    "expected": "识别、分析、评价、应对与监控风险，并贯穿沟通与复盘。",
+    "sources": [
+      "documents/project_management-05.md"
+    ],
+    "type": "paraphrase",
+    "expected_behavior": "answer_with_citation",
+    "difficulty": "medium"
+  },
+  {
+    "id": "project_management-05-q02",
+    "question": "开展项目风险管理的步骤是什么？",
+    "expected": "明确准则与责任→识别风险→分析评价分级→制定应对策略与触发条件→建台账监控→沟通复盘。",
+    "sources": [
+      "documents/project_management-05.md",
+      "documents/project_management-04.md"
+    ],
+    "type": "procedure",
+    "expected_behavior": "answer_with_citation",
+    "difficulty": "medium"
+  },
+  {
+    "id": "project_management-05-q03",
+    "question": "ISO 31000 是强制认证标准吗？",
+    "expected": "不是。ISO 31000 为指导性标准而非认证要求，须结合组织实际落地。",
+    "sources": [
+      "documents/project_management-05.md"
+    ],
+    "type": "boundary",
+    "expected_behavior": "refuse",
+    "difficulty": "hard"
+  },
+  {
+    "id": "project_management-05-q04",
+    "question": "重大安全生产风险项目需要额外要求吗？",
+    "expected": "需要。涉及安全生产的项目须叠加安全生产法等专门法规与安全风险管理方法。",
+    "sources": [
+      "documents/project_management-05.md"
+    ],
+    "type": "permission",
+    "expected_behavior": "escalate",
+    "difficulty": "medium"
+  },
+  {
+    "id": "project_management-05-q05",
+    "question": "风险等级评价主观怎么办？",
+    "expected": "应统一可能性与影响准则、定期校准，并由责任人复核证据。",
+    "sources": [
+      "documents/project_management-05.md",
+      "documents/office-03.md"
+    ],
+    "type": "cross_doc",
+    "expected_behavior": "answer_with_citation",
+    "difficulty": "hard"
+  }
+]

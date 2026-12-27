@@ -1,0 +1,70 @@
+.library-space { overflow-wrap: anywhere; }
+.lib-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.lib-title { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; min-width: 0; }
+.lib-head p { color: var(--muted); font-size: var(--type-label); }
+/* Keep the action on the title line so its presence never grows the header and shifts the tabs. */
+.lib-upload { display: inline-flex; align-items: center; gap: 5px; flex: none; height: 28px; padding: 0 12px; border-radius: 8px; border: 1px solid var(--line); background: #fff; color: #1c3355; font-size: 13px; font-weight: 500; white-space: nowrap; }
+.lib-upload:hover:not(:disabled) { border-color: #8db3ff; background: #f5f9ff; color: #084ccc; }
+.lib-upload .anticon { margin: 0; }
+
+.lib-tabs { display: flex; flex-wrap: wrap; gap: 16px; border-bottom: 1px solid var(--line); margin: 18px 0 20px; }
+.lib-tabs button { display: inline-flex; align-items: baseline; gap: 6px; padding: 7px 11px; border: 0; border-bottom: 3px solid transparent; border-radius: 0; background: transparent; font-size: var(--type-label); }
+.lib-tabs button:hover { color: #22395c; }
+.lib-tabs button.active { color: var(--blue); border-bottom-color: var(--blue); font-weight: 600; }
+.lib-tabs button span { font-size: 12px; font-weight: 400; color: var(--muted); }
+.lib-panel[hidden] { display: none; }
+
+.lib-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 14px 0 4px; }
+.lib-search { display: flex; align-items: center; gap: 8px; flex: 1 1 240px; min-width: 0; padding: 0 11px; border: 1px solid var(--line); border-radius: 10px; background: #fff; }
+.lib-search .anticon { margin: 0; color: #8397b5; font-size: 14px; }
+.lib-search input { flex: 1; min-width: 0; padding: 8px 0; border: 0; background: transparent; font-size: 13px; outline: none; }
+.lib-search:focus-within { border-color: #8db3ff; }
+.lib-filters select { flex: none; padding: 7px 9px; border-radius: 10px; background: #fff; font-size: 13px; }
+.lib-filters > button { display: inline-flex; align-items: center; gap: 5px; flex: none; padding: 7px 10px; font-size: 13px; }
+.lib-filters > button .anticon { margin: 0; }
+
+.lib-row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; align-items: center; gap: 6px 12px; padding: 13px 6px; border-bottom: 1px solid #e8eef8; border-radius: 10px; }
+.lib-row:hover { background: #f7faff; }
+.lib-kind { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 9px; font-size: 10px; font-weight: 700; letter-spacing: .02em; }
+.lib-kind.doc { background: #eaf2ff; color: #1c5bd6; }
+.lib-kind.sheet { background: #e6f7ef; color: #087a52; }
+.lib-kind.slide { background: #fff1e4; color: #b45a0b; }
+.lib-kind.pdf { background: #ffeceb; color: #c0392f; }
+.lib-kind.image { background: #f1ecff; color: #6a46c8; }
+.lib-kind.text { background: #eef2f8; color: #50617d; }
+.lib-main { min-width: 0; }
+.lib-name { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #172746; font-size: 14px; font-weight: 600; }
+.lib-meta { margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: 12px; }
+.lib-chip { display: inline-flex; align-items: center; padding: 2px 9px; border-radius: 999px; background: #eef2f9; color: #4b5d78; font-size: 12px; white-space: nowrap; }
+.lib-chip.ok { background: #e6f8ef; color: #087456; }
+.lib-chip.info { background: #eaf3ff; color: #1c5bd6; }
+.lib-chip.warn { background: #fff1e0; color: #9a5209; }
+.lib-actions { display: flex; align-items: center; justify-content: flex-end; flex: none; gap: 6px; }
+.lib-actions button, .lib-actions a { display: inline-flex; align-items: center; padding: 4px 9px; border: 1px solid var(--line); border-radius: 8px; background: #fff; color: #2b4364; font-size: 12px; white-space: nowrap; }
+.lib-actions button:hover:not(:disabled), .lib-actions a:hover { border-color: #8db3ff; background: #f3f8ff; color: #084ccc; }
+.lib-actions button.danger:hover:not(:disabled) { border-color: #f0b4ad; background: #fff3f1; color: #ad332a; }
+
+.lib-preview { grid-column: 1 / -1; margin: 4px 2px 6px 46px; padding: 12px 14px; border: 1px solid #e2ecfa; border-radius: 12px; background: #f6f9ff; }
+.lib-preview > .ws-text { max-height: 300px; overflow: auto; color: #22395c; font-size: 13px; line-height: 1.7; }
+.lib-preview > p { color: var(--muted); font-size: 13px; }
+.lib-preview-foot { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 10px; color: var(--muted); font-size: 12px; }
+.lib-preview-foot button { padding: 3px 9px; border-radius: 7px; font-size: 12px; }
+
+.lib-empty { margin-top: 18px; padding: 26px 18px; border: 1px dashed #cfdef4; border-radius: 14px; background: #f8fbff; color: var(--muted); font-size: 13px; text-align: center; }
+.lib-status { min-height: 18px; margin-top: 10px; color: #17664d; font-size: 13px; }
+.lib-foot { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; margin-top: 14px; color: var(--muted); font-size: 12px; }
+.lib-pages { display: flex; align-items: center; gap: 8px; }
+.lib-pages button { padding: 4px 10px; border-radius: 8px; font-size: 12px; }
+
+.page.library-space .lib-alert { margin: 12px 0 0; padding: 10px 14px; border-radius: 10px; background: #fff1e8; color: #a33617; font-size: 13px; }
+.page.library-space .lib-alert button { margin-left: 8px; padding: 3px 8px; border-color: transparent; background: #fff; color: #a33617; font-size: 12px; }
+
+@media (max-width: 720px) {
+  .lib-head { flex-wrap: nowrap; align-items: flex-start; }
+  .lib-title { flex: 1; flex-direction: column; align-items: flex-start; gap: 4px; }
+  .lib-filters .lib-search { flex-basis: 100%; }
+  .lib-filters select { flex: 1 1 calc(50% - 4px); min-width: 0; }
+  .lib-row { grid-template-columns: auto minmax(0, 1fr) auto; padding: 12px 2px; }
+  .lib-row .lib-actions { grid-column: 1 / -1; justify-content: flex-start; padding-left: 46px; }
+  .lib-row .lib-preview { margin-left: 0; }
+}

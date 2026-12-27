@@ -1,5 +1,6 @@
 import asyncio
 import json
+import logging
 import math
 import time
 from contextlib import asynccontextmanager
@@ -20,12 +21,18 @@ from agent_platform.core_platform.platform_services.persistence.store import (
 
 from .adapters import demo, from_messages, invoke_http, stream_chat_http
 from .catalog import Catalog
+from .context_budget import fit_chat
 from .contracts import OPERATIONS, ChatRequest
 from .governance import Governance
+from .host_allowlist import HostAllowlistStore
 from .thinking import reasoning_fields
 
 AUDIO = {"audio/wav", "audio/mpeg", "audio/ogg", "audio/webm"}
 IMAGES = {"image/png", "image/jpeg"}
+
+
+class _ProbeAbort(Exception):
+    """Internal signal: the failure is already recorded, skip the network step."""
 
 
 class ConnectionLimit:
@@ -49,9 +56,15 @@ class ConnectionLimit:
 
 
 class ModelGateway:
-    def __init__(self, engine, settings, client):
+    def __init__(self, engine, settings, client, execution_key_file=None):
         self.engine, self.settings, self.client = engine, settings, client
-        self.catalog = Catalog(engine, settings)
+        self.hosts = HostAllowlistStore(engine, settings)
+        self.catalog = Catalog(
+            engine,
+            settings,
+            hosts=self.hosts,
+            auto_codex_credentials=execution_key_file,
+        )
         self.governance = Governance(self)
         self.limits = {
             op: asyncio.Semaphore(settings.model_gateway_concurrency) for op in OPERATIONS
@@ -65,26 +78,58 @@ class ModelGateway:
             # workflow is to verify a connection before enabling it.
             row = await self.catalog.get(c, tenant, "connections", identifier)
         spec, started = row["spec"], time.monotonic()
-        self.catalog.validate_address(spec)
+        # Address validation stays outside the try: an unlisted host or a
+        # non-https address is a configuration decision, not a connectivity
+        # result, so it keeps raising its own precise code to the caller.
+        await self.catalog.validate_effective_address(tenant, spec)
         status, error = "available", None
+        detail = None
         try:
             if spec["protocol"] != "demo":
-                secret = await self.catalog.credential_for(tenant, identifier, spec)
+                # Credential resolution first, and reported separately: a missing
+                # key file, an undecryptable secret or an unset environment
+                # reference all fail before a single byte leaves the process,
+                # and each needs a different operator action.
+                try:
+                    secret = await self.catalog.credential_for(tenant, identifier, spec)
+                except DomainError as exc:
+                    status, error = "unavailable", exc.code
+                    raise _ProbeAbort from None
                 headers = {"Authorization": "Bearer " + secret} if secret else {}
                 suffix = "/models" if spec["protocol"] == "openai_compatible" else "/health"
-                async with asyncio.timeout(5):
-                    async with self.client.stream(
-                        "GET", spec["base_url"].rstrip("/") + suffix, headers=headers
-                    ) as response:
-                        response.raise_for_status()
-        except (httpx.HTTPError, TimeoutError, DomainError):
-            status, error = "unavailable", "model_probe_failed"
+                try:
+                    async with asyncio.timeout(5):
+                        async with self.client.stream(
+                            "GET", spec["base_url"].rstrip("/") + suffix, headers=headers
+                        ) as response:
+                            response.raise_for_status()
+                except httpx.HTTPStatusError as exc:
+                    # The upstream status is the single most actionable fact:
+                    # 401/403 mean the credential is wrong, 404 means the base
+                    # URL path is wrong, 5xx means the provider is unhealthy.
+                    status, error = "unavailable", "model_probe_http_status"
+                    detail = {"http_status": exc.response.status_code}
+                except (httpx.TimeoutException, TimeoutError):
+                    status, error = "unavailable", "model_probe_timeout"
+                except httpx.ConnectError as exc:
+                    # DNS failure, refused connection and TLS handshake failure
+                    # all surface as ConnectError and are indistinguishable from
+                    # the outside, so report the transport reason verbatim.
+                    status, error = "unavailable", "model_probe_unreachable"
+                    detail = {"reason": type(exc).__name__}
+                except httpx.HTTPError as exc:
+                    status, error = "unavailable", "model_probe_failed"
+                    detail = {"reason": type(exc).__name__}
+        except _ProbeAbort:
+            pass
         result = {
             "status": status,
             "error_code": error,
             "demo": spec["protocol"] == "demo",
             "duration_ms": int((time.monotonic() - started) * 1000),
         }
+        if detail:
+            result["detail"] = detail
         async with self.engine.begin() as c:
             await audit(c, tenant, actor, "model.connection.probed", identifier, **result)
         return result
@@ -138,13 +183,21 @@ class ModelGateway:
         model, op = route["model"], request["operation"]
         if op not in model["operations"]:
             raise DomainError("model_capability_mismatch")
-        if len(json.dumps(request, ensure_ascii=False)) > model["max_input_chars"] + 10000:
+        # Count the complete round, including reasoning, tool definitions and arguments.
+        limit = model["max_input_chars"]
+        request_chars = len(json.dumps(request, ensure_ascii=False))
+        content_chars = sum(len(m["content"]) for m in request["messages"]) if op == "chat" else 0
+        if request_chars > limit + 10_000 or content_chars > limit:
+            logging.getLogger(__name__).warning(
+                "model_input_too_large content_chars=%d content_limit=%d request_chars=%d request_limit=%d",
+                content_chars,
+                limit,
+                request_chars,
+                limit + 10_000,
+            )
             raise DomainError("model_input_too_large", 413)
-        if op == "chat":
-            if request["tools"] and not model["tool_calling"]:
-                raise DomainError("model_tools_not_supported")
-            if sum(len(m["content"]) for m in request["messages"]) > model["max_input_chars"]:
-                raise DomainError("model_input_too_large", 413)
+        if op == "chat" and request["tools"] and not model["tool_calling"]:
+            raise DomainError("model_tools_not_supported")
         items = request.get("inputs", request.get("candidates", request.get("pages", [])))
         if len(items) > model["max_batch"]:
             raise DomainError("model_batch_too_large", 413)
@@ -264,6 +317,7 @@ class ModelGateway:
         emit=None,
         actor=None,
         access_key=None,
+        compact_context=False,
     ):
         snapshot = await self.catalog.resolve(tenant, profile_id, version)
         request = payload.model_dump(mode="json")
@@ -282,6 +336,9 @@ class ModelGateway:
             emitted = True
             await emit(delta)
 
+        budget = None
+        if compact_context and run_id and op == "chat":
+            request, budget = fit_chat(request, snapshot["routes"])
         for route in snapshot["routes"]:
             self.validate_request(route, request)
         media = {}
@@ -340,6 +397,7 @@ class ModelGateway:
                                 status = "completed"
                                 return {
                                     "call_id": call_id,
+                                    **({"context_budget": budget} if budget else {}),
                                     "attempt_id": attempt_id,
                                     "profile_id": profile_id,
                                     "profile_version": version,
@@ -414,7 +472,7 @@ class ModelGateway:
                 current_connection = await self.catalog.get(
                     c, tenant, "connections", route["connection_id"], True
                 )
-            self.catalog.validate_address(route["connection"])
+            await self.catalog.validate_effective_address(tenant, route["connection"])
             limit = self.connections.setdefault(route["connection_id"], ConnectionLimit())
             async with limit.slot(current_connection["spec"]["concurrency"]):
                 if route["connection"]["protocol"] == "demo":
@@ -518,6 +576,7 @@ class GatewayChatModel:
             version,
         )
         self.schemas, self.run_id = schemas, run_id
+        self.compact_context = False
 
     def _request(self, messages):
         return ChatRequest(messages=from_messages(messages), tools=self.schemas)
@@ -543,6 +602,11 @@ class GatewayChatModel:
             tool_calls=payload["tool_calls"],
             usage_metadata=metadata,
             response_metadata={
+                **(
+                    {"context_budget": result["context_budget"]}
+                    if "context_budget" in result
+                    else {}
+                ),
                 "gateway_call_id": str(result["call_id"]),
                 "model_name": result["model_name"],
             },
@@ -556,6 +620,7 @@ class GatewayChatModel:
                 self.version,
                 self._request(messages),
                 self.run_id,
+                **({"compact_context": True} if self.compact_context else {}),
             )
         except DomainError as exc:
             raise RuntimeFault(exc.code) from None
@@ -583,6 +648,7 @@ class GatewayChatModel:
                 self.version,
                 self._request(messages),
                 self.run_id,
+                **({"compact_context": True} if self.compact_context else {}),
                 emit=sink,
             )
         )

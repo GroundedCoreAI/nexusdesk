@@ -1,0 +1,25 @@
+.kdoc-layout { display:grid; grid-template-columns:clamp(172px,19%,240px) minmax(0,1fr); gap:10px; }
+.kdoc-surface { min-width:0; border:1px solid var(--sk-line); border-radius:var(--sk-r-lg); background:var(--sk-card); }
+.kdoc-directory { padding:12px 8px; }
+.kdoc-heading { display:flex; align-items:center; justify-content:space-between; padding:0 5px 7px 8px; }
+.kdoc-heading h2 { margin:0; font-size:15px; }
+.kdoc-directory .ant-tree { background:transparent; }
+.kdoc-directory .ant-tree-node-content-wrapper { min-height:32px; }
+.kdoc-directory .anticon-folder { color:#dca534; }
+.kdoc-files { padding:12px 14px; }
+.kdoc-breadcrumb { display:flex; gap:8px; align-items:center; color:var(--sk-muted); margin-bottom:10px; font-size:12px; }
+.kdoc-tools { display:flex; flex-wrap:wrap; align-items:center; gap:7px; margin-bottom:14px; }
+.kdoc-search { display:flex; align-items:center; gap:7px; margin-inline-start:auto; flex:1 1 220px; max-width:300px; min-width:0; }
+.kdoc-search .ui-search-field { flex:1; min-width:0; }
+.kdoc-files .ant-table-thead > tr > th { background:#edf2fc; color:var(--sk-ink-2); }
+.kdoc-files .ant-table-wrapper .ant-table-tbody > tr > td { padding-block:7px; }
+.kdoc-filename { display:flex; align-items:center; gap:10px; padding:0; border:0; background:transparent; font-weight:600; text-align:start; }
+.kdoc-file-icon { display:grid; flex:none; place-items:center; width:27px; height:29px; border-radius:6px; background:#e9f2ff; color:#1677ff; }
+.kdoc-file-icon[data-format=PDF] { background:#ffeded; color:#e5474a; }
+.kdoc-file-icon[data-format=Excel] { background:#e6f5ec; color:#148449; }
+.kdoc-file-icon[data-format=PPT] { background:#fff0e4; color:#ce641e; }
+.kdoc-row-actions { display:flex; gap:2px; }
+.kdoc-files .ant-pagination { margin-bottom:0; padding-top:10px; border-top:1px solid var(--sk-line); }
+.kdoc-files .ant-pagination-total-text { margin-inline-end:auto; }
+@media(max-width:760px) { .kdoc-layout { grid-template-columns:minmax(0,1fr); } .kdoc-search { max-width:none; } }
+.kp-shell:has(.kdoc-layout) .kp-demo-label { display:none; }

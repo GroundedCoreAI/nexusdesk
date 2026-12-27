@@ -131,7 +131,7 @@ test('search blocks missing vector index and offers keyword retrieval', async ({
     let calls = 0;
     await page.route('**/api/v1/**', async route => {
         const path = new URL(route.request().url()).pathname;
-        if (path.endsWith('/me')) return route.fulfill({json: {role: 'admin', tenant: 'test'}});
+        if (path.endsWith('/me')) return route.fulfill({json: {role: 'admin', can_operate: true, permissions: ['role.manage'], tenant: 'test'}});
         if (path.endsWith('/knowledge-bases')) return route.fulfill({json: [{id: 'kb', name: '测试库', enabled: true}]});
         if (path.endsWith('/libraries/kb')) return route.fulfill({json: {id: 'kb', name: '测试库', settings: {}, published_settings: {}, vector_ready: false, published_document_count: 1, documents: [], tasks: []}});
         if (path.endsWith('/search')) { calls++; return route.fulfill({json: {items: [], timings: {}, total_ms: 1, context_chars: 0}}); }
@@ -160,7 +160,7 @@ test('retrieval threshold controls send raw score filters', async ({page}) => {
     let submitted: Record<string, unknown> | undefined;
     await page.route('**/api/v1/**', async route => {
         const path = new URL(route.request().url()).pathname;
-        if (path.endsWith('/me')) return route.fulfill({json: {role: 'admin', tenant: 'test'}});
+        if (path.endsWith('/me')) return route.fulfill({json: {role: 'admin', can_operate: true, permissions: ['role.manage'], tenant: 'test'}});
         if (path.endsWith('/knowledge-bases')) return route.fulfill({json: [{id: 'kb', name: 'Threshold test'}]});
         if (path.endsWith('/libraries/kb')) return route.fulfill({json: {id: 'kb', name: 'Threshold test', settings: {}, published_settings: {mode: 'hybrid', rerank: {id: 'r', version: 1}}, vector_ready: true, published_document_count: 1, documents: [], tasks: []}});
         if (path.endsWith('/search')) { submitted = route.request().postDataJSON(); return route.fulfill({json: {items: [], total_ms: 1, context_chars: 0}}); }

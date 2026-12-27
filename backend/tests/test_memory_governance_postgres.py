@@ -899,20 +899,6 @@ async def test_p4_it_10_injection_filter_applies_before_any_daily_run(platform):
         assert any(h["id"] == event for h in hits)
 
 
-async def test_p4_it_10_decay_off_keeps_phase3_injection(platform):
-    """AC-13/P4-IT-16 service layer: memory_decay_enabled=false removes the
-    filter entirely — the injection query is exactly the Phase 3 one."""
-    _client, services, settings = platform
-    engine, tenant = services.repository.engine, settings.tenant_id
-    no_decay = MemoryService(engine, settings.model_copy(update={"memory_decay_enabled": False}))
-    customer_id = await make_customer(engine, tenant)
-    old = await add_item(engine, tenant, customer_id, "preference", "language", "中文",
-                         confidence=0.6)
-    await age_item(engine, old, 500)
-    keys = [r["key"] for r in await no_decay.active_items(tenant, customer_id)]
-    assert keys == ["language"]  # Phase 3 behaviour: no decay filtering
-
-
 # ---------------------------------------------------------------------------
 # P4-IT-11 L1 reinforcement: same-key upsert resets the clock (AC-9)
 # ---------------------------------------------------------------------------
@@ -1388,86 +1374,29 @@ async def test_p4_it_13_reinforcement_never_writes_on_the_hot_path(platform):
 
 
 # ---------------------------------------------------------------------------
-# P4-IT-16 decay switch parity with Phase 3 (AC-13; R14)
+# P4-IT-16 decay always runs (R14)
 # ---------------------------------------------------------------------------
 
 
-async def test_p4_it_16_decay_disabled_skips_maintenance_migration(platform):
-    """AC-13 at the worker layer: with memory_decay_enabled=false the
-    maintenance pass is exactly the Phase 3 one (TTL only) — no threshold
-    migration, no eviction — while the enabled worker migrates."""
+async def test_p4_it_16_maintenance_always_migrates(platform):
+    """R14: the daily pass migrates below-threshold items every time it runs.
+
+    There is no enabled/disabled comparison left, because decay is how the
+    per-customer item count stays bounded; a deployment-wide off would let it
+    grow without limit instead of merely changing retrieval order."""
     _client, services, settings = platform
     engine, tenant = services.repository.engine, settings.tenant_id
     customer_id = await make_customer(engine, tenant)
     old = await add_item(engine, tenant, customer_id, "preference", "language", "中文",
                          confidence=0.9)
-    await age_item(engine, old, 200)  # below threshold: would expire under decay
+    await age_item(engine, old, 200)  # below threshold: expires under decay
 
     from agent_platform.business_capabilities.memory.worker import MemoryWorker
 
-    off = MemoryWorker(engine, service=None,
-                       settings=settings.model_copy(update={"memory_decay_enabled": False}),
-                       store=None)
-    await off.maintenance()
-    row = (await items_of(engine, tenant, customer_id))[0]
-    assert row["status"] == "active"  # Phase 3 behaviour: untouched
-
-    on = MemoryWorker(engine, service=None,
-                      settings=settings.model_copy(update={"memory_decay_enabled": True}),
-                      store=None)
-    await on.maintenance()
+    worker = MemoryWorker(engine, service=None, settings=settings, store=None)
+    await worker.maintenance()
     row = (await items_of(engine, tenant, customer_id))[0]
     assert row["status"] == "expired"
-
-
-async def test_p4_it_16_decay_disabled_gates_reinforce_dispatch(platform):
-    """R23(b): with memory_decay_enabled=false the dispatch side enqueues no
-    reinforce task and the L3 path never refreshes last_referenced_at —
-    reinforcement would shift the Phase 3 retrieval ordering (decay_factor
-    keys off that column), so AC-13 parity requires the gate. L1 (same-key
-    upsert refreshing the clock) is Phase 2 behaviour and stays ungated."""
-    client, services, settings = platform
-    engine, tenant = services.repository.engine, settings.tenant_id
-    customer_id = await make_customer(engine, tenant)
-    item_id = await add_item(engine, tenant, customer_id, "preference", "language", "中文")
-    await age_item(engine, item_id, 10)
-    conversation_id = await _bound_conversation(engine, tenant, customer_id)
-
-    services.worker.settings = settings.model_copy(update={"memory_decay_enabled": False})
-    await _run_and_capture(client, services, settings, conversation_id, _CaptureModel(),
-                           message="请用中文回复我")
-    tasks = await db_rows(
-        engine,
-        "SELECT count(*)::int AS n FROM memory_tasks WHERE tenant_id=:t AND kind='reinforce'",
-        t=tenant,
-    )
-    assert tasks[0]["n"] == 0  # dispatch gated off
-    aged = await db_rows(
-        engine,
-        "SELECT last_referenced_at < now()-interval '1 day' AS aged"
-        " FROM memory_items WHERE id=:id",
-        id=item_id,
-    )
-    assert aged[0]["aged"] is True  # L3 never touched the clock
-
-    # L1 stays ungated: a same-key extraction upsert refreshes the clock even
-    # with decay off (Phase 2 behaviour, outside the R23(b) gate).
-    decay_off = MemoryService(
-        engine, settings.model_copy(update={"memory_decay_enabled": False})
-    )
-    async with engine.begin() as c:
-        await decay_off.apply_extracted(
-            c, tenant, customer_id,
-            [extract_op("language", "中文", op="update", item_type="preference")],
-            "conv-l1", 0.9, 0.5,
-        )
-    fresh = await db_rows(
-        engine,
-        "SELECT last_referenced_at > now()-interval '1 minute' AS fresh"
-        " FROM memory_items WHERE id=:id",
-        id=item_id,
-    )
-    assert fresh[0]["fresh"] is True
 
 
 # ---------------------------------------------------------------------------

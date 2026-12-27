@@ -102,7 +102,7 @@ async def test_initial_destination_check_precedes_credential_resolution():
             [tool(credential_id=uuid4())],
             credential_resolver=credentials,
             network_policy=ToolEgressPolicy(["public.test"], resolver=resolver),
-        ).execute("lookup", {})
+        )._send("lookup", {})
 
     assert result == {"ok": False, "error": "tool_destination_not_allowed"}
     assert credential_calls == []
@@ -131,7 +131,7 @@ async def test_dns_rebinding_is_rejected_before_the_request_is_sent():
             [tool(credential_id=uuid4())],
             credential_resolver=resolve_credentials,
             network_policy=ToolEgressPolicy(["public.test"], resolver=resolver),
-        ).execute("lookup", {})
+        )._send("lookup", {})
 
     assert result == {"ok": False, "error": "tool_destination_not_allowed"}
     assert credentials == [True]
@@ -152,7 +152,7 @@ async def test_public_dns_answer_change_is_rejected_before_connecting():
             client,
             [tool()],
             network_policy=ToolEgressPolicy(["public.test"], resolver=resolver),
-        ).execute("lookup", {})
+        )._send("lookup", {})
 
     assert result == {"ok": False, "error": "tool_destination_changed"}
 
@@ -265,7 +265,7 @@ async def test_httpx_transport_uses_pinned_ip_and_original_host():
                 client,
                 [tool(f"http://localhost:{port}/orders")],
                 network_policy=policy,
-            ).execute("lookup", {})
+            )._send("lookup", {})
     finally:
         await transport.aclose()
         server.close()

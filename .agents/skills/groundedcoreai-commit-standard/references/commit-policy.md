@@ -59,26 +59,27 @@ revert
 --no-issue
 ```
 
-`summary` 中英文皆可，必须具体，不以 `。 . ！ ! ？ ?` 结尾。
+`summary` 必须英文（中文说明放正文），必须具体，不以 `。 . ！ ! ？ ?` 结尾。
 
 Valid examples：
 
 ```text
-feat(memory): --issue=42 新增记忆种子数据多语言注入脚本
-fix(conversation): --issue=108 修复会话流式消息重试后顺序错乱的问题
-refactor(backend): --no-issue 调整认证模块 JWT 校验逻辑以复用统一异常处理
-docs(docs): --no-issue 补充部署指南中英文对照版本
+feat(memory): --issue=42 add multilingual injection script for memory seeds
+fix(conversation): --issue=108 keep streamed message order stable after a retry
+refactor(backend): --no-issue reuse the shared exception handler in JWT validation
+docs(docs): --no-issue add the bilingual deployment guide
 build(deps): --no-issue bump certifi from 2026.7.22 to 2026.10.19
 ```
 
 Invalid examples：
 
 ```text
-fix: 修复bug                                  # 缺 scope、缺 issue-ref、summary 空泛
+fix: fix bug                                  # 缺 scope、缺 issue-ref、summary 空泛
 chore: update code                            # 缺 scope、缺 issue-ref、summary 空泛
 feat(auth): support token refresh             # 缺 issue-ref
-fix(user): 修复手机号参数未做格式校验。          # 缺 issue-ref，且 summary 以标点结尾
-feat(memory): --issue=abc 新增种子脚本          # issue 编号必须是数字
+fix(user): --no-issue 修复手机号参数未做格式校验   # summary 不是英文
+fix(user): --no-issue validate the phone field.  # summary 以标点结尾
+feat(memory): --issue=abc add seed script     # issue 编号必须是数字
 ```
 
 ## Body
@@ -116,12 +117,11 @@ Issue: https://github.com/GroundedCoreAI/nexusdesk/issues/42
 
 正文可简短为一段，但必须具体说明改了什么、为什么，禁止空泛描述。
 
-### 文档双语要求（强制）
+### 文档语言要求
 
-凡涉及 `docs/` 目录文档的提交，必须同时包含中英文对照两个版本的改动（遵循
-仓库现有命名约定，如 `xxx.md` + `xxx.en.md`）。只改一个语言版本的提交不合
-格；agent 应先补齐另一语言版本再提交。根目录的 `README*.md`、`CHANGELOG*`
-同样适用。
+凡涉及 `docs/` 目录文档的提交，**以英文为必需语言，只需英文版本**，不再强制
+中文对照。若维护了中文版本（如 `xxx.zh-CN.md`），两个版本必须在同一提交中同
+步更新，不得只改其一。根目录的 `README*.md`、`CHANGELOG*` 同样适用。
 
 ## Full Examples
 
@@ -152,11 +152,11 @@ refactor(backend): --no-issue 抽离商品查询公共工具类
 ```
 
 ```text
-docs(docs): --no-issue 补充快速开始指南英文版本
+docs(docs): --no-issue 将快速开始指南改写为英文
 
-快速开始指南此前只有中文版，海外协作者无法阅读。
+文档语言约定调整为英文优先，快速开始指南此前仅有中文版。
 
-按仓库双语约定新增 quickstart.en.md，内容与中文版逐节对应。
+按新约定改写为英文版，内容与原中文版逐节对应。
 
 纯文档变更，无代码与接口影响。
 ```

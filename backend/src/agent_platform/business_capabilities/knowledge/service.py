@@ -1,3 +1,4 @@
+import json
 import re
 from uuid import uuid4
 
@@ -17,6 +18,7 @@ from agent_platform.core_platform.platform_services.tenant_isolation.service imp
     resource_scope_values,
 )
 
+from .acl_legacy import LEGACY_DOCUMENT, LEGACY_LIBRARY, require_legacy_libraries
 from .chunking import ChunkingPolicy, chunk_document
 
 
@@ -46,26 +48,62 @@ class KnowledgeService:
         async with self.engine.connect() as c:
             return await many(
                 c,
-                """SELECT k.*,count(d.document_id) AS document_count FROM knowledge_bases k
-                LEFT JOIN knowledge_links d ON d.kb_id=k.id WHERE k.tenant_id=:t"""
+                """SELECT k.*,count(d.document_id) FILTER (WHERE d.enabled) AS document_count,
+                count(d.document_id) FILTER (WHERE d.enabled AND d.published_version IS NOT NULL) AS published_document_count,
+                COALESCE(sum((SELECT count(*) FROM knowledge_chunks ch WHERE ch.document_id=d.document_id
+                    AND ch.version=d.draft_version AND ch.enabled)) FILTER (WHERE d.enabled),0) AS chunk_count,
+                (SELECT t.status FROM knowledge_tasks t WHERE t.resource_id=k.id AND t.tenant_id=k.tenant_id
+                    AND t.kind='index' ORDER BY t.created_at DESC,t.id DESC LIMIT 1) AS index_task_status,
+                max(a.updated_at) AS updated_at,max(a.updated_by) AS updated_by
+                FROM knowledge_bases k
+                LEFT JOIN knowledge_links d ON d.kb_id=k.id
+                LEFT JOIN (
+                    SELECT resource,max(created_at) AS updated_at,
+                    (array_agg(actor ORDER BY created_at DESC,id DESC))[1] AS updated_by
+                    FROM audit_records
+                    WHERE action LIKE :action_prefix AND tenant_id=:t
+                    GROUP BY resource
+                ) a ON a.resource=CAST(k.id AS text)
+                WHERE k.tenant_id=:t AND k.enabled"""
                 + scope_sql
+                + LEGACY_LIBRARY
                 + """
                 GROUP BY k.id ORDER BY k.created_at DESC LIMIT 200""",
                 t=tenant,
+                action_prefix="knowledge.%",
                 **scope_params,
             )
 
-    async def create_base(self, tenant, actor, name):
+    async def create_base(
+        self,
+        tenant,
+        actor,
+        name,
+        *,
+        spec=None,
+        chunking: ChunkingPolicy | None = None,
+        embedding: dict | None = None,
+        mode: str = "keyword",
+        connection=None,
+    ):
         scope_values = resource_scope_values()
-        async with self.engine.begin() as c:
+        async with transaction(self.engine, connection) as c:
             row = await one(
                 c,
-                """INSERT INTO knowledge_bases(id,tenant_id,business_id,workspace_id,name)
-                VALUES(:id,:t,:business_id,:workspace_id,:n) RETURNING *""",
+                """INSERT INTO knowledge_bases(id,tenant_id,business_id,workspace_id,name,spec,settings)
+                VALUES(:id,:t,:business_id,:workspace_id,:n,CAST(:spec AS json),CAST(:settings AS jsonb)) RETURNING *""",
                 id=uuid4(),
                 t=tenant,
                 **scope_values,
                 n=name,
+                spec=json.dumps(spec or {}),
+                settings=json.dumps(
+                    {
+                        "mode": mode,
+                        "embedding": embedding,
+                        **({"chunking": chunking.model_dump(mode="json")} if chunking else {}),
+                    }
+                ),
             )
             await audit(c, tenant, actor, "knowledge_base.created", row["id"])
             return row
@@ -74,10 +112,11 @@ class KnowledgeService:
         base_scope_sql, base_scope_params = resource_scope_clause(alias="k")
         document_scope_sql, document_scope_params = resource_scope_clause(alias="d")
         async with self.engine.connect() as c:
+            await require_legacy_libraries(c, tenant, [kid])
             required(
                 await one(
                     c,
-                    "SELECT id FROM knowledge_bases k WHERE id=:id AND tenant_id=:t"
+                    "SELECT id FROM knowledge_bases k WHERE id=:id AND tenant_id=:t AND k.enabled"
                     + base_scope_sql,
                     id=kid,
                     t=tenant,
@@ -86,8 +125,10 @@ class KnowledgeService:
             )
             return await many(
                 c,
-                """SELECT d.*,v.content FROM knowledge_documents d JOIN knowledge_versions v
-                ON v.document_id=d.id AND v.version=d.current_version WHERE d.kb_id=:id"""
+                """SELECT d.*,v.content FROM knowledge_documents d
+                JOIN knowledge_links l ON l.document_id=d.id AND l.enabled
+                JOIN knowledge_versions v ON v.document_id=d.id AND v.version=l.draft_version
+                WHERE l.kb_id=:id"""
                 + document_scope_sql
                 + """
                 ORDER BY d.created_at DESC LIMIT 100""",
@@ -106,7 +147,7 @@ class KnowledgeService:
             required(
                 await one(
                     c,
-                    "SELECT id FROM knowledge_bases k WHERE id=:id AND tenant_id=:t"
+                    "SELECT id FROM knowledge_bases k WHERE id=:id AND tenant_id=:t AND k.enabled"
                     + base_scope_sql,
                     id=kid,
                     t=tenant,
@@ -127,7 +168,13 @@ class KnowledgeService:
                 )
                 if doc["current_version"] != expected_version:
                     raise DomainError("document_version_conflict", 409)
-                version = doc["current_version"] + 1
+                version = required(
+                    await one(
+                        c,
+                        "SELECT COALESCE(max(version),0)+1 AS n FROM knowledge_versions WHERE document_id=:d",
+                        d=did,
+                    )
+                )["n"]
                 await execute(
                     c,
                     "UPDATE knowledge_documents SET title=:title,current_version=:v WHERE id=:id",
@@ -226,6 +273,7 @@ class KnowledgeService:
                 JOIN knowledge_links l ON l.document_id=d.id JOIN knowledge_bases k ON k.id=l.kb_id WHERE k.tenant_id=:t"""
                 + base_scope_sql
                 + document_scope_sql
+                + LEGACY_DOCUMENT
                 + """ AND k.enabled AND d.enabled AND l.enabled AND ch.enabled
                 AND ch.version=l.published_version AND ch.terms @@ to_tsquery('simple',:q)
                 AND (:all_bases OR k.id=ANY(CAST(:ids AS uuid[])))

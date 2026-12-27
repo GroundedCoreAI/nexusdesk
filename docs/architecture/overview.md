@@ -21,7 +21,18 @@ agent_platform/
 - **Core Platform**：Runtime、Tool Gateway、Policy、插件生命周期和共享平台服务。
 - **Extension Contracts**：工具、能力、策略、事件、UI Extension 和 Runtime Binding 契约。
 - **Business Capabilities**：客服、审批、知识、记忆及其他领域能力。
-- **Applications**：API、Worker、Seed 和依赖组合入口。
+- **Applications**：API、Worker、Seed 和依赖组合入口。平台运行时接口集中在 `applications/platform_runtime/api/`（`routes` 路由面、`schemas` 请求响应模型、`deps` 服务组访问器、`authorization` 平台面属主校验、`execution_credentials` 执行凭据生命周期），业务接口在各自 `applications/<business>/` 下；`application_factory` 在挂业务面之前一次性挂平台面（含通知中心与执行凭据），`BusinessRegistry` 只挂各业务面，因此同一套平台接口在单业务入口与多业务入口下都只出现一次。
+
+## 基础平台能力是标配，不设开关闸门
+
+基础平台能力属于系统最低可用标准，不是可选项。授权判定、执行编排、记忆循环、知识检索、Skill 执行、流式投递、观测与事件落库等能力随进程启动即装配、恒定生效；**不存在任何环境变量、配置字段或运营开关可以把它们关闭、降级或改成"只记录不生效"**。
+
+- **异常必须暴露，不得屏蔽**。基础能力不可用是严重系统问题，应让启动失败或让 Run 以稳定错误码失败，由人修复；不允许用开关跳过故障路径，让系统"看起来能用"。
+- **不设准入闸门**。不存在 `off / shadow / enforce` 之类的分阶段模式，也不存在 readiness、kill-switch、rollback flag 之类可让已生效能力退回未生效状态的运营闸门。灰度与回滚通过发布和迁移完成，不通过配置。
+- **Settings 只描述部署形态与调参**。端点、凭据、作用域、限额、超时、保留期、供应商选择属于此类；区分业务数据与演示数据的种子开关（`seed_*`）也属于此类。它们决定能力如何接线、可用多少资源，不决定能力是否存在。权威表述见 `Settings` 类文档字符串。
+- **退役键有护栏**。`backend/tests/test_platform_settings.py` 固定了已删除的 `AGENT_*` 键；由于 `Settings` 使用 `extra="ignore"`，遗留模板行会被静默吞掉，因此新增字段时不得以任何形式把已删除的开关加回。
+
+新增配置字段的评审标准只有一条：**它是否能让某个基础能力不工作、晚工作或只记录不生效？** 只要答案是"能"，这个字段就不允许存在。
 
 ## 规划索引
 
@@ -38,6 +49,8 @@ agent_platform/
 | approval | 审批与待确认动作 | [模块源码](../../backend/src/agent_platform/business_capabilities/approval/) |
 | tool_gateway | 工具网关 | [详细规划](../../backend/src/agent_platform/core_platform/tool_gateway/README.md) |
 | policy | 策略与权限 | [详细规划](../../backend/src/agent_platform/core_platform/policy_harness/README.md) |
+| authorization | 平台统一授权架构 | [架构基线](authorization/authorization-architecture.md) · [English summary](authorization/authorization-architecture.en.md) |
+| ai_assistant | AI Assistant 总体与专项设计 | [总体设计](ai-assistant/nexusdesk-ai-assistant-v2.md) · [English summary](ai-assistant/nexusdesk-ai-assistant-v2.en.md) · [权限专项](ai-assistant/assistant-permission-and-capability-v2.md) · [English summary](ai-assistant/assistant-permission-and-capability-v2.en.md) · [平台智能观测](ai-assistant/platform-observability-v2.md) · [English summary](ai-assistant/platform-observability-v2.en.md) |
 | access_control | 员工账号与访问控制 | [使用说明](../guides/access-control.md) |
 | integrations | 共享集成服务 | [模块源码](../../backend/src/agent_platform/core_platform/platform_services/integrations/) |
 | tenant_isolation | 租户隔离与上下文 | [模块源码](../../backend/src/agent_platform/core_platform/platform_services/tenant_isolation/) |
@@ -75,9 +88,9 @@ flowchart TD
     Config -. 发布证据 .-> Eval
 ```
 
-此图表示职责协作，不能理解为引擎应直接导入所有领域实现。模型及工具经组合入口注入，业务动作提案实现属于 customer_service。policy 提供授权决策，observability 消费各模块事实。评测执行时用模拟工具替换真实执行端口。
+此图表示职责协作，不能理解为引擎应直接导入所有领域实现。模型及工具经组合入口注入，业务动作提案实现属于 customer_service。authorization 统一定义身份、执行策略、资源授权和数据范围边界；policy_harness 提供现有 ExecutionPolicy 实现，observability 消费各模块事实。评测执行时用模拟工具替换真实执行端口。
 
-平台设置规划仅保留平台／租户／Agent 配置层级与继承规则、工单模式及停用流程。各模块继续拥有自身配置，policy 负责授权，customer_service 负责工单事实及业务执行；不另建通用配置发布中心。
+平台设置规划仅保留平台／租户／Agent 配置层级与继承规则、工单模式及停用流程。各模块继续拥有自身配置；authorization 统一定义身份、能力/动作、资源授权和数据范围的授权边界，policy_harness 提供现有 ExecutionPolicy 实现，customer_service 负责工单事实及业务执行；不另建通用配置发布中心。
 
 ## 状态按领域区分
 

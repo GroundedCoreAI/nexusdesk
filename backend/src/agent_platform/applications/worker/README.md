@@ -8,7 +8,7 @@
 
 运行：`uv run python -m agent_platform.applications.worker.memory`。
 
-生产拓扑的独立常驻进程：认领 `memory_tasks` 异步记忆任务（会话摘要等），SKIP LOCKED + 120 秒租约 + 心跳续约 + reaper，多副本安全、可独立伸缩。quickstart/开发不经过此入口——`AGENT_EMBEDDED_WORKER=true` 时同一认领循环内嵌于 API 进程。`AGENT_SUMMARY_ENABLED=false` 时进程空转待命（不消费任务也不退出，避免容器重启循环）。
+生产拓扑的独立常驻进程：认领 `memory_tasks` 异步记忆任务（会话摘要等），SKIP LOCKED + 120 秒租约 + 心跳续约 + reaper，多副本安全、可独立伸缩。quickstart/开发不经过此入口——`AGENT_EMBEDDED_WORKER=true` 时同一认领循环内嵌于 API 进程。摘要、抽取、事件、衰退与告警恒执行，没有部署级开关能让本进程空转，因此容器只会因自身故障而非配置而闲置。
 # Channel Worker
 
 独立运行：`uv run python -m agent_platform.applications.worker.channel`。

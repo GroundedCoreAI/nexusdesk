@@ -1,5 +1,6 @@
 import asyncio
 import os
+from contextlib import asynccontextmanager
 from uuid import UUID, uuid4
 
 import httpx
@@ -9,6 +10,8 @@ from pydantic import SecretStr
 from sqlalchemy import text
 
 from agent_platform.applications.customer_service.main import create_app
+from agent_platform.business_capabilities.customer_service.service import TicketProposal
+from agent_platform.core_platform.platform_services.persistence.database import create_engine
 from agent_platform.core_platform.platform_services.platform_settings.settings import Settings
 
 pytestmark = [pytest.mark.asyncio, pytest.mark.postgres]
@@ -16,6 +19,12 @@ pytestmark = [pytest.mark.asyncio, pytest.mark.postgres]
 
 @pytest_asyncio.fixture
 async def platform():
+    async with _platform_session() as session:
+        yield session
+
+
+@asynccontextmanager
+async def _platform_session():
     url = os.environ.get("TEST_DATABASE_URL")
     if not url:
         pytest.skip("Requires a migrated PostgreSQL test database")
@@ -29,6 +38,9 @@ async def platform():
         model_backend="demo",
         tools_file=None,
         require_password_change=True,
+        # Existing tests were written against the original 12-128 rule; pin the
+        # shared fixture to complex and cover the simple policy in dedicated tests.
+        password_policy="complex",
         api_token=SecretStr("platform-admin"),
         operator_api_token=SecretStr("platform-operator"),
         viewer_api_token=SecretStr("platform-viewer"),
@@ -47,119 +59,188 @@ async def platform():
         knowledge_s3_secret_key=None,
     )
     app = create_app(settings)
-    async with app.router.lifespan_context(app):  # noqa: SIM117
-        async with httpx.AsyncClient(
-            transport=httpx.ASGITransport(app=app),
-            base_url="http://test",
-            headers={"Authorization": "Bearer platform-admin"},
-        ) as client:
-            try:
-                yield client, app.state.runtime, settings
-            finally:
-                # Stop channel loops before deleting their rows. Otherwise an
-                # in-flight inbound event can insert a receipt after cleanup
-                # has removed receipts but before channels are deleted.
-                await app.state.runtime.groups.business.channels.stop()
-                engine = app.state.runtime.repository.engine
-                async with engine.begin() as c:
-                    await c.execute(
-                        text(
-                            "DELETE FROM knowledge_links WHERE document_id IN (SELECT id FROM knowledge_documents WHERE tenant_id=:t)"
-                        ),
-                        {"t": settings.tenant_id},
-                    )
-                    await c.execute(
-                        text("DELETE FROM knowledge_tasks WHERE tenant_id=:t"),
-                        {"t": settings.tenant_id},
-                    )
-                    for table in [
-                        "open_request_logs",
-                        "open_applications",
-                        "enterprise_providers",
-                        "enterprise_users",
-                        "gateway_alert_events",
-                        "gateway_alert_rules",
-                        "gateway_access_keys",
-                        "gateway_sensitive_words",
-                        "gateway_model_settings",
-                        "gateway_quotas",
-                        "gateway_quota_counters",
-                        "gateway_leases",
-                        "knowledge_collection_cleanup",
-                        "knowledge_vector_indexes",
-                        "knowledge_jobs",
-                        "staff_accounts",
-                        "tool_calls",
-                        "gateway_calls",
-                        "gateway_media",
-                        "gateway_profiles",
-                        "gateway_models",
-                        "gateway_connections",
-                        "evaluation_reports",
-                        "evaluation_cases",
-                        "channels",
-                        "tickets",
-                        "ticket_types",
-                        "tenant_ticket_settings",
-                        "pending_actions",
-                        "handoffs",
-                        "approval_requests",
-                    ]:
-                        if table == "channels":
-                            await c.execute(
-                                text(
-                                    "DELETE FROM channel_receipts WHERE channel_id IN (SELECT id FROM channels WHERE tenant_id=:t)"
-                                ),
-                                {"t": settings.tenant_id},
-                            )
-                        await c.execute(
-                            text(f"DELETE FROM {table} WHERE tenant_id=:t"),
-                            {"t": settings.tenant_id},
-                        )
-                    await c.execute(
-                        text("DELETE FROM runtime_runs WHERE tenant_id=:t"),
-                        {"t": settings.tenant_id},
-                    )
-                    await c.execute(
-                        text("DELETE FROM runtime_conversations WHERE tenant_id=:t"),
-                        {"t": settings.tenant_id},
-                    )
-                    await c.execute(
-                        text(
-                            "DELETE FROM agent_versions WHERE agent_id IN (SELECT id FROM agents WHERE tenant_id=:t)"
-                        ),
-                        {"t": settings.tenant_id},
-                    )
-                    for table in [
-                        "agents",
-                        "registered_tools",
-                        "tool_collections",
-                        "audit_records",
-                    ]:
-                        await c.execute(
-                            text(f"DELETE FROM {table} WHERE tenant_id=:t"),
-                            {"t": settings.tenant_id},
-                        )
-                    await c.execute(text("DELETE FROM plugin_config_versions"))
-                    for table in ["knowledge_chunks", "knowledge_versions"]:
-                        await c.execute(
-                            text(
-                                f"DELETE FROM {table} WHERE document_id IN (SELECT d.id FROM knowledge_documents d WHERE d.tenant_id=:t)"
-                            ),
-                            {"t": settings.tenant_id},
-                        )
-                    await c.execute(
-                        text("DELETE FROM knowledge_documents WHERE tenant_id=:t"),
-                        {"t": settings.tenant_id},
-                    )
-                    await c.execute(
-                        text("DELETE FROM knowledge_folders WHERE tenant_id=:t"),
-                        {"t": settings.tenant_id},
-                    )
-                    await c.execute(
-                        text("DELETE FROM knowledge_bases WHERE tenant_id=:t"),
-                        {"t": settings.tenant_id},
-                    )
+    started = False
+    try:
+        async with app.router.lifespan_context(app):  # noqa: SIM117
+            async with httpx.AsyncClient(
+                transport=httpx.ASGITransport(app=app),
+                base_url="http://test",
+                headers={"Authorization": "Bearer platform-admin"},
+            ) as client:
+                started = True
+                try:
+                    yield client, app.state.runtime, settings
+                finally:
+                    # Signal both pools before lifespan cancels and joins their supervisors.
+                    # A worker finishing an inbound delivery must not resume polling.
+                    await app.state.runtime.groups.business.channels.stop()
+    finally:
+        # Lifespan shutdown joins the delegation, team and channel loops. Otherwise
+        # a summary run can be inserted between deleting runs and conversations.
+        if started:
+            await _cleanup_platform(settings)
+
+
+async def _cleanup_platform(settings):
+    # The application's pool has already been disposed by lifespan shutdown.
+    engine = create_engine(settings)
+    try:
+        async with engine.begin() as c:
+            await c.execute(
+                text(
+                    "DELETE FROM knowledge_links WHERE document_id IN (SELECT id FROM knowledge_documents WHERE tenant_id=:t)"
+                ),
+                {"t": settings.tenant_id},
+            )
+            await c.execute(
+                text("DELETE FROM knowledge_tasks WHERE tenant_id=:t"),
+                {"t": settings.tenant_id},
+            )
+            # Channel rows and outbox rows must go before applications,
+            # because channels RESTRICT-delete through their published
+            # application/version foreign keys.
+            await c.execute(
+                text(
+                    "DELETE FROM channel_delivery_attempts "
+                    "WHERE delivery_id IN (SELECT id FROM channel_deliveries "
+                    "WHERE channel_id IN (SELECT id FROM channels WHERE tenant_id=:t))"
+                ),
+                {"t": settings.tenant_id},
+            )
+            await c.execute(
+                text(
+                    "DELETE FROM channel_deliveries "
+                    "WHERE channel_id IN (SELECT id FROM channels WHERE tenant_id=:t)"
+                ),
+                {"t": settings.tenant_id},
+            )
+            await c.execute(
+                text("DELETE FROM channel_inbound_events WHERE tenant_id=:t"),
+                {"t": settings.tenant_id},
+            )
+            await c.execute(
+                text(
+                    "DELETE FROM channel_conversations "
+                    "WHERE channel_id IN (SELECT id FROM channels WHERE tenant_id=:t)"
+                ),
+                {"t": settings.tenant_id},
+            )
+            await c.execute(
+                text(
+                    "DELETE FROM channel_receipts "
+                    "WHERE channel_id IN "
+                    "(SELECT id FROM channels WHERE tenant_id=:t)"
+                ),
+                {"t": settings.tenant_id},
+            )
+            await c.execute(
+                text("DELETE FROM service_application_turns WHERE tenant_id=:t"),
+                {"t": settings.tenant_id},
+            )
+            await c.execute(
+                text("DELETE FROM service_application_messages WHERE tenant_id=:t"),
+                {"t": settings.tenant_id},
+            )
+            await c.execute(
+                text("DELETE FROM service_application_conversations WHERE tenant_id=:t"),
+                {"t": settings.tenant_id},
+            )
+            await c.execute(
+                text("DELETE FROM channels WHERE tenant_id=:t"),
+                {"t": settings.tenant_id},
+            )
+            for table in [
+                "open_request_logs",
+                "open_applications",
+                "enterprise_providers",
+                "enterprise_users",
+                "gateway_alert_events",
+                "gateway_alert_rules",
+                "gateway_access_keys",
+                "gateway_sensitive_words",
+                "gateway_model_settings",
+                "gateway_quotas",
+                "gateway_quota_counters",
+                "gateway_leases",
+                "knowledge_collection_cleanup",
+                "knowledge_vector_indexes",
+                "knowledge_jobs",
+                "tool_calls",
+                "gateway_calls",
+                "gateway_media",
+                "gateway_profiles",
+                "gateway_models",
+                "gateway_connections",
+                "evaluation_reports",
+                "evaluation_cases",
+                "tickets",
+                "staff_accounts",
+                "ticket_types",
+                "tenant_ticket_settings",
+                "pending_actions",
+                "handoffs",
+                "approval_requests",
+                "routing_decisions",
+                "service_application_traces",
+                "service_application_versions",
+                "service_applications",
+            ]:
+                await c.execute(
+                    text(f"DELETE FROM {table} WHERE tenant_id=:t"),
+                    {"t": settings.tenant_id},
+                )
+            await c.execute(
+                text("DELETE FROM runtime_runs WHERE tenant_id=:t"),
+                {"t": settings.tenant_id},
+            )
+            await c.execute(
+                text("DELETE FROM workspace_attachments WHERE tenant_id=:t"),
+                {"t": settings.tenant_id},
+            )
+            await c.execute(
+                text("DELETE FROM runtime_conversations WHERE tenant_id=:t"),
+                {"t": settings.tenant_id},
+            )
+            await c.execute(
+                text(
+                    "DELETE FROM agent_versions WHERE agent_id IN (SELECT id FROM agents WHERE tenant_id=:t)"
+                ),
+                {"t": settings.tenant_id},
+            )
+            for table in [
+                # Removing teams cascades to memberships that reference agents.
+                "ai_teams",
+                "agents",
+                "registered_tools",
+                "tool_collections",
+                "audit_records",
+            ]:
+                await c.execute(
+                    text(f"DELETE FROM {table} WHERE tenant_id=:t"),
+                    {"t": settings.tenant_id},
+                )
+            await c.execute(text("DELETE FROM plugin_config_versions"))
+            for table in ["knowledge_chunks", "knowledge_versions"]:
+                await c.execute(
+                    text(
+                        f"DELETE FROM {table} WHERE document_id IN (SELECT d.id FROM knowledge_documents d WHERE d.tenant_id=:t)"
+                    ),
+                    {"t": settings.tenant_id},
+                )
+            await c.execute(
+                text("DELETE FROM knowledge_documents WHERE tenant_id=:t"),
+                {"t": settings.tenant_id},
+            )
+            await c.execute(
+                text("DELETE FROM knowledge_folders WHERE tenant_id=:t"),
+                {"t": settings.tenant_id},
+            )
+            await c.execute(
+                text("DELETE FROM knowledge_bases WHERE tenant_id=:t"),
+                {"t": settings.tenant_id},
+            )
+    finally:
+        await engine.dispose()
 
 
 async def create_agent(client, tools=None, bases=None, publish=True):
@@ -187,6 +268,54 @@ async def create_agent(client, tools=None, bases=None, publish=True):
     return agent, body
 
 
+async def create_published_application(client, agent, *, key=None, name="测试服务应用", agent_version=None):
+    """Create the minimal publishable v2 application for channel/run tests.
+
+    A published application is the only legal route to create a customer
+    channel. A handoff skill keeps the fixture small while satisfying release
+    readiness without an external connection or credential.
+
+    The release pins one Agent version, and a channel pins one application
+    version, so ``agent_version`` defaults to whatever the Agent has published:
+    hardcoding 1 silently froze every test at the Agent's first config.
+    """
+
+    application_key = key or "test-app-" + uuid4().hex[:12]
+    if agent_version is None:
+        detail = (await client.get(f"/api/v1/agents/{agent['id']}")).json()
+        agent_version = detail.get("published_version") or 1
+    response = await client.post(
+        "/api/v1/service-apps",
+        json={
+            "key": application_key,
+            "name": name,
+            "description": "渠道与运行时集成测试",
+            "agent_id": agent["id"],
+            "agent_version": agent_version,
+        },
+    )
+    assert response.status_code == 201, response.text
+
+    response = await client.post(
+        f"/api/v1/service-apps/{application_key}/skills",
+        json={
+            "key": "handoff",
+            "name": "转人工",
+            "type": "handoff",
+            "description": "需要人工处理时进入默认队列",
+        },
+    )
+    assert response.status_code == 201, response.text
+
+    detail = (await client.get(f"/api/v1/service-apps/{application_key}")).json()
+    published = await client.post(
+        f"/api/v1/service-apps/{application_key}/publish",
+        json={"revision": detail["revision"]},
+    )
+    assert published.status_code == 200, published.text
+    return (await client.get(f"/api/v1/service-apps/{application_key}")).json()
+
+
 async def conversation(client, agent=None):
     response = await client.post(
         "/api/v1/conversations", json={"external_id": str(uuid4()), "agent_id": agent}
@@ -195,11 +324,60 @@ async def conversation(client, agent=None):
     return response.json()
 
 
+async def claim_next(services, settings, *, timeout=10.0):
+    """Claim the next run, driving the channel inbound outbox first.
+
+    Channel ingest is asynchronous by design: the message lands in
+    ``channel_inbound_events`` and a worker turns it into a runtime run. The
+    embedded loop polls on an interval, so a test that asserts on the run right
+    after ingest would race it. Pump the same queue here to stay deterministic.
+    """
+    channels = getattr(services.groups.business, "channels", None)
+    deadline = asyncio.get_running_loop().time() + timeout
+    while True:
+        if channels is not None:
+            await channels.run_next_inbound()
+        row = await services.repository.claim(services.worker.owner, 30, settings.tenant_id)
+        if row is not None or asyncio.get_running_loop().time() >= deadline:
+            return row
+        await asyncio.sleep(0.05)
+
+
 async def execute_next(services, settings):
-    row = await services.repository.claim(services.worker.owner, 30, settings.tenant_id)
+    row = await claim_next(services, settings)
     assert row is not None
     await services.worker._execute(row)
     return await services.repository.get(row["id"], settings.tenant_id)
+
+
+async def _wait_for_channel_event(services, channel_id, message_id, *, limit=80):
+    event = None
+    for _ in range(limit):
+        async with services.groups.runtime.engine.connect() as connection:
+            event = (
+                (
+                    await connection.execute(
+                        text(
+                            """
+SELECT id,status,conversation_id,run_id
+FROM channel_inbound_events
+WHERE channel_id=:channel AND external_message_id=:message
+ORDER BY created_at DESC
+LIMIT 1
+"""
+                        ),
+                        {"channel": channel_id, "message": message_id},
+                    )
+                )
+                .mappings()
+                .first()
+            )
+        if event and event["status"] == "processed" and event["run_id"]:
+            return dict(event)
+        if event and event["status"] == "failed":
+            raise AssertionError(f"inbound failed: {dict(event)}")
+        await asyncio.sleep(0.1)
+    raise AssertionError(f"inbound not processed: {event}")
 
 
 async def test_agent_versions_conflicts_and_rollback(platform):
@@ -265,7 +443,7 @@ async def test_agent_cannot_publish_unauthorized_knowledge(platform):
     ).status_code == 400
 
 
-async def test_runtime_uses_published_snapshot_and_retrieves_knowledge(platform):
+async def test_runtime_uses_published_snapshot_without_unreviewed_retrieval(platform):
     client, services, settings = platform
     kb = (await client.post("/api/v1/knowledge-bases", json={"name": "政策"})).json()
     await client.post(
@@ -285,9 +463,9 @@ async def test_runtime_uses_published_snapshot_and_retrieves_knowledge(platform)
     assert row["config"]["agent"]["config"]["system_prompt"] == "依据知识回答。"
     final = await execute_next(services, settings)
     assert final["status"] == "completed", final
-    assert "七天" in final["output"]
+    assert "七天" not in final["output"]
     events = await services.repository.events(rid, settings.tenant_id)
-    assert any(e["type"] == "knowledge.retrieved" for e in events)
+    assert not any(e["type"] == "knowledge.retrieved" for e in events)
     detail = (await client.get(f"/api/v1/conversations/{conv['id']}")).json()
     assert [m["role"] for m in detail["messages"]] == ["user", "assistant"]
 
@@ -303,7 +481,16 @@ async def test_ticket_proposal_confirm_is_idempotent(platform):
     assert final["status"] == "completed", final
     assert (await client.get("/api/v1/tickets")).json() == []
     detail = (await client.get(f"/api/v1/conversations/{conv['id']}")).json()
-    aid = detail["actions"][0]["id"]
+    assert detail["actions"] == []
+    proposal = await services.groups.business.customer.propose(
+        settings.tenant_id,
+        UUID(conv["id"]),
+        final["id"],
+        TicketProposal(title="Repair", description="Synthetic support request"),
+    )
+    aid = proposal["action_id"]
+    overview = (await client.get("/api/v1/conversations/overview")).json()
+    assert overview["approvals"] == 1 and overview["approval_id"] == conv["id"]
     replies = await asyncio.gather(
         *(client.post(f"/api/v1/actions/{aid}/decision", json={"approve": True}) for _ in range(4))
     )
@@ -312,6 +499,12 @@ async def test_ticket_proposal_confirm_is_idempotent(platform):
     tickets = (await client.get("/api/v1/tickets")).json()
     assert len(tickets) == 1
     ticket = tickets[0]
+    overview = (await client.get("/api/v1/conversations/overview?days=30&offset=480")).json()
+    assert overview["pending"] == 1 and overview["approvals"] == 0
+    assert len(overview["trend"]) == 30 and overview["trend"][-1]["tickets"] == 1
+    assert (await client.get("/api/v1/tickets", params={"cid":conv["id"]})).json() == tickets
+    assert (await client.get("/api/v1/tickets", params={"tid":ticket["id"]})).json() == tickets
+    assert (await client.get("/api/v1/tickets", params={"cid":str(uuid4())})).json() == []
     assert (
         await client.patch(
             f"/api/v1/tickets/{ticket['id']}",
@@ -324,6 +517,77 @@ async def test_ticket_proposal_confirm_is_idempotent(platform):
             json={"status": "in_progress", "note": "已安排", "revision": 1},
         )
     ).status_code == 200
+
+
+    staff = await client.post("/api/v1/staff", json={"name": "Support", "role": "operator"})
+    assert staff.status_code == 201
+    staff_id = staff.json()["id"]
+    target = f"/api/v1/tickets/{ticket['id']}"
+    current = (await client.get("/api/v1/tickets")).json()[0]
+    changes = {"revision": current["revision"], "status": "in_progress",
+               "assignee_id": staff_id, "due_at": "2020-01-01T00:00:00Z"}
+    assigned = await client.patch(target, json=changes)
+    assert assigned.status_code == 200, assigned.text
+    assert (await client.patch(target, json=changes)).status_code == 409
+    saved = (await client.get("/api/v1/tickets")).json()[0]
+    assert saved["assignee_name"] == "Support"
+    assert {"assigned", "detail_changed"} <= {item["action_type"] for item in saved["timeline"]}
+    report = (await client.get("/api/v1/conversations/analytics")).json()
+    assert report["overdue"] == 1 and report["tickets"] == 1
+
+    from agent_platform.core_platform.platform_services.persistence.store import DomainError
+    from agent_platform.extension_contracts import BusinessScope
+
+    other = BusinessScope(
+        tenant_id=settings.tenant_id, business_id="customer-service", workspace_id="other"
+    )
+    assert await services.groups.business.customer.tickets(settings.tenant_id, scope=other) == []
+    with pytest.raises(DomainError, match="not_found"):
+        await services.groups.business.customer.update_ticket(
+            settings.tenant_id, "operator", UUID(ticket["id"]), "in_progress", "",
+            saved["revision"], scope=other, run_identity=None,
+        )
+
+    # The owner filter must apply before revision checks and updates too.
+    async with services.repository.engine.begin() as conn:
+        await conn.execute(
+            text("UPDATE runtime_conversations SET authorization_owner_id=:owner WHERE id=:cid"),
+            {"owner": str(uuid4()), "cid": UUID(conv["id"])},
+        )
+    assert (await client.get("/api/v1/tickets", params={"tid": ticket["id"]})).json() == []
+    assert (await client.patch(target, json=changes)).status_code == 404
+    changes["revision"] = saved["revision"]
+    assert (await client.patch(target, json=changes)).status_code == 404
+    async with services.repository.engine.connect() as conn:
+        assert await conn.scalar(
+            text("SELECT revision FROM tickets WHERE id=:tid"), {"tid": UUID(ticket["id"])}
+        ) == saved["revision"]
+
+
+
+async def test_customer_overview_isolates_internal_traffic(platform):
+    client, _, _ = platform
+
+    async def overview():
+        result = await client.get("/api/v1/conversations/overview?days=7")
+        assert result.status_code == 200, result.text
+        return result.json()
+
+    before = await overview()
+    assert (await client.get("/api/v1/conversations/overview?days=32")).status_code == 422
+    visible = await conversation(client)
+    for prefix in ("ai-team-", "workspace-"):
+        response = await client.post(
+            "/api/v1/conversations", json={"external_id": prefix + str(uuid4())}
+        )
+        assert response.status_code == 201
+    after = await overview()
+    assert after["bot"] == before["bot"] + 1
+    assert len(after["trend"]) == 7
+    assert after["trend"][-1]["chats"] == before["trend"][-1]["chats"] + 1
+    rows = (await client.get("/api/v1/conversations?customer_only=true")).json()["items"]
+    assert visible["id"] in {row["id"] for row in rows}
+    assert all(not row["external_id"].startswith(("ai-team-", "workspace-")) for row in rows)
 
 
 async def test_handoff_cancels_queue_and_routes_human_messages(platform):
@@ -343,6 +607,9 @@ async def test_handoff_cancels_queue_and_routes_human_messages(platform):
         await client.post(f"/api/v1/conversations/{conv['id']}/handoffs", json={"reason": "重复"})
     ).json()
     assert repeat["id"] == handoff["id"]
+    queue = await client.get("/api/v1/handoffs", params={"cid": conv["id"], "waiting_first": True})
+    assert [row["id"] for row in queue.json()] == [handoff["id"]]
+    assert (await client.get("/api/v1/handoffs", params={"cid": str(uuid4())})).json() == []
     assert (
         await client.post(
             "/api/v1/runs", json={"conversation_id": conv["external_id"], "message": "绕过"}
@@ -367,6 +634,25 @@ async def test_handoff_cancels_queue_and_routes_human_messages(platform):
         f"/api/v1/conversations/{conv['id']}/messages", json={"content": "继续自动处理"}
     )
     assert next_run.json()["run"] is not None
+
+
+async def test_concurrent_claim_has_one_winner(platform):
+    client, _, _ = platform
+    conv = await conversation(client)
+    created = await client.post(
+        f"/api/v1/conversations/{conv['id']}/handoffs", json={"reason": "support"}
+    )
+    handoff = created.json()
+    results = await asyncio.gather(
+        *(client.post(
+            f"/api/v1/handoffs/{handoff['id']}/transition",
+            json={"operation": "claim", "assignee": name, "revision": handoff["revision"]},
+        ) for name in ("staff-a", "staff-b"))
+    )
+    assert sorted(result.status_code for result in results) == [200, 409]
+    detail = (await client.get(f"/api/v1/conversations/{conv['id']}")).json()
+    assert detail["mode"] == "human"
+    assert detail["assigned_to"] == ("staff-a" if results[0].status_code == 200 else "staff-b")
 
 
 async def test_handoff_prevents_inflight_bot_reply(platform):
@@ -397,8 +683,16 @@ async def test_handoff_prevents_inflight_bot_reply(platform):
 async def test_channel_dedup_auth_and_replies(platform):
     client, services, settings = platform
     agent, _ = await create_agent(client)
+    application = await create_published_application(client, agent)
     channel = (
-        await client.post("/api/v1/channels", json={"name": "官网", "agent_id": agent["id"]})
+        await client.post(
+            "/api/v1/channels",
+            json={
+                "name": "官网",
+                "application_id": application["id"],
+                "application_version": application["published_version"],
+            },
+        )
     ).json()
     cid = channel["id"]
     headers = {"X-Channel-Token": channel["token"]}
@@ -417,8 +711,10 @@ async def test_channel_dedup_auth_and_replies(platform):
         )
     )
     assert all(r.status_code == 202 for r in replies), [r.text for r in replies]
-    assert len({r.json()["run_id"] for r in replies}) == 1
-    assert sum(r.json()["duplicate"] for r in replies) == 2
+    payloads = [r.json() for r in replies]
+    assert {payload["message_id"] for payload in payloads} == {"m1"}
+    assert all(payload["status"] == "queued" for payload in payloads)
+    assert sum(payload["duplicate"] for payload in payloads) == 2
     assert (
         await client.post(
             f"/api/v1/ingress/channels/{cid}/messages",
@@ -426,6 +722,8 @@ async def test_channel_dedup_auth_and_replies(platform):
             json={**body, "text": "不同内容"},
         )
     ).status_code == 409
+    event = await _wait_for_channel_event(services, cid, "m1")
+    assert event["run_id"]
     await execute_next(services, settings)
     response = await client.get(
         f"/api/v1/ingress/channels/{cid}/replies",
@@ -530,25 +828,26 @@ async def test_metrics_and_audit_reflect_real_operations(platform):
     metrics = (await client.get("/api/v1/observability/summary")).json()
     assert metrics["total"] == 1 and metrics["completed"] == 1
     assert metrics["p95_seconds"] is not None
-    runs = (await client.get("/api/v1/observability/runs", params={"page": 1, "page_size": 1})).json()
+    runs = (
+        await client.get("/api/v1/observability/runs", params={"page": 1, "page_size": 1})
+    ).json()
     assert len(runs["items"]) == 1
     assert runs["total"] == 1 and runs["page"] == 1 and runs["page_size"] == 1
     audit = await client.get("/api/v1/audit")
     audit_body = audit.json()
     assert any(r["action"] == "run.submitted" for r in audit_body["items"])
-    assert next(r for r in audit_body["items"] if r["action"] == "run.submitted")["ip"] == "203.0.113.77"
+    assert (
+        next(r for r in audit_body["items"] if r["action"] == "run.submitted")["ip"]
+        == "203.0.113.77"
+    )
     assert audit_body["total"] >= len(audit_body["items"])
     assert audit_body["page"] == 1 and audit_body["page_size"] == 10
     assert "platform-admin" not in audit.text
-    submitted = (
-        await client.get("/api/v1/audit", params={"action_type": "run.submitted"})
-    ).json()
+    submitted = (await client.get("/api/v1/audit", params={"action_type": "run.submitted"})).json()
     assert submitted["total"] >= 1
     assert all(row["action"] == "run.submitted" for row in submitted["items"])
     assert any(row["action"] == "run.submitted" for row in submitted["action_types"])
-    missing = (
-        await client.get("/api/v1/audit", params={"action_type": "does.not.exist"})
-    ).json()
+    missing = (await client.get("/api/v1/audit", params={"action_type": "does.not.exist"})).json()
     assert missing["total"] == 0 and missing["items"] == []
 
 
@@ -753,9 +1052,9 @@ async def test_evaluation_case_workbook_template_and_import(platform):
     assert report.json()["results"][0]["passed"] is True
 
     # The sheet now round-trips the stored cases instead of the samples.
-    assert [row["name"] for row in parse_workbook(
-        (await client.get(f"{path}/template")).content
-    )] == ["知识检索"]
+    assert [
+        row["name"] for row in parse_workbook((await client.get(f"{path}/template")).content)
+    ] == ["知识检索"]
 
     # A broken upload is rejected before any row is written.
     bad = await client.post(f"{path}/import", content=b"not a workbook")
@@ -771,7 +1070,10 @@ async def test_evaluation_case_workbook_import_respects_the_case_limit(platform)
 
     workbook = build_workbook(
         [
-            {"name": f"用例 {index}", "spec": {"input": f"输入 {index}", "expected_contains": ["x"]}}
+            {
+                "name": f"用例 {index}",
+                "spec": {"input": f"输入 {index}", "expected_contains": ["x"]},
+            }
             for index in range(24)
         ]
     )

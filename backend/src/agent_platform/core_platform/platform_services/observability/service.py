@@ -1,3 +1,4 @@
+from agent_platform.core_platform.authorization.bindings import RunIdentity
 from agent_platform.core_platform.platform_services.persistence.store import many, one, required
 from agent_platform.core_platform.platform_services.tenant_isolation.service import (
     resolve_scope,
@@ -151,9 +152,19 @@ class ObservabilityService:
             )
             return result
 
-    async def runs(self, tenant, page=1, page_size=10, scope=None):
+    async def runs(
+        self, tenant, page=1, page_size=10, scope=None, *, run_identity: RunIdentity | None = None
+    ):
         resolved = resolve_scope(tenant, scope)
         scope_sql, scope_params = scope_predicate(resolved, "r")
+        scope_sql += (
+            " AND (r.authorization_owner_id IS NULL OR "
+            "(r.authorization_owner_id=:bound_owner AND r.workspace_id=:bound_workspace))"
+        )
+        scope_params.update(
+            bound_owner=run_identity.principal_id if run_identity else None,
+            bound_workspace=run_identity.workspace_id if run_identity else None,
+        )
         async with self.engine.connect() as c:
             total = await one(
                 c,
@@ -620,6 +631,62 @@ class ObservabilityService:
                 wh=window_hours,
                 lim=limit,
             )
+
+    async def run_detail(self, tenant: str, run: dict) -> dict:
+        from .run_detail import run_metadata, termination_reason
+
+        params = {"rid": run["id"], "tenant": tenant}
+        async with self.engine.connect() as c:
+            terminal = await one(
+                c,
+                """SELECT u.usage FROM runtime_usage_ledger u
+                WHERE u.run_id=:rid AND u.tenant_id=:tenant AND u.source='engine_terminal'
+                  AND NOT EXISTS (SELECT 1 FROM runtime_usage_ledger s WHERE s.supersedes_id=u.id)
+                ORDER BY u.created_at DESC LIMIT 1""",
+                **params,
+            )
+            result = run_metadata(run, (terminal or {}).get("usage"))
+            if run.get("status") in {"failed", "cancelled"}:
+                process = await one(
+                    c,
+                    """SELECT last_error_code, exit_code
+                    FROM runtime_host_processes WHERE tenant_id=:tenant AND run_id=:rid""",
+                    **params,
+                )
+                cancel = await one(
+                    c,
+                    """SELECT e.data->>'cancel_source' AS origin FROM runtime_events e
+                    JOIN runtime_runs r ON r.id=e.run_id
+                    WHERE r.tenant_id=:tenant AND e.run_id=:rid
+                    AND e.type IN ('run.cancelled','run.cancel_requested')
+                    AND e.data ? 'cancel_source' ORDER BY e.seq LIMIT 1""",
+                    **params,
+                )
+                reason = termination_reason(process, (cancel or {}).get("origin"))
+                if reason:
+                    result["termination_reason"] = reason
+            result["timeline"] = await many(
+                c,
+                """SELECT e.seq,e.type,e.created_at,e.trace_id,e.source
+                FROM runtime_events e JOIN runtime_runs r ON r.id=e.run_id
+                WHERE r.id=:rid AND r.tenant_id=:tenant AND e.type!='tool.replay'
+                ORDER BY e.seq DESC LIMIT 200""",
+                **params,
+            )
+            result["timeline"].reverse()
+            result["models"] = await many(
+                c,
+                """SELECT operation,profile_id,profile_version,status,error_code,duration_ms
+                FROM gateway_calls WHERE run_id=:rid AND tenant_id=:tenant ORDER BY created_at""",
+                **params,
+            )
+            result["tools"] = await many(
+                c,
+                """SELECT tool_name,tool_version,status,error_code,duration_ms
+                FROM tool_calls WHERE run_id=:rid AND tenant_id=:tenant ORDER BY created_at""",
+                **params,
+            )
+            return result
 
     async def trace(self, tenant, rid, scope=None):
         resolved = resolve_scope(tenant, scope)

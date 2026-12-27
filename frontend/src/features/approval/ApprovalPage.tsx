@@ -1,4 +1,6 @@
-import { Button, Drawer, Pagination, Select, Space, Spin, Tag } from 'antd';
+import { StatusLabel } from '../../shared/components/StatusLabel';
+import { ReloadOutlined } from '@ant-design/icons';
+import { Button, Drawer, Pagination, Select, Space, Spin } from 'antd';
 import { useState } from 'react';
 import {
   cancelApproval,
@@ -8,7 +10,7 @@ import {
   type ApprovalRequest,
   type ApprovalStatus,
 } from '../../shared/api/client';
-import { Alert, Empty, Field, Panel, time, useAccess, useAction, useResource } from '../../shared/components/ui';
+import { Alert, Empty, Field, Panel, time, useAction, useResource } from '../../shared/components/ui';
 import { t } from '../../i18n/index';
 import './approval.css';
 
@@ -27,19 +29,8 @@ function statusLabel(status: ApprovalStatus | 'all') {
   return labels[status];
 }
 
-function statusColor(status: ApprovalStatus) {
-  const colors: Record<ApprovalStatus, string> = {
-    draft: 'default',
-    pending: 'processing',
-    approved: 'success',
-    rejected: 'error',
-    cancelled: 'default',
-  };
-  return colors[status];
-}
-
 function ApprovalStatusTag({ status }: { status: ApprovalStatus }) {
-  return <Tag color={statusColor(status)}>{statusLabel(status)}</Tag>;
+  return <StatusLabel status={status}>{statusLabel(status)}</StatusLabel>;
 }
 
 function auditActionLabel(action: string) {
@@ -53,8 +44,9 @@ function auditActionLabel(action: string) {
 }
 
 export function ApprovalPage() {
-  const { operator } = useAccess();
-  const actor = useResource<{ actor: string }>('/me');
+  const actor = useResource<{ actor: string; permissions: string[] }>('/me');
+  const operator = actor.data?.permissions?.includes('approval.process');
+  const canSubmit = operator || actor.data?.permissions?.includes('approval.submit');
   const [status, setStatus] = useState<ApprovalStatus | 'all'>('all');
   const [page, setPage] = useState(1);
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -125,8 +117,8 @@ export function ApprovalPage() {
   );
 
   return <div className="approval-workspace">
-    <Alert error={action.error || rows.error || detail.error || audit.error || actor.error} notice={action.notice} />
-    {operator && <Panel title={t('创建审批申请')}>
+    <Alert error={action.error || rows.error || detail.error || audit.error || actor.error} />
+    {canSubmit && <Panel title={t('创建审批申请')}>
       <div className="approval-create-form">
         <Field label={t('审批标题')}>
           <input value={title} maxLength={200} onChange={event => setTitle(event.target.value)} placeholder={t('请输入审批标题')} />
@@ -134,13 +126,13 @@ export function ApprovalPage() {
         <Field label={t('描述')}>
           <textarea value={description} maxLength={4000} rows={3} onChange={event => setDescription(event.target.value)} placeholder={t('补充审批背景和执行说明')} />
         </Field>
-        <div className="approval-form-actions">
+        <div className="approval-form-actions workspace-controls">
           <Button type="primary" loading={action.busy} onClick={submit}>{t('提交审批')}</Button>
         </div>
       </div>
     </Panel>}
     <Panel title={t('审批申请列表')} action={
-      <Space>
+      <Space wrap className="workspace-controls ui-filterbar">
         <span className="approval-live-indicator"><span aria-hidden="true" />{t('状态自动刷新')}</span>
         <Select
           aria-label={t('审批状态')}
@@ -148,11 +140,12 @@ export function ApprovalPage() {
           options={statuses.map(value => ({ value, label: statusLabel(value) }))}
           onChange={(value: ApprovalStatus | 'all') => { setStatus(value); setPage(1); }}
         />
+        <Button icon={<ReloadOutlined />} loading={rows.loading} onClick={rows.refresh}>{t('刷新')}</Button>
       </Space>
     }>
       <Spin spinning={rows.loading}>
         {rows.data?.items.length === 0 && <Empty>{t('暂无审批申请')}</Empty>}
-        {rows.data && rows.data.items.length > 0 && <div className="approval-table-wrap">
+        {rows.data && rows.data.items.length > 0 && <div className="approval-table-wrap workspace-surface">
           <table className="approval-table">
             <thead><tr>
               <th>{t('审批标题')}</th>
@@ -190,7 +183,7 @@ export function ApprovalPage() {
     >
       {detail.loading && <Spin />}
       {selected && <div className="approval-detail">
-        <div className="approval-detail-heading">
+        <div className="approval-detail-heading workspace-record-heading">
           <ApprovalStatusTag status={selected.status} />
           <span className="mono muted">r{selected.revision}</span>
         </div>
@@ -225,7 +218,7 @@ export function ApprovalPage() {
           {canDecide && <><Button type="primary" loading={action.busy} onClick={() => decide('approve')}>{t('批准')}</Button><Button danger loading={action.busy} onClick={() => decide('reject')}>{t('驳回')}</Button></>}
           {canCancel && <Button loading={action.busy} onClick={cancel}>{t('取消申请')}</Button>}
         </Space>}
-        {!operator && <p className="hint">{t('当前角色为只读，只能查看审批记录。')}</p>}
+        {!canSubmit && <p className="hint">{t('当前角色为只读，只能查看审批记录。')}</p>}
         {selected.status === 'pending' && selected.requested_by === currentActor && <p className="hint">{t('申请人不能审批自己的申请。')}</p>}
       </div>}
     </Drawer>

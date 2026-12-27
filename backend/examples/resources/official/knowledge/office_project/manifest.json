@@ -1,0 +1,272 @@
+{
+  "resource_key": "official.knowledge.office_project",
+  "name": "通用办公与项目管理知识库（B 路线 · 公开法规与标准摘编）",
+  "source": "official",
+  "source_type": "公开法律法规 / 国家标准 / 官方规范",
+  "version": "sample-1.0",
+  "verified_at": "2026-12-15",
+  "applicable_version": "现行有效法规与国标 2026-12 核对版",
+  "review_policy": "本文库为公开权威资料（官方标准/公开法规）的中文摘编与通用操作参考，须由业务与合规负责人核对现行有效版本、填写生效日期后方可作为正式知识发布。",
+  "documents": [
+    {
+      "path": "documents/office-01.md",
+      "title": "商务邮件参考指南",
+      "format": "md",
+      "sha256": "d0a10423e42104aa5166a74f4418d1943977d37a1bc4d1a3a939410195f9cb3b",
+      "category": "business-writing",
+      "tags": [
+        "邮件礼仪",
+        "保密",
+        "个人信息",
+        "留痕"
+      ],
+      "source_documents": [
+        "《中华人民共和国保守国家秘密法》关于国家秘密载体与信息发布的规定",
+        "《中华人民共和国个人信息保护法》第五条、第六条（合法必要、最小范围）http://www.npc.gov.cn/",
+        "《中华人民共和国数据安全法》关于数据分类分级与保护的规定",
+        "《党政机关公文处理工作条例》第五条（实事求是、准确规范、精简高效、安全保密原则，企业可参照）"
+      ],
+      "verified_at": "2026-12-15",
+      "owner": "待指定（业务/合规负责人）",
+      "version": "sample-1.0",
+      "effective_from": null,
+      "review_status": "draft_needs_owner_review",
+      "characters": 942,
+      "source_type": "公开法律法规 / 国家标准 / 官方规范"
+    },
+    {
+      "path": "documents/office-02.md",
+      "title": "会议纪要参考指南",
+      "format": "md",
+      "sha256": "deb0620d168b8b5cc33b4c5585ba7eb09231a1aa71f851b0bf8461597363f7f6",
+      "category": "meeting",
+      "tags": [
+        "纪要",
+        "决议",
+        "文种",
+        "留痕"
+      ],
+      "source_documents": [
+        "《党政机关公文处理工作条例》第八条第十五项（纪要：记载会议主要情况和议定事项）、第九条（公文要素）",
+        "《党政机关公文处理工作条例》第五条（实事求是、准确规范原则）",
+        "《中华人民共和国档案法》关于文件材料归档的规定（如作为正式记录保存）",
+        "GB/T 9704-2012《党政机关公文格式》（企业可参照其规范思路）"
+      ],
+      "verified_at": "2026-12-15",
+      "owner": "待指定（业务/合规负责人）",
+      "version": "sample-1.0",
+      "effective_from": null,
+      "review_status": "draft_needs_owner_review",
+      "characters": 927,
+      "source_type": "公开法律法规 / 国家标准 / 官方规范"
+    },
+    {
+      "path": "documents/office-03.md",
+      "title": "周报月报参考指南",
+      "format": "md",
+      "sha256": "4ca8b5d2a840d43f600b09b6f536787217e3b3c00aa21cc3545b72b2762643a4",
+      "category": "reporting",
+      "tags": [
+        "进展",
+        "数据",
+        "问题",
+        "决策请求"
+      ],
+      "source_documents": [
+        "《党政机关公文处理工作条例》第五条（实事求是、准确规范、精简高效原则，企业可参照）",
+        "《中华人民共和国统计法》关于统计数据真实准确的规定（涉及数据报送时适用）",
+        "《中华人民共和国保守国家秘密法》与《中华人民共和国数据安全法》关于信息保护的规定",
+        "ISO 9001:2015 — 9.1 监视、测量、分析与评价（报告与绩效测量的框架思路）"
+      ],
+      "verified_at": "2026-12-15",
+      "owner": "待指定（业务/合规负责人）",
+      "version": "sample-1.0",
+      "effective_from": null,
+      "review_status": "draft_needs_owner_review",
+      "characters": 916,
+      "source_type": "公开法律法规 / 国家标准 / 官方规范"
+    },
+    {
+      "path": "documents/office-04.md",
+      "title": "商务公文参考指南",
+      "format": "md",
+      "sha256": "7cf33534f68e2f167fbf2eb44ec420b0cf61e1e8aca306cec041553abb9951d1",
+      "category": "official-document",
+      "tags": [
+        "公文种类",
+        "行文规则",
+        "GB/T 9704",
+        "审核"
+      ],
+      "source_documents": [
+        "《党政机关公文处理工作条例》（2012-07-01施行）第八条（十五种公文种类）、第九条（公文要素）、第十五条至第十七条（行文规则）https://www.gov.cn/",
+        "《党政机关公文处理工作条例》第十八条至第二十二条（公文拟制：起草、审核、签发）",
+        "GB/T 9704-2012《党政机关公文格式》（版式国家标准）",
+        "《党政机关公文处理工作条例》第四十条（其他机关和单位可参照执行）"
+      ],
+      "verified_at": "2026-12-15",
+      "owner": "待指定（业务/合规负责人）",
+      "version": "sample-1.0",
+      "effective_from": null,
+      "review_status": "draft_needs_owner_review",
+      "characters": 1122,
+      "source_type": "公开法律法规 / 国家标准 / 官方规范"
+    },
+    {
+      "path": "documents/office-05.md",
+      "title": "PPT 汇报参考指南",
+      "format": "md",
+      "sha256": "f7c9cf48ca210ca30435937e01f89ade53d3404aadce56e96bd8ab63066faf7f",
+      "category": "presentation",
+      "tags": [
+        "结构化表达",
+        "数据可视",
+        "保密",
+        "留痕"
+      ],
+      "source_documents": [
+        "《中华人民共和国保守国家秘密法》与《中华人民共和国数据安全法》关于信息与数据保护的规定",
+        "《中华人民共和国个人信息保护法》第五条、第六条（合法必要与最小范围，涉及个人数据展示时适用）",
+        "W3C Web Content Accessibility Guidelines（WCAG）关于色彩对比与信息可访问性的思路（可参照）https://www.w3.org/TR/WCAG22/",
+        "《党政机关公文处理工作条例》第五条（准确规范、安全保密原则，企业可参照）"
+      ],
+      "verified_at": "2026-12-15",
+      "owner": "待指定（业务/合规负责人）",
+      "version": "sample-1.0",
+      "effective_from": null,
+      "review_status": "draft_needs_owner_review",
+      "characters": 1002,
+      "source_type": "公开法律法规 / 国家标准 / 官方规范"
+    },
+    {
+      "path": "documents/project_management-01.md",
+      "title": "生命周期参考指南",
+      "format": "md",
+      "sha256": "4df43ffe1a919943de2fb41d04c5b5115cd79cd38b97d460830adcc65d4d3b6a",
+      "category": "project-management",
+      "tags": [
+        "项目生命周期",
+        "阶段",
+        "过程组",
+        "治理"
+      ],
+      "source_documents": [
+        "ISO 21500:2021 Project, programme and portfolio management — Context and concepts（项目生命周期与过程）",
+        "ISO/IEC/IEEE 12207:2017（软件生命周期过程，软件项目适用）",
+        "GB/T 50326《建设工程项目管理规范》（工程建设领域参照，如适用）",
+        "PMBOK Guide（项目管理知识体系，业界参考非官方标准，仅作方法参考）"
+      ],
+      "verified_at": "2026-12-15",
+      "owner": "待指定（业务/合规负责人）",
+      "version": "sample-1.0",
+      "effective_from": null,
+      "review_status": "draft_needs_owner_review",
+      "characters": 995,
+      "source_type": "公开法律法规 / 国家标准 / 官方规范"
+    },
+    {
+      "path": "documents/project_management-02.md",
+      "title": "项目立项参考指南",
+      "format": "md",
+      "sha256": "d95c44705d59877c80eb7332cd072f912e8d31bff8ab0c3228052024c6ecb99f",
+      "category": "project-initiation",
+      "tags": [
+        "立项",
+        "可行性",
+        "收益",
+        "审批"
+      ],
+      "source_documents": [
+        "ISO 21500:2021（项目发起与目标设定、项目章程思路）",
+        "ISO/IEC/IEEE 12207:2017（软件项目启动与可行性相关过程）",
+        "《政府投资条例》（政府投资项目适用，规范决策与审批程序）",
+        "《企业投资项目核准和备案管理条例》（企业投资项目适用，如属核准/备案范围）"
+      ],
+      "verified_at": "2026-12-15",
+      "owner": "待指定（业务/合规负责人）",
+      "version": "sample-1.0",
+      "effective_from": null,
+      "review_status": "draft_needs_owner_review",
+      "characters": 946,
+      "source_type": "公开法律法规 / 国家标准 / 官方规范"
+    },
+    {
+      "path": "documents/project_management-03.md",
+      "title": "WBS 参考指南",
+      "format": "md",
+      "sha256": "b3582c3eba32012e9dba67b7a7725ea85ea57f8d8a0c214e1190b91da77b87e8",
+      "category": "project-planning",
+      "tags": [
+        "WBS",
+        "范围分解",
+        "工作包",
+        "100%规则"
+      ],
+      "source_documents": [
+        "ISO 21500:2021（项目范围分解与工作包概念）",
+        "PMBOK Guide — Create WBS（100% 规则与工作包，业界参考非官方标准）",
+        "ISO/IEC/IEEE 15288:2023（系统生命周期的过程分解思路）",
+        "INCOSE Systems Engineering Handbook（系统分解与可追溯性，如适用）"
+      ],
+      "verified_at": "2026-12-15",
+      "owner": "待指定（业务/合规负责人）",
+      "version": "sample-1.0",
+      "effective_from": null,
+      "review_status": "draft_needs_owner_review",
+      "characters": 974,
+      "source_type": "公开法律法规 / 国家标准 / 官方规范"
+    },
+    {
+      "path": "documents/project_management-04.md",
+      "title": "里程碑参考指南",
+      "format": "md",
+      "sha256": "63fbce49663144112a7d516203b3403253eb0f4ae75f898369e763bfd4242b0a",
+      "category": "project-control",
+      "tags": [
+        "里程碑",
+        "基线",
+        "阶段门",
+        "监控"
+      ],
+      "source_documents": [
+        "ISO 21500:2021（项目监控、阶段与里程碑管理）",
+        "PMBOK Guide — Milestone List / Schedule（里程碑与进度基准，业界参考）",
+        "ISO/IEC/IEEE 12207:2017（软件项目里程碑与评审点，软件项目适用）",
+        "GB/T 50326《建设工程项目管理规范》（工程建设领域参照，如适用）"
+      ],
+      "verified_at": "2026-12-15",
+      "owner": "待指定（业务/合规负责人）",
+      "version": "sample-1.0",
+      "effective_from": null,
+      "review_status": "draft_needs_owner_review",
+      "characters": 927,
+      "source_type": "公开法律法规 / 国家标准 / 官方规范"
+    },
+    {
+      "path": "documents/project_management-05.md",
+      "title": "风险管理参考指南",
+      "format": "md",
+      "sha256": "cf1f78099f1c9f772ef893593f2bffec1356fc197ee6a40b5aa088422edae6d5",
+      "category": "risk",
+      "tags": [
+        "风险识别",
+        "评估",
+        "应对",
+        "监控"
+      ],
+      "source_documents": [
+        "ISO 31000:2018 Risk management — Guidelines（风险管理原则、框架与流程）",
+        "ISO/IEC 27005:2022（信息安全风险管理，信息类项目适用）",
+        "ISO 21500:2021（项目风险管理过程）",
+        "《中华人民共和国安全生产法》（涉及安全生产风险的重大项目适用，如适用）"
+      ],
+      "verified_at": "2026-12-15",
+      "owner": "待指定（业务/合规负责人）",
+      "version": "sample-1.0",
+      "effective_from": null,
+      "review_status": "draft_needs_owner_review",
+      "characters": 950,
+      "source_type": "公开法律法规 / 国家标准 / 官方规范"
+    }
+  ]
+}

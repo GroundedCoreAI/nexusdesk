@@ -15,6 +15,7 @@ from fastapi.routing import APIRoute
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
 from sqlalchemy.exc import SQLAlchemyError
 
+from agent_platform.business_capabilities.knowledge.acl_legacy import LEGACY_LIBRARY
 from agent_platform.business_capabilities.open_platform.service import (
     AppIdentity,
     ApplicationInput,
@@ -26,7 +27,10 @@ from agent_platform.core_platform.agent_runtime.schemas import (
     CapacityError,
     RunView,
 )
-from agent_platform.core_platform.platform_services.identity.access import Admin, Reader
+from agent_platform.core_platform.platform_services.identity.guards import (
+    OpenPlatformManage,
+    OpenPlatformRead,
+)
 from agent_platform.core_platform.platform_services.persistence.store import (
     DomainError,
     execute,
@@ -125,32 +129,55 @@ class KeyInput(BaseModel):
 @management.get("/applications")
 async def applications(
     request: Request,
-    user: Reader,
+    user: OpenPlatformRead,
     q: str = Query(default="", max_length=100),
     page: int = Query(default=1, ge=1),
     enabled: bool | None = None,
+    archived: bool = Query(default=False),
 ):
     async with engine(request).connect() as c:
         rows = await many(
             c,
-            "SELECT * FROM open_applications WHERE tenant_id=:t AND name ILIKE :q AND (CAST(:enabled AS boolean) IS NULL OR enabled=:enabled) ORDER BY created_at DESC,id LIMIT 20 OFFSET :off",
+            """SELECT * FROM open_applications WHERE tenant_id=:t AND name ILIKE :q
+            AND (CAST(:enabled AS boolean) IS NULL OR enabled=:enabled) AND archived=:archived
+            ORDER BY created_at DESC,id LIMIT 20 OFFSET :off""",
             t=user.tenant,
             q="%" + q + "%",
             enabled=enabled,
+            archived=archived,
             off=(page - 1) * 20,
         )
         total = await one(
             c,
-            "SELECT count(*) AS n FROM open_applications WHERE tenant_id=:t AND name ILIKE :q AND (CAST(:enabled AS boolean) IS NULL OR enabled=:enabled)",
+            """SELECT count(*) AS n FROM open_applications WHERE tenant_id=:t AND name ILIKE :q
+            AND (CAST(:enabled AS boolean) IS NULL OR enabled=:enabled) AND archived=:archived""",
             t=user.tenant,
             q="%" + q + "%",
             enabled=enabled,
+            archived=archived,
         )
-        return {"items": rows, "total": total["n"]}
+        # One target row per application is enough for list cards; resolve the
+        # readable identity of bound Service Applications in a single query.
+        targets = await many(
+            c,
+            """SELECT DISTINCT ON (x.app_id) x.app_id,x.target_kind,x.target_id,x.version_pin,
+                a.application_key AS key,a.name,a.status,a.published_version
+            FROM open_application_targets x
+            JOIN open_applications o ON o.id=x.app_id
+            LEFT JOIN service_applications a ON a.id=x.target_id AND a.tenant_id=o.tenant_id
+            WHERE x.app_id = ANY(:ids)
+            ORDER BY x.app_id,(x.target_kind='service_application') DESC,x.created_at,x.target_id""",
+            ids=[row["id"] for row in rows],
+        )
+        by_app = {row.pop("app_id"): row for row in targets}
+        return {
+            "items": [{**row, "target": by_app.get(row["id"])} for row in rows],
+            "total": total["n"],
+        }
 
 
 @management.get("/agents")
-async def eligible_agents(request: Request, user: Reader):
+async def eligible_agents(request: Request, user: OpenPlatformRead):
     async with engine(request).connect() as c:
         return await many(
             c,
@@ -160,35 +187,110 @@ async def eligible_agents(request: Request, user: Reader):
 
 
 @management.post("/applications", status_code=201)
-async def create_application(body: ApplicationInput, request: Request, user: Admin):
+async def create_application(body: ApplicationInput, request: Request, user: OpenPlatformManage):
     return await service(request).save(user.tenant, user.actor, body)
 
 
 @management.get("/applications/{app_id}")
-async def application(app_id: UUID, request: Request, user: Reader):
+async def application(app_id: UUID, request: Request, user: OpenPlatformRead):
     async with engine(request).connect() as c:
-        return await service(request).application(c, user.tenant, app_id)
+        row = await service(request).application(c, user.tenant, app_id)
+        if row["archived"]:
+            raise DomainError("application_not_found", 404)
+        return {**row, "target": await service(request).target(c, row)}
+
+
+@management.get("/service-applications")
+async def eligible_service_applications(request: Request, user: OpenPlatformRead):
+    """Published Service Applications that can be bound as a delivery subject."""
+
+    async with engine(request).connect() as c:
+        return await many(
+            c,
+            """SELECT a.id,a.application_key,a.name,a.status,a.published_version,
+            a.business_id,a.workspace_id,ag.id AS agent_id,ag.name AS agent_name
+            FROM service_applications a LEFT JOIN agents ag ON ag.id=a.agent_id
+            WHERE a.tenant_id=:t AND NOT a.archived AND a.status<>'offline' AND a.published_version IS NOT NULL
+            ORDER BY a.name,a.id""",
+            t=user.tenant,
+        )
+
+
+@management.get("/service-applications/{application_id}/versions")
+async def service_application_releases(
+    application_id: UUID, request: Request, user: OpenPlatformRead
+):
+    async with engine(request).connect() as c:
+        return await many(
+            c,
+            """SELECT v.version,v.created_at FROM service_application_versions v
+            JOIN service_applications a
+              ON a.tenant_id=v.tenant_id AND a.business_id=v.business_id
+             AND a.workspace_id=v.workspace_id AND a.id=v.application_id
+            WHERE v.application_id=:id AND a.tenant_id=:t
+            ORDER BY v.version DESC""",
+            id=application_id,
+            t=user.tenant,
+        )
 
 
 @management.put("/applications/{app_id}")
-async def update_application(app_id: UUID, body: ApplicationUpdate, request: Request, user: Admin):
+async def update_application(
+    app_id: UUID, body: ApplicationUpdate, request: Request, user: OpenPlatformManage
+):
     return await service(request).save(user.tenant, user.actor, body, app_id)
 
 
+@management.delete("/applications/{app_id}")
+async def delete_application(
+    app_id: UUID,
+    request: Request,
+    user: OpenPlatformManage,
+    confirm: bool = Query(default=False),
+    purge: bool = Query(default=False),
+):
+    """Soft-archive one open-platform application, or purge it permanently.
+
+    Without ``purge``: ``confirm=false`` is a read-only impact preview for the
+    archive dialog (active keys, embed / hosted switches, request volume,
+    bindings); ``confirm=true`` archives — every active API key is revoked
+    immediately, embed / hosted / webhook configuration is kept for a possible
+    restore, and the open API answers 404 from then on.
+
+    With ``purge=true``: only archived applications can be purged, and the
+    application plus every cascading child row (keys, sessions, runs, request
+    logs, webhooks, embed / hosted config) is physically deleted. Requires
+    ``confirm=true``; ``confirm=false`` returns the purge impact counts.
+    """
+
+    if purge:
+        if not confirm:
+            return await service(request).purge_impact(user.tenant, app_id)
+        return await service(request).purge(user.tenant, user.actor, app_id)
+    if not confirm:
+        return await service(request).archive_impact(user.tenant, app_id)
+    return await service(request).archive(user.tenant, user.actor, app_id)
+
+
+@management.post("/applications/{app_id}/restore", status_code=200)
+async def restore_application(app_id: UUID, request: Request, user: OpenPlatformManage):
+    return await service(request).restore(user.tenant, user.actor, app_id)
+
+
 @management.get("/applications/{app_id}/keys")
-async def keys(app_id: UUID, request: Request, user: Reader):
+async def keys(app_id: UUID, request: Request, user: OpenPlatformRead):
     return await service(request).keys(user.tenant, app_id)
 
 
 @management.post("/applications/{app_id}/keys", status_code=201)
-async def issue_key(app_id: UUID, body: KeyInput, request: Request, user: Admin):
+async def issue_key(app_id: UUID, body: KeyInput, request: Request, user: OpenPlatformManage):
     return await service(request).issue_key(
         user.tenant, user.actor, app_id, body.expires_at, body.replace_id, body.grace_minutes
     )
 
 
 @management.post("/applications/{app_id}/keys/{key_id}/revoke")
-async def revoke_key(app_id: UUID, key_id: UUID, request: Request, user: Admin):
+async def revoke_key(app_id: UUID, key_id: UUID, request: Request, user: OpenPlatformManage):
     return await service(request).revoke(user.tenant, user.actor, app_id, key_id)
 
 
@@ -196,7 +298,7 @@ async def revoke_key(app_id: UUID, key_id: UUID, request: Request, user: Admin):
 async def logs(
     app_id: UUID,
     request: Request,
-    user: Reader,
+    user: OpenPlatformRead,
     page: int = Query(default=1, ge=1),
     errors_only: bool = False,
     request_id: UUID | None = None,
@@ -249,7 +351,9 @@ ExternalUser = Annotated[str, Depends(external_user)]
 
 class SessionInput(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
-    agent_id: UUID
+    # Required for a legacy agent application; must be omitted when the
+    # application delivers a Service Application (the binding decides).
+    agent_id: UUID | None = None
     external_session_id: str = Field(min_length=1, max_length=128)
 
 
@@ -280,6 +384,15 @@ async def authorized_agents(request: Request, identity: Identity):
             }
             for row in rows
         ]
+
+
+@public.get("/targets")
+async def delivery_target(request: Request, identity: Identity):
+    """What this key delivers: one Service Application, or the authorised agents."""
+
+    async with engine(request).connect() as c:
+        app = await service(request).check(c, identity)
+        return await service(request).describe(c, identity, app)
 
 
 @public.post("/conversations", status_code=201)
@@ -470,17 +583,19 @@ from agent_platform.business_capabilities.open_platform.webhooks import WebhookI
 
 
 @management.get("/knowledge-bases")
-async def eligible_knowledge(request: Request, user: Reader):
+async def eligible_knowledge(request: Request, user: OpenPlatformRead):
     async with engine(request).connect() as c:
         return await many(
             c,
-            "SELECT id,name FROM knowledge_bases WHERE tenant_id=:t AND enabled ORDER BY name,id",
+            "SELECT id,name FROM knowledge_bases k WHERE tenant_id=:t AND enabled"
+            + LEGACY_LIBRARY
+            + " ORDER BY name,id",
             t=user.tenant,
         )
 
 
 @management.get("/agents/{agent_id}/versions")
-async def available_versions(agent_id: UUID, request: Request, user: Reader):
+async def available_versions(agent_id: UUID, request: Request, user: OpenPlatformRead):
     async with engine(request).connect() as c:
         return await many(
             c,
@@ -491,24 +606,26 @@ async def available_versions(agent_id: UUID, request: Request, user: Reader):
 
 
 @management.get("/applications/{app_id}/webhook")
-async def webhook_config(app_id: UUID, request: Request, user: Reader):
+async def webhook_config(app_id: UUID, request: Request, user: OpenPlatformRead):
     return await service(request).webhooks.config(user.tenant, app_id)
 
 
 @management.put("/applications/{app_id}/webhook")
-async def configure_webhook(app_id: UUID, body: WebhookInput, request: Request, user: Admin):
+async def configure_webhook(
+    app_id: UUID, body: WebhookInput, request: Request, user: OpenPlatformManage
+):
     return await service(request).webhooks.save(user.tenant, user.actor, app_id, body)
 
 
 @management.get("/applications/{app_id}/deliveries")
 async def deliveries(
-    app_id: UUID, request: Request, user: Reader, page: int = Query(default=1, ge=1)
+    app_id: UUID, request: Request, user: OpenPlatformRead, page: int = Query(default=1, ge=1)
 ):
     return await service(request).webhooks.deliveries(user.tenant, app_id, page)
 
 
 @management.post("/applications/{app_id}/deliveries/{event_id}/retry")
-async def retry_delivery(app_id: UUID, event_id: UUID, request: Request, user: Admin):
+async def retry_delivery(app_id: UUID, event_id: UUID, request: Request, user: OpenPlatformManage):
     return await service(request).webhooks.retry(user.tenant, user.actor, app_id, event_id)
 
 
@@ -518,7 +635,9 @@ async def authorized_knowledge(request: Request, identity: Identity):
         app = await service(request).check(c, identity)
         return await many(
             c,
-            "SELECT id,name FROM knowledge_bases WHERE id=ANY(:ids) AND tenant_id=:t AND enabled ORDER BY name,id",
+            "SELECT id,name FROM knowledge_bases k WHERE id=ANY(:ids) AND tenant_id=:t AND enabled"
+            + LEGACY_LIBRARY
+            + " ORDER BY name,id",
             ids=app["knowledge_base_ids"],
             t=identity.tenant,
         )

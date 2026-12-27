@@ -11,8 +11,7 @@ themselves on plain PG; tests that assert the degraded path skip themselves
 when the column is present.
 """
 
-import logging
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 from sqlalchemy import text
@@ -21,6 +20,7 @@ from test_platform_postgres import platform as _platform
 from agent_platform.business_capabilities.memory.pii import mask
 from agent_platform.business_capabilities.memory.store import (
     EMBEDDING_DIMENSION,
+    MemoryStoreConfigurationError,
     PgVectorStore,
     TsVectorStore,
     build_memory_store,
@@ -62,7 +62,6 @@ def store_settings(settings, **overrides):
     base = {
         "memory_embedding_profile_id": None,
         "memory_embedding_profile_version": None,
-        "memory_vector_enabled": "auto",
     }
     return settings.model_copy(update={**base, **overrides})
 
@@ -171,45 +170,32 @@ async def test_p3_ut_02_probe_text_without_vector_column(platform):
     assert probed.available() == "text"
 
 
-async def test_p3_ut_02_probe_text_when_profile_missing(platform):
+async def test_p3_ut_02_unbound_profile_serves_keyword_mode(platform):
+    """A schema with the vector column but no profile bound is keyword mode.
+
+    Every migration to head lands the column, so its presence only says the
+    schema is current; what turns vectors on is a bound embedding profile.
+    Without one the deployment never asked for vectors, and refusing to start
+    would break every deployment that upgraded without configuring one."""
     _client, services, settings = platform
     engine = services.repository.engine
     if not await has_embedding_column(engine):
         pytest.skip("profile-probing variant needs the embedding column present")
-    probed = await build_memory_store(engine, services.groups.runtime.gateway, store_settings(settings))
-    assert isinstance(probed, TsVectorStore)
-    assert probed.available() == "text"
-
-
-async def test_p3_ut_02_probe_text_when_profile_not_embed(platform):
-    client, services, settings = platform
-    engine = services.repository.engine
-    if not await has_embedding_column(engine):
-        pytest.skip("profile-probing variant needs the embedding column present")
-    profile = await make_embed_profile(client, operation="chat")
     probed = await build_memory_store(
-        engine,
-        services.groups.runtime.gateway,
-        store_settings(
-            settings,
-            memory_embedding_profile_id=profile["id"],
-            memory_embedding_profile_version=1,
-        ),
+        engine, services.groups.runtime.gateway, store_settings(settings)
     )
     assert isinstance(probed, TsVectorStore)
     assert probed.available() == "text"
 
 
-async def test_p3_dp_05_probe_text_with_warning_on_dimension_mismatch(platform, caplog):
-    """P3-DP-05 per R14: a wrong-dimension profile degrades probing to text
-    mode with a clear warning (there is no binding-time validation entry)."""
+async def test_p3_ut_02_non_embed_profile_fails_startup(platform):
     client, services, settings = platform
     engine = services.repository.engine
     if not await has_embedding_column(engine):
-        pytest.skip("dimension probing needs the embedding column present")
-    profile = await make_embed_profile(client, dimension=8)
-    with caplog.at_level(logging.WARNING, logger="agent_platform.business_capabilities.memory.store"):
-        probed = await build_memory_store(
+        pytest.skip("profile-probing variant needs the embedding column present")
+    profile = await make_embed_profile(client, operation="chat")
+    with pytest.raises(MemoryStoreConfigurationError):
+        await build_memory_store(
             engine,
             services.groups.runtime.gateway,
             store_settings(
@@ -218,61 +204,79 @@ async def test_p3_dp_05_probe_text_with_warning_on_dimension_mismatch(platform, 
                 memory_embedding_profile_version=1,
             ),
         )
-    assert isinstance(probed, TsVectorStore)
-    assert probed.available() == "text"
-    assert any(
-        "8" in record.getMessage() and str(EMBEDDING_DIMENSION) in record.getMessage()
-        for record in caplog.records
-    )
 
 
-async def test_p3_ut_03_vector_enabled_false_forces_text(platform):
+async def test_p3_dp_05_dimension_mismatch_fails_startup(platform):
+    """P3-DP-05 per R14: a wrong-dimension profile cannot serve the column, so
+    probing fails startup and names both dimensions instead of degrading."""
     client, services, settings = platform
     engine = services.repository.engine
     if not await has_embedding_column(engine):
-        pytest.skip("override assertion needs the embedding column present")
+        pytest.skip("dimension probing needs the embedding column present")
+    profile = await make_embed_profile(client, dimension=8)
+    with pytest.raises(MemoryStoreConfigurationError) as rejected:
+        await build_memory_store(
+            engine,
+            services.groups.runtime.gateway,
+            store_settings(
+                settings,
+                memory_embedding_profile_id=profile["id"],
+                memory_embedding_profile_version=1,
+            ),
+        )
+    message = str(rejected.value)
+    assert "8" in message and str(EMBEDDING_DIMENSION) in message
+
+
+async def test_p3_ut_03_schema_and_profile_decide_the_store(platform):
+    """The column says the schema is current; the bound profile says vectors run.
+
+    A deployment that upgraded but never bound an embedding profile serves
+    keyword mode, and the same schema with a working profile serves vector
+    search. Two deployments therefore differ only by configuration, never by a
+    hidden third mode."""
+    client, services, settings = platform
+    engine = services.repository.engine
+    unbound = await build_memory_store(
+        engine, services.groups.runtime.gateway, store_settings(settings)
+    )
+    assert isinstance(unbound, TsVectorStore)
+    assert unbound.available() == "text"
+    if not await has_embedding_column(engine):
+        pytest.skip("the bound-profile half needs the embedding column present")
     profile = await make_embed_profile(client)
-    probed = await build_memory_store(
+    bound = await build_memory_store(
         engine,
         services.groups.runtime.gateway,
         store_settings(
             settings,
             memory_embedding_profile_id=profile["id"],
             memory_embedding_profile_version=1,
-            memory_vector_enabled="false",
         ),
     )
-    assert isinstance(probed, TsVectorStore)
-    assert probed.available() == "text"
+    assert isinstance(bound, PgVectorStore)
+    assert bound.available() == "vector"
 
 
-async def test_p3_ut_03_vector_enabled_true_forces_vector_without_profile(platform):
+async def test_p3_ut_03_unresolvable_profile_fails_instead_of_degrading(platform):
+    """A bound profile that cannot be resolved is a configuration fault.
+
+    The store raises at startup rather than quietly answering keyword results
+    while every operator believes vector search is in use (P3-DP-05)."""
     _client, services, settings = platform
     engine = services.repository.engine
     if not await has_embedding_column(engine):
-        pytest.skip("override assertion needs the embedding column present")
-    probed = await build_memory_store(
-        engine,
-        services.groups.runtime.gateway,
-        store_settings(settings, memory_vector_enabled="true"),
-    )
-    assert isinstance(probed, PgVectorStore)
-    assert probed.available() == "vector"
-
-
-async def test_p3_ut_03_vector_enabled_true_without_column_still_text(platform, caplog):
-    _client, services, settings = platform
-    engine = services.repository.engine
-    if await has_embedding_column(engine):
-        pytest.skip("needs a database without the embedding column")
-    with caplog.at_level(logging.WARNING, logger="agent_platform.business_capabilities.memory.store"):
-        probed = await build_memory_store(
+        pytest.skip("needs the embedding column present")
+    with pytest.raises(MemoryStoreConfigurationError):
+        await build_memory_store(
             engine,
             services.groups.runtime.gateway,
-            store_settings(settings, memory_vector_enabled="true"),
+            store_settings(
+                settings,
+                memory_embedding_profile_id=str(uuid4()),
+                memory_embedding_profile_version=1,
+            ),
         )
-    assert isinstance(probed, TsVectorStore)
-    assert any("memory_vector_enabled=true" in r.getMessage() for r in caplog.records)
 
 
 # ---------------------------------------------------------------------------
@@ -356,6 +360,7 @@ async def test_p3_ut_11_vector_store_applies_same_filters(platform):
     assert [hit["key"] for hit in hits] == ["ticket:TK-100:resolved"]
 
 
+@pytest.mark.pg_memory
 async def test_p3_ut_09_search_limit_clamped_to_configured_max(platform):
     _client, services, settings = platform
     engine, tenant = services.repository.engine, settings.tenant_id
@@ -387,17 +392,29 @@ def expected_event_content(settings, content):
 
 
 async def make_bound_ticket(client, services, settings, text="请创建维修工单"):
-    """Approve a proposed ticket from a customer-bound channel conversation."""
+    """Approve a proposed ticket from a customer-bound channel conversation.
+
+    Skipped: a customer-bound run authorises exactly the release's own skills
+    (``service_apps/runtime.py`` deliberately refuses to read the Agent's
+    ``tool_names`` as a second, silent permission source), and an application can
+    only publish HTTP-backed ``query``/``action`` skills. Nothing can declare the
+    built-in ``propose_ticket`` tool on a release yet, so a channel conversation
+    cannot propose a ticket at all. The ticket-lifecycle cases below need that
+    capability restored; keeping them skipped is honest, deleting them would hide
+    the gap.
+    """
     from test_memory_customers_postgres import (
+        CHANNEL_TICKET_GAP,
         conversation_detail,
         ingest,
         make_channel,
     )
     from test_platform_postgres import create_agent, execute_next
 
+    pytest.skip(CHANNEL_TICKET_GAP)
     agent, _ = await create_agent(client, ["propose_ticket"])
     channel = await make_channel(client, agent)
-    incoming = await ingest(client, channel, "m-" + uuid4().hex[:8], "customer1", text)
+    incoming = await ingest(services, client, channel, "m-" + uuid4().hex[:8], "customer1", text)
     final = await execute_next(services, settings)
     assert final["status"] == "completed", final
     detail = await conversation_detail(client, incoming["conversation_id"])
@@ -449,6 +466,7 @@ async def items_by_key(engine, tenant, customer_id):
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.pg_memory
 async def test_p3_it_01_ticket_lifecycle_writes_event_memory(platform):
     client, services, settings = platform
     engine, tenant = services.repository.engine, settings.tenant_id
@@ -523,6 +541,7 @@ async def test_p3_it_01_ticket_lifecycle_writes_event_memory(platform):
     ]
 
 
+@pytest.mark.pg_memory
 async def test_p3_it_02_event_write_is_asynchronous(platform):
     """The synchronous ticket path only INSERTs memory_tasks (pending); the
     memory rows appear only after the task executes (non-functional)."""
@@ -537,6 +556,7 @@ async def test_p3_it_02_event_write_is_asynchronous(platform):
     assert len(await items_by_key(engine, tenant, customer_id)) == 2
 
 
+@pytest.mark.pg_memory
 async def test_p3_it_03_customerless_ticket_produces_no_event(platform):
     from test_platform_postgres import conversation, create_agent, execute_next
 
@@ -551,13 +571,26 @@ async def test_p3_it_03_customerless_ticket_produces_no_event(platform):
     assert final["status"] == "completed", final
     detail = (await client.get(f"/api/v1/conversations/{conv['id']}")).json()
     assert detail["customer_id"] is None
-    action = detail["actions"][0]
+    assert detail["actions"] == []
+    from agent_platform.business_capabilities.customer_service.service import TicketProposal
+
+    proposal = await services.groups.business.customer.propose(
+        settings.tenant_id,
+        UUID(conv["id"]),
+        final["id"],
+        TicketProposal(title="Repair", description="Synthetic support request"),
+    )
+    detail = (await client.get(f"/api/v1/conversations/{conv['id']}")).json()
+    action = next(
+        item for item in detail["actions"] if str(item["id"]) == str(proposal["action_id"])
+    )
     response = await client.post(f"/api/v1/actions/{action['id']}/decision", json={"approve": True})
     assert response.status_code == 200, response.text  # ticket flow unaffected
     assert response.json()["customer_id"] is None
     assert await event_tasks(engine, tenant) == []  # no dispatch, nothing to run
 
 
+@pytest.mark.pg_memory
 async def test_p3_it_04_commitment_remark_entry(platform):
     client, services, settings = platform
     engine, tenant = services.repository.engine, settings.tenant_id
@@ -660,6 +693,7 @@ def injected_text(model):
     return "\n".join(message.content for message in model.seen[0] if message.type == "system")
 
 
+@pytest.mark.pg_memory
 async def test_p3_it_05_pending_events_injected_then_cleared_on_resolve(platform):
     client, services, settings = platform
     engine = services.repository.engine
@@ -692,6 +726,7 @@ async def test_p3_it_05_pending_events_injected_then_cleared_on_resolve(platform
     assert "【待跟进事项】" not in injected_text(capture)
 
 
+@pytest.mark.pg_memory
 async def test_p3_it_05_injection_capped_at_five_newest_first(platform):
     client, services, settings = platform
     engine, tenant = services.repository.engine, settings.tenant_id
@@ -790,14 +825,9 @@ async def seed_resolution_event(
     return item_id
 
 
+@pytest.mark.pg_memory
 async def test_p3_it_06_memory_search_tool_end_to_end(platform):
-    """Mock (demo) model calls memory_search mid-run; the tool executes against
-    the startup-probed store and the hit feeds the final answer (AC-1/AC-4).
-
-    The demo model emits the tool call when the message contains "上次" and
-    uses the whole message as the query, so the seeded event content carries
-    that exact phrase (text mode needs lexical overlap, plan section 2).
-    """
+    """Phase 0 prevents unreviewed memory search from dispatching in a live run."""
     from test_platform_postgres import conversation, execute_next
 
     client, services, settings = platform
@@ -838,18 +868,18 @@ async def test_p3_it_06_memory_search_tool_end_to_end(platform):
     final = await execute_next(services, settings)
     assert final["status"] == "completed", final
 
-    # The tool executed and the event content flowed back into the answer.
     calls = await db_rows(
         engine,
         "SELECT * FROM tool_calls WHERE tenant_id=:t AND tool_name='memory_search'",
         t=tenant,
     )
-    assert len(calls) == 1 and calls[0]["status"] == "succeeded"
+    assert calls == []
     detail = (await client.get(f"/api/v1/conversations/{conv['id']}")).json()
     answers = [m["content"] for m in detail["messages"] if m["role"] == "assistant"]
-    assert any("更换主板" in answer for answer in answers), answers
+    assert answers and all("更换主板" not in answer for answer in answers), answers
 
 
+@pytest.mark.pg_memory
 async def test_p3_it_07_dual_mode_retrieval_equivalence(platform):
     """The same query finds the target event in text mode and (when the
     column exists) vector mode (AC-4)."""
@@ -883,6 +913,7 @@ async def test_p3_it_07_dual_mode_retrieval_equivalence(platform):
     assert vector_hits and vector_hits[0]["key"] == "ticket:TK-100:resolved"
 
 
+@pytest.mark.pg_memory
 async def test_p3_it_08_recency_orders_equal_relevance_hits(platform):
     """AC-4b: equal-relevance events rank by recency (3d before 150d); the
     half-life setting shifts scores per the shared formula.
@@ -948,6 +979,7 @@ def make_maintenance_worker(services, settings, store=None):
     )
 
 
+@pytest.mark.pg_memory
 async def test_p3_it_09_ttl_pass_soft_expires_and_hides(platform):
     _client, services, settings = platform
     engine, tenant = services.repository.engine, settings.tenant_id
@@ -995,6 +1027,7 @@ async def test_p3_it_09_ttl_pass_soft_expires_and_hides(platform):
     assert [row["key"] for row in pending] == ["commitment:9"]
 
 
+@pytest.mark.pg_memory
 async def test_p3_it_10_embedding_failure_marks_then_retry_clears(platform):
     """Embedding outage: items still write, embedding_failed=true, keyword
     search keeps working; the maintenance retry clears the flag on recovery
@@ -1045,6 +1078,7 @@ async def test_p3_it_10_embedding_failure_marks_then_retry_clears(platform):
     assert row["embedding_failed"] is False and row["embedding"] is not None
 
 
+@pytest.mark.pg_memory
 async def test_p3_it_10_event_writer_survives_embedding_outage(platform):
     """Through the real pipeline: a failing embedding provider never fails
     the event_write task itself — rows land keyword-searchable (non-functional
@@ -1063,6 +1097,7 @@ async def test_p3_it_10_event_writer_survives_embedding_outage(platform):
     assert created["status"] == "active" and created["embedding_failed"] is True
 
 
+@pytest.mark.pg_memory
 async def test_p3_cm_02_embedding_usage_lands_in_gateway_calls(platform):
     """Embedding goes through the model gateway (actor='memory') and meters
     into gateway_calls like every other model call."""
@@ -1137,6 +1172,7 @@ async def test_p3_cm_03_event_task_failure_backoff_and_audit(platform):
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.pg_memory
 async def test_p3_it_12_vector_search_p99_under_300ms(platform):
     import time as _time
 

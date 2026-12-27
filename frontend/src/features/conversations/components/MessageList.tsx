@@ -102,7 +102,7 @@ export function MessageList({ detail, liveRunId, live, echoes, onTrace }: Props)
         </div>
       ) : null}
       {showJump && (
-        <button className="c-jump-bottom" onClick={() => scrollToBottom(true)}>
+        <button type="button" className="c-jump-bottom workspace-choice" onClick={() => scrollToBottom(true)}>
           <ArrowDownOutlined aria-hidden /> {t('回到最新')}
         </button>
       )}

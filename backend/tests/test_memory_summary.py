@@ -127,67 +127,30 @@ class _DummyServices:
     )
 
 
-def test_p1_ut_12_embedded_worker_assembly_follows_deployment_flags():
+def test_p1_ut_12_embedded_worker_assembly_follows_topology_only():
     services = _DummyServices().groups
-    # All four embedded_worker × summary_enabled combinations.
-    both_off = Settings(_env_file=None, embedded_worker=False, summary_enabled=False)
-    assert embedded_memory_worker(services, both_off) is None
     # Production form: the API process never assembles the loop.
     assert embedded_memory_worker(services, Settings(_env_file=None, embedded_worker=False)) is None
-    # Feature switched off: nothing to run even in the embedded form. Since
-    # Phase 4 (R23a) the loop also serves the decay pass and the rule scan,
-    # so the "all off" case must switch those off explicitly too — this is
-    # the gate-semantics extension, not a regression break.
-    all_features_off = Settings(
-        _env_file=None,
-        summary_enabled=False,
-        memory_extract_enabled=False,
-        memory_event_enabled=False,
-        memory_decay_enabled=False,
-        memory_rule_scan_interval_minutes=0,
-    )
-    assert embedded_memory_worker(services, all_features_off) is None
-    # Summary off but extraction on still assembles the loop (Phase 2).
-    extraction_only = Settings(_env_file=None, summary_enabled=False, memory_extract_enabled=True)
-    assert embedded_memory_worker(services, extraction_only) is not None
-    # Summary and extraction off but events on still assembles the loop (Phase 3).
-    events_only = Settings(
-        _env_file=None, summary_enabled=False, memory_extract_enabled=False
-    )
-    assert embedded_memory_worker(services, events_only) is not None
-    # Phase 4 (R23a): the decay pass alone or the rule scan alone (both on by
-    # default) also assembles the loop, even with all write features off.
-    decay_only = Settings(
-        _env_file=None,
-        summary_enabled=False,
-        memory_extract_enabled=False,
-        memory_event_enabled=False,
-        memory_rule_scan_interval_minutes=0,
-    )
-    assert embedded_memory_worker(services, decay_only) is not None
-    rule_scan_only = Settings(
-        _env_file=None,
-        summary_enabled=False,
-        memory_extract_enabled=False,
-        memory_event_enabled=False,
-        memory_decay_enabled=False,
-    )
-    assert embedded_memory_worker(services, rule_scan_only) is not None
     # Quickstart/development form: embedded mode assembles the claim loop.
     worker = embedded_memory_worker(services, Settings(_env_file=None, embedded_worker=True))
     assert isinstance(worker, MemoryWorker) and worker.stopping.is_set() is False
+    # Nothing else can skip the loop: memory work is unconditional, so the
+    # feature gates that used to return None here are gone from Settings.
+    for gone in ("summary_enabled", "memory_extract_enabled", "memory_event_enabled",
+                 "memory_decay_enabled"):
+        assert gone not in Settings.model_fields, gone
 
 
-def test_p1_cm_02_summary_settings_defaults_and_env_override(monkeypatch):
+def test_p1_cm_02_summary_limits_default_and_take_env_overrides(monkeypatch):
     settings = Settings(_env_file=None)
-    assert settings.summary_enabled is True
     assert settings.summary_max_input_messages == 40
     assert settings.summary_max_output_chars == 1000
-    monkeypatch.setenv("AGENT_SUMMARY_ENABLED", "false")
+    # Whether an Agent summarises at all is that Agent's ``summary_enabled``,
+    # so the deployment only owns the two numeric bounds.
+    assert "summary_enabled" not in Settings.model_fields
     monkeypatch.setenv("AGENT_SUMMARY_MAX_INPUT_MESSAGES", "12")
     monkeypatch.setenv("AGENT_SUMMARY_MAX_OUTPUT_CHARS", "600")
     overridden = Settings(_env_file=None)
-    assert overridden.summary_enabled is False
     assert overridden.summary_max_input_messages == 12
     assert overridden.summary_max_output_chars == 600
 
@@ -221,17 +184,18 @@ async def test_p1_it_03_engine_injects_summary_between_prompt_and_history():
 
 
 @asyncio_mark
-async def test_engine_skips_empty_or_disabled_summary():
+async def test_engine_injects_only_the_summary_it_is_handed():
     model = SequenceModel(AIMessage(content="a"), AIMessage(content="b"))
     async with httpx.AsyncClient() as client:
         engine = RuntimeEngine(model, ToolGateway(client, []), Settings())
         await engine.run("q1", [], ignore_event, summary_message=None)
-        disabled = RuntimeEngine(
-            model, ToolGateway(client, []), Settings(summary_enabled=False)
-        )
-        await disabled.run("q2", [], ignore_event, summary_message="不应注入")
-    for seen in model.seen:
-        assert len([m for m in seen if isinstance(m, SystemMessage)]) == 1
+        # The caller decides whether a summary exists (the Agent's own switch and
+        # the memory capability); the Engine never re-gates a message it was
+        # handed, so a rendered summary always rides.
+        await engine.run("q2", [], ignore_event, summary_message="摘要")
+    assert len([m for m in model.seen[0] if isinstance(m, SystemMessage)]) == 1
+    systems = [m for m in model.seen[1] if isinstance(m, SystemMessage)]
+    assert len(systems) == 2 and systems[-1].content == "摘要"
 
 
 @asyncio_mark

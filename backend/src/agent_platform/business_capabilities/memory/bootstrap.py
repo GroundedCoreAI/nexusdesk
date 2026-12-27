@@ -70,28 +70,14 @@ def build_memory_worker(groups, settings):
 
 
 def embedded_memory_worker(groups, settings):
-    """Assemble the API-embedded claim loop when the deployment opted in.
+    """Assemble the API-embedded claim loop when this process embeds workers.
 
-    Returns ``None`` unless the embedded worker mode and at least one memory
-    feature is enabled, so the caller simply skips starting the loop. The
-    gate follows the Phase 3 R10 extension precedent: Phase 1-3 write
-    features (summary/extraction/events) plus, since Phase 4 (R23a), the
-    periodic jobs — ``memory_decay_enabled`` and the rule scan
-    (``memory_rule_scan_interval_minutes>0``). Both default on, so a
-    quickstart that turned off only the write features still runs the
-    timers it never asked to disable; the standalone production worker is
-    unaffected either way.
+    Memory work is unconditional, so the only question is topology: the API
+    embeds the loop when ``embedded_worker`` is on, and a split deployment runs
+    it as a standalone container instead. There is no feature gate left to skip
+    the loop, because skipping it would silently drop summaries, extraction,
+    events and decay while the console still promised them.
     """
-    if not (
-        settings.embedded_worker
-        and (
-            settings.summary_enabled
-            or settings.memory_extract_enabled
-            or settings.memory_event_enabled
-            or getattr(settings, "memory_decay_enabled", False)
-            or getattr(settings, "memory_rule_scan_interval_minutes", 0) > 0
-            or getattr(groups.runtime, "events", None) is not None
-        )
-    ):
+    if not settings.embedded_worker:
         return None
     return build_memory_worker(groups, settings)

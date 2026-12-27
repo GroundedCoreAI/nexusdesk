@@ -147,6 +147,8 @@ class ToolGateway:
         concurrency=8,
         credential_resolver=None,
         network_policy: ToolEgressPolicy | None = None,
+        *,
+        workspace_reads=None,
     ):
         self.client = client
         self.specs = {tool.name: tool for tool in specs}
@@ -155,12 +157,37 @@ class ToolGateway:
         self.limit = asyncio.Semaphore(concurrency)
         self.credential_resolver = credential_resolver
         self.network_policy = network_policy
+        self.workspace_reads = workspace_reads
 
     @property
     def schemas(self):
         return [tool.model_schema() for tool in self.specs.values()]
 
     async def execute(self, name: str, arguments: dict):
+        # Phase 0 has no reviewed HTTP resource with an enforced handler scope.
+        return {"ok": False, "error": "ENTRYPOINT_UNGATED"}
+
+    async def execute_registered_read(self, request):
+        """Bound calls require live registry verification before credential resolution."""
+        name = request.definition.name
+        spec = self.specs.get(name)
+        if (
+            spec is None
+            or spec.method != "GET"
+            or spec.effect != "read"
+            or self.workspace_reads is None
+            or not self.workspace_reads.includes(name)
+            or request.definition.risk != "read"
+            or self.network_policy is None
+            or not request.context.run_id
+            or not request.context.actor_id
+        ):
+            return {"ok": False, "error": "RESOURCE_UNAVAILABLE"}
+        await self.workspace_reads.authorize(request.context, spec)
+        return await self._send(name, request.arguments)
+
+    async def _send(self, name: str, arguments: dict):
+        """Bound transport with schema validation, egress pinning and no redirects."""
         tool = self.specs.get(name)
         if tool is None:
             return {"ok": False, "error": "tool_not_allowed"}

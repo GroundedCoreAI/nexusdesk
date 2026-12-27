@@ -1,0 +1,272 @@
+{
+  "resource_key": "official.knowledge.enterprise_service",
+  "name": "企业服务与客户管理知识库（B 路线 · 公开法规摘编）",
+  "source": "official",
+  "source_type": "公开法律法规 / 官方规范",
+  "version": "sample-1.0",
+  "verified_at": "2026-12-15",
+  "applicable_version": "现行有效法规 2026-12 核对版",
+  "review_policy": "本文库为公开权威资料（官方标准/公开法规）的中文摘编与通用操作参考，须由业务与合规负责人核对现行有效版本、填写生效日期后方可作为正式知识发布。",
+  "documents": [
+    {
+      "path": "documents/customer_service-01.md",
+      "title": "服务规范参考指南",
+      "format": "md",
+      "sha256": "6a5ba11edbd76f352080febb71b21d01db63b96f512922fabdc741ac8c54c98a",
+      "category": "service-standards",
+      "tags": [
+        "消费者权益",
+        "知情权",
+        "个人信息",
+        "服务底线"
+      ],
+      "source_documents": [
+        "《中华人民共和国消费者权益保护法》第八条、第九条、第十条（知情权、选择权、公平交易权）",
+        "《中华人民共和国消费者权益保护法》第二十八条（网络等方式经营者的信息提供义务）",
+        "《中华人民共和国个人信息保护法》第五条、第六条、第十七条（合法必要、告知事项）http://www.npc.gov.cn/",
+        "《中华人民共和国民法典》第五百零九条（全面履行与诚信原则）"
+      ],
+      "verified_at": "2026-12-15",
+      "owner": "待指定（业务/合规负责人）",
+      "version": "sample-1.0",
+      "effective_from": null,
+      "review_status": "draft_needs_owner_review",
+      "characters": 968,
+      "source_type": "公开法律法规 / 官方规范"
+    },
+    {
+      "path": "documents/customer_service-02.md",
+      "title": "咨询处理参考指南",
+      "format": "md",
+      "sha256": "b25f74f5eff14ce6c3b9b2b39ba5f901ad75ed261830df7fcecda207536a4a56",
+      "category": "inquiry",
+      "tags": [
+        "知情权",
+        "身份核验",
+        "个人信息",
+        "权限边界"
+      ],
+      "source_documents": [
+        "《中华人民共和国消费者权益保护法》第八条（消费者知情权）",
+        "《中华人民共和国个人信息保护法》第六条、第十三条（最小必要与处理合法基础）http://www.npc.gov.cn/",
+        "《中华人民共和国消费者权益保护法》第二十九条（消费者个人信息保护）",
+        "《中华人民共和国民法典》第一千零三十四条（个人信息的定义与保护）"
+      ],
+      "verified_at": "2026-12-15",
+      "owner": "待指定（业务/合规负责人）",
+      "version": "sample-1.0",
+      "effective_from": null,
+      "review_status": "draft_needs_owner_review",
+      "characters": 913,
+      "source_type": "公开法律法规 / 官方规范"
+    },
+    {
+      "path": "documents/customer_service-03.md",
+      "title": "投诉处理参考指南",
+      "format": "md",
+      "sha256": "125c8bb0e0d0162df9ecbfd0e2e68cec00823a56e564bd546207eb42699f75f5",
+      "category": "complaint",
+      "tags": [
+        "投诉权利",
+        "时限",
+        "举证责任",
+        "升级"
+      ],
+      "source_documents": [
+        "《中华人民共和国消费者权益保护法》第十五条（消费者对商品和服务进行监督、批评、投诉的权利）",
+        "《中华人民共和国消费者权益保护法》第二十三条（耐用商品六个月内的举证责任）",
+        "《中华人民共和国消费者权益保护法》第三十九条（消费者争议解决途径）",
+        "《市场监督管理投诉举报处理暂行办法》（国家市场监督管理总局，规范投诉受理与处理时限）"
+      ],
+      "verified_at": "2026-12-15",
+      "owner": "待指定（业务/合规负责人）",
+      "version": "sample-1.0",
+      "effective_from": null,
+      "review_status": "draft_needs_owner_review",
+      "characters": 978,
+      "source_type": "公开法律法规 / 官方规范"
+    },
+    {
+      "path": "documents/customer_service-04.md",
+      "title": "售后处理参考指南",
+      "format": "md",
+      "sha256": "810b70cf0e380ff02b729a5be135e620079c252cb9a0747b36a4d3df72dd5c6f",
+      "category": "after-sales",
+      "tags": [
+        "三包",
+        "无理由退货",
+        "格式条款",
+        "举证"
+      ],
+      "source_documents": [
+        "《中华人民共和国消费者权益保护法》第二十四条（不符合质量要求的退货、更换、修理，七日规定及必要费用）",
+        "《中华人民共和国消费者权益保护法》第二十五条（网络等方式销售七日无理由退货及例外）http://www.npc.gov.cn/",
+        "《部分商品修理更换退货责任规定》（三包规定，现行有效部分）",
+        "《中华人民共和国消费者权益保护法》第二十六条（格式条款的提示说明义务与无效情形）"
+      ],
+      "verified_at": "2026-12-15",
+      "owner": "待指定（业务/合规负责人）",
+      "version": "sample-1.0",
+      "effective_from": null,
+      "review_status": "draft_needs_owner_review",
+      "characters": 1074,
+      "source_type": "公开法律法规 / 官方规范"
+    },
+    {
+      "path": "documents/customer_service-05.md",
+      "title": "工单管理参考指南",
+      "format": "md",
+      "sha256": "aeeb23cb2f5da998430f2a5c1452aaa192cc75d8374f144d434aa37e8c65cbb6",
+      "category": "work-order",
+      "tags": [
+        "工单流转",
+        "个人信息",
+        "时限",
+        "闭环"
+      ],
+      "source_documents": [
+        "《中华人民共和国个人信息保护法》第六条、第十九条（最小必要与最短保存期限）http://www.npc.gov.cn/",
+        "《中华人民共和国消费者权益保护法》第二十九条（经营者对消费者个人信息的保密义务）",
+        "《中华人民共和国数据安全法》关于数据处理活动的安全保护义务",
+        "ISO/IEC 20000-1:2018（服务管理中的事件与请求管理流程）"
+      ],
+      "verified_at": "2026-12-15",
+      "owner": "待指定（业务/合规负责人）",
+      "version": "sample-1.0",
+      "effective_from": null,
+      "review_status": "draft_needs_owner_review",
+      "characters": 933,
+      "source_type": "公开法律法规 / 官方规范"
+    },
+    {
+      "path": "documents/human_resources-01.md",
+      "title": "招聘流程参考指南",
+      "format": "md",
+      "sha256": "b15b518edd440a017f5b15b4d3f7d4ab154bd4e65444b53f425c07a0d4ec0279",
+      "category": "recruitment",
+      "tags": [
+        "平等就业",
+        "个人信息",
+        "知情",
+        "试用期"
+      ],
+      "source_documents": [
+        "《中华人民共和国就业促进法》第三条（劳动者依法享有平等就业和自主择业的权利）",
+        "《中华人民共和国劳动合同法》第十条、第十九条（书面合同与试用期期限）",
+        "《中华人民共和国个人信息保护法》第十三条、第十七条（处理合法基础与告知事项）http://www.npc.gov.cn/",
+        "《中华人民共和国就业促进法》第二十六条、第二十七条（公平就业与禁止就业歧视）"
+      ],
+      "verified_at": "2026-12-15",
+      "owner": "待指定（业务/合规负责人）",
+      "version": "sample-1.0",
+      "effective_from": null,
+      "review_status": "draft_needs_owner_review",
+      "characters": 954,
+      "source_type": "公开法律法规 / 官方规范"
+    },
+    {
+      "path": "documents/human_resources-02.md",
+      "title": "岗位说明书参考指南",
+      "format": "md",
+      "sha256": "d0a04255786a69b4c18487bb7eefcd2512b038dbdceb1388d4c20c02e8fd5455",
+      "category": "job-description",
+      "tags": [
+        "岗位职责",
+        "任职条件",
+        "非歧视",
+        "劳动合同"
+      ],
+      "source_documents": [
+        "《中华人民共和国劳动合同法》第十七条（劳动合同必备条款，含工作内容、工作地点、劳动保护等）",
+        "《中华人民共和国就业促进法》第三条、第二十七条（平等就业、禁止性别歧视）",
+        "《中华人民共和国劳动法》第五十二条（劳动安全卫生）",
+        "GB/T 标准化文件关于职业分类与岗位描述的相关国家标准（如适用）"
+      ],
+      "verified_at": "2026-12-15",
+      "owner": "待指定（业务/合规负责人）",
+      "version": "sample-1.0",
+      "effective_from": null,
+      "review_status": "draft_needs_owner_review",
+      "characters": 924,
+      "source_type": "公开法律法规 / 官方规范"
+    },
+    {
+      "path": "documents/human_resources-03.md",
+      "title": "结构化面试参考指南",
+      "format": "md",
+      "sha256": "bfaa7c8f67f8e42f59c578493def96b978fb5248c816246dc7ee85a53469fd56",
+      "category": "interview",
+      "tags": [
+        "结构化",
+        "公平",
+        "个人信息",
+        "留痕"
+      ],
+      "source_documents": [
+        "《中华人民共和国就业促进法》第三条、第二十七条（平等就业、禁止就业歧视）",
+        "《中华人民共和国个人信息保护法》第六条、第十三条（最小必要与处理合法基础）http://www.npc.gov.cn/",
+        "《中华人民共和国劳动合同法》第八条（用人单位告知义务与劳动者说明义务）",
+        "ISO 10667-1:2020（人员评估与选拔服务，评估流程的质量要求，如适用）"
+      ],
+      "verified_at": "2026-12-15",
+      "owner": "待指定（业务/合规负责人）",
+      "version": "sample-1.0",
+      "effective_from": null,
+      "review_status": "draft_needs_owner_review",
+      "characters": 928,
+      "source_type": "公开法律法规 / 官方规范"
+    },
+    {
+      "path": "documents/human_resources-04.md",
+      "title": "员工入职参考指南",
+      "format": "md",
+      "sha256": "2bc61bc16efce03a7cce61c55ae050bb0592a01c823d027b6bd90e15ee787c34",
+      "category": "onboarding",
+      "tags": [
+        "书面合同",
+        "试用期",
+        "个人信息",
+        "告知"
+      ],
+      "source_documents": [
+        "《中华人民共和国劳动合同法》第七条、第十条（用工之日建立劳动关系、一个月内订立书面合同）",
+        "《中华人民共和国劳动合同法》第十七条、第十九条（合同必备条款与试用期期限）",
+        "《中华人民共和国劳动合同法》第二十条（试用期工资标准）",
+        "《中华人民共和国个人信息保护法》第十三条（人力资源管理所必需的处理合法基础）http://www.npc.gov.cn/"
+      ],
+      "verified_at": "2026-12-15",
+      "owner": "待指定（业务/合规负责人）",
+      "version": "sample-1.0",
+      "effective_from": null,
+      "review_status": "draft_needs_owner_review",
+      "characters": 998,
+      "source_type": "公开法律法规 / 官方规范"
+    },
+    {
+      "path": "documents/human_resources-05.md",
+      "title": "培训体系参考指南",
+      "format": "md",
+      "sha256": "8fb1cf19a03050d6ac866156e5af148751cd092fdcb9d0c14af925c78abef7b4",
+      "category": "training",
+      "tags": [
+        "服务期",
+        "专项培训",
+        "安全生产",
+        "记录"
+      ],
+      "source_documents": [
+        "《中华人民共和国劳动合同法》第二十二条（专项培训费用与服务期、违约金上限）",
+        "《中华人民共和国劳动法》第六十八条（用人单位建立培训制度）",
+        "《中华人民共和国安全生产法》关于安全教育培训的规定（如适用）",
+        "《中华人民共和国个人信息保护法》第十三条（人力资源管理所必需的个人信息处理）"
+      ],
+      "verified_at": "2026-12-15",
+      "owner": "待指定（业务/合规负责人）",
+      "version": "sample-1.0",
+      "effective_from": null,
+      "review_status": "draft_needs_owner_review",
+      "characters": 957,
+      "source_type": "公开法律法规 / 官方规范"
+    }
+  ]
+}

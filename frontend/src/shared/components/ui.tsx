@@ -1,8 +1,11 @@
+import { scopedHeaders } from '../api/consoleScope';
+import { RunOverview } from './RunOverview';
+import { StatusLabel } from './StatusLabel';
 import { t, dateTime, errorText } from '../../i18n/index';
-import { message } from 'antd';
+import { message, Typography } from 'antd';
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { api, token } from '../api/client';
-export const Role = createContext('viewer');
+export const AccessContext = createContext({ admin: false, operator: false, permissions: [] as readonly string[] });
 
 // Toasts are raised through one holder mounted at the app root, so callers that
 // are not React components (useAction's run, for example) can raise them too.
@@ -19,7 +22,7 @@ export const toast = {
     success: (text: string) => { toastApi?.success(text); },
     error: (text: string) => { toastApi?.error(text); },
 };
-export function useAccess() { const role = useContext(Role); return { admin: role === 'admin', operator: role !== 'viewer', role }; }
+export function useAccess() { return useContext(AccessContext); }
 export function useResource<T>(path: string | null, interval = 0) {
     const [data, setData] = useState<T | null>(null);
     const [error, setError] = useState('');
@@ -64,7 +67,6 @@ export function useResource<T>(path: string | null, interval = 0) {
 export function useAction() {
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState('');
-    const [notice, setNotice] = useState('');
     const guard = useRef(false);
     async function run(action: () => Promise<void>, message = t("已保存")) {
         if (guard.current)
@@ -72,13 +74,11 @@ export function useAction() {
         guard.current = true;
         setBusy(true);
         setError('');
-        setNotice('');
         try {
             await action();
-            setNotice(message);
-            // Raised alongside the inline notice: the toast surfaces the outcome
-            // immediately, the inline line stays on screen afterwards. An empty
-            // message means the caller reports its own way, so stay quiet.
+            // 成功只走全局 Message：内联成功条会长期占住页面顶部一整行，
+            // 和几秒后自动消失的 toast 表达的是同一件事。空 message 表示调用方
+            // 自己汇报结果（如导入明细），此时保持安静。
             if (message)
                 toast.success(message);
         }
@@ -94,15 +94,15 @@ export function useAction() {
     }
     function clear() { if (!guard.current) {
         setError('');
-        setNotice('');
     } }
-    return { busy, error, notice, run, clear };
+    return { busy, error, run, clear };
 }
-export function Alert({ error, notice }: {
+export function Alert({ error, inlineNotice }: {
     error?: string;
-    notice?: string;
+    /** 成功提示默认走全局 Message；只有需要常驻的明细（如导入结果）才传这里。 */
+    inlineNotice?: string;
 }) {
-    return <>{error && <p role="alert" className="alert error">{errorText(error)}</p>}{notice && <p role="status" className="alert success">{notice}</p>}</>;
+    return <>{error && <p role="alert" className="alert error">{errorText(error)}</p>}{inlineNotice && <p role="status" className="alert success">{inlineNotice}</p>}</>;
 }
 export function Empty({ children = t("暂无记录") }: {
     children?: ReactNode;
@@ -111,13 +111,13 @@ export function Badge({ value }: {
     value: string;
 }) {
     const labels: Record<string, string> = { bot: t("自动服务"), waiting: t("等待接管"), human: t("人工服务"), closed: t("已关闭"), queued: t("排队中"), running: t("执行中"), completed: t("已完成"), failed: t("失败"), cancelled: t("已取消"), active: t("处理中"), resolved: t("已解决"), open: t("待处理"), in_progress: t("处理中"), waiting_customer: t("待客户补充"), pending: t("待确认"), confirmed: t("已确认"), rejected: t("已拒绝"), mvp: t("基础可用"), partial: t("部分实现"), planned: t("待实现"), passed: t("通过"), needs_review: t("待复核"), error: t("评分/执行错误") };
-    return <span className={`badge ${value}`}>{labels[value] || value}</span>;
+    return <StatusLabel status={value}>{labels[value] || value}</StatusLabel>;
 }
 export function Panel({ title, children, action }: {
     title: string;
     children: ReactNode;
     action?: ReactNode;
-}) { return <section className="panel"><div className="panel-heading"><h2>{title}</h2>{action}</div>{children}</section>; }
+}) { return <section className="panel ui-card-surface"><div className="panel-heading"><h2>{title}</h2>{action}</div>{children}</section>; }
 export function Field({ label, children }: {
     label: string;
     children: ReactNode;
@@ -148,12 +148,44 @@ export interface RunTool {
     error?: string | null;
     durationMs?: number;
 }
+/** One hit inside a knowledge.retrieved payload. */
+export interface RunKnowledgeSource {
+    kb_id?: string;
+    page_id?: string;
+    page_version?: number;
+    strategy?: string;
+    retrieval?: 'wiki' | 'rag';
+    document_id?: string;
+    title?: string;
+    version?: number;
+    chunk_id?: string;
+    /** RRF fusion score (1/(60+rank) per channel), not a similarity. */
+    score?: number | null;
+    channels?: string[] | null;
+    scores?: Record<string, number | null> | null;
+    rerank_score?: number | null;
+    excerpt?: string;
+}
+export interface RunKnowledgeRetrieval {
+    routes?: {kb_id:string;strategy:string;wiki:boolean;rag:boolean}[];
+    query?: string;
+    sources?: RunKnowledgeSource[];
+    /** Wall time of the enclosing knowledge_search tool call. */
+    duration_ms?: number | null;
+    /** Share of that time spent in the embedding call. */
+    embedding_ms?: number | null;
+    /** Vector query + fusion, i.e. the remainder after embedding. */
+    search_ms?: number | null;
+    result_chars?: number | null;
+    /** Milliseconds from run start, so the caller can order steps by time. */
+    offset_ms?: number | null;
+}
 /**
  * Subscribe to a run's event stream. Durable events come from the log and carry a
  * seq cursor; token deltas arrive live and are transient, so they are accumulated
  * per round and never advance the cursor.
  */
-export function useRunStream(runId: string | null) {
+export function useRunStream(runId: string | null, workspace?: string) {
     const [events, setEvents] = useState<StreamEvent[]>([]);
     const [rounds, setRounds] = useState<RunRound[]>([]);
     const [tools, setTools] = useState<RunTool[]>([]);
@@ -210,7 +242,10 @@ export function useRunStream(runId: string | null) {
         async function connect() {
             try {
                 const response = await fetch(`/api/v1/runs/${runId}/events?after=${cursor}`, { signal: controller.signal,
-                    headers: token() ? { Authorization: `Bearer ${token()}` } : {} });
+                    headers: scopedHeaders({
+                        ...(token() ? { Authorization: `Bearer ${token()}` } : {}),
+                        ...(workspace ? { 'X-Workspace-ID': workspace } : {}),
+                    }) });
                 if (!response.ok || !response.body)
                     throw new Error(t("事件流连接失败：{{v0}}", { v0: response.status }));
                 setError('');
@@ -288,7 +323,7 @@ export function useRunStream(runId: string | null) {
         }
         void connect();
         return () => { controller.abort(); clearTimeout(timer); };
-    }, [runId]);
+    }, [runId, workspace]);
     return { events, rounds, tools, error, finished };
 }
 /**
@@ -356,21 +391,79 @@ export function usePacedText(): [string, (value: string) => void] {
 function seconds(ms?: number | null): string {
     return ms == null ? '\u2014' : `${(ms / 1000).toFixed(2)}s`;
 }
+/** Four decimals for fusion scores (0.0328) and three for similarities (0.612). */
+function score(value?: number | null): string {
+    if (value == null)
+        return '\u2014';
+    return Math.abs(value) >= 0.1 ? value.toFixed(3) : value.toFixed(4);
+}
+function channelLabel(channel: string): string {
+    if (channel === 'vector')
+        return t("向量");
+    if (channel === 'keyword')
+        return t("关键词");
+    return channel;
+}
+/** One block per retrieval call: what was asked, which chunks answered, how they scored. */
+export function KnowledgeRecall({ items }: {
+    items: RunKnowledgeRetrieval[];
+}) {
+    return <>{items.map((item, i) => <div key={`recall-${i}`} className="trace-recall"><div className="trace-recall-head"><strong>{t("知识召回")}</strong><span className="mono">{item.query}</span><span className="muted">{t("{{v0}} 条", { v0: item.sources?.length ?? 0 })}</span></div>
+    {item.routes?.map(route=><div key={route.kb_id} className="trace-recall-meta">
+        <span className="badge">{route.strategy==='hybrid'?t('wiki.agentHybrid'):route.strategy==='wiki_fallback'&&route.rag?t('wiki.agentFallbackLabel'):route.wiki?t('wiki.name'):t('wiki.rag')}</span>
+        <span className="mono muted">{route.kb_id}</span>
+    </div>)}
+    {item.routes && item.duration_ms!=null && <small className="mono muted">{seconds(item.duration_ms)}</small>}
+    {!item.sources?.length && <small className="muted">{t("本次检索没有命中任何片段")}</small>}
+    {(item.sources ?? []).map((source, j) => <div key={`${source.chunk_id}-${j}`} className="trace-recall-hit"><div className="trace-recall-meta"><span className="trace-recall-rank">{j + 1}</span><strong>{source.title || source.document_id || t("未命名文档")}</strong>
+    {source.retrieval && <span className="badge">{source.strategy==='hybrid'?t('wiki.agentHybrid')+' · ':''}{source.retrieval==='wiki'?t('wiki.name'):source.strategy==='wiki_fallback'?t('wiki.agentFallbackLabel'):t('wiki.rag')}</span>}
+    {source.page_id && <span className="mono muted">{source.page_id} · v{source.page_version}</span>}
+{source.version != null && <span className="mono muted">v{source.version}</span>}{(source.channels ?? []).map(channel => <span key={channel} className="badge">{channelLabel(channel)}</span>)}{source.rerank_score != null && <span className="mono muted">{t("重排 {{v0}}", { v0: score(source.rerank_score) })}</span>}{source.score!=null&&<span className="mono muted" title={t("融合分是各通道排名的 RRF 分值，不是相似度；看下方通道分判断相关性。")}>{t("融合 {{v0}}", { v0: score(source.score) })}</span>}</div>
+    {source.scores && <div className="mono muted trace-recall-scores">{(source.channels ?? Object.keys(source.scores)).map(channel => `${channelLabel(channel)} ${score(source.scores?.[channel])}`).join(' · ')}</div>}
+    <p className="trace-recall-text">{source.excerpt || t("（无摘录）")}</p></div>)}
+    </div>)}</>;
+}
 export function Trace({ runId }: {
     runId: string | null;
 }) {
-    const { events, rounds, tools, error } = useRunStream(runId);
+    return <RunTrace key={runId} runId={runId}/>;
+}
+
+function SystemPrompt({ runId }: { runId: string }) {
+    const [open, setOpen] = useState(false);
+    const { data, error, loading } = useResource<{ prompt: string | null }>(
+        open ? '/runs/' + encodeURIComponent(runId) + '/system-prompt' : null,
+    );
+    return <details className="run-system-prompt" onToggle={event => setOpen(event.currentTarget.open)}>
+        <summary>{t('runDetail.actualPrompt')}</summary>
+        {open && (error ? <Alert error={error}/> : loading || !data ? t('managed.loading') :
+            data.prompt ? <Typography.Paragraph copyable={{ text: data.prompt }}>
+                {data.prompt}
+            </Typography.Paragraph> : t('runDetail.noPrompt'))}
+    </details>;
+}
+
+function RunTrace({runId}:{runId:string|null}) {
+    const { permissions } = useAccess();
+    const { events, rounds, tools, error, finished } = useRunStream(runId);
+    const [filter,setFilter]=useState('');
     if (!runId)
         return <Empty>{t("选择一次运行查看事件")}</Empty>;
+    // Retrieval evidence is the point of tracing a RAG run; the raw event log buries
+    // it behind two clicks, so the hits are also rendered as their own block.
+    const retrievals = events.flatMap(event => event.type === 'knowledge.retrieved' ? [event.data as RunKnowledgeRetrieval] : []);
     const modelMs = rounds.reduce((sum, r) => sum + (r.durationMs || 0), 0);
     const toolMs = tools.reduce((sum, x) => sum + (x.durationMs || 0), 0);
     const tokens = rounds.reduce((sum, r) => sum + (r.tokens || 0), 0);
-    return <div className="trace"><Alert error={error}/>
+    return <div className="trace"><RunOverview key={runId} id={runId} events={events} finished={finished}/>
+    {permissions.includes('agent.manage') && <SystemPrompt runId={runId}/>}
+    <Alert error={error}/>
     {(rounds.length > 0 || tools.length > 0) && <div className="trace-summary"><div className="trace-totals"><span>{t("共 {{v0}} 轮", { v0: rounds.length })}</span><span className="mono">{t("模型 {{v0}}", { v0: seconds(modelMs) })}</span><span className="mono">{t("工具 {{v0}}", { v0: seconds(toolMs) })}</span>{tokens > 0 && <span className="mono">{tokens.toLocaleString()} tokens</span>}</div>
     {rounds.map(r => <div key={r.round} className={`trace-verdict ${r.toolCalls ? 'is-preamble' : 'is-answer'}`}><strong>{t("第 {{v0}} 轮", { v0: r.round })}</strong><Badge value={r.toolCalls ? t("过程") : t("最终回答")}/><span className="mono muted">{seconds(r.durationMs)}</span>{r.firstTokenMs != null && <span className="mono muted">{t("首字 {{v0}}", { v0: `${r.firstTokenMs}ms` })}</span>}{r.toolCalls ? <span className="muted">{t("调用 {{v0}} 个工具", { v0: r.toolCalls })}</span> : null}{r.tokens ? <span className="mono muted">{r.tokens.toLocaleString()} tokens</span> : null}</div>)}
     {tools.map((x, i) => <div key={`${x.callId}-${i}`} className="trace-verdict"><Badge value={x.ok ? t("成功") : t("失败")}/><span className="mono">{x.name}</span><span className="mono muted">{seconds(x.durationMs)}</span>{x.error && <small className="error-text">{x.error}</small>}</div>)}
     </div>}
+    {retrievals.length > 0 && <KnowledgeRecall items={retrievals}/>}
     {rounds.map(r => <div key={r.round} className="trace-round"><small className="mono muted">{t("第 {{v0}} 轮", { v0: r.round })}{r.toolCalls ? t("（过程）") : ''}</small>{r.reasoning ? <details open><summary>{t("思维链")}</summary><pre className="mono">{r.reasoning}</pre></details> : null}{r.text ? <pre className="mono">{r.text}</pre> : null}</div>)}
-    {events.length > 0 && <details className="trace-raw"><summary>{t("原始事件（{{v0}}）", { v0: events.length })}</summary>{events.map(event => <details key={event.id}><summary><span className="mono">{String(event.id).padStart(2, '0')}</span> {event.type}</summary><pre>{JSON.stringify(event.data, null, 2)}</pre></details>)}</details>}
+    {events.length > 0 && <details className="trace-raw"><summary>{t("原始事件（{{v0}}）", { v0: events.length })}</summary><input type="search" aria-label={t('搜索')} placeholder={t('搜索')} value={filter} onChange={e=>setFilter(e.target.value)}/>{events.filter(e=>e.type.toLowerCase().includes(filter.trim().toLowerCase())).map(event => <details key={event.id}><summary><span className="mono">{String(event.id).padStart(2, '0')}</span> {event.type}</summary><pre>{JSON.stringify(event.data, null, 2)}</pre></details>)}</details>}
     {events.length === 0 && rounds.length === 0 && <Empty>{t("等待执行事件\u2026")}</Empty>}</div>;
 }

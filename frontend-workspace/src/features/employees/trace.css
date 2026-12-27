@@ -1,0 +1,85 @@
+.chat-details .detail-heading h2 { margin-right:auto }
+.detail-heading .trace-expand {margin-inline-end:8px}
+.trace-view {font-size:14px;line-height:1.55;min-width:0;overflow-wrap:anywhere}
+.trace-view button,.trace-note button {float:none;border:0;background:transparent;color:#2058c9;cursor:pointer;font-size:inherit}
+.trace-view :is(p,h3),.chat-details .trace-note {margin:8px 0;line-height:1.6}
+.trace-view small,.trace-footer {display:block;font-size:12px;color:#526481}
+.trace-footer {padding:16px 0 0;margin-top:12px;border-top:1px solid #dbe5f4}
+.trace-outcome {padding:14px;background:#eef5ff;border-radius:12px;color:#174ebe}
+.trace-outcome>span {display:block;font-weight:650;font-size:16px;margin-bottom:4px}
+.trace-outcome:is([data-outcome=demo],[data-outcome=partial],[data-outcome=empty]),.chat-details .trace-note {background:#fff7e9;color:#845212}
+.trace-outcome[data-outcome=failed] {color:#ae3023;background:#fff0f0}
+.trace-outcome[data-outcome=text] {color:#067450;background:#edf9f4}
+.trace-outcome p {font-size:13px;margin-bottom:0;color:inherit}
+.chat-details .trace-note {padding:8px 12px;border-radius:8px;font-size:13px}
+.trace-tabs {display:flex;gap:3px;padding:3px;background:#f1f4fa;border-radius:10px;margin:16px 0}
+.trace-tabs button {flex:1;border-radius:8px;padding:7px 2px;color:#526481}
+.trace-tabs [aria-pressed=true] {background:white;color:#174ebe;font-weight:650;box-shadow:0 1px 4px #18355d18}
+.trace-view .trace-node {display:grid;width:100%;grid-template-columns:20px minmax(0,1fr) auto;
+  text-align:left;gap:7px;align-items:center;padding:9px 8px;color:#23344e;margin:3px 0;
+  border:1px solid transparent;border-radius:10px;white-space:normal}
+.trace-node>.anticon {color:#366ac0;font-size:17px}
+.trace-view .trace-node:hover {background:#f6f9fd}
+.trace-view .trace-node[aria-pressed=true] {border-color:#adc8f9;background:#f0f6ff}
+.trace-branch:not(:empty) {border-left:1px solid #c6d6ed;margin:0 0 0 15px;padding-left:7px}
+.trace-view [data-state] {font-size:12px;color:#355572}
+.trace-node [data-state] {max-width:6em;text-align:right}
+.trace-view :is([data-state=completed],[data-state=success]) {color:#087950}
+.trace-view :is([data-state=failed],[data-state=error]) {color:#ae3023}
+.trace-view [data-state=demo] {color:#8c580c}
+.trace-view [data-state=running] {color:#2058c9}
+.trace-detail {min-width:0;border-top:1px solid #dbe5f4;margin-top:16px;padding-top:6px}
+.trace-detail dl {display:grid;grid-template-columns:max-content minmax(0,1fr);gap:6px 14px;font-size:13px}
+.trace-detail dt {color:#526481}
+.trace-detail dd {margin:0;text-align:right;font-variant-numeric:tabular-nums}
+.trace-param,.trace-filter {display:flex;align-items:center;justify-content:space-between;min-height:32px}
+.trace-param button {font-size:13px;padding:4px}
+.trace-io pre {margin:3px 0 12px;padding:12px;white-space:pre-wrap;overflow:auto;overflow-wrap:anywhere;font:inherit;
+  max-height:260px;border-radius:9px;background:#f4f7fb;color:#223554}
+.trace-view ul {padding:0;list-style:none;margin:6px 0 14px}
+.trace-view li {padding:9px 0;border-bottom:1px solid #e7edf6}
+.trace-resource-head {display:flex;align-items:baseline;gap:8px}
+.trace-resource-head span {flex:none;font-size:12px;color:#285bb8;background:#edf4ff;border-radius:5px;padding:2px 6px}
+.trace-filter select {color:#23344e;border:1px solid #dbe5f4;border-radius:8px;background:white;padding:6px 12px}
+.trace-filter {margin-bottom:8px}
+.trace-view .trace-link {padding:14px 0 0;text-align:left;font-weight:600}
+@media(min-width:880px) {
+  .main .conversation .chat-details.trace-wide {width:min(940px,90%);z-index:3;box-shadow:-12px 0 36px #18355d1a}
+  .trace-wide .trace-columns {display:grid;grid-template-columns:minmax(260px,38%) minmax(0,1fr);gap:24px}
+  .trace-wide .trace-detail {margin:0;border-top:0;border-left:1px solid #dbe5f4;padding:0 0 0 22px}
+  .trace-wide .trace-io pre {max-height:430px}
+}
+@media(max-width:879px) {
+  .detail-heading .trace-expand {display:none}
+}
+@media(max-width:460px) {
+  .main .conversation .chat-details {padding-inline:14px;width:100vw}
+  .trace-branch:not(:empty) {margin-left:10px;padding-left:4px}
+}
+
+.trace-plan {padding:10px 12px;background:#f5f8fd;border:1px solid #dde7f5;border-radius:12px}
+.trace-view .trace-plan h3 {display:flex;align-items:center;justify-content:space-between;margin:0}
+.trace-plan progress {width:100%;height:6px;accent-color:#2461d8}
+.trace-plan ol,.trace-activity {padding:0;margin:4px 0;list-style:none}
+.trace-view .trace-plan li {display:grid;grid-template-columns:18px 1fr auto;gap:4px;align-items:baseline;padding:6px 0}
+.trace-plan [data-step=completed]>span:first-child {color:#087950}
+.trace-plan [data-step=inProgress] {color:#174ebe;font-weight:600}
+.trace-plan li:last-child,.trace-activity li:last-child {border:0}
+.trace-activity {max-height:22rem;overflow:auto;scrollbar-gutter:stable;padding-right:5px}
+.trace-activity-heading,.trace-command,.trace-change {display:flex;gap:8px;align-items:baseline;flex-wrap:wrap}
+.trace-activity-heading time {font-size:12px;color:#526481;font-variant-numeric:tabular-nums}
+.trace-activity-heading small {margin-left:auto}
+.trace-activity [data-phase=failed] small,.trace-change span:last-child {color:#ae3023}
+.trace-activity [data-phase=completed] .trace-activity-heading small,.trace-change span:first-of-type {color:#087950}
+.trace-command,.trace-change {font-size:13px;font-variant-numeric:tabular-nums;margin-top:5px}
+.trace-command:empty {display:none}
+.trace-command code,.trace-change code {background:#f1f4fa;padding:2px 6px;border-radius:4px;overflow-wrap:anywhere}
+.trace-change code {flex:1;min-width:5em}
+.trace-preview pre {max-height:10rem}
+
+.trace-controls { display:flex; flex-wrap:wrap; align-items:center; gap:8px; padding:12px; margin:8px 0; border:1px solid #8798b355; border-radius:10px; overflow-wrap:anywhere; }
+.trace-controls :is(strong, p, textarea) { flex:1 0 100%; min-width:0; margin:0; }
+.trace-controls textarea { box-sizing:border-box; resize:vertical; padding:8px; color:inherit; background:transparent; border:1px solid #8798b380; border-radius:6px; }
+.trace-controls button { border:1px solid #8798b380; background:transparent; color:inherit; padding:6px 10px; border-radius:6px; cursor:pointer; }
+.trace-controls button:disabled { opacity:.55; cursor:default; }
+.trace-controls button:hover:enabled { background:#8798b32b; }

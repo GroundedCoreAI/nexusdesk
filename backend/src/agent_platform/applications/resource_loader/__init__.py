@@ -1,0 +1,1 @@
+"""Official resource loader."""

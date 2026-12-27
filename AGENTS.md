@@ -53,4 +53,10 @@ sh nexusdesk quickstart
 - **敏感信息（密码、密钥、Token 等）必须独立用环境文件维护**（`.env` 已 gitignore，仅提交 `.env.example` 占位模板），禁止写进任何代码、脚本或配置文件；各端细则见对应 SKILL.md 的"敏感信息管理"章节
 - 用户可见的前端文案必须走 i18n，禁止硬编码
 - 数据库改动必须配 Alembic 迁移，禁止手工改库
-- `docs/` 目录下的文档（含根目录 `README*`、`CHANGELOG*`）新增或修改时必须**同时维护中英文对照两个版本**（如 `xxx.md` + `xxx.en.md`），并在同一提交中一并提交
+- `docs/` 目录下的文档（含根目录 `README*`、`CHANGELOG*`）**以英文为必需语言**，新增或修改只需英文版本，不再强制中文对照；如维护中文版本（如 `xxx.zh-CN.md`），需与英文版同步更新
+
+## 本地开发习惯
+
+- 本地开发不启用首次登录强制改密：`AGENT_REQUIRE_PASSWORD_CHANGE=false`。除非用户明确要求，不得改为 `true`。
+- PostgreSQL、pgvector、Milvus、MinIO 等开发数据库和中间件统一通过 Docker / Docker Compose 启动；不要改为在宿主机安装或启动原生服务。
+- 启动中间件前先检查现有容器和端口，避免重复启动；停止或删除容器及数据卷前必须得到用户明确要求。

@@ -5,7 +5,7 @@ test('folder navigation supports hierarchy search and creation destinations', as
     let submitted: Record<string, unknown> | undefined;
     await page.route('**/api/v1/**', async route => {
         const path = new URL(route.request().url()).pathname;
-        if (path.endsWith('/me')) return route.fulfill({json: {role: 'admin', tenant: 'test'}});
+        if (path.endsWith('/me')) return route.fulfill({json: {role: 'admin', can_operate: true, permissions: ['role.manage'], tenant: 'test'}});
         if (path.endsWith('/folders')) { if(route.request().method() === 'POST') submitted = route.request().postDataJSON(); return route.fulfill({json: route.request().method() === 'POST' ? {id: 'new'} : folders}); }
         if (path.endsWith('/documents')) return route.fulfill({json: {items: [], total: 0}});
         if (path.endsWith('/capabilities')) return route.fulfill({json: {local_formats: []}});

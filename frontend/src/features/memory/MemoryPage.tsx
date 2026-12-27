@@ -28,7 +28,7 @@ export function MemoryPage({ route, onNavigate }: Props) {
   }
   const tab = base === '/memory/pending' ? 'pending' : 'customers';
   return (
-    <Card className="memory-workspace">
+    <Card className="memory-workspace workspace-surface">
       <Tabs
         activeKey={tab}
         onChange={key => onNavigate(key === 'pending' ? '/memory/pending' : '/memory')}

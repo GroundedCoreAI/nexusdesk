@@ -1,0 +1,82 @@
+[
+  {
+    "customer_id": "C001",
+    "name": "张明"
+  },
+  {
+    "customer_id": "C002",
+    "name": "李婷"
+  },
+  {
+    "customer_id": "C003",
+    "name": "王强"
+  },
+  {
+    "customer_id": "C004",
+    "name": "陈静"
+  },
+  {
+    "customer_id": "C005",
+    "name": "刘洋"
+  },
+  {
+    "customer_id": "C006",
+    "name": "体验用户06"
+  },
+  {
+    "customer_id": "C007",
+    "name": "体验用户07"
+  },
+  {
+    "customer_id": "C008",
+    "name": "体验用户08"
+  },
+  {
+    "customer_id": "C009",
+    "name": "体验用户09"
+  },
+  {
+    "customer_id": "C010",
+    "name": "体验用户10"
+  },
+  {
+    "customer_id": "C011",
+    "name": "体验用户11"
+  },
+  {
+    "customer_id": "C012",
+    "name": "体验用户12"
+  },
+  {
+    "customer_id": "C013",
+    "name": "体验用户13"
+  },
+  {
+    "customer_id": "C014",
+    "name": "体验用户14"
+  },
+  {
+    "customer_id": "C015",
+    "name": "体验用户15"
+  },
+  {
+    "customer_id": "C016",
+    "name": "体验用户16"
+  },
+  {
+    "customer_id": "C017",
+    "name": "体验用户17"
+  },
+  {
+    "customer_id": "C018",
+    "name": "体验用户18"
+  },
+  {
+    "customer_id": "C019",
+    "name": "体验用户19"
+  },
+  {
+    "customer_id": "C020",
+    "name": "体验用户20"
+  }
+]

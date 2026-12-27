@@ -8,6 +8,12 @@ from uuid import UUID, uuid4
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from agent_platform.core_platform.platform_services.access_control.service import MemberDirectory
+from agent_platform.core_platform.platform_services.identity.memberships import (
+    active_admin_exists,
+    live_access,
+    lock_memberships,
+)
 from agent_platform.core_platform.platform_services.persistence.store import (
     DomainError,
     audit,
@@ -70,6 +76,11 @@ class ProviderInput(BaseModel):
 class EmbedInput(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
     enabled: bool = False
+    # ``hosted`` opens a public page that visitors can use without signing in,
+    # so it is deliberately independent of ``enabled`` (the iframe switch) and
+    # does not need ``origins``: nobody embeds it.
+    hosted: bool = False
+    welcome: str = Field(default="", max_length=500)
     origins: list[str] = Field(default_factory=list, max_length=30)
     provider_ids: list[UUID] = Field(default_factory=list, max_length=20)
     title: str = Field(default="企业助手", min_length=1, max_length=80)
@@ -86,7 +97,7 @@ class UserInput(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
     name: str = Field(min_length=1, max_length=100)
     enabled: bool
-    role: Literal["admin", "operator", "viewer"] | None = None
+    role: Literal["admin", "operator", "viewer", "custom"] | None = None
     revision: int = Field(ge=1)
 
 
@@ -118,6 +129,7 @@ class Enterprise:
     async def save_provider(self, actor, body, pid=None):
         pid = pid or uuid4()
         async with self.engine.begin() as c:
+            await lock_memberships(c, self.tenant, actor=actor, permission="identity.manage")
             old = await one(
                 c,
                 "SELECT * FROM enterprise_providers WHERE id=:id AND tenant_id=:t FOR UPDATE",
@@ -126,6 +138,13 @@ class Enterprise:
             )
             if body.revision != (old["revision"] if old else 0):
                 raise DomainError("identity_revision_conflict", 409)
+            removing_login = (
+                old
+                and old["enabled"]
+                and old["workbench"]
+                and not (body.enabled and body.workbench)
+                and await active_admin_exists(c, self.tenant)
+            )
             config = body.config.model_dump()
             if old and (
                 old["kind"] != body.kind
@@ -157,6 +176,8 @@ class Enterprise:
                 enabled=body.enabled,
                 workbench=body.workbench,
             )
+            if removing_login and not await active_admin_exists(c, self.tenant):
+                raise DomainError("last_admin_protected", 409)
             await audit(c, self.tenant, actor, "enterprise_provider.saved", pid, kind=body.kind)
             return self.public_provider(row)
 
@@ -170,14 +191,23 @@ class Enterprise:
                 await self.provider(c, pid)
             if body.enabled and not body.origins:
                 raise DomainError("embed_origin_required", 422)
+            # The public link is minted once and kept stable, so enabling the
+            # page twice does not break links already handed out.
+            hosted_key = (old or {}).get("hosted_key") or (
+                secrets.token_urlsafe(12) if body.hosted else None
+            )
             row = await one(
                 c,
-                """INSERT INTO open_embed_configs(app_id,enabled,origins,provider_ids,title,color)
-                VALUES(:a,:enabled,:origins,:providers,:title,:color) ON CONFLICT(app_id) DO UPDATE SET
-                enabled=:enabled,origins=:origins,provider_ids=:providers,title=:title,color=:color,
+                """INSERT INTO open_embed_configs(app_id,enabled,hosted,hosted_key,welcome,origins,provider_ids,title,color)
+                VALUES(:a,:enabled,:hosted,:key,:welcome,:origins,:providers,:title,:color) ON CONFLICT(app_id) DO UPDATE SET
+                enabled=:enabled,hosted=:hosted,hosted_key=:key,welcome=:welcome,origins=:origins,
+                provider_ids=:providers,title=:title,color=:color,
                 revision=open_embed_configs.revision+1 RETURNING *""",
                 a=app_id,
                 enabled=body.enabled,
+                hosted=body.hosted,
+                key=hosted_key,
+                welcome=body.welcome,
                 origins=body.origins,
                 providers=body.provider_ids,
                 title=body.title,
@@ -186,11 +216,56 @@ class Enterprise:
             await audit(c, self.tenant, actor, "open_embed.saved", app_id)
             return row
 
+    async def rotate_hosted_key(self, actor, app_id):
+        """Replace the public link segment; existing hosted visitors lose access."""
+
+        async with self.engine.begin() as c:
+            await self.s.application(c, self.tenant, app_id, True)
+            row = await one(
+                c,
+                """UPDATE open_embed_configs SET hosted_key=:key,revision=revision+1
+                WHERE app_id=:a RETURNING *""",
+                a=app_id,
+                key=secrets.token_urlsafe(12),
+            )
+            if not row:
+                raise DomainError("embed_config_not_found", 404)
+            await execute(
+                c,
+                """UPDATE enterprise_sessions SET revoked=true WHERE app_id=:a
+                AND provider_id IS NULL AND embed_revision IS NULL""",
+                a=app_id,
+            )
+            await audit(c, self.tenant, actor, "open_embed.hosted_key_rotated", app_id)
+            return row
+
+    async def hosted(self, c, key, lock=False):
+        """Resolve a public page by its link segment, or fail as not found.
+
+        An unknown key, a disabled page, an archived application and a disabled
+        application are reported identically so the public endpoint cannot be
+        used to probe which links exist.
+        """
+
+        row = await one(
+            c,
+            """SELECT e.*,a.name AS app_name,a.enabled AS app_enabled
+            FROM open_embed_configs e JOIN open_applications a ON a.id=e.app_id
+            WHERE e.hosted_key=:k AND a.tenant_id=:t AND NOT a.archived"""
+            + (" FOR UPDATE OF e" if lock else ""),
+            k=key,
+            t=self.tenant,
+        )
+        if not row or not row["hosted"] or not row["app_enabled"]:
+            raise DomainError("hosted_page_not_found", 404)
+        return row
+
     async def embed(self, c, app_id, parent_origin):
         app = await self.s.application(c, self.tenant, app_id)
         conf = await one(c, "SELECT * FROM open_embed_configs WHERE app_id=:a", a=app_id)
         if (
-            not app["enabled"]
+            app["archived"]
+            or not app["enabled"]
             or not conf
             or not conf["enabled"]
             or parent_origin not in conf["origins"]
@@ -208,7 +283,7 @@ class Enterprise:
         row = await one(
             c,
             """SELECT u.* FROM enterprise_identities i JOIN enterprise_users u ON u.id=i.user_id
-            WHERE i.tenant_id=:t AND i.source=:s AND i.subject=:sub""",
+            WHERE i.tenant_id=:t AND u.tenant_id=i.tenant_id AND i.source=:s AND i.subject=:sub""",
             t=self.tenant,
             s=source,
             sub=subject,
@@ -243,13 +318,16 @@ class Enterprise:
         embed_revision=None,
         ip=None,
         user_agent=None,
+        ttl_minutes=None,
     ):
         if not user["enabled"]:
             raise DomainError("enterprise_user_disabled", 403)
-        if not app_id and not user["role"]:
+        role, _ = await live_access(c, self.tenant, user["id"])
+        if not app_id and not role:
             raise DomainError("workbench_access_pending", 403)
         token = ("chat_" if app_id else "ssow_") + secrets.token_urlsafe(32)
-        expiry = datetime.now(UTC) + timedelta(minutes=15 if app_id else 60)
+        minutes = ttl_minutes or (15 if app_id else 60)
+        expiry = datetime.now(UTC) + timedelta(minutes=minutes)
         await execute(
             c,
             """INSERT INTO enterprise_sessions(
@@ -277,16 +355,16 @@ class Enterprise:
         return {
             "access_token": token,
             "token_type": "Bearer",
-            "expires_in": 900 if app_id else 3600,
+            "expires_in": minutes * 60,
             "external_user_id": "enterprise:" + str(user["id"]),
-            "user": {"id": user["id"], "name": user["name"], "role": user["role"]},
+            "user": {"id": user["id"], "name": user["name"], "role": role},
         }
 
-    async def validate_session(self, c, session_id=None, token=None):
+    async def validate_session(self, c, session_id=None, token=None, *, scope=None):
         row = await one(
             c,
-            """SELECT s.*,u.enabled AS user_enabled,u.role,u.name FROM enterprise_sessions s
-            JOIN enterprise_users u ON u.id=s.user_id WHERE s.tenant_id=:t AND
+            """SELECT s.*,u.enabled AS user_enabled,u.name FROM enterprise_sessions s
+            JOIN enterprise_users u ON u.id=s.user_id AND u.tenant_id=s.tenant_id WHERE s.tenant_id=:t AND
             (s.id=:id OR s.token_hash=:hash) AND NOT s.revoked AND s.expires_at>now()""",
             t=self.tenant,
             id=session_id,
@@ -306,7 +384,12 @@ class Enterprise:
             embed = await one(
                 c, "SELECT * FROM open_embed_configs WHERE app_id=:a", a=row["app_id"]
             )
-            if (
+            if row["provider_id"] is None and row["embed_revision"] is None:
+                # Hosted-page visitor: nobody signed in, so the only gate is the
+                # public-page switch. Toggling it off drops every open page.
+                if not embed or not embed["hosted"]:
+                    raise DomainError("hosted_page_disabled", 401)
+            elif (
                 not embed
                 or not embed["enabled"]
                 or embed["revision"] != row["embed_revision"]
@@ -314,8 +397,12 @@ class Enterprise:
                 and row["provider_id"] not in embed["provider_ids"]
             ):
                 raise DomainError("embed_session_revoked", 401)
-        elif not row["role"]:
-            raise DomainError("workbench_access_pending", 403)
+        else:
+            row["role"], row["permissions"] = await live_access(
+                c, self.tenant, row["user_id"], scope
+            )
+            if not row["role"]:
+                raise DomainError("workbench_access_pending", 403)
         if row["key_id"] and not await one(
             c,
             "SELECT id FROM open_api_keys WHERE id=:id AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at>now())",
@@ -324,40 +411,23 @@ class Enterprise:
             raise DomainError("application_key_revoked", 401)
         return row
 
-    async def update_user(self, actor, uid, body):
-        async with self.engine.begin() as c:
-            from agent_platform.core_platform.platform_services.identity.local_admin import (
-                protect_local_admin,
-            )
-
-            await protect_local_admin(c, self.tenant, uid)
-            row = await one(
-                c,
-                """UPDATE enterprise_users SET name=:n,enabled=:enabled,role=:role,revision=revision+1
-                WHERE tenant_id=:t AND id=:id AND revision=:rev RETURNING *""",
-                t=self.tenant,
-                id=uid,
-                rev=body.revision,
-                n=body.name,
-                enabled=body.enabled,
-                role=body.role,
-            )
-            if not row:
-                raise DomainError("identity_revision_conflict", 409)
-            await execute(c, "UPDATE enterprise_sessions SET revoked=true WHERE user_id=:u", u=uid)
-            await audit(
-                c,
-                self.tenant,
-                actor,
-                "enterprise_user.updated",
-                uid,
-                role=body.role,
-                enabled=body.enabled,
-            )
-            return row
+    async def update_user(self, actor: str, uid: UUID, body: UserInput) -> dict:
+        return await MemberDirectory(self.engine).update(
+            self.tenant,
+            actor,
+            actor.removeprefix("enterprise:") if actor.startswith("enterprise:") else None,
+            uid,
+            body.name,
+            body.role,
+            body.enabled,
+            body.revision,
+            preserve_role="role" not in body.model_fields_set,
+            enterprise=True,
+        )
 
     async def link_identity(self, actor, iid, uid):
         async with self.engine.begin() as c:
+            await lock_memberships(c, self.tenant, actor=actor, permission="identity.manage")
             identity = required(
                 await one(
                     c,
@@ -392,9 +462,12 @@ class Enterprise:
                     t=self.tenant,
                 )
             )
+            had_manager = await active_admin_exists(c, self.tenant)
             await execute(
                 c, "UPDATE enterprise_identities SET user_id=:u WHERE id=:id", u=uid, id=iid
             )
+            if had_manager and not await active_admin_exists(c, self.tenant):
+                raise DomainError("last_admin_protected", 409)
             await execute(
                 c,
                 "UPDATE enterprise_sessions SET revoked=true WHERE user_id=:old OR user_id=:new",

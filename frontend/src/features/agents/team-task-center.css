@@ -1,0 +1,10 @@
+.tc-center{display:grid;gap:18px;grid-template-columns:minmax(0,1fr);background:#fff;border:1px solid #e3eafa;border-radius:16px;padding:24px}
+.tc-center header{display:flex;align-items:center;justify-content:space-between}
+.tc-center h1{font-size:var(--nexus-page);color:#142c53;margin:0}
+.tc-center header p,.tc-caption{color:#586880;margin:6px 0 14px}
+.tc-center .ant-select{min-width:154px}
+.tc-result,.tc-step{background:#f4f8ff;border-radius:10px;padding:14px 16px;margin:10px 0}
+.tc-step summary{cursor:pointer;font-weight:600}
+.tc-copy{white-space:pre-wrap;overflow-wrap:anywhere;margin:6px 0 14px}
+.tc-error{color:#b03923}
+.tc-heading{display:flex;align-items:center;justify-content:space-between}

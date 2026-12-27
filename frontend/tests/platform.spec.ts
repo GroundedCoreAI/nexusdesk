@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test';
 import { signInAsAdmin } from './e2e-auth';
 
-test('knowledge, publication, conversation, confirmed ticket, handoff and evaluation', async ({ page, request }) => {
+test('knowledge, publication, conversation, confirmed ticket and handoff', async ({ page, request }) => {
   // The full journey includes waiting for the knowledge build/publish task.
   test.setTimeout(180_000);
   const errors: string[] = [];
@@ -9,7 +9,23 @@ test('knowledge, publication, conversation, confirmed ticket, handoff and evalua
   const stamp = Date.now();
   const kb = `浏览器知识库-${stamp}`;
   const agent = `浏览器客服-${stamp}`;
-  const nav = async (name: string) => { await page.getByRole('navigation').getByRole('button', { name, exact: false }).click(); };
+  const nav = async (name: string) => {
+    const navigation = page.getByRole('navigation');
+    const labels: Record<string, string> = {
+      平台总览: '工作台', 质量大盘: '质量评估', 运行与审计: '运行监控与审计',
+    };
+    const parents: Record<string, string> = {
+      'Agent 管理': 'AI 员工', 人工协同: '服务策略', 质量大盘: '运营中心',
+      运行与审计: '运营中心', 连接器中心: '资源中心', 知识库: '资源中心',
+      访问与策略: '系统管理',
+    };
+    const label = labels[name] ?? name;
+    const target = navigation.getByRole('button', { name: label, exact: false });
+    if (parents[name] && !await target.isVisible()) {
+      await navigation.getByRole('button', { name: parents[name], exact: false }).click();
+    }
+    await target.click();
+  };
   const auth = await signInAsAdmin(page, request);
   await page.goto('/#/overview');
   await expect(page.getByRole('heading', { name: '平台总览', exact: true })).toBeVisible();
@@ -41,9 +57,9 @@ test('knowledge, publication, conversation, confirmed ticket, handoff and evalua
   await page.getByPlaceholder('输入一个真实的客户问题').fill('发货');
   await page.getByRole('button', { name: '测试检索' }).click();
   await expect(page.locator('.knowledge-result-card').first()).toContainText('48 小时');
-  await nav('Agent 管理');
-  await page.getByRole('button', { name: '新增 Agent' }).click();
-  await page.getByLabel('Agent 名称', { exact: true }).fill(agent);
+  await nav('员工管理');
+  await page.getByRole('button', { name: '创建 AI 员工' }).click();
+  await page.getByLabel('AI 员工名称', { exact: true }).fill(agent);
   await page.getByLabel('Chat 模型方案').selectOption(profile.id);
   await page.locator('#agent-knowledge').getByRole('button', { name: '添加' }).click();
   await page.getByLabel(kb, { exact: true }).check();
@@ -83,30 +99,23 @@ test('knowledge, publication, conversation, confirmed ticket, handoff and evalua
   await nav('人工协同');
   const card = page.locator('.service-card').filter({ hasText: conversation });
   await card.getByRole('button', { name: '接管', exact: true }).click();
-  await expect(card.getByRole('button', { name: '结束并恢复 Agent' })).toBeVisible();
+  await expect(card.getByRole('button', { name: '结束并恢复 AI 员工' })).toBeVisible();
   await page.goto(`/#/conversations/${agentId}`);
   await page.getByRole('button').filter({ hasText: conversation }).click();
   await page.getByLabel('消息内容').fill('人工客服已为您核查配送信息。');
   await page.getByRole('button', { name: '人工回复', exact: true }).click();
   await expect(page.locator('.c-message.is-human')).toContainText('人工客服已为您核查');
   await nav('人工协同');
-  await card.getByRole('button', { name: '结束并恢复 Agent' }).click();
+  await card.getByRole('button', { name: '结束并恢复 AI 员工' }).click();
   await expect(page.getByRole('status')).toContainText('已恢复');
-  // Evaluation moved into the agent workspace; the outer 质量大盘 only aggregates it.
-  await page.goto(`/#/agents/${agentId}/evaluation`);
-  await page.getByRole('button', { name: '新增用例' }).click();
-  await page.getByLabel('用例名称').fill('退货知识问答');
-  await page.getByLabel('用户输入', { exact: true }).fill('退货政策');
-  await page.getByLabel('预期包含文本（每行一项）').fill('七天');
-  await page.getByRole('button', { name: '保存用例' }).click();
-  await expect(page.getByRole('status')).toContainText('用例已保存');
-  await page.getByRole('button', { name: '运行评测' }).click();
-  await expect(page.locator('.agent-evaluation-view .agent-evaluation-report-table')).toContainText('1/1', { timeout: 20000 });
+  // The agent evaluation view was removed from the employee detail page, so no
+  // case can be authored here anymore; 质量大盘 still aggregates whatever the
+  // backend holds and must render its queues regardless.
   await nav('质量大盘');
-  await expect(page.locator('.quality-board')).toContainText(agent);
   await expect(page.locator('.quality-board')).toContainText('待复核队列');
+  await expect(page.locator('.quality-board')).toContainText('回归用例');
   // The former 渠道接入 section was renamed to 开放平台.
-  for (const name of ['工具目录', '服务工单', '开放平台', '运行与审计', '访问与策略', '平台总览']) {
+  for (const name of ['连接器中心', '服务工单', '开放平台', '运行与审计', '访问与策略', '平台总览']) {
     await nav(name);
     await expect(page.getByRole('heading', { name, exact: true, level: 1 })).toBeVisible();
     await expect(page.locator('.alert.error')).toHaveCount(0);

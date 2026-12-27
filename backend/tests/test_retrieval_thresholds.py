@@ -26,6 +26,7 @@ async def test_thresholds_filter_raw_scores_and_preserve_keyword_channel(monkeyp
             return_value=[{"id": kid, "published_settings": {"mode": "hybrid", "rerank": profile}}]
         ),
     )
+    monkeypatch.setattr(retrieval, "audit", AsyncMock())
     rows = [
         {
             "chunk_id": str(uuid4()),
@@ -49,7 +50,7 @@ async def test_thresholds_filter_raw_scores_and_preserve_keyword_channel(monkeyp
         )
     )
     service = retrieval.Retrieval(
-        SimpleNamespace(connect=connect),
+        SimpleNamespace(connect=connect, begin=connect),
         SimpleNamespace(search=AsyncMock(return_value=[rows[0]])),
         SimpleNamespace(search=AsyncMock(return_value=rows)),
         gateway,

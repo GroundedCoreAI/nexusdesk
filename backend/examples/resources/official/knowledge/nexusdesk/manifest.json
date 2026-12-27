@@ -1,0 +1,277 @@
+{
+  "resource_key": "official.knowledge.nexusdesk",
+  "name": "NexusDesk 产品知识库（B 路线样板）",
+  "source": "official",
+  "version": "sample-1.0",
+  "base_commit": "00dbd514d597077055805b18e465b9d3dbd1ec78",
+  "verified_at": "2026-12-15",
+  "review_policy": "该样板仅依据仓库文档与当前提交核对，须由业务负责人审核并填写生效日期后方可作为正式知识发布。",
+  "documents": [
+    {
+      "path": "documents/nexusdesk-01.md",
+      "title": "快速入门参考指南",
+      "format": "md",
+      "sha256": "3355509576f3d4b53c850688f3d9fd879db6c96a857e594b3c8f9afad3d255e4",
+      "category": "getting-started",
+      "tags": [
+        "部署",
+        "初始化",
+        "登录",
+        "验证"
+      ],
+      "source_documents": [
+        "docs/getting-started/quickstart.md",
+        "deploy/README.md#基础初始化与演示数据",
+        "deploy/README.md#选择部署方式",
+        "README.md#Current status and limits",
+        "CHANGELOG.md#v0.3.0"
+      ],
+      "source_commit": "00dbd514d597077055805b18e465b9d3dbd1ec78",
+      "verified_at": "2026-12-15",
+      "owner": "待指定（NexusDesk 文档维护人）",
+      "version": "sample-1.0",
+      "effective_from": null,
+      "review_status": "draft_needs_owner_review",
+      "characters": 1599
+    },
+    {
+      "path": "documents/nexusdesk-02.md",
+      "title": "AI员工参考指南",
+      "format": "md",
+      "sha256": "5384e0399aa59f2168bf9f55e87f06b1e72f7e0bdf288cd88e7bc1f762845742",
+      "category": "ai-employee",
+      "tags": [
+        "AI员工",
+        "Agent版本",
+        "授权",
+        "运营"
+      ],
+      "source_documents": [
+        "docs/architecture/ai-employee-team-design.md",
+        "docs/guides/access-control.md",
+        "docs/architecture/overview.md",
+        "README.md#Core capabilities and architecture"
+      ],
+      "source_commit": "00dbd514d597077055805b18e465b9d3dbd1ec78",
+      "verified_at": "2026-12-15",
+      "owner": "待指定（NexusDesk 文档维护人）",
+      "version": "sample-1.0",
+      "effective_from": null,
+      "review_status": "draft_needs_owner_review",
+      "characters": 1269
+    },
+    {
+      "path": "documents/nexusdesk-03.md",
+      "title": "AI团队参考指南",
+      "format": "md",
+      "sha256": "e11a7c1786b2217d24cb9d613b7984c42164b40850cf419640776137838cb8bf",
+      "category": "ai-team",
+      "tags": [
+        "AI团队",
+        "任务分配",
+        "Codex CLI",
+        "转交"
+      ],
+      "source_documents": [
+        "docs/architecture/ai-employee-team-design.md",
+        "docs/guides/execution-platform-examples.md",
+        "docs/guides/access-control.md",
+        "docs/architecture/overview.md"
+      ],
+      "source_commit": "00dbd514d597077055805b18e465b9d3dbd1ec78",
+      "verified_at": "2026-12-15",
+      "owner": "待指定（NexusDesk 文档维护人）",
+      "version": "sample-1.0",
+      "effective_from": null,
+      "review_status": "draft_needs_owner_review",
+      "characters": 1279
+    },
+    {
+      "path": "documents/nexusdesk-04.md",
+      "title": "模型配置参考指南",
+      "format": "md",
+      "sha256": "1a1e613f1933282aba8892b6834447e616a8033eaedcdfe32ef6800e6e7e161b",
+      "category": "model-gateway",
+      "tags": [
+        "模型网关",
+        "渠道",
+        "发布",
+        "凭据",
+        "配额"
+      ],
+      "source_documents": [
+        "docs/guides/model-gateway-governance.md",
+        "backend/src/agent_platform/core_platform/platform_services/model_gateway/README.md",
+        "README.md#Core capabilities and architecture"
+      ],
+      "source_commit": "00dbd514d597077055805b18e465b9d3dbd1ec78",
+      "verified_at": "2026-12-15",
+      "owner": "待指定（NexusDesk 文档维护人）",
+      "version": "sample-1.0",
+      "effective_from": null,
+      "review_status": "draft_needs_owner_review",
+      "characters": 1501
+    },
+    {
+      "path": "documents/nexusdesk-05.md",
+      "title": "执行引擎参考指南",
+      "format": "md",
+      "sha256": "d1bd844987b424cf073317912059252e6951d68741f9a83eccbb9652a4e1b9c9",
+      "category": "runtime",
+      "tags": [
+        "ReAct",
+        "Codex CLI",
+        "Run",
+        "SSE",
+        "Worker"
+      ],
+      "source_documents": [
+        "docs/architecture/runtime.md",
+        "docs/guides/execution-platform-examples.md",
+        "docs/guides/open-platform.md#SSE 语义",
+        "docs/architecture/overview.md"
+      ],
+      "source_commit": "00dbd514d597077055805b18e465b9d3dbd1ec78",
+      "verified_at": "2026-12-15",
+      "owner": "待指定（NexusDesk 文档维护人）",
+      "version": "sample-1.0",
+      "effective_from": null,
+      "review_status": "draft_needs_owner_review",
+      "characters": 1568
+    },
+    {
+      "path": "documents/nexusdesk-06.md",
+      "title": "连接器参考指南",
+      "format": "md",
+      "sha256": "a16ba1ecc856f5382012ef513b14c8eefb2ea2004a09046159d5c511655b6f63",
+      "category": "connectors",
+      "tags": [
+        "工具网关",
+        "渠道",
+        "开放平台",
+        "凭据"
+      ],
+      "source_documents": [
+        "docs/guides/platform.md#权限及工具配置",
+        "docs/guides/platform.md#接口分组",
+        "docs/architecture/runtime.md",
+        "docs/guides/open-platform.md"
+      ],
+      "source_commit": "00dbd514d597077055805b18e465b9d3dbd1ec78",
+      "verified_at": "2026-12-15",
+      "owner": "待指定（NexusDesk 文档维护人）",
+      "version": "sample-1.0",
+      "effective_from": null,
+      "review_status": "draft_needs_owner_review",
+      "characters": 1680
+    },
+    {
+      "path": "documents/nexusdesk-07.md",
+      "title": "技能库参考指南",
+      "format": "md",
+      "sha256": "ded4dd79d1229dcf76477bb3c93a4961ce95b81996451efe6d99cdac4a916937",
+      "category": "skills",
+      "tags": [
+        "技能包",
+        "发布",
+        "导入",
+        "授权"
+      ],
+      "source_documents": [
+        "backend/src/agent_platform/business_capabilities/skill_library/routes.py",
+        "backend/src/agent_platform/business_capabilities/skill_library/importing.py",
+        "docs/requirement/service-application-platform-v2/README.md",
+        "deploy/README.md#基础初始化与演示数据"
+      ],
+      "source_commit": "00dbd514d597077055805b18e465b9d3dbd1ec78",
+      "verified_at": "2026-12-15",
+      "owner": "待指定（NexusDesk 文档维护人）",
+      "version": "sample-1.0",
+      "effective_from": null,
+      "review_status": "draft_needs_owner_review",
+      "characters": 1373
+    },
+    {
+      "path": "documents/nexusdesk-08.md",
+      "title": "知识库参考指南",
+      "format": "md",
+      "sha256": "49df9e28db8d581c7c6c81ad57e590a3b430215beffbb231396998f82f49b174",
+      "category": "knowledge",
+      "tags": [
+        "文档",
+        "分片",
+        "发布",
+        "检索",
+        "索引"
+      ],
+      "source_documents": [
+        "docs/guides/knowledge-workspace.md",
+        "docs/guides/platform.md",
+        "docs/guides/open-platform.md#第二期：企业集成",
+        "deploy/README.md#基础初始化与演示数据"
+      ],
+      "source_commit": "00dbd514d597077055805b18e465b9d3dbd1ec78",
+      "verified_at": "2026-12-15",
+      "owner": "待指定（NexusDesk 文档维护人）",
+      "version": "sample-1.0",
+      "effective_from": null,
+      "review_status": "draft_needs_owner_review",
+      "characters": 1287
+    },
+    {
+      "path": "documents/nexusdesk-09.md",
+      "title": "服务应用参考指南",
+      "format": "md",
+      "sha256": "620d465260d4fa4ff1b62b5429ca7f98e6ae04f0d4f2f33ef82a60b9f83d524a",
+      "category": "service-apps",
+      "tags": [
+        "服务应用",
+        "版本",
+        "技能",
+        "连接",
+        "渠道"
+      ],
+      "source_documents": [
+        "docs/requirement/service-application-platform-v2/README.md",
+        "docs/architecture/overview.md",
+        "backend/src/agent_platform/business_capabilities/customer_service/service_apps",
+        "README.md#Enterprise AI Capabilities"
+      ],
+      "source_commit": "00dbd514d597077055805b18e465b9d3dbd1ec78",
+      "verified_at": "2026-12-15",
+      "owner": "待指定（NexusDesk 文档维护人）",
+      "version": "sample-1.0",
+      "effective_from": null,
+      "review_status": "draft_needs_owner_review",
+      "characters": 1278
+    },
+    {
+      "path": "documents/nexusdesk-10.md",
+      "title": "常见问题参考指南",
+      "format": "md",
+      "sha256": "0bf2c3b15da7f6bbb49b7fe24b9c7da71b642e6ec2c1a7513a9bbb4f7deeaa09",
+      "category": "troubleshooting",
+      "tags": [
+        "排障",
+        "端口",
+        "登录",
+        "模型",
+        "索引"
+      ],
+      "source_documents": [
+        "docs/getting-started/quickstart.md#常见问题",
+        "docs/architecture/runtime.md",
+        "docs/guides/model-gateway-governance.md",
+        "docs/guides/knowledge-workspace.md",
+        "deploy/README.md#基础初始化与演示数据"
+      ],
+      "source_commit": "00dbd514d597077055805b18e465b9d3dbd1ec78",
+      "verified_at": "2026-12-15",
+      "owner": "待指定（NexusDesk 文档维护人）",
+      "version": "sample-1.0",
+      "effective_from": null,
+      "review_status": "draft_needs_owner_review",
+      "characters": 1814
+    }
+  ]
+}

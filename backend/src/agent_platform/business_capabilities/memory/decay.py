@@ -245,7 +245,7 @@ async def daily_migration(engine, settings):
     """One decay pass: threshold migrations plus capacity eviction (R8/R14).
 
     Runs inside the worker's maintenance window alongside the TTL sweep;
-    gated by ``memory_decay_enabled`` at the call site. Single-tenant and
+    run unconditionally by the daily maintenance pass. Single-tenant and
     idempotent, so concurrent replicas may run it safely.
     """
     tenant = settings.tenant_id

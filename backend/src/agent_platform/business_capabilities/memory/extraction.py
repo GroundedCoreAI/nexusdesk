@@ -20,6 +20,7 @@ from agent_platform.business_capabilities.memory.service import MemoryService
 from agent_platform.business_capabilities.memory.summary import SummaryError, require_binding
 from agent_platform.core_platform.platform_services.model_gateway.contracts import ChatRequest
 from agent_platform.core_platform.platform_services.persistence.store import audit, many, one
+from agent_platform.core_platform.platform_services.platform_settings.managed import effective
 from agent_platform.core_platform.platform_services.tenant_isolation.service import (
     resource_scope_values,
 )
@@ -244,7 +245,7 @@ class ExtractionService:
                 """SELECT role,content FROM (SELECT role,content,seq FROM conversation_messages
                 WHERE conversation_id=:id ORDER BY seq DESC LIMIT :lim) recent ORDER BY seq""",
                 id=cid,
-                lim=self.settings.memory_extract_recent_messages,
+                lim=effective(self.settings).memory_extract_recent_messages,
             )
             existing = await many(
                 c,
@@ -281,7 +282,13 @@ class ExtractionService:
             return "done"
         for op in ops:
             if op["reason"]:
-                logger.debug("extract %s.%s confidence=%.2f: %s", op["type"], op["key"], op["confidence"], op["reason"])
+                logger.debug(
+                    "extract %s.%s confidence=%.2f: %s",
+                    op["type"],
+                    op["key"],
+                    op["confidence"],
+                    op["reason"],
+                )
         async with self.engine.begin() as c:
             counts = await self.memory.apply_extracted(
                 c,
@@ -289,8 +296,8 @@ class ExtractionService:
                 customer_id,
                 ops,
                 str(cid),
-                self.settings.memory_confidence_auto,
-                self.settings.memory_confidence_pending,
+                effective(self.settings).memory_confidence_auto,
+                effective(self.settings).memory_confidence_pending,
                 write_mode=payload.get("write_mode", "auto"),
                 types=payload.get("types"),
             )

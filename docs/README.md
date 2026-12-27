@@ -7,7 +7,7 @@
 ## 快速入口
 
 - [项目主页](../README.zh-CN.md)
-- [新人上手文档](onboarding/README.md)
+- [快速开始](getting-started/quickstart.md)
 - [平台使用说明](guides/platform.md)
 - [本地开发环境](development/local-development.md)
 
@@ -16,6 +16,7 @@
 | 文档 | 内容 |
 |---|---|
 | [模块架构](architecture/overview.md) | 模块划分、依赖关系与平台边界 |
+| [AI 员工工作与运营设计](architecture/ai-employee-team-design.md) · [English](architecture/ai-employee-team-design.en.md) | AI 员工生命周期、团队协作与执行边界 |
 | [Agent 执行平台 v2](architecture/agent-execution-platform-v2.md) | Agent 执行平台目标架构设计 |
 | [Runtime 文档](architecture/runtime.md) | Agent Runtime、工具调用与独立 Worker |
 | [流式响应设计](architecture/streaming-design.md) | 流式执行与响应协议设计 |
@@ -39,7 +40,7 @@
 | [本地开发环境](development/local-development.md) | 依赖、环境配置与启动方式 |
 | [模块独立开发与扩展规范](development/module-development.md) | 模块边界、统一契约与交付规则 |
 | [国际化](development/internationalization.md) | 前端多语言约定 |
-| [UI 设计系统](development/ui-design-system.md) | 主题、布局与组件样式约定 |
+| [UI 设计规范](design/ui-spec.md) | 全站唯一蓝色视觉体系、组件契约与页面登记 |
 
 ## 部署与运维
 
@@ -57,5 +58,5 @@
 
 ## 需求与历史记录
 
-- 需求全流程文档：[Agent Memory](requirement/agent-memory/README.md)、[架构重构](requirement/architecture-refactor/README.md)、[Agent Evaluation](requirement/agent-evaluation/01-p2-roadmap.md)、[P0 生产就绪](requirement/p0-production-readiness/README.md)
+- 需求全流程文档：[Agent Memory](requirement/agent-memory/README.md)、[架构重构](requirement/architecture-refactor/README.md)、[Agent 执行平台 v2](requirement/agent-execution-platform-v2/README.md)、[Agent Evaluation](requirement/agent-evaluation/01-p2-roadmap.md)、[P0 生产就绪](requirement/p0-production-readiness/README.md)、[服务应用平台 v2](requirement/service-application-platform-v2/README.md)
 - [历史文档归档](archive/README.md)：已被取代的实施进度、早期验证和特定环境记录，不作为当前状态依据

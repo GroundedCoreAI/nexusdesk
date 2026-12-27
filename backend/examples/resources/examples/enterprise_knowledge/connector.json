@@ -1,0 +1,142 @@
+{
+  "key": "examples.enterprise_knowledge.connectors",
+  "name": "企业知识检索连接器模板",
+  "type": "http",
+  "description": "授权文档检索与文档反馈提交的连接器模板；默认禁用，不自动注册。",
+  "base_url": null,
+  "auth": {
+    "type": "bearer_token",
+    "credential_ref": null
+  },
+  "enabled": false,
+  "operations": [
+    {
+      "name": "policy_search",
+      "description": "在授权范围内检索已发布制度文档（只读）。",
+      "method": "GET",
+      "path": "/documents/search",
+      "query_params": [
+        {
+          "name": "q",
+          "type": "string",
+          "required": true
+        },
+        {
+          "name": "department",
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "effective_on",
+          "type": "string",
+          "format": "date",
+          "required": false
+        }
+      ],
+      "request_example": {
+        "query": {
+          "q": "<关键词>",
+          "effective_on": "2026-01-01"
+        }
+      },
+      "response_mapping": {
+        "documents": "data.items[]",
+        "title": "data.items[].title",
+        "version": "data.items[].version",
+        "section": "data.items[].section",
+        "effective_date": "data.items[].effective_date",
+        "url": "data.items[].url"
+      },
+      "tool_schema": {
+        "name": "policy_search",
+        "description": "检索当前用户有权访问的已发布制度文档，返回标题、版本、章节与链接。",
+        "input_schema": {
+          "type": "object",
+          "properties": {
+            "q": {
+              "type": "string"
+            },
+            "department": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "q"
+          ]
+        }
+      },
+      "read_only": true,
+      "requires_approval": false,
+      "enabled": false
+    },
+    {
+      "name": "feedback_submit",
+      "description": "提交文档过期、冲突或缺失的反馈（写操作，需审批）。",
+      "method": "POST",
+      "path": "/documents/feedback",
+      "body_schema": {
+        "type": "object",
+        "properties": {
+          "document_id": {
+            "type": "string"
+          },
+          "issue_type": {
+            "type": "string",
+            "enum": [
+              "outdated",
+              "conflict",
+              "missing",
+              "error"
+            ]
+          },
+          "description": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "document_id",
+          "issue_type",
+          "description"
+        ]
+      },
+      "request_example": {
+        "body": {
+          "document_id": "<文档ID>",
+          "issue_type": "conflict",
+          "description": "<问题说明>"
+        }
+      },
+      "response_mapping": {
+        "feedback_id": "data.feedback_id",
+        "status": "data.status"
+      },
+      "tool_schema": {
+        "name": "feedback_submit",
+        "description": "提交知识文档问题反馈；写操作，需经审批或负责人确认。",
+        "input_schema": {
+          "type": "object",
+          "properties": {
+            "document_id": {
+              "type": "string"
+            },
+            "issue_type": {
+              "type": "string"
+            },
+            "description": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "document_id",
+            "issue_type",
+            "description"
+          ]
+        }
+      },
+      "read_only": false,
+      "requires_approval": true,
+      "enabled": false
+    }
+  ],
+  "note": "检索接口应继承调用者的文档权限；凭据与真实地址由管理员在部署环境填写。"
+}

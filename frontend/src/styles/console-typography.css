@@ -1,0 +1,49 @@
+/* Console typography also applies to Ant Design overlays mounted outside the layout. */
+.console-layout {
+  font-family: var(--nexus-font);
+  font-size: var(--nexus-body);
+}
+
+.console-layout h1 { font-size: var(--nexus-page); line-height: 1.3; }
+.console-layout h2 { font-size: var(--nexus-section); line-height: 1.4; }
+.console-layout h3 { font-size: var(--nexus-card); line-height: 1.4; }
+
+.console-layout :is(.ant-card-head-title, .emp-card-name) {
+  font-size: var(--nexus-card);
+}
+.console-layout :is(.ant-table-cell, .ant-form-item-label > label, .ant-btn, .ant-select, .ant-pagination),
+.ant-modal .ant-btn,
+.ant-drawer .ant-btn {
+  font-size: var(--nexus-label);
+}
+.console-layout :is(.ant-input, .ant-input-number-input),
+.ant-modal .ant-input,
+.ant-drawer .ant-input {
+  font-size: var(--nexus-body);
+}
+.console-layout :is(.ant-tag, .ant-badge-status-text, .ant-form-item-explain),
+.ant-modal .ant-form-item-explain,
+.ant-drawer .ant-form-item-explain {
+  font-size: var(--nexus-meta);
+}
+.ant-modal .ant-modal-title,
+.ant-drawer .ant-drawer-title {
+  font-size: var(--nexus-section);
+  line-height: 1.4;
+}
+
+.console-layout .console-nav .ant-btn {
+  font-size: var(--nexus-body);
+}
+
+.console-layout .ant-descriptions-item-label,
+.ant-modal .ant-form-item-label > label,
+.ant-drawer .ant-form-item-label > label,
+.ant-select-dropdown .ant-select-item,
+.ant-dropdown .ant-dropdown-menu-item {
+  font-size: var(--nexus-label);
+}
+
+.console-layout .ant-descriptions-item-content {
+  font-size: var(--nexus-body);
+}

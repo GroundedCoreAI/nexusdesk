@@ -1,6 +1,7 @@
 import pytest
 from test_platform_postgres import platform as _platform_fixture
 
+from agent_platform.business_capabilities.knowledge.vector_backends import MilvusBackend
 from agent_platform.core_platform.platform_services.persistence.store import DomainError
 
 platform = _platform_fixture
@@ -14,15 +15,16 @@ async def test_document_embedding_counts_follow_successful_batches(platform):
 
     client, services, settings = platform
     _, _, profile = await setup(client, "embed")
-    kid = (await client.post("/api/v1/knowledge-bases", json={"name": "progress"})).json()["id"]
-    response = await client.put(
-        ROOT + f"/libraries/{kid}/settings",
+    response = await client.post(
+        "/api/v1/knowledge-bases",
         json={
-            "revision": 1,
-            "settings": {"mode": "vector", "embedding": {"id": profile["id"], "version": 1}},
+            "name": "progress",
+            "mode": "vector",
+            "embedding": {"id": profile["id"], "version": 1},
         },
     )
-    assert response.status_code == 200
+    assert response.status_code == 201, response.text
+    kid = response.json()["id"]
     upload = await client.post(
         ROOT + f"/uploads?filename=progress.md&kb={kid}", content=("知识内容。" * 5000).encode()
     )
@@ -34,8 +36,16 @@ async def test_document_embedding_counts_follow_successful_batches(platform):
         return (await client.get(ROOT + f"/libraries/{kid}")).json()["documents"][0]
 
     assert (await document())["embedded_chunk_count"] == 0
-    original = services.groups.business.vector_index.request
-    original_milvus_url = services.groups.business.vector_index.settings.milvus_url
+    # The batch counter is a Milvus-side contract: one REST upsert per 16 chunks.
+    # The wired index may be backed by pgvector, so swap in a Milvus backend and
+    # stub its transport. The dummy URL satisfies the backend's "configured?" guard.
+    index = services.groups.business.vector_index
+    original_backend = index.backend
+    backend = MilvusBackend(
+        index.client,
+        index.settings.model_copy(update={"milvus_url": "http://milvus.invalid"}),
+    )
+    original_request = backend.request
     batches = 0
     fail = False
 
@@ -50,13 +60,13 @@ async def test_document_embedding_counts_follow_successful_batches(platform):
             batches += 1
         return {}
 
-    services.groups.business.vector_index.request = milvus
-    # VectorIndex.build guards on milvus_url before issuing any request, so the
-    # fully mocked adapter still needs a dummy URL to reach the upsert path.
-    services.groups.business.vector_index.settings.milvus_url = "http://milvus.invalid"
+    backend.request = milvus
+    index.backend = backend
     try:
-        await client.post(ROOT + f"/libraries/{kid}/publish")
-        assert (await document())["embedded_chunk_count"] == 0
+        await w.run_next(settings.tenant_id)
+        assert (await document())["embedding_count_source"] == "draft"
+        response = await client.post(ROOT + f"/libraries/{kid}/publish")
+        assert response.status_code == 202, response.text
         await w.run_next(settings.tenant_id)
         doc = await document()
         assert doc["embedded_chunk_count"] == doc["chunk_count"] > 16
@@ -69,11 +79,12 @@ async def test_document_embedding_counts_follow_successful_batches(platform):
         await client.post(ROOT + f"/libraries/{kid}/documents", json={"document_id": did})
         assert (await document())["embedded_chunk_count"] == 0
         batches, fail = 0, True
-        await client.post(ROOT + f"/libraries/{kid}/publish")
         await w.run_next(settings.tenant_id)
+        tasks = (await client.get(ROOT + "/tasks")).json()
+        assert any(task["error_code"] == "test_upsert_failed" for task in tasks), tasks
         doc = await document()
         assert doc["embedded_chunk_count"] == 0
         assert doc["published_version"] == 1
     finally:
-        services.groups.business.vector_index.request = original
-        services.groups.business.vector_index.settings.milvus_url = original_milvus_url
+        index.backend = original_backend
+        backend.request = original_request

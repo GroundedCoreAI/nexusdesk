@@ -86,15 +86,16 @@ def test_platform_services_does_not_own_runtime_implementation():
 
 def test_shared_platform_runtime_does_not_import_customer_application():
     root = (
-        Path(__file__).parents[1]
-        / "src"
-        / "agent_platform"
-        / "applications"
-        / "platform_runtime"
+        Path(__file__).parents[1] / "src" / "agent_platform" / "applications" / "platform_runtime"
     )
+    # ``glob`` only walked the package root, so the whole ``api/`` subpackage -
+    # where this boundary used to be violated - stayed unchecked. Scan the tree
+    # and assert a floor so an empty walk can never pass silently.
+    scanned = sorted(root.rglob("*.py"))
+    assert len(scanned) > 10, f"boundary check found too few files under {root}"
     offenders = [
         str(path.relative_to(root))
-        for path in root.glob("*.py")
+        for path in scanned
         if any(
             module.startswith("agent_platform.applications.customer_service")
             for module in imported_modules(path)
@@ -180,16 +181,20 @@ def test_platform_services_exposes_explicit_service_groups_and_runtime_ports():
         "vector_index": object(),
         "knowledge_workspace": object(),
         "retrieval": object(),
+        "skill_library": object(),
         "memory": object(),
         "memory_store": object(),
         "conversations": object(),
         "handoffs": object(),
+        "submission": object(),
         "customer": object(),
+        "service_apps": object(),
         "confirmation": object(),
         "channels": object(),
         "staff": object(),
         "members": object(),
         "observability": object(),
+        "monitoring": object(),
         "open_platform": object(),
         "evaluation": object(),
     }
@@ -200,8 +205,10 @@ def test_platform_services_exposes_explicit_service_groups_and_runtime_ports():
     assert groups.runtime.gateway is values["gateway"]
     assert groups.runtime.ui_extensions is values["ui_extensions"]
     assert groups.tools.policy is values["policy"]
+    assert groups.business.submission is values["submission"]
     assert groups.business.customer is values["customer"]
     assert groups.business.approval is values["approval"]
+    assert groups.business.service_apps is values["service_apps"]
     assert groups.application.open_platform is values["open_platform"]
 
     bindings = build_runtime_bindings(groups)
@@ -234,16 +241,13 @@ def test_runtime_composition_uses_explicit_runtime_bindings():
 def test_migrated_routes_use_service_groups_instead_of_aggregate_attributes():
     root = Path(__file__).parents[1] / "src" / "agent_platform"
     route_files = [
-        root / "applications" / "customer_service" / "platform_routes.py",
+        root / "applications" / "platform_runtime" / "api" / "routes.py",
+        root / "applications" / "customer_service" / "customer_routes.py",
         root / "core_platform" / "platform_services" / "access_control" / "routes.py",
         root / "business_capabilities" / "knowledge" / "routes.py",
         root / "business_capabilities" / "memory" / "routes.py",
         root / "core_platform" / "platform_services" / "model_gateway" / "routes.py",
-        root
-        / "core_platform"
-        / "platform_services"
-        / "model_gateway"
-        / "management_routes.py",
+        root / "core_platform" / "platform_services" / "model_gateway" / "management_routes.py",
         root / "business_capabilities" / "open_platform" / "routes.py",
         root / "core_platform" / "tool_gateway" / "routes.py",
         root / "core_platform" / "platform_services" / "identity" / "access.py",
@@ -265,7 +269,7 @@ def test_confirmation_route_uses_the_runtime_confirmation_port():
         / "agent_platform"
         / "applications"
         / "customer_service"
-        / "platform_routes.py"
+        / "customer_routes.py"
     ).read_text(encoding="utf-8")
     assert "business(request).confirmation.decide" in source
     assert "business(request).customer.decide" not in source

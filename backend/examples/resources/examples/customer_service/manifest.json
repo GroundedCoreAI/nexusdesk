@@ -1,0 +1,44 @@
+{
+  "schema_version": "2.0.0",
+  "resource_key": "examples.customer_service",
+  "key": "customer_service",
+  "name": "智能客户服务",
+  "description": "订单与物流查询、售后政策解释、投诉升级的 ReAct 客服案例模板。",
+  "category": "customer_service",
+  "source": "examples",
+  "version": "1.0.0",
+  "engine": "react",
+  "install_mode": "manual",
+  "status": "template",
+  "employee_policy": "reuse_official",
+  "employee_ref": "service-52",
+  "capabilities": [
+    "knowledge",
+    "connector"
+  ],
+  "knowledge": [
+    {
+      "path": "knowledge/01-order-shipping-lookup.md",
+      "title": "订单与物流查询规范（示例）"
+    },
+    {
+      "path": "knowledge/02-after-sales-policy.md",
+      "title": "售后服务政策（示例）"
+    },
+    {
+      "path": "knowledge/03-escalation-and-service-tone.md",
+      "title": "升级与沟通规范（示例）"
+    }
+  ],
+  "connector": "connector.json",
+  "service_application": "service_application.json",
+  "evaluation": "evaluation.json",
+  "files": [
+    "knowledge/01-order-shipping-lookup.md",
+    "knowledge/02-after-sales-policy.md",
+    "knowledge/03-escalation-and-service-tone.md",
+    "connector.json",
+    "service_application.json",
+    "evaluation.json"
+  ]
+}

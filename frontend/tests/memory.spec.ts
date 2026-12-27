@@ -141,7 +141,7 @@ function phase6Routes(items: any[]) {
     const request = route.request();
     const url = new URL(request.url());
     const path = url.pathname;
-    if (path.endsWith('/me')) return route.fulfill({ json: { role: 'operator', tenant: '测试企业' } });
+    if (path.endsWith('/me')) return route.fulfill({ json: { role: 'operator', can_operate: true, tenant: '测试企业' } });
     if (path.endsWith('/memory/customers') && request.method() === 'GET') return route.fulfill({ json: { items: [phase6Customer], total: 1, page: 1, page_size: 20 } });
     if (path.endsWith('/memory/customers/cust-1/injections')) return route.fulfill({ json: { items: phase6Injections } });
     if (path.endsWith('/memory/customers/cust-1/audit')) return route.fulfill({ json: { items: phase6Timeline } });
@@ -234,7 +234,7 @@ test('ticket detail links to customer memory', async ({ page }) => {
   const ticket = { id: 'ticket-1', ticket_no: 'TK-100', title: '设备无法启动', description: '客户反馈开机无响应', status: 'open', note: '', revision: 1, priority: 2, customer_id: 'cust-1', updated_at: '2026-10-05T10:00:00Z' };
   await page.route('**/api/v1/**', async route => {
     const path = new URL(route.request().url()).pathname;
-    if (path.endsWith('/me')) return route.fulfill({ json: { role: 'admin', tenant: '测试企业' } });
+    if (path.endsWith('/me')) return route.fulfill({ json: { role: 'admin', can_operate: true, permissions: ['role.manage'], tenant: '测试企业' } });
     if (path.endsWith('/tickets')) return route.fulfill({ json: [ticket] });
     if (path.endsWith('/memory/customers/cust-1')) return route.fulfill({ json: { id: 'cust-1', created_at: customer.created_at, identities: [identity], items: seedItems() } });
     if (path.endsWith('/modules')) return route.fulfill({ json: [] });
@@ -265,7 +265,7 @@ function governanceRoutes(items: any[], hooks: { onDeleted?: () => void; onMerge
     const request = route.request();
     const url = new URL(request.url());
     const path = url.pathname;
-    if (path.endsWith('/me')) return route.fulfill({ json: { role: 'operator', tenant: '测试企业' } });
+    if (path.endsWith('/me')) return route.fulfill({ json: { role: 'operator', can_operate: true, tenant: '测试企业' } });
     if (path.endsWith('/memory/customers') && request.method() === 'GET') return route.fulfill({ json: { items: [customer], total: 1, page: 1, page_size: 20 } });
     const flagAction = path.match(/\/memory\/customers\/cust-1\/flags\/(\w+)$/);
     if (flagAction) {
@@ -378,7 +378,7 @@ test('pending queue marks :suggested rows as protected-update suggestions', asyn
   await page.route('**/api/v1/**', async route => {
     const request = route.request();
     const path = new URL(request.url()).pathname;
-    if (path.endsWith('/me')) return route.fulfill({ json: { role: 'operator', tenant: '测试企业' } });
+    if (path.endsWith('/me')) return route.fulfill({ json: { role: 'operator', can_operate: true, tenant: '测试企业' } });
     if (path.endsWith('/memory/pending')) return route.fulfill({ json: { items: pending, total: pending.length, page: 1, page_size: 20 } });
     if (path.endsWith('/memory/items/pend-2/confirm')) {
       pending = [];
@@ -401,7 +401,7 @@ test('ticket detail degrades to 客户已删除 when the memory customer is gone
   const ticket = { id: 'ticket-1', ticket_no: 'TK-100', title: '设备无法启动', description: '客户反馈开机无响应', status: 'open', note: '', revision: 1, priority: 2, customer_id: 'cust-1', customer_active: false, updated_at: '2026-10-05T10:00:00Z' };
   await page.route('**/api/v1/**', async route => {
     const path = new URL(route.request().url()).pathname;
-    if (path.endsWith('/me')) return route.fulfill({ json: { role: 'admin', tenant: '测试企业' } });
+    if (path.endsWith('/me')) return route.fulfill({ json: { role: 'admin', can_operate: true, permissions: ['role.manage'], tenant: '测试企业' } });
     if (path.endsWith('/tickets')) return route.fulfill({ json: [ticket] });
     if (path.endsWith('/modules')) return route.fulfill({ json: [] });
     return route.fulfill({ json: {} });
@@ -460,7 +460,7 @@ test('conversation workbench shows customer profile drawer (US-3)', async ({ pag
     const request = route.request();
     const url = new URL(request.url());
     const path = url.pathname;
-    if (path.endsWith('/me')) return route.fulfill({ json: { role: 'operator', tenant: '测试企业' } });
+    if (path.endsWith('/me')) return route.fulfill({ json: { role: 'operator', can_operate: true, tenant: '测试企业' } });
     if (path.endsWith('/conversations') && request.method() === 'GET') return route.fulfill({ json: { items: [conversation], total: 1, page: 1, page_size: 10 } });
     if (path.endsWith('/conversations/conv-1')) return route.fulfill({ json: { ...conversation, messages: [], runs: [], actions: [] } });
     if (path.endsWith('/agents')) return route.fulfill({ json: [] });

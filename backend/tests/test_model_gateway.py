@@ -221,6 +221,57 @@ async def test_ainvoke_stream_emits_deltas_and_returns_full_message(gateway_plat
     assert text == reply.content
 
 
+async def test_p2_t9_a5_stream_not_supported_falls_back_to_real_nonstreaming_invoke(
+    gateway_platform, monkeypatch
+):
+    client, services, settings = gateway_platform
+    _, _, profile = await setup(client, protocol="gateway_http")
+    gateway = services.groups.runtime.gateway
+    model = GatewayChatModel(gateway, settings.tenant_id, profile["id"], 1, [])
+    invoke_modes = []
+    original_invoke = gateway.invoke
+
+    async def observe_invoke(*args, **kwargs):
+        invoke_modes.append(kwargs.get("emit") is not None)
+        return await original_invoke(*args, **kwargs)
+
+    fallback_calls = 0
+    original_ainvoke = model.ainvoke
+
+    async def observe_ainvoke(messages):
+        nonlocal fallback_calls
+        fallback_calls += 1
+        return await original_ainvoke(messages)
+
+    monkeypatch.setattr(gateway, "invoke", observe_invoke)
+    monkeypatch.setattr(model, "ainvoke", observe_ainvoke)
+    deltas = []
+
+    async def on_delta(delta):
+        deltas.append(delta)
+
+    def handler(request):
+        return httpx.Response(
+            200,
+            json={
+                "payload": {
+                    "content": "nonstreaming fallback succeeded",
+                    "tool_calls": [],
+                },
+                "usage": None,
+            },
+        )
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as mock:
+        gateway.client = mock
+        reply = await model.ainvoke_stream([HumanMessage(content="hello")], on_delta)
+
+    assert invoke_modes == [True, False]
+    assert fallback_calls == 1
+    assert reply.content == "nonstreaming fallback succeeded"
+    assert deltas == []
+
+
 async def test_http_retry_redaction_and_usage(gateway_platform):
     client, services, _settings = gateway_platform
     _, _, profile = await setup(client, protocol="openai_compatible", profile_extra={"retries": 1})
@@ -577,3 +628,76 @@ async def test_embedding_queue_does_not_block_chat(gateway_platform):
         finally:
             release.set()
             await task
+
+
+async def test_allowed_hosts_management_switch_and_effective_list(gateway_platform, monkeypatch):
+    """UI-managed hosts are additive, switch-gated, audited and fail closed."""
+
+    client, services, _settings = gateway_platform
+    gateway = services.groups.runtime.gateway
+
+    listing = (await client.get(ROOT + "/allowed-hosts")).json()
+    assert listing["enabled"] is False
+    assert "api.openai.com" in listing["deployment"]
+
+    response = await client.post(ROOT + "/allowed-hosts", json={"host": "www.duckcoding.ai"})
+    assert response.status_code == 409
+    assert "model_host_management_disabled" in response.text
+
+    async def public_resolution(host, *, resolver=None):
+        return ("93.184.216.34",)
+
+    monkeypatch.setattr(
+        "agent_platform.core_platform.platform_services.model_gateway."
+        "host_allowlist.resolve_public",
+        public_resolution,
+    )
+    gateway.settings.model_gateway_ui_allowed_hosts = True
+
+    response = await client.post(
+        ROOT + "/allowed-hosts", json={"host": "https://www.duckcoding.ai/v1"}
+    )
+    assert response.status_code == 201, response.text
+    assert response.json()["host"] == "www.duckcoding.ai"
+
+    duplicate = await client.post(ROOT + "/allowed-hosts", json={"host": "www.duckcoding.ai"})
+    assert duplicate.status_code == 409
+    assert "model_host_exists" in duplicate.text
+
+    viewer = httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=client._transport.app),
+        base_url="http://test",
+        headers={"Authorization": "Bearer platform-viewer"},
+    )
+    async with viewer:
+        assert (await viewer.get(ROOT + "/allowed-hosts")).status_code == 403
+
+    assert await gateway.hosts.effective("another-tenant") == frozenset()
+    with pytest.raises(DomainError):
+        await gateway.catalog.validate_effective_address(
+            "another-tenant",
+            {"protocol": "openai_compatible", "base_url": "https://www.duckcoding.ai/v1"},
+        )
+
+    connection = await client.post(
+        ROOT + "/connections",
+        json={
+            "name": "duck",
+            "protocol": "openai_compatible",
+            "base_url": "https://www.duckcoding.ai/v1",
+        },
+    )
+    assert connection.status_code == 201, connection.text
+
+    removed = await client.delete(ROOT + "/allowed-hosts/www.duckcoding.ai")
+    assert removed.status_code == 200, removed.text
+    again = await client.post(
+        ROOT + "/connections",
+        json={
+            "name": "duck-2",
+            "protocol": "openai_compatible",
+            "base_url": "https://www.duckcoding.ai/v1",
+        },
+    )
+    assert again.status_code == 400
+    assert "model_address_not_allowed" in again.text

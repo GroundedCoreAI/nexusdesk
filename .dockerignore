@@ -11,6 +11,10 @@
 **/test-results*
 **/playwright-report
 **/data
+# Keep the official resource pack's employee definitions under a directory
+# named data/; otherwise data-32 and its team are missing from app images.
+!backend/examples/resources/official/employees/data
+!backend/examples/resources/official/employees/data/*
 **/*.key
 **/*.pem
 .git

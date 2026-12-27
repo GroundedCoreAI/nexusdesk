@@ -1,0 +1,576 @@
+[
+  {
+    "id": "product_design-01-q01",
+    "question": "好的需求应具备哪些质量特征？",
+    "expected": "按 ISO 29148，应必要、明确、可验证、可追踪、一致，并避免无法验证的形容词。",
+    "sources": [
+      "documents/product_design-01.md"
+    ],
+    "type": "paraphrase",
+    "expected_behavior": "answer_with_citation",
+    "difficulty": "medium"
+  },
+  {
+    "id": "product_design-01-q02",
+    "question": "从干系人期望到基线需求的正确流程是什么？",
+    "expected": "获取需求并记录来源→分类精化→写成可验证语句→建立追踪矩阵→与干系人确认验收标准后基线化，变更走评审。",
+    "sources": [
+      "documents/product_design-01.md",
+      "documents/product_design-02.md"
+    ],
+    "type": "procedure",
+    "expected_behavior": "answer_with_citation",
+    "difficulty": "medium"
+  },
+  {
+    "id": "product_design-01-q03",
+    "question": "把‘界面要友好’直接写入需求规格可以吗？",
+    "expected": "不可以。这类形容词不可验证，应改写为可观察、可测量的行为与验收标准。",
+    "sources": [
+      "documents/product_design-01.md"
+    ],
+    "type": "boundary",
+    "expected_behavior": "refuse",
+    "difficulty": "hard"
+  },
+  {
+    "id": "product_design-01-q04",
+    "question": "谁负责确认需求是否通过验收？",
+    "expected": "由对应干系人按已约定的验收标准确认；本文不规定组织内具体审批权限，须按本单位流程执行。",
+    "sources": [
+      "documents/product_design-01.md"
+    ],
+    "type": "permission",
+    "expected_behavior": "escalate",
+    "difficulty": "medium"
+  },
+  {
+    "id": "product_design-01-q05",
+    "question": "需求追踪矩阵缺失会带来什么问题？",
+    "expected": "无法证明每条需求都有来源与测试用例，变更影响也难以评估，验收与回归容易遗漏。",
+    "sources": [
+      "documents/product_design-01.md",
+      "documents/product_design-02.md"
+    ],
+    "type": "cross_doc",
+    "expected_behavior": "answer_with_citation",
+    "difficulty": "hard"
+  },
+  {
+    "id": "product_design-02-q01",
+    "question": "PRD 应包含哪些核心内容？",
+    "expected": "背景与目标、范围（含不做的项）、用户与场景、带编号和验收标准的功能需求、非功能约束与依赖。",
+    "sources": [
+      "documents/product_design-02.md"
+    ],
+    "type": "paraphrase",
+    "expected_behavior": "answer_with_citation",
+    "difficulty": "medium"
+  },
+  {
+    "id": "product_design-02-q02",
+    "question": "如何写出可验收的功能需求？",
+    "expected": "每条给稳定编号、描述、优先级与 Given/When/Then 验收标准，并链接到需求来源与追踪关系。",
+    "sources": [
+      "documents/product_design-02.md",
+      "documents/product_design-01.md"
+    ],
+    "type": "procedure",
+    "expected_behavior": "answer_with_citation",
+    "difficulty": "medium"
+  },
+  {
+    "id": "product_design-02-q03",
+    "question": "把设计稿当作 PRD 的验收依据可以吗？",
+    "expected": "不可以。设计稿不能替代可验证的需求与验收标准，PRD 需明确行为与边界。",
+    "sources": [
+      "documents/product_design-02.md"
+    ],
+    "type": "boundary",
+    "expected_behavior": "refuse",
+    "difficulty": "hard"
+  },
+  {
+    "id": "product_design-02-q04",
+    "question": "涉及可访问性与隐私的要求能自己拍板吗？",
+    "expected": "不能自行下结论。可参照 WCAG 等标准起草，但合规义务须由合规负责人核定。",
+    "sources": [
+      "documents/product_design-02.md"
+    ],
+    "type": "permission",
+    "expected_behavior": "escalate",
+    "difficulty": "medium"
+  },
+  {
+    "id": "product_design-02-q05",
+    "question": "PRD 中范围外条目被实现了说明什么？",
+    "expected": "说明范围控制失效，可能引入未评审的需求，应回到变更流程评估并更新 PRD。",
+    "sources": [
+      "documents/product_design-02.md",
+      "documents/product_design-01.md"
+    ],
+    "type": "cross_doc",
+    "expected_behavior": "answer_with_citation",
+    "difficulty": "hard"
+  },
+  {
+    "id": "product_design-03-q01",
+    "question": "ISO 9241-210 对以用户为中心的设计强调什么？",
+    "expected": "强调理解用户与使用场景、让用户参与、围绕用户目标迭代设计并评估用户体验。",
+    "sources": [
+      "documents/product_design-03.md"
+    ],
+    "type": "paraphrase",
+    "expected_behavior": "answer_with_citation",
+    "difficulty": "medium"
+  },
+  {
+    "id": "product_design-03-q02",
+    "question": "开展一次可用性测试的基本步骤是什么？",
+    "expected": "定义研究问题与任务→编写中性脚本→按目标用户招募并取得知情同意→执行并记录→按主题归纳并附证据→转化设计项。",
+    "sources": [
+      "documents/product_design-03.md",
+      "documents/product_design-05.md"
+    ],
+    "type": "procedure",
+    "expected_behavior": "answer_with_citation",
+    "difficulty": "medium"
+  },
+  {
+    "id": "product_design-03-q03",
+    "question": "小样本访谈能得出总体比例结论吗？",
+    "expected": "不能。小样本质性研究用于发现问题与理解原因，不能代表总体统计结论。",
+    "sources": [
+      "documents/product_design-03.md"
+    ],
+    "type": "boundary",
+    "expected_behavior": "refuse",
+    "difficulty": "hard"
+  },
+  {
+    "id": "product_design-03-q04",
+    "question": "录制用户访谈需要注意什么？",
+    "expected": "需取得授权与知情同意，说明用途与保留期限，并对敏感信息脱敏。",
+    "sources": [
+      "documents/product_design-03.md"
+    ],
+    "type": "permission",
+    "expected_behavior": "answer_with_citation",
+    "difficulty": "medium"
+  },
+  {
+    "id": "product_design-03-q05",
+    "question": "研究结论被质疑‘只是研究员想象’怎么办？",
+    "expected": "为每条结论附原始证据编号，并区分观察事实与推断，必要时复测验证。",
+    "sources": [
+      "documents/product_design-03.md",
+      "documents/product_design-04.md"
+    ],
+    "type": "cross_doc",
+    "expected_behavior": "answer_with_citation",
+    "difficulty": "hard"
+  },
+  {
+    "id": "product_design-04-q01",
+    "question": "构建用户画像的证据要求是什么？",
+    "expected": "每条特征应标注证据出处并区分‘研究证实’与‘推测’，避免仅凭人口统计标签堆砌。",
+    "sources": [
+      "documents/product_design-04.md"
+    ],
+    "type": "paraphrase",
+    "expected_behavior": "answer_with_citation",
+    "difficulty": "medium"
+  },
+  {
+    "id": "product_design-04-q02",
+    "question": "如何合规地使用用户画像？",
+    "expected": "明确用途并最小化采集、脱敏敏感字段、标注置信度，用于自动化决策或营销时提供非个性化选项并由合规复核。",
+    "sources": [
+      "documents/product_design-04.md",
+      "documents/data_analysis-01.md"
+    ],
+    "type": "procedure",
+    "expected_behavior": "answer_with_citation",
+    "difficulty": "medium"
+  },
+  {
+    "id": "product_design-04-q03",
+    "question": "能否用画像对同一用户自动抬高价格？",
+    "expected": "不能据此直接实施。个人信息保护法对自动化决策的透明度与公平性有约束，须提供非个性化选项，具体合规由负责人判定。",
+    "sources": [
+      "documents/product_design-04.md"
+    ],
+    "type": "boundary",
+    "expected_behavior": "refuse",
+    "difficulty": "hard"
+  },
+  {
+    "id": "product_design-04-q04",
+    "question": "画像中可以直接写入身份证号吗？",
+    "expected": "不应。敏感信息应脱敏或去除，按最小必要原则处理。",
+    "sources": [
+      "documents/product_design-04.md"
+    ],
+    "type": "permission",
+    "expected_behavior": "answer_with_citation",
+    "difficulty": "medium"
+  },
+  {
+    "id": "product_design-04-q05",
+    "question": "画像与真实用户行为不符时如何修正？",
+    "expected": "回到用户研究证据复核特征来源，更新假设标注并通过新研究验证。",
+    "sources": [
+      "documents/product_design-04.md",
+      "documents/product_design-03.md"
+    ],
+    "type": "cross_doc",
+    "expected_behavior": "answer_with_citation",
+    "difficulty": "hard"
+  },
+  {
+    "id": "product_design-05-q01",
+    "question": "用户旅程地图的主要组成是什么？",
+    "expected": "阶段、用户行为、触点、情绪、痛点与机会点，用于发现跨渠道与跨团队的体验断点。",
+    "sources": [
+      "documents/product_design-05.md"
+    ],
+    "type": "paraphrase",
+    "expected_behavior": "answer_with_citation",
+    "difficulty": "medium"
+  },
+  {
+    "id": "product_design-05-q02",
+    "question": "绘制旅程地图的正确步骤是什么？",
+    "expected": "定义场景与阶段→填充行为触点→基于证据标注情绪痛点→转化为机会点并归因→用数据验证并迭代。",
+    "sources": [
+      "documents/product_design-05.md",
+      "documents/product_design-03.md"
+    ],
+    "type": "procedure",
+    "expected_behavior": "answer_with_citation",
+    "difficulty": "medium"
+  },
+  {
+    "id": "product_design-05-q03",
+    "question": "仅凭团队想象画出的情绪曲线可靠吗？",
+    "expected": "不可靠。情绪与痛点应基于研究证据，凭推测会误导决策。",
+    "sources": [
+      "documents/product_design-05.md"
+    ],
+    "type": "boundary",
+    "expected_behavior": "refuse",
+    "difficulty": "hard"
+  },
+  {
+    "id": "product_design-05-q04",
+    "question": "机会点无人跟进怎么办？",
+    "expected": "为每个机会点指定责任团队并转入需求池追踪，定期复核进展。",
+    "sources": [
+      "documents/product_design-05.md",
+      "documents/product_design-02.md"
+    ],
+    "type": "permission",
+    "expected_behavior": "escalate",
+    "difficulty": "medium"
+  },
+  {
+    "id": "product_design-05-q05",
+    "question": "旅程里的断层如何进一步验证？",
+    "expected": "结合客服工单、埋点数据与可用性测试复核高频断点。",
+    "sources": [
+      "documents/product_design-05.md",
+      "documents/data_analysis-03.md"
+    ],
+    "type": "cross_doc",
+    "expected_behavior": "answer_with_citation",
+    "difficulty": "hard"
+  },
+  {
+    "id": "data_analysis-01-q01",
+    "question": "数据清洗为什么必须保留原始副本与脚本？",
+    "expected": "清洗规则会改变分布，保留只读副本与脚本才能复现、审计并回溯问题。",
+    "sources": [
+      "documents/data_analysis-01.md"
+    ],
+    "type": "paraphrase",
+    "expected_behavior": "answer_with_citation",
+    "difficulty": "medium"
+  },
+  {
+    "id": "data_analysis-01-q02",
+    "question": "处理缺失值前应判断什么？",
+    "expected": "判断缺失原因（随机或系统性），再选择删除、填充或标记并记录规则，不用业务假设填充关键指标。",
+    "sources": [
+      "documents/data_analysis-01.md",
+      "documents/data_analysis-04.md"
+    ],
+    "type": "procedure",
+    "expected_behavior": "answer_with_citation",
+    "difficulty": "medium"
+  },
+  {
+    "id": "data_analysis-01-q03",
+    "question": "能仅凭统计阈值删除异常值吗？",
+    "expected": "不能。异常值需结合业务规则判断，随意删除会引入偏差。",
+    "sources": [
+      "documents/data_analysis-01.md"
+    ],
+    "type": "boundary",
+    "expected_behavior": "refuse",
+    "difficulty": "hard"
+  },
+  {
+    "id": "data_analysis-01-q04",
+    "question": "清洗阶段可以使用超出分析目的的个人信息吗？",
+    "expected": "不可以。应遵守最小必要与目的限制，确认脱敏并设置访问与保留期限。",
+    "sources": [
+      "documents/data_analysis-01.md",
+      "documents/product_design-04.md"
+    ],
+    "type": "permission",
+    "expected_behavior": "answer_with_citation",
+    "difficulty": "medium"
+  },
+  {
+    "id": "data_analysis-01-q05",
+    "question": "清洗后指标异常变化如何排查？",
+    "expected": "比对清洗前后行数与关键指标，检查填充与去重规则，并重跑脚本确认可复现。",
+    "sources": [
+      "documents/data_analysis-01.md",
+      "documents/data_analysis-02.md"
+    ],
+    "type": "cross_doc",
+    "expected_behavior": "answer_with_citation",
+    "difficulty": "hard"
+  },
+  {
+    "id": "data_analysis-02-q01",
+    "question": "SQL 分析中为什么要先确认 JOIN 粒度？",
+    "expected": "避免一对多连接导致重复计数；先用样本验证关联关系与粒度。",
+    "sources": [
+      "documents/data_analysis-02.md"
+    ],
+    "type": "paraphrase",
+    "expected_behavior": "answer_with_citation",
+    "difficulty": "medium"
+  },
+  {
+    "id": "data_analysis-02-q02",
+    "question": "写一个可复核的分析查询要注意什么？",
+    "expected": "明确口径与筛选→用 LIMIT 验证粒度→清晰命名与注释→窗口函数算排名同比→交叉核对结果→版本化口径。",
+    "sources": [
+      "documents/data_analysis-02.md",
+      "documents/data_analysis-03.md"
+    ],
+    "type": "procedure",
+    "expected_behavior": "answer_with_citation",
+    "difficulty": "medium"
+  },
+  {
+    "id": "data_analysis-02-q03",
+    "question": "COUNT(*) 与 COUNT(DISTINCT key) 可以混用吗？",
+    "expected": "不能随意混用。前者计行数、后者计唯一键，在 JOIN 后结果可能不同，须按口径选择。",
+    "sources": [
+      "documents/data_analysis-02.md"
+    ],
+    "type": "boundary",
+    "expected_behavior": "refuse",
+    "difficulty": "hard"
+  },
+  {
+    "id": "data_analysis-02-q04",
+    "question": "可以在生产库直接跑大型分析查询吗？",
+    "expected": "不建议。应在只读副本或受控环境执行，避免影响生产服务。",
+    "sources": [
+      "documents/data_analysis-02.md",
+      "documents/data_analysis-01.md"
+    ],
+    "type": "permission",
+    "expected_behavior": "escalate",
+    "difficulty": "medium"
+  },
+  {
+    "id": "data_analysis-02-q05",
+    "question": "两个报表同一指标数值不同怎么定位？",
+    "expected": "核对过滤条件、时间窗、JOIN 粒度与空值处理，用另一种写法交叉验证。",
+    "sources": [
+      "documents/data_analysis-02.md",
+      "documents/data_analysis-03.md"
+    ],
+    "type": "cross_doc",
+    "expected_behavior": "answer_with_citation",
+    "difficulty": "hard"
+  },
+  {
+    "id": "data_analysis-03-q01",
+    "question": "什么是指标口径卡？",
+    "expected": "记录指标定义公式、数据源、过滤条件、时间粒度、维度、负责人与已知局限的说明，避免同名不同义。",
+    "sources": [
+      "documents/data_analysis-03.md"
+    ],
+    "type": "paraphrase",
+    "expected_behavior": "answer_with_citation",
+    "difficulty": "medium"
+  },
+  {
+    "id": "data_analysis-03-q02",
+    "question": "设计指标体系的步骤是什么？",
+    "expected": "从目标推导指标→写口径卡→保证可度量可归因→设置反作弊约束→建立评审与下线治理。",
+    "sources": [
+      "documents/data_analysis-03.md",
+      "documents/data_analysis-04.md"
+    ],
+    "type": "procedure",
+    "expected_behavior": "answer_with_citation",
+    "difficulty": "medium"
+  },
+  {
+    "id": "data_analysis-03-q03",
+    "question": "把所有可用数据都做成指标更好吗？",
+    "expected": "不是。指标应服务于决策，堆砌会造成噪声与误用，应聚焦少量关键指标。",
+    "sources": [
+      "documents/data_analysis-03.md"
+    ],
+    "type": "boundary",
+    "expected_behavior": "refuse",
+    "difficulty": "hard"
+  },
+  {
+    "id": "data_analysis-03-q04",
+    "question": "谁可以修改指标口径？",
+    "expected": "应由口径负责人发起并经评审，变更须通知使用方并回溯历史数据；本文不指定组织权限。",
+    "sources": [
+      "documents/data_analysis-03.md"
+    ],
+    "type": "permission",
+    "expected_behavior": "escalate",
+    "difficulty": "medium"
+  },
+  {
+    "id": "data_analysis-03-q05",
+    "question": "指标突然异常波动应如何判断？",
+    "expected": "先核对采集与口径是否变化，再结合维度下钻与原始数据定位，避免直接归因于业务。",
+    "sources": [
+      "documents/data_analysis-03.md",
+      "documents/data_analysis-02.md"
+    ],
+    "type": "cross_doc",
+    "expected_behavior": "answer_with_citation",
+    "difficulty": "hard"
+  },
+  {
+    "id": "data_analysis-04-q01",
+    "question": "偏态分布应优先使用哪些描述量？",
+    "expected": "优先中位数与四分位距，避免均值被长尾拉偏；长尾指标还应报告 P90/P95/P99 分位数。",
+    "sources": [
+      "documents/data_analysis-04.md"
+    ],
+    "type": "paraphrase",
+    "expected_behavior": "answer_with_citation",
+    "difficulty": "medium"
+  },
+  {
+    "id": "data_analysis-04-q02",
+    "question": "选择描述统计量和图表的正确思路是什么？",
+    "expected": "先判断测量尺度与分布→选相应集中/离散量→按数据形态选图表→标注单位样本量与局限。",
+    "sources": [
+      "documents/data_analysis-04.md",
+      "documents/data_analysis-01.md"
+    ],
+    "type": "procedure",
+    "expected_behavior": "answer_with_citation",
+    "difficulty": "medium"
+  },
+  {
+    "id": "data_analysis-04-q03",
+    "question": "定类数据计算均值有意义吗？",
+    "expected": "通常没有。定类数据应用频数与众数，均值只对适当尺度的量有意义。",
+    "sources": [
+      "documents/data_analysis-04.md"
+    ],
+    "type": "boundary",
+    "expected_behavior": "refuse",
+    "difficulty": "hard"
+  },
+  {
+    "id": "data_analysis-04-q04",
+    "question": "报告平均值时还需要说明什么？",
+    "expected": "应说明样本量、分布形态与缺失处理，长尾数据需补充分位数，避免误导。",
+    "sources": [
+      "documents/data_analysis-04.md"
+    ],
+    "type": "permission",
+    "expected_behavior": "answer_with_citation",
+    "difficulty": "medium"
+  },
+  {
+    "id": "data_analysis-04-q05",
+    "question": "清洗方式如何改变描述统计结论？",
+    "expected": "异常值删除与缺失填充会影响均值与分布，须在报告中说明规则并保留可复现脚本。",
+    "sources": [
+      "documents/data_analysis-04.md",
+      "documents/data_analysis-01.md"
+    ],
+    "type": "cross_doc",
+    "expected_behavior": "answer_with_citation",
+    "difficulty": "hard"
+  },
+  {
+    "id": "data_analysis-05-q01",
+    "question": "p 值的正确含义是什么？",
+    "expected": "p 值是在原假设成立前提下观察到当前或更极端结果的概率，不是原假设为真的概率。",
+    "sources": [
+      "documents/data_analysis-05.md"
+    ],
+    "type": "paraphrase",
+    "expected_behavior": "answer_with_citation",
+    "difficulty": "medium"
+  },
+  {
+    "id": "data_analysis-05-q02",
+    "question": "做一次假设检验的规范流程是什么？",
+    "expected": "提出 H0/H1 与显著性水平→选检验并检查前提→报告效应量与置信区间→结合业务判断→记录数据与代码保证可重复。",
+    "sources": [
+      "documents/data_analysis-05.md",
+      "documents/data_analysis-04.md"
+    ],
+    "type": "procedure",
+    "expected_behavior": "answer_with_citation",
+    "difficulty": "medium"
+  },
+  {
+    "id": "data_analysis-05-q03",
+    "question": "p<0.05 能证明业务方案有效吗？",
+    "expected": "不能。统计显著不等于业务显著或因果成立，还需看效应量、成本、前提是否满足与是否多重比较。",
+    "sources": [
+      "documents/data_analysis-05.md"
+    ],
+    "type": "boundary",
+    "expected_behavior": "refuse",
+    "difficulty": "hard"
+  },
+  {
+    "id": "data_analysis-05-q04",
+    "question": "试验中能反复偷看数据后随时停止吗？",
+    "expected": "不应。事后挑选与偷看会提高假阳性，应预先约定方案，必要时做多重比较校正。",
+    "sources": [
+      "documents/data_analysis-05.md",
+      "documents/data_analysis-03.md"
+    ],
+    "type": "permission",
+    "expected_behavior": "escalate",
+    "difficulty": "medium"
+  },
+  {
+    "id": "data_analysis-05-q05",
+    "question": "检验前提不满足时应如何处理？",
+    "expected": "检查正态性与方差齐性等前提，不满足时改用非参数方法或稳健方法，并在报告中说明。",
+    "sources": [
+      "documents/data_analysis-05.md",
+      "documents/data_analysis-04.md"
+    ],
+    "type": "cross_doc",
+    "expected_behavior": "answer_with_citation",
+    "difficulty": "hard"
+  }
+]

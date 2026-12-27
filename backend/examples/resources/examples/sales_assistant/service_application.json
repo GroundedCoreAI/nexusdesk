@@ -1,0 +1,27 @@
+{
+  "key": "examples.sales_assistant.app",
+  "name": "智能销售助手",
+  "description": "基于官方销售顾问与示例产品资料构建的销售支持助手草稿。",
+  "type": "chat_assistant",
+  "employee_ref": "marketing-23",
+  "knowledge_refs": [
+    "knowledge/01-sales-inquiry-process.md",
+    "knowledge/02-product-comparison-sample.md",
+    "knowledge/03-quotation-and-approval.md"
+  ],
+  "connector_ref": "connector.json",
+  "evaluation_ref": "evaluation.json",
+  "channel": {
+    "type": "web_chat",
+    "config": null
+  },
+  "status": "draft",
+  "publish": false,
+  "setup_steps": [
+    "替换为已审核的产品资料、价格与折扣政策",
+    "配置产品库/报价连接器，写操作接入审批流",
+    "运行需求澄清、资料引用和报价审批评测",
+    "绑定销售渠道并发布"
+  ],
+  "note": "复用官方员工 marketing-23；不自动创建客户、报价单、订单或销售记录。"
+}

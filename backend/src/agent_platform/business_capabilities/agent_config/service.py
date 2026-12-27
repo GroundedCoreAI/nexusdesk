@@ -1,9 +1,28 @@
+"""AI employee persistence: drafts, the catalogue, and profile records.
+
+Publishing (`publishing`), publish-time validation (`validation`) and the model
+suggestion (`suggestions`) live in their own modules and are assembled here as
+mixins. This module owns what is left: the row-level draft lifecycle and the
+profile attached to it.
+
+The value objects moved to `config_models` but are re-exported below, so the
+twenty-odd existing `from ...agent_config.service import AgentConfig` sites stay
+valid and there is still exactly one definition of each.
+"""
+
+from __future__ import annotations
+
 import json
-from typing import Literal
+import logging
 from uuid import UUID, uuid4
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import ValidationError
+from sqlalchemy.exc import IntegrityError
 
+from agent_platform.business_capabilities.skill_library.agent_bindings import (
+    validate_skill_bindings,
+)
+from agent_platform.core_platform.agent_execution.registry import AdapterRegistry
 from agent_platform.core_platform.platform_services.persistence.store import (
     DomainError,
     audit,
@@ -11,6 +30,7 @@ from agent_platform.core_platform.platform_services.persistence.store import (
     many,
     one,
     required,
+    transaction,
 )
 from agent_platform.core_platform.platform_services.tenant_isolation.service import (
     resource_scope_clause,
@@ -18,104 +38,46 @@ from agent_platform.core_platform.platform_services.tenant_isolation.service imp
 )
 
 from .classification import INDUSTRIES, TAGS
+from .config_models import (
+    MODEL_PROFILE_ENGINES,
+    AgentConfig,
+    AgentDraft,
+    AgentProfilePatch,
+    AgentProfileSuggest,
+    canonical_config_diff,
+)
+from .global_resources import publication_config
+from .publishing import PublishingMixin
+from .suggestions import SuggestionMixin
+from .validation import ValidationMixin, standalone_execution_registry
+
+logger = logging.getLogger(__name__)
+
+# Historical private names other modules and tests import. Aliased rather than
+# copied, so there is one implementation.
+_standalone_execution_registry = standalone_execution_registry
+
+__all__ = [
+    "MODEL_PROFILE_ENGINES",
+    "AgentConfig",
+    "AgentDraft",
+    "AgentProfilePatch",
+    "AgentProfileSuggest",
+    "AgentService",
+    "canonical_config_diff",
+]
 
 
-class AgentConfig(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    system_prompt: str = Field(min_length=1, max_length=16000)
-    tool_names: list[str] = Field(default_factory=list, max_length=30)
-    knowledge_base_ids: list[UUID] = Field(default_factory=list, max_length=30)
-    max_model_rounds: int = Field(default=6, ge=1, le=30)
-    model_profile_id: UUID | None = None
-    model_profile_version: int | None = Field(default=None, ge=1)
-    reply_language: Literal["auto", "zh-CN", "zh-TW", "en", "hi"] = "auto"
-    # Agent-level switch for the rolling conversation summary. Flows through the
-    # existing draft/publish/snapshot chain, so no table change is needed.
-    summary_enabled: bool = True
-    # Agent-level read/write switches for customer memory (Phase 2, FR-6).
-    # memory_enabled gates prompt injection; memory_write gates extraction.
-    memory_enabled: bool = True
-    memory_write: bool = True
-    # Phase 5 (C-1): ``memory_enabled`` is upgraded to the customer-memory
-    # master switch, and the fields below complete the config surface. The
-    # three legacy keys above keep their names so existing snapshots stay
-    # parseable under ``extra="forbid"``; every new key has a default that is
-    # bit-compatible with the Phase 1-4 behaviour (AC-9).
-    memory_read_enabled: bool = True
-    # One of the three writable/injectable types; ``flag`` intentionally is
-    # never offered (it is a platform-governed marker, C-5).
-    memory_types: list[Literal["profile", "preference", "event"]] = [
-        "profile",
-        "preference",
-        "event",
-    ]
-    memory_search_enabled: bool = True
-    memory_write_mode: Literal["auto", "review"] = "auto"
-    # ``None`` follows the platform setting. Only the lower bound is rejected:
-    # a value above the platform ceiling is accepted and truncated to the
-    # ceiling at runtime by ``resolve_memory_config`` (agent can only tighten,
-    # C-3), matching the AC-7 "save with a warning, take effect truncated"
-    # contract.
-    memory_inject_max_items: int | None = Field(default=None, ge=1)
-    memory_search_limit: int | None = Field(default=None, ge=1)
-    memory_blacklist_auto_handoff: bool = False
-
-    @field_validator("memory_types")
-    @classmethod
-    def memory_types_nonempty(cls, value):
-        if not value:
-            raise ValueError("memory_types must contain at least one type")
-        return value
-
-    @model_validator(mode="after")
-    def model_binding(self):
-        if (self.model_profile_id is None) != (self.model_profile_version is None):
-            raise ValueError("model_profile_id and model_profile_version must be set together")
-        return self
-
-
-class AgentDraft(BaseModel):
-    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
-    name: str = Field(min_length=1, max_length=100)
-    description: str = Field(default="", max_length=1000)
-    config: AgentConfig
-    industry: str = Field(default="", max_length=64)
-    tags: list[Literal["consulting", "after_sales", "operations", "knowledge"]] = Field(
-        default_factory=list, max_length=4
-    )
-    is_example: bool = False
-
-    @field_validator("industry", mode="before")
-    @classmethod
-    def industry_code(cls, value):
-        return INDUSTRIES.get(value, value) if isinstance(value, str) else value
-
-    @field_validator("tags", mode="before")
-    @classmethod
-    def tag_codes(cls, value):
-        return (
-            [TAGS.get(tag, tag) if isinstance(tag, str) else tag for tag in value]
-            if isinstance(value, list)
-            else value
-        )
-
-
-class AgentService:
-    def __init__(self, engine, tools, model_catalog=None):
+class AgentService(ValidationMixin, PublishingMixin, SuggestionMixin):
+    def __init__(
+        self,
+        engine,
+        tools,
+        model_catalog=None,
+        adapter_registry: AdapterRegistry | None = None,
+    ):
         self.engine, self.tools, self.model_catalog = engine, tools, model_catalog
-
-    async def validate_model(self, tenant, config, c):
-        if not config.model_profile_id:
-            raise DomainError("agent_model_required", 409)
-        if config.model_profile_id:
-            snapshot = await self.model_catalog.resolve(
-                tenant, config.model_profile_id, config.model_profile_version, c
-            )
-            if snapshot["spec"]["operation"] != "chat" or (
-                config.tool_names
-                and any(not r["model"]["tool_calling"] for r in snapshot["routes"])
-            ):
-                raise DomainError("agent_model_capability_mismatch")
+        self.adapter_registry = adapter_registry or standalone_execution_registry()
 
     async def list(self, tenant, q="", include_archived=False):
         scope_sql, scope_params = resource_scope_clause()
@@ -133,20 +95,190 @@ class AgentService:
             )
 
     async def get(self, tenant, aid):
-        scope_sql, scope_params = resource_scope_clause()
+        scope_sql, scope_params = resource_scope_clause(alias="a")
         async with self.engine.connect() as c:
             return required(
                 await one(
                     c,
-                    "SELECT * FROM agents WHERE tenant_id=:t"
+                    """SELECT a.*, (to_jsonb(p) - ARRAY['agent_id','tenant_id']) ||
+                         jsonb_build_object('department_name',d.external_id,'owner_name',u.name) AS profile
+                       FROM agents a LEFT JOIN agent_profiles p
+                         ON p.agent_id=a.id AND p.tenant_id=a.tenant_id
+                       LEFT JOIN directory_nodes d ON d.tenant_id=p.tenant_id
+                         AND d.namespace=p.department_namespace AND d.id=p.department_id
+                       LEFT JOIN enterprise_users u ON u.tenant_id=p.tenant_id AND u.id=p.owner_id
+                       WHERE a.tenant_id=:t"""
                     + scope_sql
-                    + " AND id=:id",
+                    + " AND a.id=:id",
                     t=tenant,
                     id=aid,
                     **scope_params,
                 ),
                 "agent_not_found",
             )
+
+    async def profile_options(self, tenant: str) -> dict[str, object]:
+        async with self.engine.connect() as c:
+            departments = await many(
+                c,
+                """SELECT id, namespace, external_id FROM directory_nodes
+                   WHERE tenant_id=:t AND kind='DEPARTMENT' AND active
+                   ORDER BY namespace, external_id""",
+                t=tenant,
+            )
+            owners = await many(
+                c,
+                """SELECT id, name FROM enterprise_users WHERE tenant_id=:t AND enabled
+                   ORDER BY name, id""",
+                t=tenant,
+            )
+        return {"departments": departments, "owners": owners}
+
+    async def _next_employee_no(self, c, tenant: str) -> str:
+        """Allocate the next free ``EMP-####`` employee number for this tenant.
+
+        Creating an AI employee must not require the operator to invent an employee
+        number, so a missing one is allocated here. The advisory lock serialises
+        concurrent creates inside the tenant; the unique index on
+        ``agent_profiles.employee_no`` is still the final guard, and a caller that
+        loses that race gets ``agent_employee_no_conflict`` and can retry.
+
+        Numbers are derived from the existing rows rather than a sequence, so they
+        stay contiguous with whatever the tenant already has (including numbers that
+        were assigned by hand and do not match the ``EMP-`` shape).
+        """
+        await execute(c, "SELECT pg_advisory_xact_lock(71432020)")
+        row = await one(
+            c,
+            """SELECT COALESCE(MAX(substring(employee_no from '[0-9]+$')::int), 0) AS seq
+               FROM agent_profiles
+               WHERE tenant_id=:t AND employee_no ~ '^[A-Za-z-]*[0-9]+$'""",
+            t=tenant,
+        )
+        return f"EMP-{int(row['seq']) + 1:04d}"
+
+    async def update_profile(
+        self, tenant: str, actor: str, aid: UUID, patch: AgentProfilePatch
+    ) -> dict[str, object]:
+        scope_sql, scope_params = resource_scope_clause()
+        try:
+            async with self.engine.begin() as c:
+                required(
+                    await one(
+                        c,
+                        "SELECT id FROM agents WHERE tenant_id=:t AND id=:id"
+                        + scope_sql
+                        + " FOR UPDATE",
+                        t=tenant,
+                        id=aid,
+                        **scope_params,
+                    ),
+                    "agent_not_found",
+                )
+                current = await one(
+                    c,
+                    "SELECT * FROM agent_profiles WHERE tenant_id=:t AND agent_id=:id",
+                    t=tenant,
+                    id=aid,
+                )
+                values = patch.model_dump()
+                if current:
+                    values.update(
+                        {key: current[key] for key in values.keys() - patch.model_fields_set}
+                    )
+                # 统一以 AI 员工维度组织 agent：首次建档必须有工号。
+                # 工号缺失时由后端自动分配（见 _next_employee_no），不再强制用户填写——
+                # 创建向导只收核心信息，工号属于可后续在详情页调整的档案字段。
+                # 已有档案的部分更新不强制，避免打断只改 work_scope 之类的调用。
+                if not current and not values["employee_no"]:
+                    values["employee_no"] = await self._next_employee_no(c, tenant)
+                namespace, department = values["department_namespace"], values["department_id"]
+                if (namespace is None) != (department is None):
+                    raise DomainError("agent_profile_department_invalid", 422)
+                department_changed = bool(
+                    {"department_namespace", "department_id"} & patch.model_fields_set
+                )
+                if (
+                    department_changed
+                    and department
+                    and not await one(
+                        c,
+                        """SELECT id FROM directory_nodes WHERE tenant_id=:t AND namespace=:namespace
+                       AND id=:department AND kind='DEPARTMENT' AND active FOR SHARE""",
+                        t=tenant,
+                        namespace=namespace,
+                        department=department,
+                    )
+                ):
+                    raise DomainError("agent_profile_department_invalid", 422)
+                if (
+                    "owner_id" in patch.model_fields_set
+                    and values["owner_id"]
+                    and not await one(
+                        c,
+                        "SELECT id FROM enterprise_users WHERE tenant_id=:t AND id=:owner"
+                        " AND enabled FOR SHARE",
+                        t=tenant,
+                        owner=values["owner_id"],
+                    )
+                ):
+                    raise DomainError("agent_profile_owner_invalid", 422)
+                row = await one(
+                    c,
+                    """INSERT INTO agent_profiles AS p
+                       (tenant_id,agent_id,employee_no,job_title,job_description,
+                        department_namespace,department_id,owner_id,work_scope,work_status)
+                       VALUES (:t,:id,:employee_no,:job_title,:job_description,
+                               :department_namespace,:department_id,:owner_id,:work_scope,:work_status)
+                       ON CONFLICT (agent_id) DO UPDATE SET
+                         employee_no=EXCLUDED.employee_no, job_title=EXCLUDED.job_title,
+                         job_description=EXCLUDED.job_description, work_scope=EXCLUDED.work_scope,
+                         department_namespace=EXCLUDED.department_namespace,
+                         department_id=EXCLUDED.department_id, owner_id=EXCLUDED.owner_id,
+                         work_status=EXCLUDED.work_status,
+                         updated_at=now()
+                       RETURNING (to_jsonb(p) - ARRAY['agent_id','tenant_id']) || jsonb_build_object(
+                         'department_name', (
+                           SELECT d.external_id FROM directory_nodes d WHERE d.tenant_id=p.tenant_id
+                             AND d.namespace=p.department_namespace AND d.id=p.department_id
+                         ),
+                         'owner_name', (
+                           SELECT u.name FROM enterprise_users u WHERE u.tenant_id=p.tenant_id
+                             AND u.id=p.owner_id
+                         )
+                       ) AS profile""",
+                    t=tenant,
+                    id=aid,
+                    **values,
+                )
+                await audit(c, tenant, actor, "agent.profile_updated", aid)
+                return row["profile"]
+        except IntegrityError as exc:
+            if getattr(exc.orig, "sqlstate", None) == "23505":
+                raise DomainError("agent_employee_no_conflict", 409) from exc
+            raise
+
+    async def set_work_enabled(
+        self, tenant: str, actor: str, aid: UUID, enabled: bool
+    ) -> dict[str, bool]:
+        scope_sql, scope_params = resource_scope_clause()
+        async with self.engine.begin() as c:
+            await execute(c, "SELECT pg_advisory_xact_lock(71432019)")
+            row = required(
+                await one(
+                    c,
+                    "UPDATE agents SET work_enabled=:enabled WHERE tenant_id=:t AND id=:id"
+                    + scope_sql
+                    + " RETURNING work_enabled",
+                    t=tenant,
+                    id=aid,
+                    enabled=enabled,
+                    **scope_params,
+                ),
+                "agent_not_found",
+            )
+            await audit(c, tenant, actor, "agent.work_enabled_updated", aid, enabled=enabled)
+            return {"work_enabled": row["work_enabled"]}
 
     async def catalog(
         self,
@@ -160,19 +292,46 @@ class AgentService:
         tags=None,
         examples_only=False,
         created_by=None,
+        department_id: UUID | None = None,
+        team_id: UUID | None = None,
+        archived_only=False,
     ):
+        """Paged agent catalog.
+
+        include_archived widens the result to archived rows as well;
+        archived_only narrows it to archived rows exclusively (the console's
+        「仅看已归档」 toggle). archived_only implies include_archived, so
+        callers only need to pass archived_only=True.
+        """
+        include_archived = include_archived or archived_only
         scope_sql, scope_params = resource_scope_clause()
-        where = """tenant_id=:t AND (:archived OR NOT archived)
-            AND (:q='' OR name ILIKE :pattern)
+        where = (
+            """tenant_id=:t AND (:archived OR NOT archived)
+            AND (NOT :archived_only OR archived)
+            AND (:q='' OR name ILIKE :pattern OR EXISTS (
+                SELECT 1 FROM agent_profiles p WHERE p.agent_id=agents.id
+                  AND p.tenant_id=agents.tenant_id AND p.employee_no ILIKE :pattern
+            ))
             AND (:status='all' OR (:status='published' AND published_version IS NOT NULL)
                  OR (:status='unpublished' AND published_version IS NULL))
             AND (:all_industries OR industry=ANY(CAST(:industries AS text[])))
             AND (:all_tags OR tags && CAST(:tags AS text[]))
             AND (NOT :examples_only OR is_example)
-            AND (:all_creators OR created_by=:creator)""" + scope_sql
+            AND (:all_creators OR created_by=:creator)
+            AND (CAST(:department AS uuid) IS NULL OR EXISTS (
+              SELECT 1 FROM agent_profiles p WHERE p.tenant_id=agents.tenant_id
+                AND p.agent_id=agents.id AND p.department_id=:department
+            ))
+            AND (CAST(:team AS uuid) IS NULL OR EXISTS (
+              SELECT 1 FROM ai_team_members m WHERE m.tenant_id=agents.tenant_id
+                AND m.agent_id=agents.id AND m.team_id=:team
+            ))"""
+            + scope_sql
+        )
         params = {
             "t": tenant,
             "archived": include_archived,
+            "archived_only": archived_only,
             "q": q,
             "pattern": "%" + q + "%",
             "status": status,
@@ -183,13 +342,26 @@ class AgentService:
             "examples_only": examples_only,
             "all_creators": created_by is None,
             "creator": created_by or "",
+            "department": department_id,
+            "team": team_id,
             **scope_params,
         }
         async with self.engine.connect() as c:
             total = await one(c, "SELECT count(*) AS total FROM agents WHERE " + where, **params)
             items = await many(
                 c,
-                "SELECT * FROM agents WHERE "
+                """SELECT agents.*,
+                   (SELECT jsonb_build_object('employee_no',p.employee_no,'job_title',p.job_title,
+                                              'job_description',p.job_description,
+                                              'work_status',p.work_status,
+                                              'department_name',d.external_id)
+                    FROM agent_profiles p LEFT JOIN directory_nodes d ON d.tenant_id=p.tenant_id
+                      AND d.namespace=p.department_namespace AND d.id=p.department_id
+                    WHERE p.agent_id=agents.id AND p.tenant_id=agents.tenant_id) AS profile,
+                   ARRAY(SELECT t.name FROM ai_team_members m JOIN ai_teams t ON t.id=m.team_id
+                     WHERE m.agent_id=agents.id AND m.tenant_id=agents.tenant_id
+                     ORDER BY t.name,t.id) AS team_names
+                   FROM agents WHERE """
                 + where
                 + " ORDER BY created_at DESC,id DESC LIMIT :lim OFFSET :off",
                 **params,
@@ -198,9 +370,10 @@ class AgentService:
             )
             return {"items": items, "total": total["total"], "page": page, "page_size": page_size}
 
-    async def create(self, tenant, actor, body):
+    async def create(self, tenant, actor, body, *, connection=None):
+        self.validate_execution(body.config)
         scope_values = resource_scope_values()
-        async with self.engine.begin() as c:
+        async with transaction(self.engine, connection) as c:
             row = await one(
                 c,
                 """INSERT INTO agents(
@@ -221,10 +394,12 @@ class AgentService:
                 is_example=body.is_example,
                 creator=actor,
             )
+            await validate_skill_bindings(c, tenant, row["id"], publication_config(body.config))
             await audit(c, tenant, actor, "agent.created", row["id"])
             return row
 
     async def update(self, tenant, actor, aid, body, revision):
+        self.validate_execution(body.config)
         scope_sql, scope_params = resource_scope_clause()
         async with self.engine.begin() as c:
             # The FROM subquery snapshots the pre-update draft so the audit
@@ -238,8 +413,12 @@ class AgentService:
                 is_example=CASE WHEN :set_example THEN :is_example ELSE is_example END,
                 draft_revision=draft_revision+1,updated_at=now()
                 FROM (SELECT draft AS old_draft,name AS old_name,description AS old_description
-                      FROM agents WHERE id=:id AND tenant_id=:t""" + scope_sql + """) old
-                WHERE id=:id AND tenant_id=:t""" + scope_sql + """
+                      FROM agents WHERE id=:id AND tenant_id=:t"""
+                + scope_sql
+                + """) old
+                WHERE id=:id AND tenant_id=:t"""
+                + scope_sql
+                + """
                 AND draft_revision=:revision RETURNING *, old.old_draft, old.old_name, old.old_description""",
                 id=aid,
                 t=tenant,
@@ -257,6 +436,7 @@ class AgentService:
             )
             if not row:
                 raise DomainError("agent_missing_or_revision_conflict", 409)
+            await validate_skill_bindings(c, tenant, aid, publication_config(body.config))
             # Pop the snapshot columns so the API response keeps its old shape.
             old_draft = row.pop("old_draft") or {}
             old_values = {
@@ -267,12 +447,28 @@ class AgentService:
             # knowledge_base_ids) match the old JSONB draft shape and the
             # audit details stay json.dumps-able (AC-11).
             new_draft = body.config.model_dump(mode="json")
+            try:
+                config_changes = canonical_config_diff(old_draft, new_draft)
+            except ValidationError:
+                # Historical rows can carry drafts written before the strict
+                # contract (e.g. migration seeds storing '{}'). The submitted
+                # config already passed the parse and execution gates, so a
+                # baseline that cannot be read must not 500 the save nor
+                # block repairs with a 409: degrade the audit to an empty
+                # field diff. The exception text is not logged because
+                # drafts can contain customer-adjacent content.
+                logger.warning(
+                    "agent.updated audit diff skipped for agent %s: stored draft is not parseable",
+                    aid,
+                )
+                config_changes = []
             changes = {
-                key: {"from": old_draft.get(key), "to": new_draft.get(key)}
-                for key in sorted(set(old_draft) | set(new_draft))
-                if old_draft.get(key) != new_draft.get(key)
+                change["field"]: {"from": change["published"], "to": change["draft"]}
+                for change in config_changes
             }
-            for field in ("name", "description"):
+            # description 已不再对前端暴露（统一以 agent_profiles.job_description 表达职责），
+            # 从差异对比中去掉，避免产出 from:'' to:'' 之类的噪音。
+            for field in ("name",):
                 if old_values[field] != getattr(body, field):
                     changes[field] = {
                         "from": old_values[field],
@@ -289,151 +485,13 @@ class AgentService:
             )
             return row
 
-    async def versions(self, tenant, aid):
-        scope_sql, scope_params = resource_scope_clause()
-        async with self.engine.connect() as c:
-            required(
-                await one(
-                    c,
-                    "SELECT id FROM agents WHERE id=:id AND tenant_id=:t" + scope_sql,
-                    id=aid,
-                    t=tenant,
-                    **scope_params,
-                )
-            )
-            return await many(
-                c, "SELECT * FROM agent_versions WHERE agent_id=:id ORDER BY version DESC", id=aid
-            )
-
-    async def publish(self, tenant, actor, aid, revision):
-        scope_sql, scope_params = resource_scope_clause()
-        async with self.engine.begin() as c:
-            agent = required(
-                await one(
-                    c,
-                    "SELECT * FROM agents WHERE id=:id AND tenant_id=:t"
-                    + scope_sql
-                    + " FOR UPDATE",
-                    id=aid,
-                    t=tenant,
-                    **scope_params,
-                )
-            )
-            if agent["draft_revision"] != revision:
-                raise DomainError("draft_revision_conflict", 409)
-            config = AgentConfig.model_validate(agent["draft"])
-            await self.validate_model(tenant, config, c)
-            if agent["archived"]:
-                raise DomainError("agent_archived", 409)
-            tool_snapshot = await self.tools.resolve(tenant, config.tool_names, c)
-            for kid in config.knowledge_base_ids:
-                if not await one(
-                    c,
-                    "SELECT id FROM knowledge_bases WHERE id=:id AND tenant_id=:t"
-                    + scope_sql
-                    + " AND enabled",
-                    id=kid,
-                    t=tenant,
-                    **scope_params,
-                ):
-                    raise DomainError("knowledge_base_unavailable")
-            version = (
-                await one(
-                    c,
-                    "SELECT COALESCE(max(version),0)+1 AS n FROM agent_versions WHERE agent_id=:id",
-                    id=aid,
-                )
-            )["n"]
-            await execute(
-                c,
-                "INSERT INTO agent_versions(agent_id,version,config,tool_snapshot) VALUES(:id,:v,CAST(:config AS jsonb),CAST(:tools AS jsonb))",
-                id=aid,
-                v=version,
-                config=config.model_dump_json(),
-                tools=json.dumps(tool_snapshot),
-            )
-            await execute(
-                c,
-                "UPDATE agents SET published_version=:v,updated_at=now() WHERE id=:id",
-                id=aid,
-                v=version,
-            )
-            await audit(c, tenant, actor, "agent.published", aid, version=version)
-            return {"agent_id": aid, "version": version}
-
-    async def rollback(self, tenant, actor, aid, version):
-        scope_sql, scope_params = resource_scope_clause()
-        async with self.engine.begin() as c:
-            required(
-                await one(
-                    c,
-                    "SELECT id FROM agents WHERE id=:id AND tenant_id=:t"
-                    + scope_sql
-                    + " FOR UPDATE",
-                    id=aid,
-                    t=tenant,
-                    **scope_params,
-                )
-            )
-            target = required(
-                await one(
-                    c,
-                    "SELECT version,config FROM agent_versions WHERE agent_id=:id AND version=:v",
-                    id=aid,
-                    v=version,
-                )
-            )
-            await self.validate_model(tenant, AgentConfig.model_validate(target["config"]), c)
-            await execute(
-                c,
-                "UPDATE agents SET published_version=:v,updated_at=now() WHERE id=:id",
-                id=aid,
-                v=version,
-            )
-            await audit(c, tenant, actor, "agent.rolled_back", aid, version=version)
-            return {"agent_id": aid, "version": version}
-
-    async def snapshot(self, tenant, aid, c, version=None):
-        scope_sql, scope_params = resource_scope_clause(alias="a")
-        row = required(
-            await one(
-                c,
-                """SELECT a.id,v.version AS published_version,a.archived,a.is_example,v.config,v.tool_snapshot FROM agents a
-            LEFT JOIN agent_versions v ON v.agent_id=a.id AND v.version=COALESCE(CAST(:version AS integer),a.published_version)
-            WHERE a.id=:id AND a.tenant_id=:t""" + scope_sql,
-                id=aid,
-                t=tenant,
-                version=version,
-                **scope_params,
-            ),
-            "agent_not_found",
-        )
-        if not row["config"]:
-            raise DomainError("agent_not_published", 409)
-        if row["archived"]:
-            raise DomainError("agent_archived", 409)
-        current = await self.tools.resolve(tenant, row["config"]["tool_names"], c)
-        specs = row["tool_snapshot"] if row["tool_snapshot"] is not None else current
-        await self.validate_model(tenant, AgentConfig.model_validate(row["config"]), c)
-        return {
-            "id": str(aid),
-            "version": row["published_version"],
-            "config": row["config"],
-            "tools": specs,
-            # Rides along with the run config so the runtime can keep example
-            # agents out of the memory extraction pipeline without a re-query.
-            "is_example": row["is_example"],
-        }
-
     async def archive(self, tenant, actor, aid, archived, revision):
         scope_sql, scope_params = resource_scope_clause()
         async with self.engine.begin() as c:
             row = await one(
                 c,
                 "UPDATE agents SET archived=:a,draft_revision=draft_revision+1,updated_at=now() "
-                "WHERE id=:id AND tenant_id=:t"
-                + scope_sql
-                + " AND draft_revision=:r RETURNING *",
+                "WHERE id=:id AND tenant_id=:t" + scope_sql + " AND draft_revision=:r RETURNING *",
                 id=aid,
                 t=tenant,
                 a=archived,
@@ -468,11 +526,21 @@ class AgentService:
                 raise DomainError("agent_must_be_archived", 409)
             if await one(
                 c,
-                "SELECT id FROM channels WHERE agent_id=:id" + scope_sql + " LIMIT 1",
+                "SELECT team_id FROM ai_team_members WHERE tenant_id=:t AND agent_id=:id LIMIT 1",
+                t=tenant,
                 id=aid,
-                **scope_params,
             ):
-                raise DomainError("agent_referenced_by_channels", 409)
+                raise DomainError("agent_has_team_memberships", 409)
+            application_scope_sql, application_scope_params = resource_scope_clause(alias="sa")
+            if await one(
+                c,
+                "SELECT sa.id FROM service_applications sa WHERE sa.agent_id=:id"
+                + application_scope_sql
+                + " LIMIT 1",
+                id=aid,
+                **application_scope_params,
+            ):
+                raise DomainError("agent_referenced_by_service_applications", 409)
             if await one(
                 c, "SELECT id FROM evaluation_cases WHERE agent_id=:id LIMIT 1", id=aid
             ) or await one(
@@ -532,26 +600,3 @@ class AgentService:
                 preserved_conversations=len(conversations),
             )
             return {"deleted": True, "id": aid, "preserved_conversations": len(conversations)}
-
-    async def diff(self, tenant, aid, version):
-        scope_sql, scope_params = resource_scope_clause(alias="a")
-        async with self.engine.connect() as c:
-            row = required(
-                await one(
-                    c,
-                    "SELECT a.draft,v.config FROM agents a JOIN agent_versions v ON v.agent_id=a.id AND v.version=:v WHERE a.id=:id AND a.tenant_id=:t"
-                    + scope_sql,
-                    id=aid,
-                    t=tenant,
-                    v=version,
-                    **scope_params,
-                )
-            )
-            return {
-                "version": version,
-                "changes": [
-                    {"field": k, "published": row["config"].get(k), "draft": row["draft"].get(k)}
-                    for k in sorted(set(row["config"]) | set(row["draft"]))
-                    if row["config"].get(k) != row["draft"].get(k)
-                ],
-            }

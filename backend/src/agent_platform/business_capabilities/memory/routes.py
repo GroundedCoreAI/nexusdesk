@@ -1,8 +1,6 @@
 """Console memory management API (FR-4).
 
-Mounted at ``/api/v1/memory``. Authorisation follows the platform staff-role
-precedent: any authenticated principal reads (``Reader``), writes require
-``admin`` or ``operator`` (``Operator``); viewers get 403 on mutations.
+Console permissions are independent of tool access to customer memory.
 """
 
 from typing import Literal
@@ -11,7 +9,10 @@ from uuid import UUID
 from fastapi import APIRouter, Query, Request
 from pydantic import BaseModel, ConfigDict, Field
 
-from agent_platform.core_platform.platform_services.identity.access import Operator, Reader
+from agent_platform.core_platform.platform_services.identity.guards import (
+    MemoryBrowse,
+    MemoryManage,
+)
 
 router = APIRouter(prefix="/memory", tags=["memory"])
 
@@ -38,7 +39,7 @@ class CustomerMerge(BaseModel):
 @router.get("/customers")
 async def customers(
     request: Request,
-    user: Reader,
+    user: MemoryBrowse,
     q: str = Query(default="", max_length=200),
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=20, ge=1, le=100),
@@ -55,7 +56,7 @@ async def customers(
 
 
 @router.get("/customers/{cid}")
-async def customer(cid: UUID, request: Request, user: Reader):
+async def customer(cid: UUID, request: Request, user: MemoryBrowse):
     return await services(request).customer_detail(user.tenant, cid)
 
 
@@ -63,7 +64,7 @@ async def customer(cid: UUID, request: Request, user: Reader):
 async def customer_injections(
     cid: UUID,
     request: Request,
-    user: Reader,
+    user: MemoryBrowse,
     limit: int = Query(default=50, ge=1, le=200),
 ):
     # Phase 6 (FR-4): run-dimension injection history for one customer.
@@ -74,7 +75,7 @@ async def customer_injections(
 async def customer_audit(
     cid: UUID,
     request: Request,
-    user: Reader,
+    user: MemoryBrowse,
     limit: int = Query(default=100, ge=1, le=500),
 ):
     # Phase 6 (FR-3): the customer's memory.* audit timeline (content-free
@@ -83,7 +84,7 @@ async def customer_audit(
 
 
 @router.get("/runs/{run_id}/injections")
-async def run_injections(run_id: UUID, request: Request, user: Reader):
+async def run_injections(run_id: UUID, request: Request, user: MemoryBrowse):
     # Phase 6 (FR-4): one run's item-level injection detail; historical runs
     # without detail rows return an empty list (AC-8).
     return await services(request).injection_detail(user.tenant, run_id)
@@ -93,7 +94,7 @@ async def run_injections(run_id: UUID, request: Request, user: Reader):
 async def item_injections(
     iid: UUID,
     request: Request,
-    user: Reader,
+    user: MemoryBrowse,
     limit: int = Query(default=20, ge=1, le=100),
 ):
     # Phase 6 (FR-4): reverse lookup of the runs one item was injected into.
@@ -104,7 +105,7 @@ async def item_injections(
 async def item_timeline(
     iid: UUID,
     request: Request,
-    user: Reader,
+    user: MemoryBrowse,
     limit: int = Query(default=100, ge=1, le=500),
 ):
     # Phase 6 (FR-5): single-item lifecycle — full current fields (including
@@ -114,7 +115,7 @@ async def item_timeline(
 
 
 @router.delete("/customers/{cid}")
-async def delete_customer(cid: UUID, request: Request, user: Operator):
+async def delete_customer(cid: UUID, request: Request, user: MemoryManage):
     # FR-4. The probed store rides along for the (currently no-op)
     # out-of-band index cleanup hook (R16).
     store = request.app.state.runtime.groups.business.memory_store
@@ -122,7 +123,7 @@ async def delete_customer(cid: UUID, request: Request, user: Operator):
 
 
 @router.post("/customers/{cid}/merge")
-async def merge_customer(cid: UUID, body: CustomerMerge, request: Request, user: Operator):
+async def merge_customer(cid: UUID, body: CustomerMerge, request: Request, user: MemoryManage):
     # FR-5: source (cid) merges into the target; source == target is a 400.
     return await services(request).merge_customers(
         user.tenant, user.actor, cid, body.target_customer_id
@@ -130,20 +131,20 @@ async def merge_customer(cid: UUID, body: CustomerMerge, request: Request, user:
 
 
 @router.put("/customers/{cid}/flags/{key}")
-async def upsert_flag(cid: UUID, key: str, body: FlagUpsert, request: Request, user: Operator):
+async def upsert_flag(cid: UUID, key: str, body: FlagUpsert, request: Request, user: MemoryManage):
     # FR-2: key must be one of vip/complaint_risk/blacklist (400 otherwise).
     return await services(request).upsert_flag(user.tenant, user.actor, cid, key, body.content)
 
 
 @router.delete("/customers/{cid}/flags/{key}")
-async def remove_flag(cid: UUID, key: str, request: Request, user: Operator):
+async def remove_flag(cid: UUID, key: str, request: Request, user: MemoryManage):
     return await services(request).remove_flag(user.tenant, user.actor, cid, key)
 
 
 @router.get("/pending")
 async def pending(
     request: Request,
-    user: Reader,
+    user: MemoryBrowse,
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=20, ge=1, le=100),
 ):
@@ -151,31 +152,31 @@ async def pending(
 
 
 @router.patch("/items/{iid}")
-async def edit_item(iid: UUID, body: ItemEdit, request: Request, user: Operator):
+async def edit_item(iid: UUID, body: ItemEdit, request: Request, user: MemoryManage):
     return await services(request).edit_item(user.tenant, user.actor, iid, body.content)
 
 
 @router.delete("/items/{iid}")
-async def delete_item(iid: UUID, request: Request, user: Operator):
+async def delete_item(iid: UUID, request: Request, user: MemoryManage):
     return await services(request).delete_item(user.tenant, user.actor, iid)
 
 
 @router.post("/items/{iid}/restore")
-async def restore_item(iid: UUID, request: Request, user: Operator):
+async def restore_item(iid: UUID, request: Request, user: MemoryManage):
     return await services(request).restore_item(user.tenant, user.actor, iid)
 
 
 @router.post("/items/{iid}/release")
-async def release_item(iid: UUID, request: Request, user: Operator):
+async def release_item(iid: UUID, request: Request, user: MemoryManage):
     # FR-1: return a human-protected item to automatic management.
     return await services(request).release_item(user.tenant, user.actor, iid)
 
 
 @router.post("/items/{iid}/confirm")
-async def confirm_item(iid: UUID, request: Request, user: Operator):
+async def confirm_item(iid: UUID, request: Request, user: MemoryManage):
     return await services(request).confirm_item(user.tenant, user.actor, iid)
 
 
 @router.post("/items/{iid}/reject")
-async def reject_item(iid: UUID, request: Request, user: Operator):
+async def reject_item(iid: UUID, request: Request, user: MemoryManage):
     return await services(request).reject_item(user.tenant, user.actor, iid)

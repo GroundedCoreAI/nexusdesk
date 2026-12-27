@@ -1,10 +1,11 @@
+import { StatusLabel } from '../../shared/components/StatusLabel';
 import { Alert, Button, Descriptions, Drawer, Empty, Spin, Table, Tag, Tooltip, Typography } from 'antd';
 import { t, errorText } from '../../i18n';
 import type { MemoryItem, MemoryItemInjection, MemoryItemInjectionList, MemoryItemTimeline } from '../../shared/api/client';
 import { time, useResource } from '../../shared/components/ui';
 import { AuditTimeline } from './AuditTimeline';
 import { conversationHref, SourceRef } from './MemoryItemTable';
-import { sectionLabels, statusColors, statusLabels, typeLabels } from './labels';
+import { sectionLabels, statusLabels, typeLabels } from './labels';
 
 /** Fields guaranteed by every caller; the rest degrade to placeholders (deleted items, C3). */
 export type ItemDetailTarget = Partial<MemoryItem> & { id: string };
@@ -92,7 +93,7 @@ export function MemoryItemDetailDrawer({ item: target, open, onClose }: Props) {
           },
           {
             key: 'status', label: t('状态'),
-            children: item.status ? <Tag color={statusColors[item.status]}>{statusLabels()[item.status] || item.status}</Tag> : '—',
+            children: item.status ? <StatusLabel status={item.status} tone={item.status === 'active' ? 'success' : undefined}>{statusLabels()[item.status] || item.status}</StatusLabel> : '—',
           },
           {
             key: 'content', label: t('内容'),

@@ -1,0 +1,100 @@
+{
+  "key": "examples.star_mall_service.app",
+  "name": "星辰商城智能客服",
+  "description": "星辰数码商城的商品咨询、订单物流、售后与人工升级演示。",
+  "type": "chat_assistant",
+  "employee_ref": "star-reception",
+  "knowledge_refs": [
+    "knowledge/01-business-overview.md",
+    "knowledge/02-service-workflow.md",
+    "knowledge/03-escalation-policy.md"
+  ],
+  "connector_ref": "connector.json",
+  "evaluation_ref": "evaluation.json",
+  "channel": {
+    "type": "web_chat",
+    "config": null
+  },
+  "status": "draft",
+  "publish": false,
+  "setup_steps": [
+    "确认四个知识库索引完成",
+    "检查接待团队与分流规则",
+    "配置演示连接地址并按需启用技能",
+    "执行评测，确认后发布"
+  ],
+  "note": "独立模拟案例。仅连接演示服务，写入需先确认及审批。",
+  "team_ref": "star-service-team",
+  "quality_team_ref": "star-quality-team",
+  "library_refs": [
+    "star_products",
+    "star_orders",
+    "star_after_sales",
+    "star_service_policy"
+  ],
+  "reception": {
+    "handoff_words": [
+      "人工",
+      "投诉",
+      "举报"
+    ],
+    "start_hour": 0,
+    "end_hour": 24,
+    "utc_offset": 480,
+    "max_turns": 12,
+    "routes": [
+      {
+        "keyword": "退款",
+        "employee_ref": "star-after-sales"
+      },
+      {
+        "keyword": "退货",
+        "employee_ref": "star-after-sales"
+      },
+      {
+        "keyword": "换货",
+        "employee_ref": "star-after-sales"
+      },
+      {
+        "keyword": "维修",
+        "employee_ref": "star-after-sales"
+      },
+      {
+        "keyword": "故障",
+        "employee_ref": "star-after-sales"
+      },
+      {
+        "keyword": "订单",
+        "employee_ref": "star-order"
+      },
+      {
+        "keyword": "物流",
+        "employee_ref": "star-order"
+      },
+      {
+        "keyword": "快递",
+        "employee_ref": "star-order"
+      },
+      {
+        "keyword": "发货",
+        "employee_ref": "star-order"
+      },
+      {
+        "keyword": "推荐",
+        "employee_ref": "star-sales"
+      },
+      {
+        "keyword": "价格",
+        "employee_ref": "star-sales"
+      },
+      {
+        "keyword": "参数",
+        "employee_ref": "star-sales"
+      },
+      {
+        "keyword": "区别",
+        "employee_ref": "star-sales"
+      }
+    ]
+  }
+}

@@ -10,7 +10,11 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import StreamingResponse
 from pydantic import ValidationError
 
-from agent_platform.core_platform.platform_services.identity.access import Admin, Operator, Reader
+from agent_platform.core_platform.platform_services.identity.guards import (
+    ModelInvoke,
+    ModelManage,
+    ModelRead,
+)
 from agent_platform.core_platform.platform_services.persistence.store import DomainError
 
 from .catalog import SCHEMAS
@@ -26,24 +30,24 @@ def gateway(request):
 
 
 @router.get("/calls")
-async def calls(request: Request, user: Reader):
+async def calls(request: Request, user: ModelRead):
     return await gateway(request).records(user.tenant)
 
 
 @router.get("/calls/{identifier}")
-async def call_detail(identifier: UUID, request: Request, user: Reader):
+async def call_detail(identifier: UUID, request: Request, user: ModelRead):
     return await gateway(request).records(user.tenant, identifier)
 
 
 @router.post("/invoke")
-async def invoke(body: Invocation, request: Request, user: Operator):
+async def invoke(body: Invocation, request: Request, user: ModelInvoke):
     return await gateway(request).invoke(
         user.tenant, body.profile_id, body.version, body.payload, actor=user.actor
     )
 
 
 @router.post("/stream")
-async def stream(body: Invocation, request: Request, user: Operator):
+async def stream(body: Invocation, request: Request, user: ModelInvoke):
     service = gateway(request)
     snapshot = await service.catalog.resolve(user.tenant, body.profile_id, body.version)
     if (
@@ -97,7 +101,7 @@ async def stream(body: Invocation, request: Request, user: Operator):
 
 
 @router.post("/media", status_code=201)
-async def upload(request: Request, user: Operator):
+async def upload(request: Request, user: ModelInvoke):
     service = gateway(request)
     content = bytearray()
     async for chunk in request.stream():
@@ -110,7 +114,7 @@ async def upload(request: Request, user: Operator):
 
 
 @router.get("/media/{identifier}")
-async def download(identifier: UUID, request: Request, user: Operator):
+async def download(identifier: UUID, request: Request, user: ModelInvoke):
     artifact = await gateway(request).media(user.tenant, identifier)
     return Response(
         bytes(artifact["content"]),
@@ -124,37 +128,39 @@ async def download(identifier: UUID, request: Request, user: Operator):
 
 
 @router.get("/profiles/{identifier}/versions")
-async def versions(identifier: UUID, request: Request, user: Reader):
+async def versions(identifier: UUID, request: Request, user: ModelRead):
     return await gateway(request).catalog.versions(user.tenant, identifier)
 
 
 @router.post("/connections/{identifier}/probe")
-async def probe(identifier: UUID, request: Request, user: Admin):
+async def probe(identifier: UUID, request: Request, user: ModelManage):
     return await gateway(request).probe(user.tenant, user.actor, identifier)
 
 
 @router.get("/connections/{identifier}/available-models")
-async def available_models(identifier: UUID, request: Request, response: Response, user: Admin):
+async def available_models(
+    identifier: UUID, request: Request, response: Response, user: ModelManage
+):
     response.headers["Cache-Control"] = "no-store"
     return await discover_models(gateway(request), user.tenant, identifier)
 
 
 @router.post("/profiles/{identifier}/publish")
-async def publish(identifier: UUID, body: Revision, request: Request, user: Admin):
+async def publish(identifier: UUID, body: Revision, request: Request, user: ModelManage):
     return await gateway(request).catalog.publish(
         user.tenant, user.actor, identifier, body.revision
     )
 
 
 @router.post("/profiles/{identifier}/rollback")
-async def rollback(identifier: UUID, body: Rollback, request: Request, user: Admin):
+async def rollback(identifier: UUID, body: Rollback, request: Request, user: ModelManage):
     return await gateway(request).catalog.rollback(
         user.tenant, user.actor, identifier, body.version
     )
 
 
 @router.get("/{kind}")
-async def listing(kind: Kind, request: Request, user: Reader):
+async def listing(kind: Kind, request: Request, user: ModelRead):
     return await gateway(request).catalog.list(user.tenant, kind)
 
 
@@ -172,7 +178,7 @@ def parse(kind, body):
 
 
 @router.post("/{kind}", status_code=201)
-async def create(kind: Kind, body: dict, request: Request, user: Admin):
+async def create(kind: Kind, body: dict, request: Request, user: ModelManage):
     return await gateway(request).catalog.save(user.tenant, user.actor, kind, parse(kind, body))
 
 
@@ -182,7 +188,7 @@ async def update(
     identifier: UUID,
     body: dict,
     request: Request,
-    user: Admin,
+    user: ModelManage,
     revision: int = Query(ge=1),
 ):
     return await gateway(request).catalog.save(
@@ -191,5 +197,5 @@ async def update(
 
 
 @router.patch("/{kind}/{identifier}")
-async def toggle(kind: Kind, identifier: UUID, body: Toggle, request: Request, user: Admin):
+async def toggle(kind: Kind, identifier: UUID, body: Toggle, request: Request, user: ModelManage):
     return await gateway(request).catalog.toggle(user.tenant, user.actor, kind, identifier, body)

@@ -1,0 +1,232 @@
+{
+  "resource_key": "official.knowledge.star_orders",
+  "name": "星辰商城订单物流",
+  "source": "official",
+  "source_type": "模拟业务手册",
+  "version": "1.0.0",
+  "verified_at": "2026-12-17",
+  "applicable_version": "1.0",
+  "review_policy": "仅供演示",
+  "documents": [
+    {
+      "path": "documents/star_orders-01.md",
+      "title": "查单授权",
+      "format": "md",
+      "sha256": "745eb8d67c7643181e68da8be667c38f369fb577431852cce149c042d6521208",
+      "category": "star_orders",
+      "tags": [
+        "星辰商城",
+        "订单物流",
+        "查单授权"
+      ],
+      "source_documents": [
+        "星辰商城模拟业务手册 · 订单物流"
+      ],
+      "verified_at": "2026-12-17",
+      "owner": "星辰商城演示运营组",
+      "version": "1.0",
+      "effective_from": "2026-12-17",
+      "review_status": "draft_needs_owner_review",
+      "characters": 822,
+      "source_type": "虚构商城演示规则"
+    },
+    {
+      "path": "documents/star_orders-02.md",
+      "title": "支付异常",
+      "format": "md",
+      "sha256": "1e5ab7206633f16d4150cd62481abb78369947162c9fd9f099de5bc64ee4b0f0",
+      "category": "star_orders",
+      "tags": [
+        "星辰商城",
+        "订单物流",
+        "支付异常"
+      ],
+      "source_documents": [
+        "星辰商城模拟业务手册 · 订单物流"
+      ],
+      "verified_at": "2026-12-17",
+      "owner": "星辰商城演示运营组",
+      "version": "1.0",
+      "effective_from": "2026-12-17",
+      "review_status": "draft_needs_owner_review",
+      "characters": 799,
+      "source_type": "虚构商城演示规则"
+    },
+    {
+      "path": "documents/star_orders-03.md",
+      "title": "仓库发货",
+      "format": "md",
+      "sha256": "b1bcd237dac83a55fa90e0912c56e73abfe3288b7aba41a26e004ca4558273e8",
+      "category": "star_orders",
+      "tags": [
+        "星辰商城",
+        "订单物流",
+        "仓库发货"
+      ],
+      "source_documents": [
+        "星辰商城模拟业务手册 · 订单物流"
+      ],
+      "verified_at": "2026-12-17",
+      "owner": "星辰商城演示运营组",
+      "version": "1.0",
+      "effective_from": "2026-12-17",
+      "review_status": "draft_needs_owner_review",
+      "characters": 835,
+      "source_type": "虚构商城演示规则"
+    },
+    {
+      "path": "documents/star_orders-04.md",
+      "title": "运单追踪",
+      "format": "md",
+      "sha256": "686108385ad8b0a21194ad3bdf0e34db5f29d52fbc2c09822f25987c9833381b",
+      "category": "star_orders",
+      "tags": [
+        "星辰商城",
+        "订单物流",
+        "运单追踪"
+      ],
+      "source_documents": [
+        "星辰商城模拟业务手册 · 订单物流"
+      ],
+      "verified_at": "2026-12-17",
+      "owner": "星辰商城演示运营组",
+      "version": "1.0",
+      "effective_from": "2026-12-17",
+      "review_status": "draft_needs_owner_review",
+      "characters": 816,
+      "source_type": "虚构商城演示规则"
+    },
+    {
+      "path": "documents/star_orders-05.md",
+      "title": "地址修改",
+      "format": "md",
+      "sha256": "9d3ef197821dff8f7547bdef09568e4cd58474cd3c047bdc3dc149881d33d594",
+      "category": "star_orders",
+      "tags": [
+        "星辰商城",
+        "订单物流",
+        "地址修改"
+      ],
+      "source_documents": [
+        "星辰商城模拟业务手册 · 订单物流"
+      ],
+      "verified_at": "2026-12-17",
+      "owner": "星辰商城演示运营组",
+      "version": "1.0",
+      "effective_from": "2026-12-17",
+      "review_status": "draft_needs_owner_review",
+      "characters": 802,
+      "source_type": "虚构商城演示规则"
+    },
+    {
+      "path": "documents/star_orders-06.md",
+      "title": "取消订单",
+      "format": "md",
+      "sha256": "cda3cf08a6a4b858f8c0dbe775e492c0e0907ff4907ec33fbc1b9b8f3adfcd41",
+      "category": "star_orders",
+      "tags": [
+        "星辰商城",
+        "订单物流",
+        "取消订单"
+      ],
+      "source_documents": [
+        "星辰商城模拟业务手册 · 订单物流"
+      ],
+      "verified_at": "2026-12-17",
+      "owner": "星辰商城演示运营组",
+      "version": "1.0",
+      "effective_from": "2026-12-17",
+      "review_status": "draft_needs_owner_review",
+      "characters": 807,
+      "source_type": "虚构商城演示规则"
+    },
+    {
+      "path": "documents/star_orders-07.md",
+      "title": "配送异常",
+      "format": "md",
+      "sha256": "5cb2ce34ac31155b0c2f2ef22445e4e4dc204e955fe388611326cfbd12804789",
+      "category": "star_orders",
+      "tags": [
+        "星辰商城",
+        "订单物流",
+        "配送异常"
+      ],
+      "source_documents": [
+        "星辰商城模拟业务手册 · 订单物流"
+      ],
+      "verified_at": "2026-12-17",
+      "owner": "星辰商城演示运营组",
+      "version": "1.0",
+      "effective_from": "2026-12-17",
+      "review_status": "draft_needs_owner_review",
+      "characters": 806,
+      "source_type": "虚构商城演示规则"
+    },
+    {
+      "path": "documents/star_orders-08.md",
+      "title": "签收争议",
+      "format": "md",
+      "sha256": "df3f6678718b2040a20d55175ea9aeb761fadc9682a1e4cbe43773c2ba401a00",
+      "category": "star_orders",
+      "tags": [
+        "星辰商城",
+        "订单物流",
+        "签收争议"
+      ],
+      "source_documents": [
+        "星辰商城模拟业务手册 · 订单物流"
+      ],
+      "verified_at": "2026-12-17",
+      "owner": "星辰商城演示运营组",
+      "version": "1.0",
+      "effective_from": "2026-12-17",
+      "review_status": "draft_needs_owner_review",
+      "characters": 814,
+      "source_type": "虚构商城演示规则"
+    },
+    {
+      "path": "documents/star_orders-09.md",
+      "title": "电子发票",
+      "format": "md",
+      "sha256": "134de1236ddc34674729827025cb864d05a5006c7fa29ce58f313a048940e2fa",
+      "category": "star_orders",
+      "tags": [
+        "星辰商城",
+        "订单物流",
+        "电子发票"
+      ],
+      "source_documents": [
+        "星辰商城模拟业务手册 · 订单物流"
+      ],
+      "verified_at": "2026-12-17",
+      "owner": "星辰商城演示运营组",
+      "version": "1.0",
+      "effective_from": "2026-12-17",
+      "review_status": "draft_needs_owner_review",
+      "characters": 807,
+      "source_type": "虚构商城演示规则"
+    },
+    {
+      "path": "documents/star_orders-10.md",
+      "title": "拆单配送",
+      "format": "md",
+      "sha256": "f67cb4906483ec6ba9c1e3cbc6bdaa7cd78ab18541afee10c785830755d19b81",
+      "category": "star_orders",
+      "tags": [
+        "星辰商城",
+        "订单物流",
+        "拆单配送"
+      ],
+      "source_documents": [
+        "星辰商城模拟业务手册 · 订单物流"
+      ],
+      "verified_at": "2026-12-17",
+      "owner": "星辰商城演示运营组",
+      "version": "1.0",
+      "effective_from": "2026-12-17",
+      "review_status": "draft_needs_owner_review",
+      "characters": 802,
+      "source_type": "虚构商城演示规则"
+    }
+  ]
+}

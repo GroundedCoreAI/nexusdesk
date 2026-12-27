@@ -47,7 +47,9 @@ def make_ctx(**overrides):
 
 def test_alert_settings_defaults_and_env_override(monkeypatch):
     settings = make_settings()
-    assert settings.memory_alert_enabled is True
+    # Alerting has no master switch: a delivery path a deployment can turn off
+    # is one nobody watches. Only the cadence and the thresholds are tunable.
+    assert "memory_alert_enabled" not in Settings.model_fields
     assert settings.memory_alert_scan_interval_minutes == 15
     assert settings.memory_alert_cooldown_minutes == 60
     assert settings.memory_alert_pending_task_max_age_minutes == 60
@@ -56,7 +58,6 @@ def test_alert_settings_defaults_and_env_override(monkeypatch):
     assert settings.memory_alert_webhook_url == ""
     assert settings.memory_alert_webhook_timeout_seconds == 5
 
-    monkeypatch.setenv("AGENT_MEMORY_ALERT_ENABLED", "false")
     monkeypatch.setenv("AGENT_MEMORY_ALERT_SCAN_INTERVAL_MINUTES", "0")
     monkeypatch.setenv("AGENT_MEMORY_ALERT_COOLDOWN_MINUTES", "30")
     monkeypatch.setenv("AGENT_MEMORY_ALERT_PENDING_TASK_MAX_AGE_MINUTES", "120")
@@ -65,7 +66,6 @@ def test_alert_settings_defaults_and_env_override(monkeypatch):
     monkeypatch.setenv("AGENT_MEMORY_ALERT_WEBHOOK_URL", "https://hooks.example/x")
     monkeypatch.setenv("AGENT_MEMORY_ALERT_WEBHOOK_TIMEOUT_SECONDS", "2")
     overridden = Settings(_env_file=None)
-    assert overridden.memory_alert_enabled is False
     assert overridden.memory_alert_scan_interval_minutes == 0  # 0 disables scan
     assert overridden.memory_alert_cooldown_minutes == 30
     assert overridden.memory_alert_pending_task_max_age_minutes == 120
@@ -262,11 +262,12 @@ def test_cooldown_active_pure_logic():
 
 
 @pytest.mark.asyncio
-async def test_scanner_master_switch_off_never_touches_db():
-    settings = make_settings(memory_alert_enabled=False)
-    scanner = AlertScanner(None, settings, embedded=False)
-    assert scanner.due() is False
-    assert await scanner.scan() == []  # engine=None proves no DB access
+async def test_scanner_has_no_master_switch_to_hide_a_broken_path():
+    # The only way to stop the scanner is a zero interval, which is a cadence
+    # decision; there is no boolean that would let a broken scan pass silently.
+    assert "memory_alert_enabled" not in Settings.model_fields
+    scanner = AlertScanner(None, make_settings(), embedded=False)
+    assert scanner.due() is True
 
 
 @pytest.mark.asyncio
@@ -291,10 +292,6 @@ def test_worker_wires_scanner_and_heartbeat_mode():
     standalone = MemoryWorker(None, None, make_settings(embedded_worker=False))
     assert standalone.embedded is False
     assert standalone.heartbeat_audit_due() is True
-    # Master switch off: no scan, no heartbeat.
-    disabled = MemoryWorker(None, None, make_settings(memory_alert_enabled=False))
-    assert disabled.alert_scan_due() is False
-    assert disabled.heartbeat_audit_due() is False
     # Scan interval 0: no scanner consuming the record, so no heartbeat rows.
     unscanning = MemoryWorker(
         None, None, make_settings(embedded_worker=False, memory_alert_scan_interval_minutes=0)

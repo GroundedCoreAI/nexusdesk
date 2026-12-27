@@ -9,7 +9,16 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 class ChunkingPolicy(BaseModel):
     model_config = ConfigDict(extra="forbid")
     strategy: Literal[
-        "fixed", "recursive", "hybrid", "delimiter", "page", "table", "faq", "whole", "semantic"
+        "fixed",
+        "recursive",
+        "hybrid",
+        "delimiter",
+        "page",
+        "table",
+        "faq",
+        "whole",
+        "semantic",
+        "llm_semantic",
     ] = "hybrid"
     size: int = Field(default=800, ge=100, le=4000)
     overlap: int = Field(default=100, ge=0, le=500)
@@ -22,6 +31,8 @@ class ChunkingPolicy(BaseModel):
     header_row: int = Field(default=1, ge=1, le=10000)
     semantic_profile_id: UUID | None = None
     semantic_profile_version: int = Field(default=1, ge=1)
+    llm_profile_id: UUID | None = None
+    llm_profile_version: int | None = Field(default=None, ge=1)
     semantic_threshold: float = Field(default=0.65, ge=-1, le=1)
 
     @model_validator(mode="after")
@@ -30,6 +41,10 @@ class ChunkingPolicy(BaseModel):
             raise ValueError("overlap must be smaller than size")
         if self.strategy == "semantic" and self.semantic_profile_id is None:
             raise ValueError("semantic_embedding_profile_required")
+        if self.strategy == "llm_semantic" and not (
+            self.llm_profile_id and self.llm_profile_version
+        ):
+            raise ValueError("llm_chunking_profile_required")
         return self
 
 

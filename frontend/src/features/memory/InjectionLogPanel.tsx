@@ -1,9 +1,10 @@
+import { StatusLabel } from '../../shared/components/StatusLabel';
 import { Alert, Button, Empty, Table, Tag, Tooltip, Typography } from 'antd';
 import { t, errorText } from '../../i18n';
 import type { MemoryInjection, MemoryInjectionDetail, MemoryInjectionList, MemoryRunInjections } from '../../shared/api/client';
 import { time, useResource } from '../../shared/components/ui';
 import { conversationHref } from './MemoryItemTable';
-import { sectionLabels, statusColors, statusLabels, typeLabels } from './labels';
+import { sectionLabels, statusLabels, typeLabels } from './labels';
 
 export const emptyRunInjectionsText = () => t('该会话无注入明细记录（功能上线前数据）');
 
@@ -57,7 +58,7 @@ export function RunInjectionItems({ runId, onOpenItem }: DetailProps) {
             title: t('状态'), dataIndex: 'status', width: 100,
             render: (value: string | null, row) => row.item_deleted || value == null
               ? <Typography.Text type="secondary">—</Typography.Text>
-              : <Tag color={statusColors[value]}>{statusLabels()[value] || value}</Tag>,
+              : <StatusLabel status={value} tone={value === 'active' ? 'success' : undefined}>{statusLabels()[value] || value}</StatusLabel>,
           },
         ]}
       />

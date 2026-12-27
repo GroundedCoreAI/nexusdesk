@@ -36,6 +36,10 @@ from agent_platform.core_platform.platform_services.persistence.store import (
     many,
     one,
 )
+from agent_platform.core_platform.platform_services.platform_settings.managed import (
+    scoped,
+    tenant_overrides,
+)
 from agent_platform.core_platform.platform_services.tenant_isolation.context import (
     bind_scope,
     reset_scope,
@@ -165,7 +169,9 @@ class MemoryWorker:
         )
         heartbeat = asyncio.create_task(self._heartbeat(task))
         try:
-            return await self.service.execute(task)
+            return await scoped(
+                self.engine, self.settings, ("memory",), lambda: self.service.execute(task)
+            )
         finally:
             heartbeat.cancel()
             await asyncio.gather(heartbeat, return_exceptions=True)
@@ -241,9 +247,7 @@ class MemoryWorker:
                     duration_ms=duration_ms,
                 )
             else:
-                logger.warning(
-                    "Memory task %s failed permanently: %s", task["id"], exc.code
-                )
+                logger.warning("Memory task %s failed permanently: %s", task["id"], exc.code)
                 await self._finish(task, "failed", error=exc.code, duration_ms=duration_ms)
         except Exception:  # isolate failures at the worker boundary
             duration_ms = int((time.monotonic() - started) * 1000)
@@ -354,8 +358,8 @@ class MemoryWorker:
         replicas can run them safely (R11). The pass is attempt-stamped up
         front: a persistently failing pass retries at the next interval, not
         on every idle cycle. Phase 4 (R14): the daily decay migration and
-        capacity eviction ride along, gated by ``memory_decay_enabled`` —
-        with the switch off the pass is exactly the Phase 3 one (AC-13).
+        capacity eviction ride along unconditionally — decay is what keeps the
+        per-customer item count bounded.
         Phase 7: every completed job pass writes one
         ``memory.maintenance.completed`` audit ({job, result, stats}) — quiet
         passes included, with zeroed stats (see _maintenance_completed); a
@@ -389,7 +393,10 @@ class MemoryWorker:
                 # Phase 6 (D3): expired injection detail rows ride the same daily
                 # pass, single DELETE in the same transaction.
                 job = "injection_log_purge"
-                retention = getattr(self.settings, "memory_injection_log_retention_days", 90)
+                retention = (await tenant_overrides(c, tenant, "retention")).get(
+                    "memory_injection_log_retention_days",
+                    getattr(self.settings, "memory_injection_log_retention_days", 90),
+                )
                 purged = await many(
                     c,
                     """DELETE FROM memory_injection_log
@@ -455,15 +462,14 @@ class MemoryWorker:
             job,
             {"scanned": len(retry), "succeeded": succeeded, "failed": failed},
         )
-        # Phase 4 decay rides the same daily window (R14).
-        if getattr(self.settings, "memory_decay_enabled", False):
-            job = "decay"
-            try:
-                stats = await daily_migration(self.engine, self.settings)
-            except Exception as exc:
-                await self._maintenance_failed(job, exc)
-                raise
-            await self._maintenance_completed(job, stats)
+        # Phase 4 decay rides the same daily window (R14), unconditionally.
+        job = "decay"
+        try:
+            stats = await daily_migration(self.engine, self.settings)
+        except Exception as exc:
+            await self._maintenance_failed(job, exc)
+            raise
+        await self._maintenance_completed(job, stats)
 
     def alert_scan_due(self):
         """Phase 7 alert scan gate: master switch and interval 0 disable it."""
@@ -476,16 +482,10 @@ class MemoryWorker:
     def heartbeat_audit_due(self):
         """R8 liveness record: standalone only, at most once per interval.
 
-        The master switch off means no heartbeat record (and no R8 scan), so
-        an alerting-disabled deployment stays exactly as quiet as before.
-        Scan interval 0 also suppresses the record: with the scanner off
-        nothing consumes it, and it would still add ~288 audit rows/day.
+        Scan interval 0 suppresses the record: with the scanner off nothing
+        consumes it, and it would still add ~288 audit rows/day.
         """
-        if (
-            self.embedded
-            or not self.settings.memory_alert_enabled
-            or self.settings.memory_alert_scan_interval_minutes <= 0
-        ):
+        if self.embedded or self.settings.memory_alert_scan_interval_minutes <= 0:
             return False
         return (
             self.last_heartbeat_audit is None

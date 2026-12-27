@@ -1,22 +1,94 @@
 name: nexusdesk-production
+
+# Container log rotation. Docker's default json-file driver grows without any
+# bound, so one crash-looping service can fill the host disk before anyone
+# notices. 10 MB x 3 files per container keeps a usable post-mortem window.
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: ${NEXUSDESK_LOG_MAX_SIZE:-10m}
+    max-file: ${NEXUSDESK_LOG_MAX_FILES:-3}
+
 x-backend: &backend
-  image: nexusdesk-backend:${NEXUSDESK_VERSION:-local}
+  image: ${NEXUSDESK_BACKEND_IMAGE:-${NEXUSDESK_IMAGE_REGISTRY:-}nexusdesk-backend:${NEXUSDESK_VERSION:-local}}
   build:
     context: ../..
     target: backend
     network: ${NEXUSDESK_BUILD_NETWORK:-default}
     args:
       PYTHON_IMAGE: ${PYTHON_IMAGE:-python:3.12-slim-bookworm}
-  env_file: .env
+      CODEX_BUILD_IMAGE: ${CODEX_BUILD_IMAGE:-node:22-bookworm-slim}
+      PIP_INDEX_URL: ${PIP_INDEX_URL:-https://pypi.org/simple}
+      UV_INDEX_URL: ${UV_INDEX_URL:-}
+  env_file: ${NEXUSDESK_RUNTIME_ENV:-.env}
   environment:
     AGENT_ENVIRONMENT: production
     AGENT_QUICKSTART_MODE: "false"
     AGENT_EMBEDDED_WORKER: "false"
+    # The startup importer resolves the bundled catalog from this root. uv's
+    # non-editable install puts the package under .venv/site-packages, where
+    # catalog.py's __file__-relative default points at the wrong directory, so
+    # pin the image path explicitly for every backend role.
+    NEXUSDESK_RESOURCES_ROOT: ${NEXUSDESK_RESOURCES_ROOT:-/app/examples/resources}
     AGENT_MODEL_CREDENTIAL_KEY_FILE: /data/credentials/master.key
+    # Where the prewired example applications reach the demo upstream from
+    # inside the api container. Must stay consistent with AGENT_TOOL_ALLOWED_HOSTS.
+    AGENT_EXAMPLE_MOCK_BASE_URL: ${AGENT_EXAMPLE_MOCK_BASE_URL:-http://mock-business:8010}
   volumes:
     - credentials:/data/credentials
+  # Runtime resilience and hardening defaults shared by every backend role.
+  # - init: tini runs as PID 1, so the alembic/seed children bootstrap.py
+  #   spawns are reaped and SIGTERM reaches the app within the grace period
+  #   below instead of being swallowed by an uninterruptible PID 1.
+  # - mem_limit / cpus / pids_limit are generous ceilings, not a sizing guide:
+  #   they keep one runaway process from taking the whole host down. Size them
+  #   against the per-process connection budget in deploy/README.md before
+  #   scaling workers, and override per service in .env.
+  # - no-new-privileges plus cap_drop ALL: every backend container already runs
+  #   as the unprivileged nexusdesk user (uid 10001) and needs no Linux
+  #   capability, so nothing legitimate is lost.
+  logging: *default-logging
+  init: true
   stop_grace_period: 45s
+  mem_limit: ${NEXUSDESK_WORKER_MEM_LIMIT:-1g}
+  cpus: ${NEXUSDESK_WORKER_CPUS:-1}
+  pids_limit: ${NEXUSDESK_WORKER_PIDS_LIMIT:-512}
+  security_opt:
+    - no-new-privileges:true
+  cap_drop:
+    - ALL
 services:
+  # One-shot preparation of the execution root. Docker creates a fresh named
+  # volume as root:root 0755, while ensure_execution_root() requires the root to
+  # be owned by the platform uid and be exactly 0700 (03 §4.5; the fail-closed
+  # check is pinned by test_execution_root_verification_rejects_symlink_and_
+  # loose_mode). mkdir cannot apply that mode to an already-existing mount point
+  # and uid 10001 cannot chown it, so the shape is established here, once, as
+  # root, before the single Host process assembles. Idempotent by construction:
+  # it runs on every `up` and converges on the same state.
+  execution-volume-init:
+    <<: *backend
+    # Overrides the anchor's nexusdesk user and its cap_drop: ALL. chown needs
+    # CAP_CHOWN, chmod on a path the process does not own needs CAP_FOWNER, and
+    # walking 0700 run directories owned by 10001 needs CAP_DAC_OVERRIDE.
+    # Nothing else is added back.
+    user: "0:0"
+    cap_drop: []
+    cap_add:
+      - CHOWN
+      - FOWNER
+      - DAC_OVERRIDE
+    restart: "no"
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        chown -R ${NEXUSDESK_RUNTIME_UID:-10001}:${NEXUSDESK_RUNTIME_GID:-10001} /data/execution &&
+        chmod 0700 /data/execution
+    # YAML merge replaces whole keys, so the anchor's credentials volume is
+    # deliberately not carried here: this service touches the execution root
+    # only.
+    volumes:
+      - execution_data:/data/execution
   migrate:
     <<: *backend
     restart: "no"
@@ -24,6 +96,11 @@ services:
   api:
     <<: *backend
     restart: unless-stopped
+    # The API serves every request and streams chat responses, so its ceiling
+    # is higher than a worker's. Raise it with NEXUSDESK_API_MEM_LIMIT instead
+    # of removing the limit.
+    mem_limit: ${NEXUSDESK_API_MEM_LIMIT:-2g}
+    cpus: ${NEXUSDESK_API_CPUS:-2}
     depends_on:
       migrate:
         condition: service_completed_successfully
@@ -35,10 +112,57 @@ services:
       start_period: 30s
   runtime-worker:
     <<: *backend
+    # This worker supervises the execution processes, so it gets more memory
+    # and process headroom than the plain queue workers below.
+    mem_limit: ${NEXUSDESK_RUNTIME_WORKER_MEM_LIMIT:-2g}
+    cpus: ${NEXUSDESK_RUNTIME_WORKER_CPUS:-1.5}
+    pids_limit: ${NEXUSDESK_RUNTIME_WORKER_PIDS_LIMIT:-1024}
+    # YAML merge replaces whole keys (08 R-7): the anchor's credentials volume
+    # must be redeclared next to the dedicated execution root, and the
+    # anchor's environment map must be redeclared too. API and the other
+    # workers deliberately do NOT mount execution_data or set a host id:
+    # their absence is itself an AC-12 topology check, and one execution
+    # root may only ever have one Host (03 §4.4).
+    volumes:
+      - credentials:/data/credentials
+      - execution_data:/data/execution
+    environment:
+      AGENT_ENVIRONMENT: production
+      AGENT_QUICKSTART_MODE: "false"
+      AGENT_EMBEDDED_WORKER: "false"
+      AGENT_MODEL_CREDENTIAL_KEY_FILE: /data/credentials/master.key
+      # Stable per-execution-root identity; it is what assembles the Runtime
+      # Host subsystem on this process only (08 R-7/R-8). Override via
+      # NEXUSDESK_RUNTIME_HOST_ID in .env for multi-environment deployments.
+      AGENT_EXECUTION_RUNTIME_HOST_ID: ${NEXUSDESK_RUNTIME_HOST_ID:-production-runtime}
+      AGENT_EXECUTION_WORKDIR_ROOT: /data/execution
+      # The host id above is what assembles the Host on this service and nowhere
+      # else: the API and the other workers carry no id, so they own no Host and
+      # start no external process (08 R-7).
+      # Phase 6. Fail-closed defaults; override per environment via .env.
+      AGENT_EXECUTION_UNTRUSTED_TENANTS_ENABLED: ${AGENT_EXECUTION_UNTRUSTED_TENANTS_ENABLED:-false}
+      AGENT_EXECUTION_SANDBOX_REQUIRED: ${AGENT_EXECUTION_SANDBOX_REQUIRED:-true}
+      AGENT_EXECUTION_SANDBOX_PROVIDER: ${AGENT_EXECUTION_SANDBOX_PROVIDER:-local}
+      AGENT_EXECUTION_SANDBOX_DOCKER_IMAGE: ${AGENT_EXECUTION_SANDBOX_DOCKER_IMAGE:-}
+      AGENT_EXECUTION_SANDBOX_DOCKER_ALLOWLIST: ${AGENT_EXECUTION_SANDBOX_DOCKER_ALLOWLIST:-[]}
+      AGENT_EXECUTION_SANDBOX_DOCKER_PROXY_ENDPOINT: ${AGENT_EXECUTION_SANDBOX_DOCKER_PROXY_ENDPOINT:-}
+      AGENT_EXECUTION_CREDENTIAL_GRANT_TTL_SECONDS: ${AGENT_EXECUTION_CREDENTIAL_GRANT_TTL_SECONDS:-300}
+      AGENT_EXECUTION_CREDENTIAL_KEY_FILE: /data/credentials/execution.key
+      AGENT_EXECUTION_OUTBOX_BATCH_SIZE: ${AGENT_EXECUTION_OUTBOX_BATCH_SIZE:-100}
+      AGENT_EXECUTION_OUTBOX_POLL_SECONDS: ${AGENT_EXECUTION_OUTBOX_POLL_SECONDS:-1}
+      AGENT_EXECUTION_EVENT_RETENTION_DAYS: ${AGENT_EXECUTION_EVENT_RETENTION_DAYS:-30}
+      AGENT_EXECUTION_EVENT_CLEANUP_INTERVAL_SECONDS: ${AGENT_EXECUTION_EVENT_CLEANUP_INTERVAL_SECONDS:-60}
+      AGENT_EXECUTION_PARSER_SAMPLE_MAX_BYTES: ${AGENT_EXECUTION_PARSER_SAMPLE_MAX_BYTES:-1024}
+      AGENT_EXECUTION_PARSER_MAX_DIAGNOSTICS_PER_MINUTE: ${AGENT_EXECUTION_PARSER_MAX_DIAGNOSTICS_PER_MINUTE:-10}
     restart: unless-stopped
     command: [python, -m, agent_platform.applications.worker]
     depends_on:
       migrate:
+        condition: service_completed_successfully
+      # The root shape is a precondition, not a race: a worker that starts
+      # before the volume is 0700-owned-by-10001 fails the first Run with
+      # workdir_owner_mismatch / workdir_root_invalid and stays broken.
+      execution-volume-init:
         condition: service_completed_successfully
   channel-worker:
     <<: *backend
@@ -62,7 +186,7 @@ services:
       migrate:
         condition: service_completed_successfully
   web:
-    image: nexusdesk-web:${NEXUSDESK_VERSION:-local}
+    image: ${NEXUSDESK_WEB_IMAGE:-${NEXUSDESK_IMAGE_REGISTRY:-}nexusdesk-web:${NEXUSDESK_VERSION:-local}}
     build:
       context: ../..
       target: web
@@ -71,10 +195,84 @@ services:
         NODE_IMAGE: ${NODE_IMAGE:-node:22-alpine}
         NGINX_IMAGE: ${NGINX_IMAGE:-nginx:1.28-alpine}
     restart: unless-stopped
+    # Same log rotation and ceilings as the backend roles. The nginx master has
+    # to keep the default capabilities (it drops to the nginx user for workers),
+    # so only no-new-privileges applies here.
+    logging: *default-logging
+    mem_limit: ${NEXUSDESK_WEB_MEM_LIMIT:-256m}
+    pids_limit: ${NEXUSDESK_WEB_PIDS_LIMIT:-128}
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      # /healthz is answered by nginx itself, so a restarted API does not make
+      # the web tier flap. `busybox wget` exists in nginx:alpine (the default
+      # NGINX_IMAGE); a Debian-based nginx override needs a different probe.
+      test: [CMD-SHELL, "busybox wget -q -O /dev/null http://127.0.0.1:8080/healthz || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
     ports:
       - "${NEXUSDESK_BIND:-127.0.0.1}:${NEXUSDESK_PORT:-8080}:8080"
     depends_on:
       api:
         condition: service_healthy
+
+  # Standalone workspace frontend. The web nginx serves it at /workspace/; no
+  # host port is published, so it cannot bypass the TLS-terminating edge proxy.
+  workspace:
+    image: ${NEXUSDESK_WORKSPACE_IMAGE:-${NEXUSDESK_IMAGE_REGISTRY:-}nexusdesk-workspace:${NEXUSDESK_VERSION:-local}}
+    build:
+      context: ../..
+      target: workspace
+      network: ${NEXUSDESK_BUILD_NETWORK:-default}
+      args:
+        NODE_IMAGE: ${NODE_IMAGE:-node:22-alpine}
+        NGINX_IMAGE: ${NGINX_IMAGE:-nginx:1.28-alpine}
+    restart: unless-stopped
+    logging: *default-logging
+    mem_limit: ${NEXUSDESK_WORKSPACE_MEM_LIMIT:-128m}
+    pids_limit: ${NEXUSDESK_WORKSPACE_PIDS_LIMIT:-64}
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test: [CMD-SHELL, "busybox wget -q -O /dev/null http://127.0.0.1:8080/healthz || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+
+  # Demo upstream for service-application connections (25 endpoints). Opt-in:
+  # it only starts when the `demo` profile is requested, because a production
+  # deployment must not run an upstream that authenticates nobody and can be
+  # told to inject 5xx faults. Enable it for demo validation with
+  #   docker compose --env-file deploy/production/.env \
+  #     -f deploy/production/compose.yaml --profile demo up -d mock-business
+  # The api container reaches it at http://mock-business:8010, which must also
+  # appear in AGENT_TOOL_ALLOWED_HOSTS in .env. No host port is published.
+  mock-business:
+    image: ${NEXUSDESK_MOCK_IMAGE:-nexusdesk/mock-business-api:local}
+    build:
+      context: ../../backend/examples/mock_business
+      args:
+        PYTHON_IMAGE: ${PYTHON_IMAGE:-python:3.12-slim-bookworm}
+    profiles: [demo]
+    restart: unless-stopped
+    logging: *default-logging
+    mem_limit: ${NEXUSDESK_MOCK_MEM_LIMIT:-256m}
+    pids_limit: ${NEXUSDESK_MOCK_PIDS_LIMIT:-128}
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      MOCK_AUTH_TOKEN: ${MOCK_AUTH_TOKEN:-}
+      MOCK_LATENCY_MS: ${MOCK_LATENCY_MS:-0}
+    healthcheck:
+      test: [CMD, python, -c, "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8010/health', timeout=2)"]
+      interval: 10s
+      timeout: 3s
+      start_period: 5s
+      retries: 5
+
 volumes:
   credentials:
+  execution_data:
