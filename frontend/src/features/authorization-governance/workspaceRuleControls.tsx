@@ -14,7 +14,7 @@ export function useRequest<T>(load: () => Promise<T>) {
     return () => { active = false; };
   }, [load, revision]);
   const current = result?.load === load && result.revision === revision ? result : undefined;
-  return { data: current?.data, failed: Boolean(current?.failed), loading: !current, refresh: () => setRevision(value => value + 1) };
+  return { previous: !current && result?.load === load ? result.data : undefined, data: current?.data, failed: Boolean(current?.failed), loading: !current, refresh: () => setRevision(value => value + 1) };
 }
 
 export function useMutation() {
@@ -48,13 +48,14 @@ export interface PolicyFields {
   expires_at?: Dayjs;
 }
 
-export function PolicyForm<T extends PolicyFields>({ client, roles, busy, children, save, subject, initialValues }: {
+export function PolicyForm<T extends PolicyFields>({ client, roles, busy, children, save, subject, fixedSubject, initialValues }: {
   client: WorkspaceAuthorizationClient;
   roles: BusinessRole[];
   busy: boolean;
   children: ReactNode;
   save: (values: T) => void;
   subject?: RuleSubject;
+  fixedSubject?: boolean;
   initialValues?: Partial<T>;
 }) {
   const { t } = useTranslation();
@@ -65,7 +66,7 @@ export function PolicyForm<T extends PolicyFields>({ client, roles, busy, childr
     initialValues={{ effect: 'ALLOW', ...initialValues, subject_type: subject?.type ?? 'ROLE', subject_id: subject?.id }}>
     {children}
     <Form.Item name="subject_type" label={t('workspaceAuthorization.subjectType')} rules={[{ required: true }]}>
-      <Select onChange={() => form.setFieldValue('subject_id', undefined)} options={[
+      <Select disabled={fixedSubject} onChange={() => form.setFieldValue('subject_id', undefined)} options={[
         { value: 'ROLE', label: t('角色') },
         { value: 'USER', label: t('workspaceAuthorization.member') },
       ]} />
@@ -74,7 +75,7 @@ export function PolicyForm<T extends PolicyFields>({ client, roles, busy, childr
       {({ getFieldValue }) => {
         const kind = getFieldValue('subject_type');
         return <Form.Item name="subject_id" label={t('workspaceAuthorization.subject')} rules={[{ required: true }]}>
-          <Select showSearch optionFilterProp="label" filterOption={kind === 'USER' ? false : undefined}
+          <Select disabled={fixedSubject} showSearch optionFilterProp="label" filterOption={kind === 'USER' ? false : undefined}
             onSearch={kind === 'USER' ? setMemberSearch : undefined}
             options={kind === 'USER'
                 ? members.data?.items.filter(row => row.enabled).map(row => ({ value: row.id, label: row.name }))

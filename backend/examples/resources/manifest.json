@@ -10,6 +10,7 @@
     "nexusdesk-knowledge-five-libs: 50 rewritten documents across five libraries"
   ],
   "counts": {
+    "departments": 8,
     "employees": 26,
     "teams": 10,
     "skills": 18,
@@ -21,6 +22,7 @@
     "example_evaluations": 60
   },
   "entries": {
+    "departments": "official/departments/defaults.json",
     "official_manifest": "official/manifest.json",
     "skills_catalog": "official/skills/catalog.json",
     "skills_checksums": "official/skills/checksums.sha256",

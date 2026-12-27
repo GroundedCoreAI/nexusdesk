@@ -12,6 +12,7 @@ exists instead of creating duplicates.
 
 from __future__ import annotations
 
+import asyncio
 import io
 import os
 import zipfile
@@ -20,6 +21,7 @@ from pathlib import Path
 from uuid import UUID
 
 from .catalog import ROOT, load, read
+from .departments import department_names, install_departments
 
 ACTOR_PREFIX = "seed:official-resources-v3.3"
 SKILL_RELEASE_NOTES = "官方资源包 v3.3 导入"
@@ -1147,6 +1149,9 @@ async def import_all(
     tenant = settings.tenant_id
     actor = f"{ACTOR_PREFIX}:bootstrap"
     installation = f"{ACTOR_PREFIX}:realtime-v1"
+    if tenant != scope.tenant_id:
+        raise ValueError("Tenant must match configured tenant")
+    names = await asyncio.to_thread(department_names, root)
     people, team_specs = load(root)
     report: dict = {}
     lock_key = (
@@ -1164,6 +1169,9 @@ async def import_all(
                 text("SELECT pg_advisory_lock(hashtext(:key))"), {"key": lock_key}
             )
             token = bind_scope(scope)
+            # Older catalog installations predate tenant-level departments.
+            async with engine.begin() as conn:
+                report["departments"] = await install_departments(conn, scope, names)
             # Recheck under the same lock as import, including concurrent app starts.
             # A completed catalog version must not resurrect removed demo records.
             if once and await lock_connection.scalar(
@@ -1172,7 +1180,7 @@ async def import_all(
                 AND actor=:actor AND resource=:installation AND action='demo.catalog_installed' LIMIT 1"""),
                 {**scope.model_dump(), "actor": actor, "installation": installation},
             ):
-                return {"catalog": {"preserved": True}}
+                return {**report, "catalog": {"preserved": True}}
             report["profiles"] = profiles = await ensure_demo_profiles(
                 groups_.runtime.gateway.catalog, tenant, actor
             )

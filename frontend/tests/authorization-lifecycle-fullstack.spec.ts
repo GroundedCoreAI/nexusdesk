@@ -121,8 +121,8 @@ test('Quickstart configures and withdraws business-role access through the brows
   await page.getByRole('tab', { name: '权限管理' }).click();
   const enrolled = page.waitForResponse(response => response.url().includes('/libraries/' + libraryId + '/enrollment')
     && response.request().method() === 'PUT');
-  await page.getByRole('button', { name: '启用知识库保护' }).click();
-  await page.getByRole('tooltip').getByRole('button', { name: /确\s*定/ }).click();
+  await page.getByRole('button', { name: '配置权限' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: '确认切换' }).click();
   expect((await enrolled).status()).toBe(204);
 
   await page.goto('/#/workspace-authorization?section=resources');

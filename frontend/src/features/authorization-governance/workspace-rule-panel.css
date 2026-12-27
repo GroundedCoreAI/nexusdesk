@@ -120,3 +120,27 @@
   .authorization-management .authorization-resources > .ant-tabs-nav .ant-tabs-tab-btn { font-size: 13px; }
   .authorization-management .authorization-rule-actions .ant-btn-link { margin-inline-end: auto; }
 }
+
+.library-access {
+  display: grid;
+  gap: 10px;
+  padding: 16px 18px;
+  border: 1px solid #dce4f0;
+  border-radius: 10px;
+  background: #f8faff;
+}
+.library-access-heading {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 20px;
+  align-items: center;
+}
+.library-access-heading { justify-content: space-between; }
+.library-access .ant-radio-group {
+  display: grid;
+  justify-items: start;
+  gap: 14px;
+}
+.library-access .ant-radio-wrapper { align-items: flex-start; }
+.library-access .ant-radio-wrapper .ant-radio { margin-top: 3px; }
+.library-access-help { display: block; margin-top: 3px; color: #50617b; line-height: 1.5; }

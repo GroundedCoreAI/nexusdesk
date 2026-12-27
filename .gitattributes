@@ -3,3 +3,4 @@
 /scripts/deploy-production.sh text eol=lf
 /scripts/init-production.sh text eol=lf
 /deploy/demo/start.sh text eol=lf
+/backend/examples/resources/** text=auto eol=lf

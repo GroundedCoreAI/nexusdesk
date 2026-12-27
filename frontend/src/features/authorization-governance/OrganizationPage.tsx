@@ -9,7 +9,6 @@ import {
   Input,
   Modal,
   Select,
-  Space,
   Spin,
   Table,
   Tabs,
@@ -54,7 +53,6 @@ export interface OrganizationPageProps {
   nodeId?: string;
   namespace?: string;
   onNodeChange?: (id: string, namespace: string) => void;
-  onBrowseMembers?: () => void;
 }
 type Mode = 'create' | 'edit' | 'retire' | 'add' | 'remove' | 'transfer';
 const keyOf = (n: Department) => [n.source, n.namespace, n.id].join('/');
@@ -81,7 +79,6 @@ export function OrganizationPage({
   nodeId,
   namespace,
   onNodeChange,
-  onBrowseMembers,
 }: OrganizationPageProps) {
   const { t, i18n } = useTranslation();
   const label = (id: string) => t('orgConsole.' + id);
@@ -94,7 +91,7 @@ export function OrganizationPage({
   const [pane, setPane] = useState(!!nodeId);
   const [details, setDetails] = useState(false);
   const [expanded, setExpanded] = useState<string[]>();
-  const [search, setSearch] = useState({ local: '', synced: '' });
+  const [search, setSearch] = useState('');
   const [query, setQuery] = useState('');
   const [tab, setTab] = useState('members');
   const [checked, setChecked] = useState<string[]>([]);
@@ -110,7 +107,7 @@ export function OrganizationPage({
       .then((data) => {
         if (controller.signal.aborted) return;
         setDirectory(data);
-        setExpanded((prev) => prev ?? data.items.map(keyOf));
+        setExpanded((prev) => prev ?? ['enterprise', ...data.items.map(keyOf)]);
       })
       .catch(() => {
         if (!controller.signal.aborted) {
@@ -191,8 +188,14 @@ export function OrganizationPage({
     setBusy(true);
     setError('');
     try {
-      const result = await changeDepartment(workspace, revision, draft, review);
-      if (!review) setReview({ ...result, key: crypto.randomUUID() });
+      let confirmation = review;
+      if (mode === 'retire' && !confirmation) {
+        const preview = await changeDepartment(workspace, revision, draft);
+        confirmation = { ...preview, key: crypto.randomUUID() };
+        setReview(confirmation);
+      }
+      const result = await changeDepartment(workspace, revision, draft, confirmation);
+      if (!confirmation) setReview({ ...result, key: crypto.randomUUID() });
       else {
         onGuardChange?.(null);
         setMode(undefined);
@@ -228,14 +231,21 @@ export function OrganizationPage({
       setBusy(false);
     }
   }
-  function branch(source: 'local' | 'synced') {
-    const q = search[source];
-    const nodes = items.filter((n) => n.source === source);
-    function tree(parent: string | null): TreeDataNode[] {
-      return nodes
-        .filter((n) => n.parent_id === parent)
+  function departmentTree() {
+    const q = search.trim();
+    const childrenByParent = new Map<string, Department[]>();
+    const keys = new Set(items.map(keyOf));
+    for (const item of items) {
+      const parent = [item.source, item.namespace, item.parent_id].join('/');
+      const key = item.parent_id && keys.has(parent) ? parent : 'enterprise';
+      const group = childrenByParent.get(key) ?? [];
+      group.push(item);
+      childrenByParent.set(key, group);
+    }
+    function tree(parent: string): TreeDataNode[] {
+      return (childrenByParent.get(parent) ?? [])
         .flatMap((n) => {
-          const nested = tree(n.id);
+          const nested = tree(keyOf(n));
           if (!matches(n.name, q) && !nested.length) return [];
           return [
             {
@@ -253,53 +263,39 @@ export function OrganizationPage({
           ];
         });
     }
-    const data = tree(null);
+    const departments = tree('enterprise');
+    const root: TreeDataNode = {
+      key: 'enterprise',
+      selectable: false,
+      title: <span className="org-row org-enterprise"><ApartmentOutlined />{label('root')}</span>,
+      children: departments,
+    };
     return (
-      <section key={source}>
-        <div className="org-source">
-          {source === 'local' ? <ApartmentOutlined /> : <LockOutlined />} {label(source)}{' '}
-          {source === 'synced' && sync.namespace}
-        </div>
-        {source === 'synced' && sync.status !== 'ready' ? (
-          <div className="org-note">
-            {label(sync.status)}
-            <Space wrap>
-              {retry}
-              {onBrowseMembers && (
-                <Button type="link" onClick={onBrowseMembers}>
-                  {label('find')}
-                </Button>
-              )}
-            </Space>
-          </div>
+      <section>
+        <Input
+          prefix={<SearchOutlined />}
+          allowClear
+          aria-label={label('search')}
+          placeholder={label('search')}
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+        />
+        {q && !departments.length ? (
+          <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} />
         ) : (
-          <>
-            <Input
-              prefix={<SearchOutlined />}
-              allowClear
-              aria-label={label(source)}
-              placeholder={label('search')}
-              value={q}
-              onChange={(e) => setSearch({ ...search, [source]: e.target.value })}
-            />
-            {data.length ? (
-              <Tree
-                blockNode
-                treeData={data}
-                selectedKeys={node ? [keyOf(node)] : []}
-                expandedKeys={q ? nodes.map(keyOf) : expanded}
-                onExpand={(keys) => {
-                  if (!q) setExpanded(keys.map(String));
-                }}
-                onSelect={(_, info) => {
-                  const found = nodes.find((n) => keyOf(n) === info.node.key);
-                  if (found) select(found);
-                }}
-              />
-            ) : (
-              <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} />
-            )}
-          </>
+          <Tree
+            blockNode
+            treeData={[root]}
+            selectedKeys={node ? [keyOf(node)] : []}
+            expandedKeys={q ? ['enterprise', ...items.map(keyOf)] : expanded}
+            onExpand={(keys) => {
+              if (!q) setExpanded(keys.map(String));
+            }}
+            onSelect={(_, info) => {
+              const found = items.find((n) => keyOf(n) === info.node.key);
+              if (found) select(found);
+            }}
+          />
         )}
       </section>
     );
@@ -320,7 +316,7 @@ export function OrganizationPage({
             <ApartmentOutlined />
             {label('parent')}
           </dt>
-          <dd>{items.find((n) => n.id === node.parent_id)?.name ?? label('root')}</dd>
+          <dd>{ancestry(node, items).at(-2)?.name ?? label('root')}</dd>
         </div>
         <div>
           <dt>
@@ -385,7 +381,7 @@ export function OrganizationPage({
       {!counts.size && <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} />}
     </div>
   );
-  const blocked = mode === 'retire' && !!(direct.length || children.length || lead);
+  const blocked = mode === 'retire' && !!(node?.member_ids.length || children.length || node?.lead_user_id);
   const invalid =
     blocked ||
     ((mode === 'edit' || mode === 'create') && !draft.name?.trim()) ||
@@ -405,8 +401,7 @@ export function OrganizationPage({
               {label('create')}
             </Button>
           </div>
-          {branch('local')}
-          {branch('synced')}
+          {departmentTree()}
         </aside>
         <section className="org-main">
           <Button className="org-back" icon={<ArrowLeftOutlined />} onClick={() => setPane(false)}>
@@ -423,7 +418,7 @@ export function OrganizationPage({
                 <div className="org-heading">
                   <h2>{node.name}</h2>
                   <small>
-                    {label(node.source)} / {path(node)}
+                    {label('root')} / {path(node)}
                   </small>
                 </div>
                 <Button className="org-details" onClick={() => setDetails(true)}>
@@ -434,15 +429,9 @@ export function OrganizationPage({
                     <Button icon={<EditOutlined />} onClick={() => open('edit')}>
                       {label('edit')}
                     </Button>
-                    <Dropdown
-                      trigger={['click']}
-                      menu={{
-                        items: [{ key: 'retire', label: label('retire'), danger: true }],
-                        onClick: () => open('retire'),
-                      }}
-                    >
-                      <Button aria-label={label('more')} icon={<EllipsisOutlined />} />
-                    </Dropdown>
+                    <Button danger icon={<DeleteOutlined />} onClick={() => open('retire')}>
+                      {label('retire')}
+                    </Button>
                   </>
                 ) : (
                   <Tag icon={<LockOutlined />}>{label('locked')}</Tag>
@@ -623,13 +612,13 @@ export function OrganizationPage({
         </Drawer>
         <Modal
           open={!!mode}
-          title={mode && label(mode)}
+          title={mode === 'retire' ? label('deleteTitle') : mode && label(mode)}
           confirmLoading={busy}
           okButtonProps={{ disabled: !!invalid, danger: mode === 'retire' }}
           onCancel={() => {
             if (!busy) setMode(undefined);
           }}
-          okText={label(review ? 'confirm' : 'preview')}
+          okText={label(mode === 'retire' ? 'deleteConfirm' : review ? 'confirm' : 'preview')}
           cancelText={label('cancel')}
           onOk={submit}
         >
@@ -652,7 +641,16 @@ export function OrganizationPage({
                 }
               />
             )}
-            {review ? (
+            {mode === 'retire' ? (
+              <>
+                <strong>{t('orgConsole.deleteQuestion {{name}}', { name: node?.name })}</strong>
+                {blocked ? (
+                  <Alert title={label('blocked')} type="warning" />
+                ) : (
+                  <p>{label('deleteEffect')}</p>
+                )}
+              </>
+            ) : review ? (
               <>
                 <b>
                   {review.before.join(' / ')} {review.before.length && review.after.length ? ' → ' : ''}{' '}
@@ -668,7 +666,7 @@ export function OrganizationPage({
                     <b>{userName(id)}</b> · {label('retain')} ·{' '}
                     {items
                       .filter((n) => n.id !== draft.id && n.member_ids.includes(id))
-                      .map((n) => label(n.source) + ' / ' + path(n))
+                      .map((n) => label('root') + ' / ' + path(n))
                       .join(', ') || '—'}
                   </div>
                 ))}
@@ -729,29 +727,6 @@ export function OrganizationPage({
                     options={nodeOptions(local.filter((n) => n !== node))}
                     onChange={(v) => setDraft({ ...draft, destination_id: v })}
                   />
-                )}
-                {mode === 'retire' && (
-                  <>
-                    <Space>
-                      <Button
-                        onClick={() => {
-                          setMode(undefined);
-                          setTab('members');
-                        }}
-                      >
-                        {label('members')} ({direct.length})
-                      </Button>
-                      <Button
-                        onClick={() => {
-                          setMode(undefined);
-                          setTab('children');
-                        }}
-                      >
-                        {label('children')} ({children.length})
-                      </Button>
-                    </Space>
-                    {blocked && <Alert title={label('blocked')} type="warning" />}
-                  </>
                 )}
               </>
             )}

@@ -7,6 +7,7 @@ import { useTranslation } from 'react-i18next';
 import { useAccess } from '../../shared/components/ui';
 import { ResourceAuthorizationCheck } from './AuthorizationCheck';
 import { ErrorAlert, useRequest } from './workspaceRuleControls';
+import type { ConsoleRole } from '../../shared/api/rolesConsole';
 import { WorkspaceRulePanel } from './WorkspaceRulePanel';
 import {
   authorizationWorkspaces, workspaceAuthorization,
@@ -15,11 +16,14 @@ import {
 export function WorkspacePicker({ workspace, onChange }: { workspace: string; onChange: (workspace: string) => void }) {
   const { t } = useTranslation();
   const workspaces = useRequest(authorizationWorkspaces);
-  return <Space>
+  const items = workspaces.data?.items;
+  if (workspaces.loading || (items?.length === 1 && items[0].workspace_id === workspace)) return null;
+  return <Space className="authorization-picker" wrap>
+    <span>{t('workspaceAuthorization.workspaceName')}</span>
     <ErrorAlert failed={workspaces.failed} />
     <Select aria-label={t('workspaceAuthorization.workspaceName')} value={workspace} onChange={onChange}
-      loading={!workspaces.data && !workspaces.failed} disabled={(workspaces.data?.items.length ?? 0) <= 1}
-      options={workspaces.data?.items.map(row => ({ value: row.workspace_id, label: row.name }))}
+      disabled={!items?.length}
+      options={items?.map(row => ({ value: row.workspace_id, label: row.name }))}
       style={{ minWidth: 150 }} />
   </Space>;
 }
@@ -30,6 +34,25 @@ const authorizationTabs = [
   { key: 'connector', icon: <ApiOutlined aria-hidden />, label: 'connectors', type: 'CONNECTOR' },
   { key: 'menu', icon: <LayoutOutlined aria-hidden />, label: 'menu', type: 'MENU' },
 ] as const;
+
+export function RoleResources({ role, workspace, onChanged }: {
+  role: ConsoleRole;
+  workspace: string;
+  onChanged: () => void;
+}) {
+  const { t } = useTranslation();
+  const client = useMemo(() => workspaceAuthorization(workspace), [workspace]);
+  const [actions, setActions] = useState<HTMLDivElement | null>(null);
+  return <div className="authorization-management rc-resources">
+    <Tabs className="authorization-resources" destroyOnHidden tabBarExtraContent={<div ref={setActions} />}
+      items={authorizationTabs.map(({ key, label, icon, type }) => ({
+      key, icon, label: t('workspaceAuthorization.' + label),
+      children: <WorkspaceRulePanel workspace={workspace} client={client} type={type} actions={actions}
+        roles={[{ ...role, retired_at: null }]} fixedRole={role} onChanged={onChanged}
+        initialSubject={{ type: 'ROLE', id: role.id }} />,
+    }))} />
+  </div>;
+}
 
 export interface WorkspaceAuthorizationProps {
   workspace: string;

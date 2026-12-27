@@ -1,6 +1,7 @@
 {
   "version": "3.3.0",
   "source": "official",
+  "departments": 8,
   "employees": 26,
   "teams": 10,
   "skills": 18,

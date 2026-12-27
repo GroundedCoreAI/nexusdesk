@@ -101,6 +101,7 @@ test('resource tabs share rule controls and retain exact historical metadata', a
       json: { values: { name: 'NexusDesk', language: 'zh-CN', timezone: 'Asia/Shanghai' } },
     });
     if (path === '/api/v1/me') return route.fulfill({ json: { role: 'admin', can_operate: true, permissions: ['role.manage'], tenant: 'local' } });
+    if (path === '/api/v1/skills') return route.fulfill({ json: { items: [], total: 0 } });
     if (path.endsWith('/libraries')) return route.fulfill({
       json: { items: [{ id: 'library', name: '售后政策', enrolled: true }] },
     });
@@ -122,8 +123,9 @@ test('resource tabs share rule controls and retain exact historical metadata', a
     return route.fulfill({ json: { items: [], authorization_mode: 'enforce' } });
   });
 
-  await page.goto('/#/workspace-authorization');
-  await page.locator('.authz-tools').getByRole('button', { name: '资源授权' }).click();
+  await page.goto('/#/workspace-authorization?section=resources');
+  await expect(page.locator('.authz-heading')).toBeVisible();
+  await expect(page.locator('.authz-heading').getByRole('button', { name: '资源授权' })).toHaveCount(0);
   await expect(page.getByRole('cell', { name: /售后政策.*例外处理/ })).toBeVisible();
   for (const tab of ['知识库', 'Skill', '连接器', '菜单页面']) {
     await page.getByRole('tab', { name: tab, exact: true }).click();
@@ -137,6 +139,7 @@ test('resource tabs share rule controls and retain exact historical metadata', a
 
   await page.getByRole('tab', { name: 'Skill', exact: true }).click();
   const panel = page.getByRole('tabpanel', { name: 'Skill', exact: true });
+  await expect(panel.getByText('Skill 能力库为空')).toBeVisible();
   await expect(panel.getByRole('cell', { name: /工单查询 Skill.*1.1.0.*历史版本/ })).toBeVisible();
   await expect(panel.getByText('old-release-uuid', { exact: true })).toHaveCount(0);
   await panel.getByRole('combobox', { name: '筛选规则状态' }).click();
@@ -173,8 +176,9 @@ test('menu decisions gate shortcuts, deep links, aliases and recovery from error
   expect(libraryReads).toBe(0);
   await page.getByRole('button', { name: '资源中心', exact: true }).click();
   await expect(page.getByRole('navigation').getByRole('button', { name: '知识库' })).toHaveCount(0);
-  await page.goto('/#/workspace-authorization');
-  await page.locator('.authz-tools').getByRole('button', { name: '资源授权' }).click();
+  await page.goto('/#/workspace-authorization?section=resources');
+  await expect(page.locator('.authz-heading')).toBeVisible();
+  await expect(page.locator('.authz-heading').getByRole('button', { name: '资源授权' })).toHaveCount(0);
   await expect(page.getByRole('link', { name: '前往知识库管理' })).toHaveCount(0);
   await page.getByRole('tab', { name: 'Skill', exact: true }).click();
   const link = page.getByRole('link', { name: '前往 Skill 能力库' });
@@ -233,4 +237,54 @@ test('knowledge tool ignores a successful ticket call during verification', asyn
   await dialog.getByRole('button', { name: '验证工具调用' }).click();
   await expect(dialog.getByText('GRANT_DENY')).toBeVisible();
   await expect(dialog.getByText('调用成功')).toHaveCount(0);
+});
+
+test('library access respects workspace availability and requires explicit confirmation', async ({ page }) => {
+  let enabled = false;
+  let writes = 0;
+  await page.addInitScript(() => localStorage.setItem('agent-platform-language', 'zh-CN'));
+  await page.route('**/api/v1/**', route => {
+    const path = new URL(route.request().url()).pathname;
+    if (path.endsWith('/me')) return route.fulfill({ json: { permissions: ['role.manage'], tenant: 'local' } });
+    if (path.endsWith('/preferences')) return route.fulfill({ status: 403, json: {} });
+    if (path.endsWith('/libraries/kb/enrollment')) {
+      expect(route.request().method()).toBe('PUT');
+      writes++;
+      return route.fulfill({ status: 204 });
+    }
+    if (path.endsWith('/libraries')) return route.fulfill({ json: {
+      items: [{ id: 'kb', name: '产品手册', enrolled: writes > 0, enabled: true }],
+    } });
+    return route.fulfill({ json: path.endsWith('/extensions/ui') ? [] : {
+      items: [], connectors: [], knowledge_protection: enabled, authorization_mode: 'enforce',
+    } });
+  });
+  await page.goto('/#/workspace-authorization?section=resources');
+  async function selectLibrary() {
+    await page.getByRole('combobox', { name: '选择知识库' }).click();
+    await page.locator('.ant-select-item-option').filter({ hasText: '产品手册' }).click();
+  }
+  await selectLibrary();
+  const panel = page.locator('.library-access');
+  await expect(panel).toContainText('知识库访问范围');
+  await expect(panel).toContainText('拥有知识库读取权限的成员可以访问。');
+  await expect(panel).toContainText('仅允许指定成员、角色访问。');
+  const restricted = page.getByRole('radio', { name: '指定成员访问' });
+  await expect(page.getByRole('radio', { name: '按角色权限访问' })).toBeChecked();
+  await expect(restricted).toBeDisabled();
+  await expect(page.getByText(/当前工作区暂不支持/)).toBeVisible();
+  enabled = true;
+  await page.reload();
+  await selectLibrary();
+  await page.getByRole('button', { name: '配置权限' }).click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog).toContainText('产品手册');
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeHidden();
+  expect(writes).toBe(0);
+  await restricted.click();
+  await dialog.getByRole('button', { name: '确认切换' }).click();
+  await expect(restricted).toBeChecked();
+  await expect(page.getByRole('radio', { name: '按角色权限访问' })).toBeDisabled();
+  expect(writes).toBe(1);
 });
