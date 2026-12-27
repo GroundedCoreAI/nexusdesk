@@ -4,6 +4,59 @@
 
 Versions map to `v`-prefixed Git tags and follow [Semantic Versioning](https://semver.org/). During `0.x`, releases follow feature batches: `x` is the batch and `y` is a fix.
 
+## v0.4.0 — Unreleased
+
+This fourth feature release expands NexusDesk from customer support to AI workforce and team collaboration. Users can assign work, follow handoffs and collect deliverables in a personal workspace. Administrators configure engines, skills and data access for each role.
+
+### Added
+
+**AI employees, teams and personal workspace**
+
+- Assign employee numbers automatically, draft profiles with a model, set work status and upload or reset employee and team avatars. Load official employees, teams, skills and knowledge bases, and bind the bundled system assistant automatically.
+- Select an employee or team for dispatch, review and document delivery. Export results as DOCX, XLSX or PPTX. Follow run timing, delegation, resource use and live Codex subagent activity in the conversation.
+- Browse deliverables and private attachments in one library. Convert long text to attachments and reuse conversation materials across turns and delegated tasks. Document reading enforces size and content limits.
+
+**Execution engines and controls**
+
+- Run employees with native ReAct or Codex CLI according to their published configuration. Bind published instruction skills or install Codex skill packages per engine. Resume Codex threads by conversation.
+- Added Codex App Server support for streaming events, interactive controls, follow-up instructions and session recovery under controlled validation.
+- Added managed execution credentials, isolated working directories, Docker sandboxing and network egress controls. Run leases, durable events, replay gap indicators and usage records help operators recover and diagnose interrupted work.
+
+**Knowledge, memory and access control**
+
+- Added MinerU parsing, draft vector indexing and an optional Wiki workspace. Compile pages asynchronously, edit drafts, review and publish revisions, inspect history, diagnose health and evaluate retrieval.
+- Choose RAG, Wiki or combined retrieval per employee and knowledge base. Protected knowledge checks access before retrieval and ranking. Directory scope and tool grants constrain runtime access.
+- Browse local departments and synchronized directories in one tree. Manage resource scopes, page access and workspace roles in the permissions console. Assistant bindings and connector grants receive additional checks.
+
+**Business applications and self-hosting**
+
+- Redesigned the Connector Center. Open Platform applications support unique names, archival and purging. Service applications show which exits still reference each published version.
+- Added team routing, outcome analytics, industry scenario packs and business context for human support agents. Quickstart includes the Star Mall support example.
+- Added a single-image demo, production deployment archives and a common command interface (`demo`, `init`, `doctor`, `quickstart`, `deploy`). Added image and documentation publishing workflows, sharded PostgreSQL tests and expanded daily checks.
+
+### Changed
+
+- The console manages configuration and governance. The personal workspace brings recent chats, pending work and run history together. Customer Memory is now Customer Management. Memory search falls back to keywords without an embedding profile.
+- Manage model gateway egress hosts in the console. `AGENT_MODEL_GATEWAY_ALLOWED_HOSTS` extends the built-in allowlist. Administrator initialization and first-login password changes now follow a common flow.
+- OpenAPI and health responses report application version `0.4.0`. Plugin compatibility is versioned separately.
+
+### Fixed
+
+- Restored persistent session binding after failures or timeouts. Prevented early event stream closure from cancelling runs and peer recovery from reclaiming live processes.
+- Fixed execution credential ciphertext length limits, demo credential paths and Codex sandbox user namespace creation in Quickstart.
+- Fixed duplicate recent chats, missing avatar editor translations and partial Open Platform updates clearing the delivery target.
+
+### Breaking changes and upgrade notes
+
+1. Before upgrading from v0.3.0, back up PostgreSQL, persistent files and credential encryption keys. Test migration from `0052_memory_tasks_tenant_index` to `0121_wiki_governance` and restoration in isolation. Rolling back the image leaves the database schema unchanged.
+2. Compare your configuration with the [backend example](backend/.env.example). Remove obsolete switches including `AGENT_AUTHORIZATION_MODE`, `AGENT_KNOWLEDGE_ACL_MODE`, `AGENT_MONITOR_ENABLED` and `AGENT_CODEX_CLI_PERSISTENT_SESSIONS_ENABLED`. Clients of `/agents/execution-config-flags` should consume Codex version metadata.
+3. Check `AGENT_CODEX_ALLOWED_VERSIONS`, `AGENT_CODEX_TRUSTED_TENANTS` and credential grants. After migration, verify existing sessions, employee publishing, knowledge access, connectors and business applications.
+
+### Known limitations
+
+- Codex defaults to CLI. App Server validation tenants must also be trusted. Wiki is disabled by default and existing RAG retrieval remains available.
+- Quickstart relaxes seccomp restrictions for the Codex sandbox. Keep these settings out of production. Demo data is for evaluation only.
+
 ## v0.3.0 — 2026-11-01
 
 Third feature batch: the plugin platform architecture V2 refactor (four root directories, runtime namespace, business scope isolation, and architecture gates), agent memory system phase 7 (observability and alerting), and moving the full test suite and architecture gates into CI.

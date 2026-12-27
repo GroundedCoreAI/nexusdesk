@@ -13,6 +13,7 @@ from fastapi.responses import JSONResponse
 from pydantic import ValidationError
 from sqlalchemy.exc import SQLAlchemyError
 
+from agent_platform import __version__
 from agent_platform.applications.business_registry import BusinessRegistry
 from agent_platform.applications.customer_service.authorization_audit_routes import (
     router as authorization_audit_router,
@@ -385,7 +386,7 @@ def create_app(
                     retry.cancel()
                     await asyncio.gather(retry, return_exceptions=True)
 
-    app = FastAPI(title=title or settings.app_name, version="0.1.0", lifespan=lifespan)
+    app = FastAPI(title=title or settings.app_name, version=__version__, lifespan=lifespan)
     app.state.settings = settings
     app.state.business_registry = business_registry
     app.add_middleware(AuditContextMiddleware)

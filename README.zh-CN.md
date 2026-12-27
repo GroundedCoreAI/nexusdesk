@@ -4,7 +4,7 @@
 
 [![docs](https://img.shields.io/badge/docs-online-1c74c4)](https://groundedcoreai.github.io/nexusdesk/) [![CI](https://github.com/GroundedCoreAI/nexusdesk/actions/workflows/ci.yml/badge.svg)](https://github.com/GroundedCoreAI/nexusdesk/actions/workflows/ci.yml) [![license](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE) [![release](https://img.shields.io/github/v/release/GroundedCoreAI/nexusdesk)](https://github.com/GroundedCoreAI/nexusdesk/releases) [![website](https://img.shields.io/badge/website-aidet.top-blue)](https://www.aidet.top)
 
-> **Join us! Kill the Staff.**
+> **组建你的 AI 团队，让工作高效完成。**
 
 **NexusDesk 是一个开源、可自托管、可扩展的企业 AI 运营平台。**
 
