@@ -13,6 +13,7 @@ import {
   Select,
   Space,
   Spin,
+  Table,
   Tabs,
   Tag,
 } from 'antd';
@@ -22,7 +23,7 @@ import {
   BookOutlined,
   CheckOutlined,
   CrownFilled,
-  DatabaseOutlined,
+  TeamOutlined,
   DownOutlined,
   EyeOutlined,
   FolderOutlined,
@@ -42,6 +43,7 @@ import {
 } from '../../shared/api/rolesConsole';
 import { workspaceAuthorization } from '../../shared/api/workspaceAuthorization';
 import { ErrorAlert, useMutation, useRequest } from './workspaceRuleControls';
+import { RoleResources } from './WorkspaceAuthorization';
 import { RuleEvidence } from './RuleEvidence';
 import './roles-console.css';
 
@@ -50,7 +52,6 @@ export interface RolesConsoleProps {
   roleId?: string;
   onRoleChange: (id: string) => void;
   onMemberOpen: (id: string) => void;
-  onResourceOpen: (id: string) => void;
   onMembers: (role: string) => void;
   onGuardChange?: (guard: (() => boolean) | null) => void;
 }
@@ -66,7 +67,6 @@ export function RolesConsole({
   onRoleChange,
   onMemberOpen,
   onMembers,
-  onResourceOpen,
   onGuardChange,
 }: RolesConsoleProps) {
   const { t, i18n } = useTranslation();
@@ -86,7 +86,6 @@ export function RolesConsole({
   const [selected, setSelected] = useState(false);
   const [query, setQuery] = useState('');
   const [ruleQuery, setRuleQuery] = useState('');
-  const [verifyId, setVerifyId] = useState<string>();
   const [status, setStatus] = useState<string>();
   const [mode, setMode] = useState<'create' | 'rename' | 'retire' | 'preview'>();
   const [name, setName] = useState('');
@@ -99,7 +98,6 @@ export function RolesConsole({
     setCollapsed([]);
     setRuleQuery('');
     setStatus(undefined);
-    setVerifyId(undefined);
     setShowIndex(!roleId);
   }, [roleId]);
   useEffect(() => {
@@ -118,7 +116,8 @@ export function RolesConsole({
       window.removeEventListener('beforeunload', unload);
     };
   }, [dirty, mutation.busy, onGuardChange, t]);
-  const data = directory.data;
+  // Keep the active resource editor mounted while its role counters refresh.
+  const data = directory.data ?? (tab === 'resources' ? directory.previous : undefined);
   if (!data)
     return directory.loading ? (
       <Spin />
@@ -287,16 +286,7 @@ export function RolesConsole({
       {!members.length && <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} />}
     </>
   );
-  const openRules = (
-    <Button
-      disabled={role.retired}
-      type="primary"
-      onClick={() => onResourceOpen(role.id)}
-    >
-      {w('configureRolePermissions')}
-    </Button>
-  );
-  const inherited = codes.filter(code => data.action_registry?.[code]?.inheritable);
+  const inherited = role.actions.filter(code => data.action_registry?.[code]?.inheritable);
   const filters = query.trim().toLowerCase();
   const filtered = catalog.filter(
     (code) =>
@@ -387,7 +377,7 @@ export function RolesConsole({
             items={[
               { key: 'functions', label: l('functions'), icon: <AppstoreOutlined /> },
               { key: 'resources', label: l('resources'), icon: <FolderOutlined /> },
-              { key: 'scope', label: l('scope'), icon: <DatabaseOutlined /> },
+              { key: 'members', label: l('members'), icon: <TeamOutlined /> },
               { key: 'info', label: l('info'), icon: <InfoCircleOutlined /> },
             ]}
           />
@@ -475,7 +465,10 @@ export function RolesConsole({
               </div>
             </>
           )}
-          {tab === 'resources' && (
+          {tab === 'resources' && !role.retired && (
+            <RoleResources key={role.id} role={role} workspace={workspace} onChanged={directory.refresh} />
+          )}
+          {tab === 'resources' && role.retired && (
             <>
               <div className="rc-heading">
                 <Input
@@ -496,7 +489,6 @@ export function RolesConsole({
                     label: w(value),
                   }))}
                 />
-                {openRules}
               </div>
               {rules.map((rule) => (
                 <div className="rc-rule" key={rule.id}>
@@ -512,23 +504,22 @@ export function RolesConsole({
               {!rules.length && <Empty description={w('noMatchingRules')} />}
             </>
           )}
-          {tab === 'scope' && (
+          {tab === 'members' && (
             <>
-              <h3>{role.scope_type === 'TENANT' ? l('tenant') : l('local')}</h3>
-              <p>
-                {w('workspaceName')} · {workspace}
-              </p>
-              <p>{l('noAccess')}</p>
-              <strong>{l('inherited')}</strong>
-              <p>{inherited.map(code => actionLabel(code)).join(' · ') || '—'}</p>
-              <p>{role.builtin ? l('locked') : l('shared')}</p>
-              <Space wrap>
-                <Select showSearch optionFilterProp="label" value={verifyId} onChange={setVerifyId}
-                  style={{minWidth:160}} placeholder={l('members')} aria-label={l('members')}
-                  options={members.map(m => ({value:m.id, label:m.name + ' · ' + m.id.slice(0,8)}))} />
-                <Button disabled={!verifyId} onClick={() => verifyId && onMemberOpen(verifyId)}>{t('workspaceAuthorization.manageMember')}</Button>
-                {openRules}
-              </Space>
+              <div className="rc-heading">
+                <h3>{l('members')} ({members.length})</h3>
+                {!role.retired && <Button onClick={() => onMembers(role.id)}>{w('manageMember')}</Button>}
+              </div>
+              <Table rowKey="id" size="small" dataSource={members}
+                pagination={{ pageSize: 10, hideOnSinglePage: true, showSizeChanger: false }}
+                columns={[
+                  { title: w('member'), render: (_, member) => (
+                    <Button type="link" onClick={() => onMemberOpen(member.id)}>
+                      <Avatar size="small">{member.name.slice(0, 1)}</Avatar>{member.name}
+                    </Button>
+                  ) },
+                  { title: w('ruleSubjectId'), dataIndex: 'id' },
+                ]} />
             </>
           )}
           {tab === 'info' && (
@@ -539,7 +530,9 @@ export function RolesConsole({
                 items={[
                   { label: w('roleName'), children: title(role) },
                   { label: l('code'), children: role.code || role.id },
-                  { label: l('scope'), children: role.scope_type === 'TENANT' ? l('tenant') : workspace },
+                  { label: l('scope'), children: role.scope_type === 'TENANT' ? l('tenant') : l('local') },
+                  { label: w('workspaceName'), children: workspace },
+                  { label: l('inherited'), children: inherited.map(code => actionLabel(code)).join(' · ') || '—' },
                   { label: t('状态'), children: role.retired ? w('retired') : w('ACTIVE') },
                   { label: l('origin'), children: origin(role) },
                   { label: l('revision'), children: data.revision },

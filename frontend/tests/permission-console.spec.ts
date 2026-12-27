@@ -42,7 +42,8 @@ test('Quickstart permission console keeps navigation and scoped details in sync'
   await page.keyboard.press('Escape');
   await tabs.getByRole('tab',{ name:'角色管理' }).click();
   await expect(page.locator('.rc-row[aria-pressed=true]').first()).toBeVisible();
-  await page.locator('.authz-tools').getByRole('button',{name:'资源授权'}).click();
+  await expect(page.locator('.authz-heading').getByRole('button', { name: '资源授权' })).toHaveCount(0);
+  await page.getByRole('tab',{name:'资源权限'}).click();
   await expect(page.locator('.authorization-resources')).toBeVisible();
   await page.goto('/#/workspace-authorization?section=organization', { waitUntil:'domcontentloaded' });
   await page.locator('.org-person').first().waitFor();

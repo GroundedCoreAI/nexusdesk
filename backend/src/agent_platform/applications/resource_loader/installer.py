@@ -105,6 +105,13 @@ async def install(c, settings, scope, template, employees_only=False):
                 body=teams.TeamDraft(name=t['name'],description=t['output'],identifier=t['key'],owner_agent_id=ids[t['leader']],default_agent_id=ids[t['leader']],settings=teams.TeamSettings(duties=[t['output']],scope='按任务选择成员；核验结果后交付'),members=[teams.TeamMemberInput(agent_id=ids[m['key']],role=m['role'],responsibility=m['responsibility']) for m in t['members']])
                 await teams.save_team(c,scope,actor,body)
                 counts['new_teams']+=1
+        if not employees_only:
+            import asyncio
+
+            from .departments import department_names, install_departments
+
+            names = await asyncio.to_thread(department_names)
+            counts["departments"] = await install_departments(c, scope, names)
         return counts
     finally:
         reset_scope(token)

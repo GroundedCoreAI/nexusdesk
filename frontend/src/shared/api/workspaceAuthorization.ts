@@ -159,6 +159,7 @@ export function workspaceAuthorization(workspace: string) {
     menus: () => send<MenuAccess>(root + '/menus'),
     menuAccess: () => send<MenuAccess>(root + '/menu-access'),
     resources: () => send<WorkspaceResources>(root + '/resources'),
+    skillInventory: () => send<{ total: number }>('/skills?page=1&page_size=1'),
     createReviewedSkill: () => send<{ key: string }>('/skills', 'POST', {
       mode: 'professional',
       definition: {
