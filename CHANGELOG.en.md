@@ -4,7 +4,7 @@
 
 Versions map to `v`-prefixed Git tags and follow [Semantic Versioning](https://semver.org/). During `0.x`, releases follow feature batches: `x` is the batch and `y` is a fix.
 
-## v0.4.0 — Unreleased
+## v0.4.0 — 2026-12-27
 
 This fourth feature release expands NexusDesk from customer support to AI workforce and team collaboration. Users can assign work, follow handoffs and collect deliverables in a personal workspace. Administrators configure engines, skills and data access for each role.
 
