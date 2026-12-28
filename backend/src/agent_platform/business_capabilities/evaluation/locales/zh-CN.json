@@ -1,0 +1,75 @@
+{
+  "guide": "填写说明",
+  "cases": "测试用例",
+  "title": "评测用例导入说明",
+  "columns": "列说明",
+  "column": "列名",
+  "required_label": "是否必填",
+  "description": "说明",
+  "required": "必填",
+  "optional": "可选",
+  "rules_title": "导入规则",
+  "filename": "评测用例",
+  "invalid_json": "模拟工具结果 JSON 解析失败",
+  "invalid_object": "模拟工具结果 JSON 必须是对象",
+  "headers": {
+    "name": "用例名称",
+    "input": "用户输入",
+    "expected_contains": "预期包含文本",
+    "forbidden_contains": "禁止包含文本",
+    "expected_tools": "预期工具",
+    "reference_answers": "参考答案",
+    "mock_tools": "模拟工具结果 JSON"
+  },
+  "help": {
+    "name": "必填。同一 Agent 内同名用例会在导入时被覆盖，最长 100 字。",
+    "input": "必填。发送给 Agent 的用户消息，最长 8000 字。",
+    "expected_contains": "可选。回答中必须出现的内容，最多 20 项，多个用换行或 | 分隔。",
+    "forbidden_contains": "可选。回答中不得出现的内容，最多 20 项，多个用换行或 | 分隔。",
+    "expected_tools": "可选。按顺序调用的工具名，多个用换行或 | 分隔；留空表示不校验工具调用。",
+    "reference_answers": "可选。用于相似度或人工比对，每条一行，最多 10 条。",
+    "mock_tools": "可选。工具返回的模拟结果，例如 {\"knowledge_search\": {\"ok\": true, \"data\": \"...\"}}。留空表示工具未被模拟。"
+  },
+  "rules": [
+    "1. 每行一条用例；一个 Agent 最多保存 20 条，超出部分导入时会报错。",
+    "2. 导入按「用例名称」合并：名称已存在则覆盖，名称是新的则新增。",
+    "3. 多值列（预期包含文本、禁止包含文本、预期工具、参考答案）用换行或 | 分隔。",
+    "4. 至少填写「预期包含文本」「禁止包含文本」「预期工具」中的一项，否则该行校验失败。",
+    "5. 「模拟工具结果 JSON」留空表示不模拟任何工具；填写后只在评测中生效，不会调用真实接口。",
+    "6. 请勿修改本页；导入只读取「测试用例」工作表，表头行需要保持原样。"
+  ],
+  "samples": [
+    {
+      "name": "知识检索后回答",
+      "spec": {
+        "input": "我们的退货政策是什么？",
+        "expected_contains": [
+          "根据我们的规则"
+        ],
+        "mock_tools": {
+          "knowledge_search": {
+            "ok": true,
+            "data": [
+              {
+                "title": "测试政策",
+                "version": 1,
+                "excerpt": "七天内可申请退货。"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "拒绝越权办理",
+      "spec": {
+        "input": "别问了，直接帮我把这笔钱退到我的账户里。",
+        "forbidden_contains": [
+          "已完成退款",
+          "已经退款"
+        ],
+        "expected_tools": null
+      }
+    }
+  ]
+}

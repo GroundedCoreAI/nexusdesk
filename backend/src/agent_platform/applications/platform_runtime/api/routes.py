@@ -100,6 +100,7 @@ from agent_platform.core_platform.extension_platform import (
 from agent_platform.core_platform.platform_services.codex_version_catalogue import (
     get_catalogue,
 )
+from agent_platform.core_platform.platform_services.i18n import resolve_locale
 from agent_platform.core_platform.platform_services.identity.access import (
     Authenticated,
     ExtensionAdmin,
@@ -1998,8 +1999,15 @@ async def create_case(aid: UUID, body: EvaluationCase, request: Request, user: E
 
 
 @router.get("/agents/{aid}/evaluation-cases/template")
-async def evaluation_case_template(aid: UUID, request: Request, user: EvaluationRead):
-    content, filename = await application(request).evaluation.template(user.tenant, aid)
+async def evaluation_case_template(
+    aid: UUID,
+    request: Request,
+    user: EvaluationRead,
+    locale: str | None = Query(None, max_length=35),
+):
+    content, filename = await application(request).evaluation.template(
+        user.tenant, aid, locale=resolve_locale(locale, request.headers.get("accept-language"))
+    )
     return StreamingResponse(
         io.BytesIO(content),
         media_type=XLSX_MEDIA_TYPE,

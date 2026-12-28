@@ -148,6 +148,7 @@ class HandoffTransition(Input):
 
 class ConversationTransition(RevisionInput):
     operation: Literal["close", "reopen"]
+    customer_locale: Literal["en", "zh-CN", "zh-TW", "hi"] | None = None
 
 
 class StaffInput(NameInput):

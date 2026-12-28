@@ -99,6 +99,7 @@ async def conversation_transition(
         cid,
         body.operation,
         body.revision,
+        customer_locale=body.customer_locale,
         scope=request.state.business_scope,
     )
 

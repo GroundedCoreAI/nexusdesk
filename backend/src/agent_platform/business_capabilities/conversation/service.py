@@ -32,6 +32,7 @@ from agent_platform.core_platform.platform_services.tenant_isolation.service imp
 )
 from agent_platform.extension_contracts import BusinessScope
 
+from .messages import transition_text
 from .personal_assistant import PREFIX
 
 logger = logging.getLogger(__name__)
@@ -930,7 +931,15 @@ class ConversationService:
             return {"sent": True}
 
     async def transition(
-        self, tenant, actor, cid, operation, revision, scope: BusinessScope | None = None
+        self,
+        tenant,
+        actor,
+        cid,
+        operation,
+        revision,
+        scope: BusinessScope | None = None,
+        *,
+        customer_locale: str | None = None,
     ):
         resolved = resolve_scope(tenant, scope)
         scope_sql, scope_params = scope_predicate(resolved)
@@ -983,10 +992,30 @@ class ConversationService:
                 **scope_params,
                 mode="closed" if operation == "close" else "bot",
             )
-            system_content = "会话已关闭。" if operation == "close" else "会话已重新打开。"
-            runtime_message_id = await add_message(
-                c, cid, "system", "会话已关闭。" if operation == "close" else "会话已重新打开。"
-            )
+            language = customer_locale
+            if not language and row.get("agent_id"):
+                version = await one(
+                    c,
+                    """SELECT v.config->>'reply_language' AS language
+                    FROM agents a JOIN agent_versions v ON v.agent_id=a.id
+                    AND v.version=COALESCE(:version, a.published_version)
+                    WHERE a.id=:aid AND a.tenant_id=:tenant""",
+                    version=row.get("agent_version"),
+                    aid=row["agent_id"],
+                    tenant=tenant,
+                )
+                language = version and version["language"]
+            recent = None
+            if not language or language == "auto":
+                recent = await one(
+                    c,
+                    """SELECT left(content, 1000) AS text FROM conversation_messages
+                    WHERE conversation_id=:cid AND role='user'
+                    ORDER BY created_at DESC,id DESC LIMIT 1""",
+                    cid=cid,
+                )
+            system_content = transition_text(operation, language, recent["text"] if recent else "")
+            runtime_message_id = await add_message(c, cid, "system", system_content)
             await BusinessConversationService.append_runtime_message(
                 c,
                 tenant_id=tenant,
