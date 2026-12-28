@@ -137,8 +137,12 @@ async def test_version_freeze_conflicts_role_and_disable(gateway_platform):
     assert (
         await client.post(ROOT + f"/profiles/{profile['id']}/publish", json={"revision": 1})
     ).json()["version"] == 2
-    original = await services.groups.runtime.gateway.catalog.resolve(settings.tenant_id, profile["id"], 1)
-    latest = await services.groups.runtime.gateway.catalog.resolve(settings.tenant_id, profile["id"], 2)
+    original = await services.groups.runtime.gateway.catalog.resolve(
+        settings.tenant_id, profile["id"], 1
+    )
+    latest = await services.groups.runtime.gateway.catalog.resolve(
+        settings.tenant_id, profile["id"], 2
+    )
     assert original["routes"][0]["model"]["model_name"] == "demo"
     assert latest["routes"][0]["model"]["model_name"] == "changed"
     assert (
@@ -182,8 +186,11 @@ async def test_runtime_binding_and_capability_validation(gateway_platform):
     assert (
         await client.post(f"/api/v1/agents/{agent['id']}/publish", json={"revision": 1})
     ).status_code == 200
-    model = GatewayChatModel(services.groups.runtime.gateway, settings.tenant_id, profile["id"], 1, [])
-    assert "演示" in (await model.ainvoke([HumanMessage(content="hello")])).content
+    model = GatewayChatModel(
+        services.groups.runtime.gateway, settings.tenant_id, profile["id"], 1, []
+    )
+    reply = await model.ainvoke([HumanMessage(content="hello")])
+    assert reply.content.startswith("[Demo mode]")
     conv = await conversation(client, agent["id"])
     submitted = await client.post(
         f"/api/v1/conversations/{conv['id']}/messages",
@@ -202,18 +209,30 @@ async def test_runtime_binding_and_capability_validation(gateway_platform):
     ).status_code == 400
 
 
-async def test_ainvoke_stream_emits_deltas_and_returns_full_message(gateway_platform):
+@pytest.mark.parametrize(
+    ("message", "expected"),
+    [
+        ("hello", "[Demo mode] Message received."),
+        ("你好，请问在吗？", "[演示模式] Runtime 已收到消息。"),
+        ("你好，請問在嗎？", "[演示模式] Runtime 已收到訊息。"),
+    ],
+)
+async def test_ainvoke_stream_emits_deltas_and_returns_full_message(
+    gateway_platform, message, expected
+):
     client, services, settings = gateway_platform
     _, _, profile = await setup(client)
-    model = GatewayChatModel(services.groups.runtime.gateway, settings.tenant_id, profile["id"], 1, [])
+    model = GatewayChatModel(
+        services.groups.runtime.gateway, settings.tenant_id, profile["id"], 1, []
+    )
     deltas = []
 
     async def on_delta(delta):
         deltas.append(delta)
 
-    reply = await model.ainvoke_stream([HumanMessage(content="hello")], on_delta)
+    reply = await model.ainvoke_stream([HumanMessage(content=message)], on_delta)
 
-    assert "演示" in reply.content
+    assert reply.content == expected
     # The demo protocol emits the whole result as one chunk, so a single delta
     # carries the complete text.
     assert deltas, "expected at least one delta"
