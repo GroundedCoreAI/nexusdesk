@@ -14,6 +14,9 @@ from agent_platform.core_platform.platform_services.integrations.channels.base i
     require_fields,
     retry_after_seconds,
 )
+from agent_platform.core_platform.platform_services.integrations.channels.translations import (
+    messages,
+)
 from agent_platform.core_platform.platform_services.persistence.store import DomainError
 
 
@@ -21,7 +24,9 @@ class TelegramAdapter:
     provider = "telegram"
     name = "Telegram"
     max_message_chars = 4096
-    description = "Telegram Bot Webhook，支持私聊/群组文本消息与机器人主动回复。"
+    description = messages.text(
+        "receive_telegram_private_and_group_messages_via_webhook_and_reply_via_bot"
+    )
 
     def config_fields(self) -> list[dict[str, Any]]:
         return []

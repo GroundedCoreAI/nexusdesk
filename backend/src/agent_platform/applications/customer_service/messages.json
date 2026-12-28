@@ -1,0 +1,222 @@
+{
+  "enterprise_dashboard": {
+    "zh-CN": "企业总工作台",
+    "zh-TW": "企業總工作臺",
+    "en": "Enterprise dashboard"
+  },
+  "dashboard": {
+    "zh-CN": "工作台",
+    "zh-TW": "工作臺",
+    "en": "Dashboard"
+  },
+  "conversation_workspace": {
+    "zh-CN": "会话工作台",
+    "zh-TW": "對話工作臺",
+    "en": "Conversation workspace"
+  },
+  "service_tickets": {
+    "zh-CN": "服务工单",
+    "zh-TW": "服務工單",
+    "en": "Service tickets"
+  },
+  "analytics": {
+    "zh-CN": "数据分析",
+    "zh-TW": "資料分析",
+    "en": "Analytics"
+  },
+  "customers": {
+    "zh-CN": "客户管理",
+    "zh-TW": "客戶管理",
+    "en": "Customers"
+  },
+  "service_applications": {
+    "zh-CN": "服务应用",
+    "zh-TW": "服務應用",
+    "en": "Service applications"
+  },
+  "human_handoff": {
+    "zh-CN": "人工协同",
+    "zh-TW": "人工協同",
+    "en": "Human handoff"
+  },
+  "employees": {
+    "zh-CN": "员工管理",
+    "zh-TW": "員工管理",
+    "en": "Employees"
+  },
+  "team_tasks": {
+    "zh-CN": "团队任务",
+    "zh-TW": "團隊任務",
+    "en": "Team tasks"
+  },
+  "teams": {
+    "zh-CN": "团队管理",
+    "zh-TW": "團隊管理",
+    "en": "Teams"
+  },
+  "skill_library": {
+    "zh-CN": "Skill 能力库",
+    "zh-TW": "Skill 能力庫",
+    "en": "Skill library"
+  },
+  "knowledge_bases": {
+    "zh-CN": "知识库",
+    "zh-TW": "知識庫",
+    "en": "Knowledge bases"
+  },
+  "connector_center": {
+    "zh-CN": "连接器中心",
+    "zh-TW": "連接器中心",
+    "en": "Connector center"
+  },
+  "model_gateway": {
+    "zh-CN": "模型网关",
+    "zh-TW": "模型閘道器",
+    "en": "Model gateway"
+  },
+  "quality_evaluation": {
+    "zh-CN": "质量评估",
+    "zh-TW": "品質評估",
+    "en": "Quality evaluation"
+  },
+  "monitoring_and_audit": {
+    "zh-CN": "运行监控与审计",
+    "zh-TW": "執行監控與審計",
+    "en": "Monitoring and audit"
+  },
+  "open_platform": {
+    "zh-CN": "开放平台",
+    "zh-TW": "開放平臺",
+    "en": "Open platform"
+  },
+  "access_and_policies": {
+    "zh-CN": "访问与策略",
+    "zh-TW": "存取與策略",
+    "en": "Access and policies"
+  },
+  "plugins_and_extensions": {
+    "zh-CN": "插件与扩展",
+    "zh-TW": "外掛與擴充套件",
+    "en": "Plugins and extensions"
+  },
+  "sessions_and_security": {
+    "zh-CN": "会话与安全",
+    "zh-TW": "對話與安全",
+    "en": "Sessions and security"
+  },
+  "channel_integration": {
+    "zh-CN": "渠道接入",
+    "zh-TW": "渠道接入",
+    "en": "Channel integration"
+  },
+  "generic_webhooks_channel_tokens_conversation_mapping_message_deduplication_and_reply_retrieval": {
+    "zh-CN": "通用 Webhook、渠道令牌、会话映射、消息去重与回复拉取",
+    "zh-TW": "通用 Webhook、渠道令牌、對話對映、訊息去重與回覆拉取",
+    "en": "Generic webhooks, channel tokens, conversation mapping, message deduplication and reply retrieval"
+  },
+  "conversations": {
+    "zh-CN": "会话管理",
+    "zh-TW": "對話管理",
+    "en": "Conversations"
+  },
+  "messages_context_ownership_and_scheduling": {
+    "zh-CN": "消息、上下文、会话归属与消息调度",
+    "zh-TW": "訊息、上下文、對話歸屬與訊息排程",
+    "en": "Messages, context, ownership and scheduling"
+  },
+  "agent_configuration_and_releases": {
+    "zh-CN": "Agent 配置与发布",
+    "zh-TW": "Agent 設定與釋出",
+    "en": "Agent configuration and releases"
+  },
+  "agent_definitions_versions_publishing_and_rollback": {
+    "zh-CN": "Agent 定义、版本、发布与回滚",
+    "zh-TW": "Agent 定義、版本、釋出與回滾",
+    "en": "Agent definitions, versions, publishing and rollback"
+  },
+  "asynchronous_react_loops_budgets_queuing_cancellation_and_event_replay": {
+    "zh-CN": "异步 ReAct 循环、预算、排队、取消与事件回放",
+    "zh-TW": "非同步 ReAct 迴圈、預算、排隊、取消與事件回放",
+    "en": "Asynchronous ReAct loops, budgets, queuing, cancellation and event replay"
+  },
+  "policies_and_permissions": {
+    "zh-CN": "策略与权限",
+    "zh-TW": "策略與許可權",
+    "en": "Policies and permissions"
+  },
+  "authorization_data_scopes_action_confirmation_and_quotas": {
+    "zh-CN": "授权、数据范围、动作确认与配额",
+    "zh-TW": "授權、資料範圍、動作確認與配額",
+    "en": "Authorization, data scopes, action confirmation and quotas"
+  },
+  "five_model_categories_versioned_profiles_chat_streaming_request_controls_and_usage": {
+    "zh-CN": "五类模型目录、版本方案、流式 Chat、调用治理与用量",
+    "zh-TW": "五類模型目錄、版本方案、流式 Chat、呼叫治理與用量",
+    "en": "Five model categories, versioned profiles, chat streaming, request controls and usage"
+  },
+  "knowledge_services": {
+    "zh-CN": "知识服务",
+    "zh-TW": "知識服務",
+    "en": "Knowledge services"
+  },
+  "documents_indexing_retrieval_citations_and_permission_filtering": {
+    "zh-CN": "文档、索引、检索、引用与权限过滤",
+    "zh-TW": "文件、索引、檢索、引用與許可權過濾",
+    "en": "Documents, indexing, retrieval, citations and permission filtering"
+  },
+  "tool_gateway": {
+    "zh-CN": "工具网关",
+    "zh-TW": "工具閘道器",
+    "en": "Tool gateway"
+  },
+  "read_only_api_registration_allowed_hosts_parameter_validation_activation_and_calls": {
+    "zh-CN": "只读 API 注册、主机白名单、参数校验、启停与调用",
+    "zh-TW": "只讀 API 註冊、主機白名單、參數校驗、啟停與呼叫",
+    "en": "Read-only API registration, allowed hosts, parameter validation, activation and calls"
+  },
+  "customer_service_workflows": {
+    "zh-CN": "客服业务与流程",
+    "zh-TW": "客服業務與流程",
+    "en": "Customer service workflows"
+  },
+  "message_routing_ticket_drafts_idempotent_confirmation_and_status_transitions": {
+    "zh-CN": "客户消息路由、工单拟定、幂等确认与状态流转",
+    "zh-TW": "客戶訊息路由、工單擬定、冪等確認與狀態流轉",
+    "en": "Message routing, ticket drafts, idempotent confirmation and status transitions"
+  },
+  "human_agent_collaboration": {
+    "zh-CN": "人工客服协同",
+    "zh-TW": "人工客服協同",
+    "en": "Human agent collaboration"
+  },
+  "handoffs_assignment_transfer_and_resuming_automated_service": {
+    "zh-CN": "转接、分配、交接与恢复自动服务",
+    "zh-TW": "轉接、分配、交接與恢復自動服務",
+    "en": "Handoffs, assignment, transfer and resuming automated service"
+  },
+  "enterprise_apps_api_keys_public_apis_outbound_webhooks_sso_and_knowledge_sync": {
+    "zh-CN": "企业应用与 API 密钥、对外公共 API、Webhook 出站、企业 SSO 与知识同步开放",
+    "zh-TW": "企業應用與 API 金鑰、對外公共 API、Webhook 出站、企業 SSO 與知識同步開放",
+    "en": "Enterprise apps, API keys, public APIs, outbound webhooks, SSO and knowledge sync"
+  },
+  "observability_and_audit": {
+    "zh-CN": "运行观测与审计",
+    "zh-TW": "執行觀測與審計",
+    "en": "Observability and audit"
+  },
+  "run_traces_latency_token_usage_and_audit_history": {
+    "zh-CN": "运行轨迹、延迟、Token 用量与操作审计",
+    "zh-TW": "執行軌跡、延遲、Token 用量與操作審計",
+    "en": "Run traces, latency, token usage and audit history"
+  },
+  "quality_evaluation_label": {
+    "zh-CN": "质量评测",
+    "zh-TW": "品質評測",
+    "en": "Quality evaluation"
+  },
+  "test_cases_mock_tools_assertions_and_versioned_evaluation_reports": {
+    "zh-CN": "用例、模拟工具、断言与版本化评测报告",
+    "zh-TW": "用例、模擬工具、斷言與版本化評測報告",
+    "en": "Test cases, mock tools, assertions and versioned evaluation reports"
+  }
+}

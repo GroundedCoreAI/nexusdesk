@@ -21,6 +21,9 @@ from agent_platform.core_platform.platform_services.integrations.channels.base i
 from agent_platform.core_platform.platform_services.integrations.channels.crypto import (
     verify_ed25519,
 )
+from agent_platform.core_platform.platform_services.integrations.channels.translations import (
+    messages,
+)
 from agent_platform.core_platform.platform_services.persistence.store import DomainError
 
 _INTERACTION_PING = 1
@@ -34,11 +37,15 @@ class DiscordAdapter:
     provider = "discord"
     name = "Discord"
     max_message_chars = 2000
-    description = "Discord 应用交互端点：斜杠命令接入，机器人主动回复频道消息。"
+    description = messages.text("receive_discord_slash_commands_and_send_bot_replies_to_channels")
 
     def config_fields(self) -> list[dict[str, Any]]:
         return [
-            {"name": "public_key", "label": "应用 Public Key", "required": True},
+            {
+                "name": "public_key",
+                "label": messages.text("application_public_key"),
+                "required": True,
+            },
             {"name": "application_id", "label": "Application ID", "required": False},
         ]
 
@@ -65,9 +72,7 @@ class DiscordAdapter:
         timestamp = header_value(headers, "x-signature-timestamp")
         if not signature or not timestamp:
             raise DomainError("channel_invalid_signature", 401)
-        if not verify_ed25519(
-            str(config["public_key"]), signature, timestamp.encode() + body
-        ):
+        if not verify_ed25519(str(config["public_key"]), signature, timestamp.encode() + body):
             raise DomainError("channel_invalid_signature", 401)
         try:
             payload = json.loads(body)

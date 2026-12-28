@@ -18,6 +18,9 @@ from agent_platform.core_platform.platform_services.integrations.channels.base i
 from agent_platform.core_platform.platform_services.integrations.channels.crypto import (
     slack_signature,
 )
+from agent_platform.core_platform.platform_services.integrations.channels.translations import (
+    messages,
+)
 from agent_platform.core_platform.platform_services.persistence.store import DomainError
 
 
@@ -25,7 +28,7 @@ class SlackAdapter:
     provider = "slack"
     name = "Slack"
     max_message_chars = 4000
-    description = "Slack Events API 事件订阅，支持频道文本消息与机器人主动回复。"
+    description = messages.text("subscribe_to_slack_events_api_channel_messages_and_reply_via_bot")
 
     def config_fields(self) -> list[dict[str, Any]]:
         return [{"name": "app_id", "label": "App ID", "required": False}]
@@ -33,7 +36,12 @@ class SlackAdapter:
     def credential_fields(self) -> list[dict[str, Any]]:
         return [
             {"name": "signing_secret", "label": "Signing Secret", "required": True, "secret": True},
-            {"name": "bot_token", "label": "Bot User OAuth Token", "required": True, "secret": True},
+            {
+                "name": "bot_token",
+                "label": "Bot User OAuth Token",
+                "required": True,
+                "secret": True,
+            },
         ]
 
     def validate(self, config: dict[str, Any], credentials: dict[str, Any]) -> None:

@@ -15,12 +15,13 @@ from agent_platform.core_platform.platform_services.monitoring.registry import (
     Registration,
     Severity,
 )
+from agent_platform.core_platform.platform_services.monitoring.translations import messages
 from agent_platform.core_platform.platform_services.persistence.store import one
 from agent_platform.core_platform.platform_services.platform_settings.settings import Settings
 
-OBSERVABILITY = Action("打开可观测性", "/observability")
-KNOWLEDGE = Action("查看知识库", "/knowledge")
-HANDOFF = Action("查看人工接管", "/handoff")
+OBSERVABILITY = Action(messages.text("open_observability"), "/observability")
+KNOWLEDGE = Action(messages.text("view_knowledge_bases"), "/knowledge")
+HANDOFF = Action(messages.text("view_human_handoffs"), "/handoff")
 
 
 def _check(
@@ -79,9 +80,7 @@ async def queue_knowledge(ctx: CollectorContext) -> dict:
     sample = _queue_sample(row, row["failed"])
     # -1 means the role never beat at all, so a backlog has no consumer. The
     # queue age alone cannot tell "worker down" from "worker falling behind".
-    sample["worker_age_seconds"] = (
-        -1.0 if beat is None else float(beat["age_seconds"] or 0)
-    )
+    sample["worker_age_seconds"] = -1.0 if beat is None else float(beat["age_seconds"] or 0)
     return sample
 
 
@@ -195,37 +194,43 @@ def _judge_queue(sample: dict, settings: Settings, label: str) -> Judgment:
         "failed": sample.get("failed", 0),
     }
     if not pending:
-        return Judgment("pass", f"{label}队列空闲", {"pending": 0})
+        return Judgment("pass", label + messages.text("queue_is_idle"), {"pending": 0})
     if oldest > settings.monitor_queue_fail_age_seconds:
-        return Judgment("fail", f"{label}队列积压过久", evidence)
+        return Judgment("fail", label + messages.text("queue_backlog_is_overdue"), evidence)
     if oldest > settings.monitor_queue_warn_age_seconds:
-        return Judgment("warn", f"{label}队列存在积压", evidence)
-    return Judgment("pass", f"{label}队列正常", evidence)
+        return Judgment("warn", label + messages.text("queue_has_a_backlog"), evidence)
+    return Judgment("pass", label + messages.text("queue_is_healthy"), evidence)
 
 
 def judge_queue_memory(sample: dict, settings: Settings) -> Judgment:
-    return _judge_queue(sample, settings, "记忆任务")
+    return _judge_queue(sample, settings, messages.text("memory_job"))
 
 
 def judge_queue_knowledge(sample: dict, settings: Settings) -> Judgment:
-    judgment = _judge_queue(sample, settings, "知识任务")
+    judgment = _judge_queue(sample, settings, messages.text("knowledge_job"))
     if judgment.status != "fail":
         return judgment
     age = float(sample.get("worker_age_seconds", -1))
     evidence = {**judgment.evidence, "worker_age_seconds": round(age, 1)}
     if age < 0:
-        return Judgment("fail", "知识任务积压：消费进程未启动", evidence)
+        return Judgment(
+            "fail", messages.text("knowledge_backlog_because_the_worker_has_not_started"), evidence
+        )
     if age > settings.monitor_worker_heartbeat_timeout_seconds:
-        return Judgment("fail", "知识任务积压：消费进程心跳超时", evidence)
+        return Judgment(
+            "fail",
+            messages.text("knowledge_backlog_because_the_worker_heartbeat_timed_out"),
+            evidence,
+        )
     return Judgment("fail", judgment.summary, evidence)
 
 
 def judge_queue_channel(sample: dict, settings: Settings) -> Judgment:
-    return _judge_queue(sample, settings, "渠道消息")
+    return _judge_queue(sample, settings, messages.text("channel_message"))
 
 
 def judge_queue_open_platform(sample: dict, settings: Settings) -> Judgment:
-    return _judge_queue(sample, settings, "Webhook 投递")
+    return _judge_queue(sample, settings, messages.text("webhook_delivery"))
 
 
 def _judge_rate(
@@ -234,21 +239,23 @@ def _judge_rate(
     samples = int(sample.get("samples") or 0)
     failed = int(sample.get("failed") or 0)
     if samples < minimum:
-        return Judgment("unknown", f"{label}样本不足", {"samples": samples})
+        return Judgment(
+            "unknown", label + messages.text("sample_size_is_too_small"), {"samples": samples}
+        )
     rate = failed / samples if samples else 0.0
     evidence = {"samples": samples, "failed": failed, "rate": round(rate, 4)}
     if rate > fail:
-        return Judgment("fail", f"{label}失败率过高", evidence)
+        return Judgment("fail", label + messages.text("failure_rate_is_critically_high"), evidence)
     if rate > warn:
-        return Judgment("warn", f"{label}失败率上升", evidence)
-    return Judgment("pass", f"{label}正常", evidence)
+        return Judgment("warn", label + messages.text("failure_rate_is_rising"), evidence)
+    return Judgment("pass", label + messages.text("is_normal"), evidence)
 
 
 def judge_run_failure_rate(sample: dict, settings: Settings) -> Judgment:
     return _judge_rate(
         sample,
         settings,
-        "24 小时运行",
+        messages.text("run_24h"),
         settings.monitor_run_failure_warn_ratio,
         settings.monitor_run_failure_fail_ratio,
         20,
@@ -259,7 +266,7 @@ def judge_tool_failure_rate(sample: dict, settings: Settings) -> Judgment:
     return _judge_rate(
         sample,
         settings,
-        "工具调用",
+        messages.text("tool_call"),
         settings.monitor_tool_failure_warn_ratio,
         settings.monitor_tool_failure_fail_ratio,
         20,
@@ -271,30 +278,52 @@ def judge_human_takeover(sample: dict, settings: Settings) -> Judgment:
     oldest = float(sample.get("oldest_seconds") or 0)
     evidence = {"waiting": waiting, "oldest_seconds": round(oldest)}
     if not waiting:
-        return Judgment("pass", "没有等待接管", {"waiting": 0})
+        return Judgment("pass", messages.text("no_pending_handoffs"), {"waiting": 0})
     if oldest > settings.monitor_handoff_fail_age_seconds:
-        return Judgment("fail", "人工接管长时间无人处理", evidence)
+        return Judgment(
+            "fail", messages.text("human_handoffs_have_been_waiting_too_long"), evidence
+        )
     if oldest > settings.monitor_handoff_warn_age_seconds:
-        return Judgment("warn", "人工接管等待偏久", evidence)
-    return Judgment("pass", "人工接管队列正常", evidence)
+        return Judgment("warn", messages.text("human_handoff_wait_time_is_elevated"), evidence)
+    return Judgment("pass", messages.text("human_handoff_queue_is_healthy"), evidence)
 
 
 BUSINESS_REGISTRATIONS: tuple[Registration, ...] = (
     Registration(
         _check(
-            "queue.memory", "queues", "conditional", "P1", "fast", "记忆任务队列", OBSERVABILITY
+            "queue.memory",
+            "queues",
+            "conditional",
+            "P1",
+            "fast",
+            messages.text("memory_job_queue"),
+            OBSERVABILITY,
         ),
         queue_memory,
         judge_queue_memory,
     ),
     Registration(
-        _check("queue.knowledge", "queues", "conditional", "P1", "fast", "知识任务队列", KNOWLEDGE),
+        _check(
+            "queue.knowledge",
+            "queues",
+            "conditional",
+            "P1",
+            "fast",
+            messages.text("knowledge_job_queue"),
+            KNOWLEDGE,
+        ),
         queue_knowledge,
         judge_queue_knowledge,
     ),
     Registration(
         _check(
-            "queue.channel", "queues", "conditional", "P1", "fast", "渠道消息队列", OBSERVABILITY
+            "queue.channel",
+            "queues",
+            "conditional",
+            "P1",
+            "fast",
+            messages.text("channel_message_queue"),
+            OBSERVABILITY,
         ),
         queue_channel,
         judge_queue_channel,
@@ -306,7 +335,7 @@ BUSINESS_REGISTRATIONS: tuple[Registration, ...] = (
             "conditional",
             "P1",
             "fast",
-            "Webhook 投递队列",
+            messages.text("webhook_delivery_queue"),
             OBSERVABILITY,
         ),
         queue_open_platform,
@@ -319,7 +348,7 @@ BUSINESS_REGISTRATIONS: tuple[Registration, ...] = (
             "required",
             "P1",
             "business",
-            "24 小时运行失败率",
+            messages.text("run_failure_rate_24h"),
             OBSERVABILITY,
         ),
         business_run_failure_rate,
@@ -332,7 +361,7 @@ BUSINESS_REGISTRATIONS: tuple[Registration, ...] = (
             "required",
             "P2",
             "business",
-            "工具调用失败率",
+            messages.text("tool_call_failure_rate"),
             OBSERVABILITY,
         ),
         business_tool_failure_rate,
@@ -345,7 +374,7 @@ BUSINESS_REGISTRATIONS: tuple[Registration, ...] = (
             "conditional",
             "P1",
             "fast",
-            "人工接管积压",
+            messages.text("human_handoff_backlog"),
             HANDOFF,
         ),
         business_human_takeover,

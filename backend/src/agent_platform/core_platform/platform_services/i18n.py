@@ -1,7 +1,11 @@
 """Stateless language selection for localized backend responses."""
 
+import json
 import re
+from pathlib import Path
 from typing import Literal
+
+from starlette.requests import Request
 
 Locale = Literal["zh-CN", "zh-TW", "en"]
 
@@ -40,3 +44,42 @@ def resolve_locale(explicit: str | None, accept_language: str | None = None) -> 
         if candidate and weight > best:
             selected, best = candidate, weight
     return selected or "zh-CN"
+
+
+def request_locale(request: Request) -> Locale:
+    return resolve_locale(
+        request.query_params.get("locale"), request.headers.get("accept-language")
+    )
+
+
+class Catalog:
+    """Only translate known display strings. Never interpret arbitrary data as templates."""
+
+    def __init__(self, path: Path) -> None:
+        self._entries: dict[str, dict[str, str]] = json.loads(path.read_text(encoding="utf-8"))
+        self._legacy = {entry["zh-CN"]: key for key, entry in self._entries.items()}
+
+    def text(self, key: str, locale: str = "zh-CN") -> str:
+        entry = self._entries[key]
+        return entry.get(locale, entry["zh-CN"])
+
+    def key_for(self, text: str) -> str | None:
+        return self._legacy.get(text)
+
+    def localize(self, text: str, locale: Locale) -> str:
+        key = self.key_for(text)
+        return self.text(key, locale) if key else text
+
+
+def customer_language(language: str | None, text: str) -> str:
+    """Use script hints only in auto mode. Ambiguous text retains the legacy default."""
+    if not language or language == "auto":
+        language = "zh-CN"
+        if re.search("[一-鿿]", text):
+            if re.search("[嗎謝幫請問開關訂單資訊這個還顧對話處臺灣]", text):
+                language = "zh-TW"
+        elif re.search("[ऀ-ॿ]", text):
+            language = "hi"
+        elif re.search("[a-zA-Z]{2,}", text):
+            language = "en"
+    return language if language in ("en", "zh-CN", "zh-TW", "hi") else "zh-CN"

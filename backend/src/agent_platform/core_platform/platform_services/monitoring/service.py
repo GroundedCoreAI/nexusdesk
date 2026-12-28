@@ -18,6 +18,7 @@ from uuid import UUID, uuid4
 from sqlalchemy.exc import SQLAlchemyError
 
 from agent_platform.core_platform.authorization.governance_alerts import GovernanceAlerts
+from agent_platform.core_platform.platform_services.monitoring.translations import messages
 from agent_platform.core_platform.platform_services.persistence.store import (
     execute,
     many,
@@ -47,11 +48,11 @@ ACTIVE_STATUSES = ("active", "acknowledged", "suppressed")
 # Console group order and labels. The backend owns the vocabulary so the client
 # never hard-codes a check-to-group mapping.
 GROUP_TITLES: dict[str, str] = {
-    "middleware": "中间件与基础设施",
-    "models": "模型渠道",
-    "queues": "队列与后台任务",
-    "integration": "外部集成",
-    "business": "业务链路",
+    "middleware": messages.text("middleware_and_infrastructure"),
+    "models": messages.text("model_providers"),
+    "queues": messages.text("queues_and_background_jobs"),
+    "integration": messages.text("external_integrations"),
+    "business": messages.text("business_workflows"),
 }
 GROUP_ORDER = tuple(GROUP_TITLES)
 
@@ -213,9 +214,17 @@ class MonitoringService:
             sample = await registration.collect(context)
             judgment = registration.judge(sample, effective(self.settings))
         except CollectorError as exc:
-            return "unknown", "采集失败", allowed_evidence({"error_code": exc.code, **exc.evidence})
+            return (
+                "unknown",
+                messages.text("data_collection_failed"),
+                allowed_evidence({"error_code": exc.code, **exc.evidence}),
+            )
         except (SQLAlchemyError, OSError, TimeoutError, ValueError) as exc:
-            return "unknown", "采集失败", {"error_code": type(exc).__name__}
+            return (
+                "unknown",
+                messages.text("data_collection_failed"),
+                {"error_code": type(exc).__name__},
+            )
         return judgment.status, judgment.summary, allowed_evidence(judgment.evidence)
 
     async def _load_snapshot(self) -> dict[tuple[str, str, str, str], dict]:

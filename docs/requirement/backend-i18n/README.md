@@ -5,5 +5,6 @@
 Chinese-only spreadsheet headers lose optional assertions. Runtime text also reaches delivery queues. Use stable keys and keep customer preferences separate from browser preferences.
 ## Roadmap
 [Phase 1](phase-1-customer-content/) covers evaluation, conversation transitions and Wiki synthesis. Review the import and delivery boundaries first.
+[Phase 2](phase-2-operations/) covers monitoring, console catalogs, provider metadata, tool previews and memory injection. Review the separation of display values from identifiers.
 ## Exclusions
-No history rewrite, UI changes, monitoring or deployment.
+No history rewrite, UI changes or deployment.

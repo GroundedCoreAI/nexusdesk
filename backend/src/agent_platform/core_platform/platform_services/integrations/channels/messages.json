@@ -1,0 +1,147 @@
+{
+  "dingtalk": {
+    "zh-CN": "钉钉",
+    "zh-TW": "釘釘",
+    "en": "DingTalk"
+  },
+  "subscribe_to_dingtalk_events_receive_text_reply_via_bot_and_send_enterprise_app_messages": {
+    "zh-CN": "钉钉事件订阅，支持文本消息、机器人回复和企业应用主动发送。",
+    "zh-TW": "釘釘事件訂閱，支援文字訊息、機器人回覆和企業應用主動傳送。",
+    "en": "Subscribe to DingTalk events, receive text, reply via bot and send enterprise app messages."
+  },
+  "connection_mode": {
+    "zh-CN": "接入模式",
+    "zh-TW": "接入模式",
+    "en": "Connection mode"
+  },
+  "group_bot_webhook": {
+    "zh-CN": "群机器人 Webhook",
+    "zh-TW": "群機器人 Webhook",
+    "en": "Group bot webhook"
+  },
+  "internal_enterprise_app_events": {
+    "zh-CN": "企业内部应用事件",
+    "zh-TW": "企業內部應用事件",
+    "en": "Internal enterprise app events"
+  },
+  "events_and_group_bot": {
+    "zh-CN": "事件 + 群机器人",
+    "zh-TW": "事件 + 群機器人",
+    "en": "Events and group bot"
+  },
+  "event_callback_token": {
+    "zh-CN": "事件回调 Token",
+    "zh-TW": "事件回呼 Token",
+    "en": "Event callback token"
+  },
+  "event_callback_aes_key": {
+    "zh-CN": "事件回调 AES Key",
+    "zh-TW": "事件回呼 AES Key",
+    "en": "Event callback AES key"
+  },
+  "bot_webhook": {
+    "zh-CN": "机器人 Webhook",
+    "zh-TW": "機器人 Webhook",
+    "en": "Bot webhook"
+  },
+  "bot_signing_secret": {
+    "zh-CN": "机器人签名密钥",
+    "zh-TW": "機器人簽名金鑰",
+    "en": "Bot signing secret"
+  },
+  "receive_discord_slash_commands_and_send_bot_replies_to_channels": {
+    "zh-CN": "Discord 应用交互端点：斜杠命令接入，机器人主动回复频道消息。",
+    "zh-TW": "Discord 應用互動端點：斜槓命令接入，機器人主動回覆頻道訊息。",
+    "en": "Receive Discord slash commands and send bot replies to channels."
+  },
+  "application_public_key": {
+    "zh-CN": "应用 Public Key",
+    "zh-TW": "應用 Public Key",
+    "en": "Application public key"
+  },
+  "feishu": {
+    "zh-CN": "飞书",
+    "zh-TW": "飛書",
+    "en": "Feishu"
+  },
+  "subscribe_to_custom_feishu_app_events_and_reply_to_text_messages_via_bot": {
+    "zh-CN": "飞书自建应用事件订阅，支持文本消息和机器人主动回复。",
+    "zh-TW": "飛書自建應用事件訂閱，支援文字訊息和機器人主動回覆。",
+    "en": "Subscribe to custom Feishu app events and reply to text messages via bot."
+  },
+  "generic_webhook": {
+    "zh-CN": "通用 Webhook",
+    "zh-TW": "通用 Webhook",
+    "en": "Generic webhook"
+  },
+  "connect_trusted_servers_using_tokens_hmac_and_the_replies_endpoint": {
+    "zh-CN": "可信服务端通过统一 Token、HMAC 和 replies 接口接入。",
+    "zh-TW": "可信服務端透過統一 Token、HMAC 和 replies 介面接入。",
+    "en": "Connect trusted servers using tokens, HMAC and the replies endpoint."
+  },
+  "subscribe_to_slack_events_api_channel_messages_and_reply_via_bot": {
+    "zh-CN": "Slack Events API 事件订阅，支持频道文本消息与机器人主动回复。",
+    "zh-TW": "Slack Events API 事件訂閱，支援頻道文字訊息與機器人主動回覆。",
+    "en": "Subscribe to Slack Events API channel messages and reply via bot."
+  },
+  "receive_telegram_private_and_group_messages_via_webhook_and_reply_via_bot": {
+    "zh-CN": "Telegram Bot Webhook，支持私聊/群组文本消息与机器人主动回复。",
+    "zh-TW": "Telegram Bot Webhook，支援私聊/群組文字訊息與機器人主動回覆。",
+    "en": "Receive Telegram private and group messages via webhook and reply via bot."
+  },
+  "wecom": {
+    "zh-CN": "企业微信",
+    "zh-TW": "企業微信",
+    "en": "WeCom"
+  },
+  "verify_callbacks_receive_text_and_send_replies_through_wecom_apps": {
+    "zh-CN": "企业微信应用消息，支持回调验签、文本消息和主动回复。",
+    "zh-TW": "企業微信應用訊息，支援回呼驗籤、文字訊息和主動回覆。",
+    "en": "Verify callbacks, receive text and send replies through WeCom apps."
+  },
+  "enterprise_id": {
+    "zh-CN": "企业 ID",
+    "zh-TW": "企業 ID",
+    "en": "Enterprise ID"
+  },
+  "app_agentid": {
+    "zh-CN": "应用 AgentId",
+    "zh-TW": "應用 AgentId",
+    "en": "App AgentId"
+  },
+  "app_secret": {
+    "zh-CN": "应用 Secret",
+    "zh-TW": "應用 Secret",
+    "en": "App secret"
+  },
+  "callback_token": {
+    "zh-CN": "回调 Token",
+    "zh-TW": "回呼 Token",
+    "en": "Callback token"
+  },
+  "callback_encodingaeskey": {
+    "zh-CN": "回调 EncodingAESKey",
+    "zh-TW": "回呼 EncodingAESKey",
+    "en": "Callback EncodingAESKey"
+  },
+  "wechat_customer_service": {
+    "zh-CN": "微信客服",
+    "zh-TW": "微信客服",
+    "en": "WeChat Customer Service"
+  },
+  "sync_customer_messages_and_send_text_replies_via_wecom_customer_service_callbacks": {
+    "zh-CN": "企业微信「微信客服」回调，同步客户消息并支持客服文本回复。",
+    "zh-TW": "企業微信「微信客服」回呼，同步客戶訊息並支援客服文字回覆。",
+    "en": "Sync customer messages and send text replies via WeCom customer service callbacks."
+  },
+  "customer_service_openkfid": {
+    "zh-CN": "客服账号 OpenKfId",
+    "zh-TW": "客服帳號 OpenKfId",
+    "en": "Customer service OpenKfId"
+  },
+  "wechat_customer_service_secret": {
+    "zh-CN": "微信客服 Secret",
+    "zh-TW": "微信客服 Secret",
+    "en": "WeChat Customer Service secret"
+  }
+}

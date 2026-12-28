@@ -100,7 +100,7 @@ from agent_platform.core_platform.extension_platform import (
 from agent_platform.core_platform.platform_services.codex_version_catalogue import (
     get_catalogue,
 )
-from agent_platform.core_platform.platform_services.i18n import resolve_locale
+from agent_platform.core_platform.platform_services.i18n import request_locale, resolve_locale
 from agent_platform.core_platform.platform_services.identity.access import (
     Authenticated,
     ExtensionAdmin,
@@ -1757,7 +1757,7 @@ async def channels(request: Request, user: ChannelRead):
 
 @router.get("/channels/providers")
 async def channel_providers(request: Request, user: ChannelRead):
-    return business(request).channels.providers()
+    return business(request).channels.providers(request_locale(request))
 
 
 @router.post("/channels", status_code=201)

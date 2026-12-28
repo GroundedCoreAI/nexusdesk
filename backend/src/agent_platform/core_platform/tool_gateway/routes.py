@@ -6,6 +6,7 @@ from fastapi.routing import APIRoute
 from jsonschema import Draft202012Validator
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
+from agent_platform.core_platform.platform_services.i18n import request_locale
 from agent_platform.core_platform.platform_services.identity.guards import ToolManage, ToolRead
 from agent_platform.core_platform.platform_services.persistence.store import (
     DomainError,
@@ -189,8 +190,8 @@ async def calls(
 
 
 @router.post("/import/preview")
-async def import_preview(body: ImportPreview, user: ToolManage):
-    return preview(body.content)
+async def import_preview(body: ImportPreview, user: ToolManage, request: Request):
+    return preview(body.content, locale=request_locale(request))
 
 
 @router.post("/import", status_code=201)
