@@ -16,16 +16,20 @@ _LOCAL_BUCKET = "quickstart-skill-packages"
 
 def _store_local_package(path: Path, content: bytes) -> None:
     path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-    with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as tmp:
-        try:
+    temporary = None
+    try:
+        with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as tmp:
+            temporary = Path(tmp.name)
             tmp.write(content)
-            tmp.flush()
-            os.link(tmp.name, path)
+        # Windows requires the temporary file handle to be closed before cleanup.
+        try:
+            os.link(temporary, path)
         except FileExistsError:
             if path.read_bytes() != content:
                 raise DomainError("skill_package_digest_mismatch", 409) from None
-        finally:
-            Path(tmp.name).unlink(missing_ok=True)
+    finally:
+        if temporary is not None:
+            temporary.unlink(missing_ok=True)
 
 
 class S3Archive:

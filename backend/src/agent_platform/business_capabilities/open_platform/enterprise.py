@@ -8,6 +8,7 @@ from uuid import UUID, uuid4
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from agent_platform.business_capabilities.service_messages import service_text
 from agent_platform.core_platform.platform_services.access_control.service import MemberDirectory
 from agent_platform.core_platform.platform_services.identity.memberships import (
     active_admin_exists,
@@ -83,7 +84,7 @@ class EmbedInput(BaseModel):
     welcome: str = Field(default="", max_length=500)
     origins: list[str] = Field(default_factory=list, max_length=30)
     provider_ids: list[UUID] = Field(default_factory=list, max_length=20)
-    title: str = Field(default="企业助手", min_length=1, max_length=80)
+    title: str = Field(default=service_text.text("assistant"), min_length=1, max_length=80)
     color: str = Field(default="#6356d9", pattern=r"^#[0-9a-fA-F]{6}$")
     revision: int = Field(default=0, ge=0)
 

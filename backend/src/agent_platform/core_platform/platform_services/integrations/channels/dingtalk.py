@@ -23,14 +23,19 @@ from agent_platform.core_platform.platform_services.integrations.channels.crypto
     dingtalk_robot_signature,
     wechat_signature,
 )
+from agent_platform.core_platform.platform_services.integrations.channels.translations import (
+    messages,
+)
 from agent_platform.core_platform.platform_services.persistence.store import DomainError
 
 
 class DingTalkAdapter:
     provider = "dingtalk"
     max_message_chars = None
-    name = "钉钉"
-    description = "钉钉事件订阅，支持文本消息、机器人回复和企业应用主动发送。"
+    name = messages.text("dingtalk")
+    description = messages.text(
+        "subscribe_to_dingtalk_events_receive_text_reply_via_bot_and_send_enterprise_app_messages"
+    )
 
     def __init__(self):
         self.tokens = TokenCache()
@@ -39,13 +44,13 @@ class DingTalkAdapter:
         return [
             {
                 "name": "mode",
-                "label": "接入模式",
+                "label": messages.text("connection_mode"),
                 "required": True,
                 "type": "select",
                 "options": [
-                    {"value": "robot", "label": "群机器人 Webhook"},
-                    {"value": "event", "label": "企业内部应用事件"},
-                    {"value": "both", "label": "事件 + 群机器人"},
+                    {"value": "robot", "label": messages.text("group_bot_webhook")},
+                    {"value": "event", "label": messages.text("internal_enterprise_app_events")},
+                    {"value": "both", "label": messages.text("events_and_group_bot")},
                 ],
                 "default": "event",
             },
@@ -56,15 +61,30 @@ class DingTalkAdapter:
     def credential_fields(self) -> list[dict[str, Any]]:
         return [
             {"name": "app_secret", "label": "App Secret", "required": False, "secret": True},
-            {"name": "token", "label": "事件回调 Token", "required": False, "secret": True},
             {
-                "name": "encoding_aes_key",
-                "label": "事件回调 AES Key",
+                "name": "token",
+                "label": messages.text("event_callback_token"),
                 "required": False,
                 "secret": True,
             },
-            {"name": "robot_webhook", "label": "机器人 Webhook", "required": False, "secret": True},
-            {"name": "robot_secret", "label": "机器人签名密钥", "required": False, "secret": True},
+            {
+                "name": "encoding_aes_key",
+                "label": messages.text("event_callback_aes_key"),
+                "required": False,
+                "secret": True,
+            },
+            {
+                "name": "robot_webhook",
+                "label": messages.text("bot_webhook"),
+                "required": False,
+                "secret": True,
+            },
+            {
+                "name": "robot_secret",
+                "label": messages.text("bot_signing_secret"),
+                "required": False,
+                "secret": True,
+            },
         ]
 
     def validate(self, config: dict[str, Any], credentials: dict[str, Any]) -> None:

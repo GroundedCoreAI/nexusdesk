@@ -17,6 +17,9 @@ from agent_platform.core_platform.platform_services.tenant_isolation.service imp
     resource_scope_values,
 )
 
+from .translations import messages as copybook
+from .translations import prompt_language
+
 logger = logging.getLogger(__name__)
 
 SUMMARY_KIND = "conversation_summary"
@@ -25,16 +28,7 @@ SUMMARY_KIND = "conversation_summary"
 # that is 1600 characters. The tail is kept because recent information wins.
 INJECT_MAX_TOKENS = 800
 CHARS_PER_TOKEN = 2
-INJECTION_HEADER = "【此前对话摘要】"
-
-SUMMARY_PROMPT = """你是客服对话摘要助手。将"此前的对话摘要"与"新被截断的对话片段"合并为一份滚动摘要。
-
-要求：
-- 输出不超过 {max_chars} 字符的纯文本段落，不要添加任何前缀或标记；
-- 必须保留：客户身份信息与联系方式、客户诉求/问题、关键事实与约束（如过敏史、订单号、故障现象）、已达成的结论、待办与承诺；
-- 必须丢弃：寒暄客套、重复表述、工具调用细节与内部指令；
-- 若新片段没有增量信息，直接输出原有摘要；
-- 只输出摘要正文，不要输出解释。"""
+INJECTION_HEADER = copybook.text("summary")
 
 
 class SummaryError(Exception):
@@ -45,19 +39,28 @@ class SummaryError(Exception):
         super().__init__(code)
 
 
-def build_prompt(old_summary, dropped_messages, max_output_chars):
+def build_prompt(
+    old_summary: str | None,
+    dropped_messages: list[dict],
+    max_output_chars: int,
+    *,
+    locale: str = "zh-CN",
+) -> list[dict]:
     """Assemble the chat messages for one rolling-summary call (P1-UT-01/02)."""
     sections = []
     if old_summary:
-        sections.append("【此前的对话摘要】\n" + old_summary)
+        sections.append(copybook.text("prior", locale) + "\n" + old_summary)
     lines = [
         f"{item['role']}: {item['content']}"
         for item in dropped_messages
         if item.get("role") in ("user", "assistant") and item.get("content")
     ]
-    sections.append("【新被截断的对话片段】\n" + "\n".join(lines))
+    sections.append(copybook.text("dropped", locale) + "\n" + "\n".join(lines))
     return [
-        {"role": "system", "content": SUMMARY_PROMPT.format(max_chars=max_output_chars)},
+        {
+            "role": "system",
+            "content": copybook.text("summarize", locale).format(max_chars=max_output_chars),
+        },
         {"role": "user", "content": "\n\n".join(sections)},
     ]
 
@@ -75,14 +78,15 @@ def trim_dropped(messages, max_input_messages):
     return messages[-max_input_messages:] if max_input_messages else list(messages)
 
 
-def render_injection(summary, max_tokens=INJECT_MAX_TOKENS):
+def render_injection(summary: str, max_tokens: int = INJECT_MAX_TOKENS) -> str:
     """The system message injected after the main prompt (P1-UT-08).
 
     Oversized summaries keep their tail: recent information takes precedence.
     """
     limit = max_tokens * CHARS_PER_TOKEN
     trimmed = summary[-limit:] if len(summary) > limit else summary
-    return f"{INJECTION_HEADER}\n{trimmed}"
+    header = copybook.text("summary", prompt_language(None, [], trimmed))
+    return f"{header}\n{trimmed}"
 
 
 def require_binding(binding):
@@ -186,7 +190,7 @@ class SummaryService:
             return None
         return await one(
             c,
-            """SELECT v.config->>'model_profile_id' AS profile_id,
+            """SELECT v.config->>'model_profile_id' AS profile_id, v.config->>'reply_language' AS reply_language,
             (v.config->>'model_profile_version')::int AS profile_version
             FROM agents a
             JOIN agent_versions v ON v.agent_id=a.id AND v.version=a.published_version
@@ -218,7 +222,10 @@ class SummaryService:
         # dispatch, so merged/deferred tasks always merge into the latest text.
         old_summary = conversation["summary"]
         messages = build_prompt(
-            old_summary, dropped, effective(self.settings).summary_max_output_chars
+            old_summary,
+            dropped,
+            effective(self.settings).summary_max_output_chars,
+            locale=prompt_language(binding.get("reply_language"), dropped, old_summary or ""),
         )
         try:
             result = await self.gateway.invoke(

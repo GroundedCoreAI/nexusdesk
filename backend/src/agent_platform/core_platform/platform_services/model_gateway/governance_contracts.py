@@ -5,12 +5,14 @@ from uuid import UUID
 
 from pydantic import Field, field_validator
 
+from agent_platform.core_platform.platform_services.platform_messages import platform_text
+
 from .contracts import Contract
 
 
 class SensitiveWord(Contract):
     name: str = Field(min_length=1, max_length=100)
-    category: str = Field(default="其他", min_length=1, max_length=100)
+    category: str = Field(default=platform_text.text("other"), min_length=1, max_length=100)
 
     @field_validator("name", "category")
     @classmethod

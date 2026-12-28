@@ -9,6 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from agent_platform.business_capabilities.customer_service.service_apps.models import (
     ServiceExperienceConfig,
 )
+from agent_platform.core_platform.platform_services.i18n import request_locale
 from agent_platform.core_platform.platform_services.identity.access import (
     Principal,
 )
@@ -253,6 +254,7 @@ async def create_application(
         user.actor,
         body.key,
         body,
+        locale=request_locale(request),
         scope=request.state.business_scope,
     )
 
@@ -358,6 +360,7 @@ async def copy_application(
         user.actor,
         key,
         target_key=body.key or body.target_key,
+        locale=request_locale(request),
         name=body.name,
         scope=request.state.business_scope,
     )

@@ -1,5 +1,8 @@
 """Built-in channel adapter registry and management metadata."""
 
+from copy import deepcopy
+
+from agent_platform.core_platform.platform_services.i18n import Locale
 from agent_platform.core_platform.platform_services.integrations.channels.dingtalk import (
     DingTalkAdapter,
 )
@@ -13,6 +16,9 @@ from agent_platform.core_platform.platform_services.integrations.channels.slack 
 from agent_platform.core_platform.platform_services.integrations.channels.telegram import (
     TelegramAdapter,
 )
+from agent_platform.core_platform.platform_services.integrations.channels.translations import (
+    messages,
+)
 from agent_platform.core_platform.platform_services.integrations.channels.wecom import WeComAdapter
 from agent_platform.core_platform.platform_services.integrations.channels.wecom_kf import (
     WeComKfAdapter,
@@ -21,8 +27,10 @@ from agent_platform.core_platform.platform_services.persistence.store import Dom
 
 GENERIC_PROVIDER = {
     "id": "generic_webhook",
-    "name": "通用 Webhook",
-    "description": "可信服务端通过统一 Token、HMAC 和 replies 接口接入。",
+    "name": messages.text("generic_webhook"),
+    "description": messages.text(
+        "connect_trusted_servers_using_tokens_hmac_and_the_replies_endpoint"
+    ),
     "native": False,
     "config_fields": [],
     "credential_fields": [],
@@ -63,8 +71,8 @@ def bind_token_store(store) -> None:
             cache.store = store
 
 
-def provider_catalog() -> list[dict]:
-    items = [GENERIC_PROVIDER]
+def provider_catalog(locale: Locale = "zh-CN") -> list[dict]:
+    items = [deepcopy(GENERIC_PROVIDER)]
     for adapter in _ADAPTERS.values():
         items.append(
             {
@@ -76,4 +84,11 @@ def provider_catalog() -> list[dict]:
                 "credential_fields": adapter.credential_fields(),
             }
         )
+    for item in items:
+        for key in ("name", "description"):
+            item[key] = messages.localize(item[key], locale)
+        for field in [*item["config_fields"], *item["credential_fields"]]:
+            field["label"] = messages.localize(field["label"], locale)
+            for option in field.get("options", []):
+                option["label"] = messages.localize(option["label"], locale)
     return items

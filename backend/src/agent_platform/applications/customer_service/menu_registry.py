@@ -3,47 +3,88 @@
 from dataclasses import replace
 from typing import TYPE_CHECKING
 
+from agent_platform.applications.customer_service.translations import messages
 from agent_platform.core_platform.authorization.menu_access import MenuLeaf
+from agent_platform.core_platform.platform_services.i18n import Locale
 
 if TYPE_CHECKING:
     from agent_platform.applications.platform_runtime.runtime_composition import RuntimeServices
 
 BUILTINS = (
-    MenuLeaf("enterprise", "enterprise", "企业总工作台"),
+    MenuLeaf("enterprise", "enterprise", messages.text("enterprise_dashboard")),
     MenuLeaf(
         "overview",
         "customer-service",
-        "工作台",
+        messages.text("dashboard"),
         permissions=("observability.read", "conversation.read"),
     ),
-    MenuLeaf("conversations", "customer-service", "会话工作台", permissions=("conversation.read",)),
-    MenuLeaf("tickets", "customer-service", "服务工单", permissions=("ticket.read",)),
+    MenuLeaf(
+        "conversations",
+        "customer-service",
+        messages.text("conversation_workspace"),
+        permissions=("conversation.read",),
+    ),
+    MenuLeaf(
+        "tickets",
+        "customer-service",
+        messages.text("service_tickets"),
+        permissions=("ticket.read",),
+    ),
     MenuLeaf(
         "business-analytics",
         "customer-service",
-        "数据分析",
+        messages.text("analytics"),
         permissions=("conversation.read", "metric.read"),
     ),
-    MenuLeaf("memory", "customer-service", "客户管理", permissions=("memory.browse",)),
-    MenuLeaf("service-apps", "service-policy", "服务应用", permissions=("application.read",)),
-    MenuLeaf("handoff", "service-policy", "人工协同", permissions=("conversation.read",)),
-    MenuLeaf("employees", "ai-employees", "员工管理", permissions=("agent.read",)),
-    MenuLeaf("team-tasks", "tasks", "团队任务", permissions=("team.task.read",)),
-    MenuLeaf("employee-teams", "ai-employees", "团队管理", permissions=("team.read",)),
-    MenuLeaf("skills", "resources", "Skill 能力库", permissions=("skill.read",)),
-    MenuLeaf("knowledge", "resources", "知识库"),
-    MenuLeaf("tools", "resources", "连接器中心", permissions=("tool.read",)),
-    MenuLeaf("models", "resources", "模型网关", permissions=("model.read",)),
-    MenuLeaf("evaluation", "operations", "质量评估", permissions=("evaluation.read",)),
-    MenuLeaf("observability", "operations", "运行监控与审计", permissions=("observability.read",)),
-    MenuLeaf("open-platform", "platform", "开放平台", permissions=("open-platform.read",)),
-    MenuLeaf("access", "system", "访问与策略"),
+    MenuLeaf(
+        "memory", "customer-service", messages.text("customers"), permissions=("memory.browse",)
+    ),
+    MenuLeaf(
+        "service-apps",
+        "service-policy",
+        messages.text("service_applications"),
+        permissions=("application.read",),
+    ),
+    MenuLeaf(
+        "handoff",
+        "service-policy",
+        messages.text("human_handoff"),
+        permissions=("conversation.read",),
+    ),
+    MenuLeaf("employees", "ai-employees", messages.text("employees"), permissions=("agent.read",)),
+    MenuLeaf("team-tasks", "tasks", messages.text("team_tasks"), permissions=("team.task.read",)),
+    MenuLeaf("employee-teams", "ai-employees", messages.text("teams"), permissions=("team.read",)),
+    MenuLeaf("skills", "resources", messages.text("skill_library"), permissions=("skill.read",)),
+    MenuLeaf("knowledge", "resources", messages.text("knowledge_bases")),
+    MenuLeaf("tools", "resources", messages.text("connector_center"), permissions=("tool.read",)),
+    MenuLeaf("models", "resources", messages.text("model_gateway"), permissions=("model.read",)),
+    MenuLeaf(
+        "evaluation",
+        "operations",
+        messages.text("quality_evaluation"),
+        permissions=("evaluation.read",),
+    ),
+    MenuLeaf(
+        "observability",
+        "operations",
+        messages.text("monitoring_and_audit"),
+        permissions=("observability.read",),
+    ),
+    MenuLeaf(
+        "open-platform",
+        "platform",
+        messages.text("open_platform"),
+        permissions=("open-platform.read",),
+    ),
+    MenuLeaf("access", "system", messages.text("access_and_policies")),
     MenuLeaf(
         "workspace-authorization", "system", "workspaceAuthorization.management", recovery=True
     ),
     MenuLeaf("system-settings", "system", "systemSettings.title", admin_only_default=True),
-    MenuLeaf("extensions", "system", "插件与扩展", admin_only_default=True),
-    MenuLeaf("security", "system", "会话与安全"),
+    MenuLeaf(
+        "extensions", "system", messages.text("plugins_and_extensions"), admin_only_default=True
+    ),
+    MenuLeaf("security", "system", messages.text("sessions_and_security")),
 )
 
 
@@ -70,9 +111,16 @@ def valid_menu_identity(owner: str, item_id: str, path: str) -> bool:
     return item_id not in _RESERVED and (root not in _RESERVED or path.startswith("/extensions/"))
 
 
-def menu_registry(runtime: "RuntimeServices") -> tuple[MenuLeaf, ...]:
+def menu_registry(runtime: "RuntimeServices", *, locale: Locale = "zh-CN") -> tuple[MenuLeaf, ...]:
     # A missing contribution must not remove mandatory checks from a built-in.
-    leaves = {leaf.id: replace(leaf, enabled=leaf.id not in _BUILTIN_OWNERS) for leaf in BUILTINS}
+    leaves = {
+        leaf.id: replace(
+            leaf,
+            label_key=messages.localize(leaf.label_key, locale),
+            enabled=leaf.id not in _BUILTIN_OWNERS,
+        )
+        for leaf in BUILTINS
+    }
     for manifest in runtime.ui_extensions.list():
         routes = {route.path: route for route in manifest.routes}
         for item in manifest.navigation:

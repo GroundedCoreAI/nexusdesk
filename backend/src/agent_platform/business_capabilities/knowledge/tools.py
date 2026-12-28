@@ -8,6 +8,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from agent_platform.business_capabilities.service_messages import localized_tool, service_text
 from agent_platform.extension_contracts import (
     EventEnvelope,
     ToolDefinition,
@@ -54,7 +55,7 @@ def trace_sources(results) -> list[dict]:
 
 KNOWLEDGE_SEARCH_TOOL = ToolDefinition(
     name="knowledge_search",
-    description="搜索授权知识库，返回标题、版本、片段和来源。回答请引用标题及版本。",
+    description=service_text.text("knowledge_search"),
     parameters=KnowledgeSearchInput.model_json_schema(),
     capability="knowledge",
     risk="read",
@@ -85,7 +86,7 @@ class KnowledgeToolContribution:
     def handlers(self, row, emit) -> tuple[_KnowledgeToolHandler, ...]:
         return (
             _KnowledgeToolHandler(
-                KNOWLEDGE_SEARCH_TOOL,
+                localized_tool(KNOWLEDGE_SEARCH_TOOL, row),
                 lambda request: self._search(request, row, emit),
             ),
         )

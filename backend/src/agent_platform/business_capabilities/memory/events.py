@@ -14,11 +14,14 @@ from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
 from agent_platform.business_capabilities.memory.service import MemoryService
+from agent_platform.core_platform.platform_services.i18n import resolve_locale
 from agent_platform.core_platform.platform_services.persistence.store import audit, one
 from agent_platform.core_platform.platform_services.tenant_isolation.service import (
     resource_scope_clause,
     resource_scope_values,
 )
+
+from .translations import messages as labels
 
 logger = logging.getLogger(__name__)
 
@@ -43,10 +46,9 @@ def event_key(ticket_no, event, log_id=None):
     return f"ticket:{ticket_no}:{event}"
 
 
-def event_content(ticket_no, event, summary):
+def event_content(ticket_no: str, event: str, summary: str, *, locale: str = "zh-CN") -> str:
     """Content templates for the three lifecycle events (FR-1, P3-UT-06)."""
-    verbs = {"created": "已创建", "resolved": "已解决", "closed": "已关闭"}
-    return f"工单 {ticket_no} {verbs[event]}：{summary}"
+    return labels.text(event, locale).format(number=ticket_no, summary=summary)
 
 
 async def enqueue_event_task(conn, tenant, ticket_id, event, log_id=None):
@@ -65,9 +67,7 @@ async def enqueue_event_task(conn, tenant, ticket_id, event, log_id=None):
         t=tenant,
         kind=EVENT_KIND,
         **resource_scope_values(),
-        payload=json.dumps(
-            {"ticket_id": str(ticket_id), "event": event, "log_id": log_id}
-        ),
+        payload=json.dumps({"ticket_id": str(ticket_id), "event": event, "log_id": log_id}),
     )
     return row["id"]
 
@@ -211,19 +211,22 @@ class EventWriter:
                         or ticket["resolution"]
                         or ticket["description"]
                     )
+                content = event_content(
+                    ticket_no, event, summary, locale=resolve_locale(self.settings.seed_locale)
+                )
                 item_id = await self.memory.add_event_item(
                     c,
                     tenant,
                     customer_id,
                     event_key(ticket_no, event),
-                    event_content(ticket_no, event, summary),
+                    content,
                     str(ticket["id"]),
                     expires_at=ttl,
                     clear_embedding=clear_embedding,
                     pii_hits=pii_hits,
                 )
                 if item_id:
-                    written.append((item_id, event_content(ticket_no, event, summary)))
+                    written.append((item_id, content))
                 if event == "created":
                     # The in-flight injection row (R5): same summary, same TTL,
                     # expired as soon as the ticket resolves or closes.

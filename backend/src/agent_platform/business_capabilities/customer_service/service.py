@@ -11,6 +11,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from agent_platform.business_capabilities.conversation import personal_assistant
 from agent_platform.business_capabilities.conversation.customer_scope import customer_scope
 from agent_platform.business_capabilities.conversation.execution import RunSubmission
+from agent_platform.business_capabilities.conversation.messages import conversation_language
 from agent_platform.business_capabilities.conversation.service import add_message
 from agent_platform.business_capabilities.customer_service.routing.decision import (
     RoutingDecision,
@@ -33,8 +34,10 @@ from agent_platform.business_capabilities.customer_service.service_apps.runtime 
     ApplicationRuntimeResolver,
 )
 from agent_platform.business_capabilities.memory.events import enqueue_event_task
+from agent_platform.business_capabilities.service_messages import service_text
 from agent_platform.core_platform.agent_runtime.lineage import RunOrigin
 from agent_platform.core_platform.authorization.bindings import RunIdentity, check_row_owner
+from agent_platform.core_platform.platform_services.i18n import resolve_locale
 from agent_platform.core_platform.platform_services.persistence.store import (
     DomainError,
     audit,
@@ -330,13 +333,12 @@ class CustomerService:
             }
         if decision.action == "request_handoff":
             await add_message(conn, cid, "user", message)
-            reason = (
-                "黑名单客户自动转人工"
-                if decision.reason_code == "blacklist_flag"
-                else "用户请求人工服务"
+            locale = await conversation_language(conn, tenant, conv)
+            reason = service_text.text(
+                "blacklist" if decision.reason_code == "blacklist_flag" else "requested", locale
             )
             if decision.matched_rule_id == "service_reception":
-                reason = "接待策略转人工"
+                reason = service_text.text("policy", locale)
             handoff = await self.handoffs.request(
                 tenant,
                 actor,
@@ -517,7 +519,7 @@ class CustomerService:
             conversation = required(
                 await one(
                     c,
-                    """SELECT id,customer_id,business_id,workspace_id FROM runtime_conversations
+                    """SELECT id,customer_id,business_id,workspace_id,agent_id,agent_version FROM runtime_conversations
                     WHERE id=:id AND tenant_id=:t AND """
                     + scope_sql,
                     id=cid,
@@ -559,7 +561,9 @@ class CustomerService:
                 "action_id": str(row["id"]),
                 "status": row["status"],
                 "requires_confirmation": True,
-                "message": "工单仅已拟定，需在工作台确认后才会创建。",
+                "message": service_text.text(
+                    "draft", await conversation_language(c, tenant, conversation)
+                ),
             }
         await self._publish_ticket_event(
             "ticket.proposed",
@@ -677,9 +681,10 @@ class CustomerService:
                     """INSERT INTO ticket_types(
                         tenant_id,business_id,workspace_id,code,name
                     )
-                    VALUES(:t,:business,:workspace,'general','通用工单')
+                    VALUES(:t,:business,:workspace,'general',:label)
                     ON CONFLICT(tenant_id,business_id,workspace_id,code)
-                    DO UPDATE SET code=EXCLUDED.code RETURNING id,enabled""",
+                    DO UPDATE SET code=EXCLUDED.code RETURNING id,enabled,name""",
+                    label=service_text.text("general", resolve_locale(self.settings.seed_locale)),
                     t=tenant,
                     business=resolved.business_id,
                     workspace=resolved.workspace_id,
@@ -692,12 +697,13 @@ class CustomerService:
                         tenant_id,business_id,workspace_id,type_id,version,
                         name,definition,created_by
                     )
-                    VALUES(:t,:business,:workspace,:id,1,'通用工单','{"fields":[]}',:actor)
+                    VALUES(:t,:business,:workspace,:id,1,:label,'{"fields":[]}',:actor)
                     ON CONFLICT DO NOTHING""",
                     t=tenant,
                     business=resolved.business_id,
                     workspace=resolved.workspace_id,
                     id=kind["id"],
+                    label=kind["name"],
                     actor=actor,
                 )
                 await execute(
@@ -776,7 +782,9 @@ class CustomerService:
                     t=tenant,
                     **scope_params,
                 )
-                content = f"工单 {row['id']} 已创建：{body.title}"
+                content = service_text.text(
+                    "created", await conversation_language(c, tenant, conv)
+                ).format(number=row["id"], title=body.title)
                 runtime_message_id = await add_message(c, conv["id"], "system", content)
                 await BusinessConversationService.append_runtime_message(
                     c,
@@ -910,6 +918,7 @@ class CustomerService:
         scope: BusinessScope | None = None,
         *,
         run_identity: RunIdentity | None,
+        locale: str = "zh-CN",
     ):
         resolved = resolve_scope(tenant, scope)
         scope_sql, scope_params = scope_predicate(resolved, alias="t")
@@ -1056,9 +1065,9 @@ class CustomerService:
                     id=tid,
                     actor=actor,
                     content=(
-                        "设置响应期限 " + due_at.isoformat()
+                        service_text.text("set_due", locale).format(date=due_at.isoformat())
                         if due_at is not None
-                        else "清除响应期限"
+                        else service_text.text("clear_due", locale)
                     ),
                 )
             if note.strip():

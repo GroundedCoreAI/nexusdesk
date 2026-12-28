@@ -100,6 +100,7 @@ from agent_platform.core_platform.extension_platform import (
 from agent_platform.core_platform.platform_services.codex_version_catalogue import (
     get_catalogue,
 )
+from agent_platform.core_platform.platform_services.i18n import request_locale, resolve_locale
 from agent_platform.core_platform.platform_services.identity.access import (
     Authenticated,
     ExtensionAdmin,
@@ -137,6 +138,7 @@ from agent_platform.core_platform.platform_services.persistence.store import (
     one,
 )
 from agent_platform.core_platform.platform_services.persistence.store import audit as audit_record
+from agent_platform.core_platform.platform_services.platform_messages import platform_text
 from agent_platform.core_platform.platform_services.platform_settings.settings import Settings
 from agent_platform.core_platform.platform_services.tenant_isolation.service import (
     persisted_scope,
@@ -188,7 +190,9 @@ _GOV_CREDENTIAL_ACTIONS = frozenset(
 )
 
 
-def _ui_manifest_payload(manifest, user=None, extensions=None, *, menu_identity=None):
+def _ui_manifest_payload(
+    manifest, user=None, extensions=None, *, menu_identity=None, locale="zh-CN"
+):
     if extensions is not None and not extensions.is_enabled(manifest.extension_id):
         return None
 
@@ -220,7 +224,14 @@ def _ui_manifest_payload(manifest, user=None, extensions=None, *, menu_identity=
         "navigation": [
             {
                 "id": item.id,
-                "labelKey": item.label_key,
+                "labelKey": platform_text.text(item.id, locale)
+                if (manifest.extension_id, item.id)
+                in {
+                    ("customer-service", "tickets"),
+                    ("knowledge", "knowledge"),
+                    ("approval", "approvals"),
+                }
+                else item.label_key,
                 "path": item.path,
                 "icon": item.icon,
                 "group": item.group,
@@ -316,6 +327,7 @@ async def ui_extension_manifests(request: Request, user: Authenticated):
                 user,
                 request.app.state.runtime.extensions,
                 menu_identity=request.app.state.valid_console_menu_identity,
+                locale=request_locale(request),
             )
         )
         is not None
@@ -1756,7 +1768,7 @@ async def channels(request: Request, user: ChannelRead):
 
 @router.get("/channels/providers")
 async def channel_providers(request: Request, user: ChannelRead):
-    return business(request).channels.providers()
+    return business(request).channels.providers(request_locale(request))
 
 
 @router.post("/channels", status_code=201)
@@ -1998,8 +2010,15 @@ async def create_case(aid: UUID, body: EvaluationCase, request: Request, user: E
 
 
 @router.get("/agents/{aid}/evaluation-cases/template")
-async def evaluation_case_template(aid: UUID, request: Request, user: EvaluationRead):
-    content, filename = await application(request).evaluation.template(user.tenant, aid)
+async def evaluation_case_template(
+    aid: UUID,
+    request: Request,
+    user: EvaluationRead,
+    locale: str | None = Query(None, max_length=35),
+):
+    content, filename = await application(request).evaluation.template(
+        user.tenant, aid, locale=resolve_locale(locale, request.headers.get("accept-language"))
+    )
     return StreamingResponse(
         io.BytesIO(content),
         media_type=XLSX_MEDIA_TYPE,

@@ -1,0 +1,772 @@
+{
+  "database_queries_are_slow": {
+    "zh-CN": "数据库查询变慢",
+    "zh-TW": "資料庫查詢變慢",
+    "en": "Database queries are slow"
+  },
+  "database_connection_is_healthy": {
+    "zh-CN": "数据库连接正常",
+    "zh-TW": "資料庫連線正常",
+    "en": "Database connection is healthy"
+  },
+  "multiple_migration_heads_detected": {
+    "zh-CN": "迁移存在多个 head",
+    "zh-TW": "遷移存在多個 head",
+    "en": "Multiple migration heads detected"
+  },
+  "database_migrations_are_behind_the_code": {
+    "zh-CN": "数据库迁移版本落后于代码",
+    "zh-TW": "資料庫遷移版本落後於程式碼",
+    "en": "Database migrations are behind the code"
+  },
+  "database_migrations_are_up_to_date": {
+    "zh-CN": "数据库迁移版本一致",
+    "zh-TW": "資料庫遷移版本一致",
+    "en": "Database migrations are up to date"
+  },
+  "pgvector_is_missing_vector_search_falls_back_to_keyword_search": {
+    "zh-CN": "pgvector 扩展未安装，向量检索降级为关键词检索",
+    "zh-TW": "pgvector 擴充套件未安裝，向量檢索降級為關鍵詞檢索",
+    "en": "pgvector is missing. Vector search falls back to keyword search."
+  },
+  "pgvector_is_available": {
+    "zh-CN": "pgvector 扩展可用",
+    "zh-TW": "pgvector 擴充套件可用",
+    "en": "pgvector is available"
+  },
+  "database_connection_pool_exhausted": {
+    "zh-CN": "数据库连接池已耗尽",
+    "zh-TW": "資料庫連線池已耗盡",
+    "en": "Database connection pool exhausted"
+  },
+  "database_connection_pool_usage_is_high": {
+    "zh-CN": "数据库连接池使用率偏高",
+    "zh-TW": "資料庫連線池使用率偏高",
+    "en": "Database connection pool usage is high"
+  },
+  "database_connection_pool_is_healthy": {
+    "zh-CN": "数据库连接池正常",
+    "zh-TW": "資料庫連線池正常",
+    "en": "Database connection pool is healthy"
+  },
+  "is_critically_high": {
+    "zh-CN": "过高",
+    "zh-TW": "過高",
+    "en": " is critically high"
+  },
+  "is_high": {
+    "zh-CN": "偏高",
+    "zh-TW": "偏高",
+    "en": " is high"
+  },
+  "is_normal": {
+    "zh-CN": "正常",
+    "zh-TW": "正常",
+    "en": " is normal"
+  },
+  "cpu_usage": {
+    "zh-CN": "CPU 使用率",
+    "zh-TW": "CPU 使用率",
+    "en": "CPU usage"
+  },
+  "memory_usage": {
+    "zh-CN": "内存使用率",
+    "zh-TW": "記憶體使用率",
+    "en": "Memory usage"
+  },
+  "required_settings_are_missing": {
+    "zh-CN": "必填配置缺失",
+    "zh-TW": "必填設定缺失",
+    "en": "Required settings are missing"
+  },
+  "all_required_settings_are_present": {
+    "zh-CN": "必填配置完整",
+    "zh-TW": "必填設定完整",
+    "en": "All required settings are present"
+  },
+  "model_credentials_are_unreadable": {
+    "zh-CN": "模型凭据不可读",
+    "zh-TW": "模型憑據不可讀",
+    "en": "Model credentials are unreadable"
+  },
+  "model_credentials_are_readable": {
+    "zh-CN": "模型凭据可读",
+    "zh-TW": "模型憑據可讀",
+    "en": "Model credentials are readable"
+  },
+  "milvus_is_not_configured": {
+    "zh-CN": "Milvus 未接入",
+    "zh-TW": "Milvus 未接入",
+    "en": "Milvus is not configured"
+  },
+  "milvus_health_check_failed": {
+    "zh-CN": "Milvus 健康检查返回异常",
+    "zh-TW": "Milvus 健康檢查返回異常",
+    "en": "Milvus health check failed"
+  },
+  "milvus_rejected_the_request": {
+    "zh-CN": "Milvus 拒绝请求",
+    "zh-TW": "Milvus 拒絕請求",
+    "en": "Milvus rejected the request"
+  },
+  "milvus_is_available": {
+    "zh-CN": "Milvus 可用",
+    "zh-TW": "Milvus 可用",
+    "en": "Milvus is available"
+  },
+  "object_storage_is_not_configured": {
+    "zh-CN": "对象存储未接入",
+    "zh-TW": "物件儲存未接入",
+    "en": "Object storage is not configured"
+  },
+  "object_storage_is_available": {
+    "zh-CN": "对象存储可用",
+    "zh-TW": "物件儲存可用",
+    "en": "Object storage is available"
+  },
+  "external_parsing_is_disabled_doc_xls_and_scanned_files_will_be_skipped": {
+    "zh-CN": "外部格式解析未接入（doc/xls/扫描件会跳过）",
+    "zh-TW": "外部格式解析未接入（doc/xls/掃描件會跳過）",
+    "en": "External parsing is disabled. DOC, XLS and scanned files will be skipped."
+  },
+  "knowledge_parser_unavailable": {
+    "zh-CN": "知识解析服务不可用",
+    "zh-TW": "知識解析服務不可用",
+    "en": "Knowledge parser unavailable"
+  },
+  "knowledge_parser_reachable_without_a_health_endpoint": {
+    "zh-CN": "知识解析服务可达（无健康检查路由）",
+    "zh-TW": "知識解析服務可達（無健康檢查路由）",
+    "en": "Knowledge parser reachable without a health endpoint"
+  },
+  "knowledge_parser_available": {
+    "zh-CN": "知识解析服务可用",
+    "zh-TW": "知識解析服務可用",
+    "en": "Knowledge parser available"
+  },
+  "no_live_chat_provider_is_available": {
+    "zh-CN": "没有可用的真实 Chat 渠道",
+    "zh-TW": "沒有可用的真實 Chat 渠道",
+    "en": "No live chat provider is available"
+  },
+  "model_provider_available": {
+    "zh-CN": "模型渠道可用",
+    "zh-TW": "模型渠道可用",
+    "en": "Model provider available"
+  },
+  "the_model_lacks_tool_calling_required_by_a_published_profile": {
+    "zh-CN": "已发布 Profile 要求的工具调用能力不被模型支持",
+    "zh-TW": "已釋出 Profile 要求的工具呼叫能力不被模型支援",
+    "en": "The model lacks tool calling required by a published profile"
+  },
+  "model_capabilities_match_profile_requirements": {
+    "zh-CN": "Profile 能力匹配",
+    "zh-TW": "Profile 能力匹配",
+    "en": "Model capabilities match profile requirements"
+  },
+  "a_published_profile_references_a_disabled_model_or_connection": {
+    "zh-CN": "已发布 Profile 引用了禁用的模型或连接",
+    "zh-TW": "已釋出 Profile 引用了禁用的模型或連線",
+    "en": "A published profile references a disabled model or connection"
+  },
+  "published_profile_references_are_valid": {
+    "zh-CN": "已发布 Profile 引用一致",
+    "zh-TW": "已釋出 Profile 引用一致",
+    "en": "Published profile references are valid"
+  },
+  "insufficient_calls_in_the_last_24_hours": {
+    "zh-CN": "24 小时调用样本不足",
+    "zh-TW": "24 小時呼叫樣本不足",
+    "en": "Insufficient calls in the last 24 hours"
+  },
+  "model_request_success_rate_is_critically_low": {
+    "zh-CN": "模型调用成功率过低",
+    "zh-TW": "模型呼叫成功率過低",
+    "en": "Model request success rate is critically low"
+  },
+  "model_request_success_rate_is_falling": {
+    "zh-CN": "模型调用成功率下降",
+    "zh-TW": "模型呼叫成功率下降",
+    "en": "Model request success rate is falling"
+  },
+  "model_request_success_rate_is_normal": {
+    "zh-CN": "模型调用成功率正常",
+    "zh-TW": "模型呼叫成功率正常",
+    "en": "Model request success rate is normal"
+  },
+  "timeouts_and_transport_errors_account_for_a_high_share_of_failures": {
+    "zh-CN": "超时与传输类错误占比偏高",
+    "zh-TW": "超時與傳輸類錯誤佔比偏高",
+    "en": "Timeouts and transport errors account for a high share of failures"
+  },
+  "error_distribution_is_normal": {
+    "zh-CN": "错误类型分布正常",
+    "zh-TW": "錯誤型別分佈正常",
+    "en": "Error distribution is normal"
+  },
+  "insufficient_model_requests": {
+    "zh-CN": "模型调用样本不足",
+    "zh-TW": "模型呼叫樣本不足",
+    "en": "Insufficient model requests"
+  },
+  "no_latency_baseline": {
+    "zh-CN": "缺少延迟基线",
+    "zh-TW": "缺少延遲基線",
+    "en": "No latency baseline"
+  },
+  "model_latency_has_increased_sharply": {
+    "zh-CN": "模型调用延迟显著恶化",
+    "zh-TW": "模型呼叫延遲顯著惡化",
+    "en": "Model latency has increased sharply"
+  },
+  "model_latency_is_rising": {
+    "zh-CN": "模型调用延迟上升",
+    "zh-TW": "模型呼叫延遲上升",
+    "en": "Model latency is rising"
+  },
+  "model_latency_is_normal": {
+    "zh-CN": "模型调用延迟正常",
+    "zh-TW": "模型呼叫延遲正常",
+    "en": "Model latency is normal"
+  },
+  "model_concurrency_limit_reached": {
+    "zh-CN": "模型并发额度耗尽",
+    "zh-TW": "模型併發額度耗盡",
+    "en": "Model concurrency limit reached"
+  },
+  "model_concurrency_is_near_the_limit": {
+    "zh-CN": "模型并发额度紧张",
+    "zh-TW": "模型併發額度緊張",
+    "en": "Model concurrency is near the limit"
+  },
+  "model_concurrency_capacity_is_sufficient": {
+    "zh-CN": "模型并发额度充足",
+    "zh-TW": "模型併發額度充足",
+    "en": "Model concurrency capacity is sufficient"
+  },
+  "model_provider_has_never_passed_verification": {
+    "zh-CN": "从未成功验证模型渠道",
+    "zh-TW": "從未成功驗證模型渠道",
+    "en": "Model provider has never passed verification"
+  },
+  "model_provider_verification_is_outdated": {
+    "zh-CN": "模型渠道验证信息陈旧",
+    "zh-TW": "模型渠道驗證資訊陳舊",
+    "en": "Model provider verification is outdated"
+  },
+  "model_provider_verification_is_aging": {
+    "zh-CN": "模型渠道验证信息偏旧",
+    "zh-TW": "模型渠道驗證資訊偏舊",
+    "en": "Model provider verification is aging"
+  },
+  "model_provider_recently_passed_verification": {
+    "zh-CN": "模型渠道近期验证成功",
+    "zh-TW": "模型渠道近期驗證成功",
+    "en": "Model provider recently passed verification"
+  },
+  "worker_has_not_started_and_its_heartbeat_timed_out": {
+    "zh-CN": "Worker 未启动且心跳超时",
+    "zh-TW": "Worker 未啟動且心跳超時",
+    "en": "Worker has not started and its heartbeat timed out"
+  },
+  "worker_has_not_started": {
+    "zh-CN": "Worker 未启动",
+    "zh-TW": "Worker 未啟動",
+    "en": "Worker has not started"
+  },
+  "worker_heartbeat_timed_out": {
+    "zh-CN": "Worker 心跳超时",
+    "zh-TW": "Worker 心跳超時",
+    "en": "Worker heartbeat timed out"
+  },
+  "worker_heartbeat_is_healthy": {
+    "zh-CN": "Worker 心跳正常",
+    "zh-TW": "Worker 心跳正常",
+    "en": "Worker heartbeat is healthy"
+  },
+  "run_queue_is_idle": {
+    "zh-CN": "运行队列空闲",
+    "zh-TW": "執行佇列空閒",
+    "en": "Run queue is idle"
+  },
+  "run_queue_backlog_is_overdue": {
+    "zh-CN": "运行队列积压过久",
+    "zh-TW": "執行佇列積壓過久",
+    "en": "Run queue backlog is overdue"
+  },
+  "run_queue_has_a_backlog": {
+    "zh-CN": "运行队列存在积压",
+    "zh-TW": "執行佇列存在積壓",
+    "en": "Run queue has a backlog"
+  },
+  "run_queue_is_healthy": {
+    "zh-CN": "运行队列正常",
+    "zh-TW": "執行佇列正常",
+    "en": "Run queue is healthy"
+  },
+  "expired_run_leases_detected": {
+    "zh-CN": "存在过期的运行租约",
+    "zh-TW": "存在過期的執行租約",
+    "en": "Expired run leases detected"
+  },
+  "run_leases_are_healthy": {
+    "zh-CN": "运行租约正常",
+    "zh-TW": "執行租約正常",
+    "en": "Run leases are healthy"
+  },
+  "monitoring_scanner_stopped": {
+    "zh-CN": "巡检器已停止工作",
+    "zh-TW": "巡檢器已停止工作",
+    "en": "Monitoring scanner stopped"
+  },
+  "monitoring_scanner_is_running": {
+    "zh-CN": "巡检器运行中",
+    "zh-TW": "巡檢器執行中",
+    "en": "Monitoring scanner is running"
+  },
+  "open_observability": {
+    "zh-CN": "打开可观测性",
+    "zh-TW": "開啟可觀測性",
+    "en": "Open observability"
+  },
+  "view_model_connections": {
+    "zh-CN": "查看模型连接",
+    "zh-TW": "檢視模型連線",
+    "en": "View model connections"
+  },
+  "view_model_profiles": {
+    "zh-CN": "查看模型 Profile",
+    "zh-TW": "檢視模型 Profile",
+    "en": "View model profiles"
+  },
+  "postgresql_connection": {
+    "zh-CN": "PostgreSQL 连接",
+    "zh-TW": "PostgreSQL 連線",
+    "en": "PostgreSQL connection"
+  },
+  "view_system_status": {
+    "zh-CN": "查看系统状态",
+    "zh-TW": "檢視系統狀態",
+    "en": "View system status"
+  },
+  "database_migration_version": {
+    "zh-CN": "数据库迁移版本",
+    "zh-TW": "資料庫遷移版本",
+    "en": "Database migration version"
+  },
+  "pgvector_extension": {
+    "zh-CN": "pgvector 扩展",
+    "zh-TW": "pgvector 擴充套件",
+    "en": "pgvector extension"
+  },
+  "database_connection_pool": {
+    "zh-CN": "数据库连接池",
+    "zh-TW": "資料庫連線池",
+    "en": "Database connection pool"
+  },
+  "required_settings": {
+    "zh-CN": "必填配置",
+    "zh-TW": "必填設定",
+    "en": "Required settings"
+  },
+  "model_credentials": {
+    "zh-CN": "模型凭据接入",
+    "zh-TW": "模型憑據接入",
+    "en": "Model credentials"
+  },
+  "milvus_availability": {
+    "zh-CN": "Milvus 可用性",
+    "zh-TW": "Milvus 可用性",
+    "en": "Milvus availability"
+  },
+  "view_knowledge_base_settings": {
+    "zh-CN": "查看知识库配置",
+    "zh-TW": "檢視知識庫設定",
+    "en": "View knowledge base settings"
+  },
+  "object_storage": {
+    "zh-CN": "对象存储接入",
+    "zh-TW": "物件儲存接入",
+    "en": "Object storage"
+  },
+  "external_file_parsing_optional": {
+    "zh-CN": "外部格式解析（可选）",
+    "zh-TW": "外部格式解析（可選）",
+    "en": "External file parsing (optional)"
+  },
+  "available_chat_providers": {
+    "zh-CN": "可用 Chat 渠道",
+    "zh-TW": "可用 Chat 渠道",
+    "en": "Available chat providers"
+  },
+  "profile_reference_consistency": {
+    "zh-CN": "Profile 引用一致性",
+    "zh-TW": "Profile 引用一致性",
+    "en": "Profile reference consistency"
+  },
+  "model_provider_verification": {
+    "zh-CN": "模型渠道验证",
+    "zh-TW": "模型渠道驗證",
+    "en": "Model provider verification"
+  },
+  "model_request_success_rate": {
+    "zh-CN": "模型调用成功率",
+    "zh-TW": "模型呼叫成功率",
+    "en": "Model request success rate"
+  },
+  "model_error_types": {
+    "zh-CN": "模型错误类型",
+    "zh-TW": "模型錯誤型別",
+    "en": "Model error types"
+  },
+  "model_latency": {
+    "zh-CN": "模型调用延迟",
+    "zh-TW": "模型呼叫延遲",
+    "en": "Model latency"
+  },
+  "model_concurrency_limit": {
+    "zh-CN": "模型并发额度",
+    "zh-TW": "模型併發額度",
+    "en": "Model concurrency limit"
+  },
+  "worker_heartbeat": {
+    "zh-CN": "Worker 心跳",
+    "zh-TW": "Worker 心跳",
+    "en": "Worker heartbeat"
+  },
+  "run_queue_backlog": {
+    "zh-CN": "运行队列积压",
+    "zh-TW": "執行佇列積壓",
+    "en": "Run queue backlog"
+  },
+  "expired_run_leases": {
+    "zh-CN": "运行租约过期",
+    "zh-TW": "執行租約過期",
+    "en": "Expired run leases"
+  },
+  "scanner_heartbeat": {
+    "zh-CN": "巡检器心跳",
+    "zh-TW": "巡檢器心跳",
+    "en": "Scanner heartbeat"
+  },
+  "view_knowledge_bases": {
+    "zh-CN": "查看知识库",
+    "zh-TW": "檢視知識庫",
+    "en": "View knowledge bases"
+  },
+  "view_human_handoffs": {
+    "zh-CN": "查看人工接管",
+    "zh-TW": "檢視人工接管",
+    "en": "View human handoffs"
+  },
+  "queue_is_idle": {
+    "zh-CN": "队列空闲",
+    "zh-TW": "佇列空閒",
+    "en": " queue is idle"
+  },
+  "queue_backlog_is_overdue": {
+    "zh-CN": "队列积压过久",
+    "zh-TW": "佇列積壓過久",
+    "en": " queue backlog is overdue"
+  },
+  "queue_has_a_backlog": {
+    "zh-CN": "队列存在积压",
+    "zh-TW": "佇列存在積壓",
+    "en": " queue has a backlog"
+  },
+  "queue_is_healthy": {
+    "zh-CN": "队列正常",
+    "zh-TW": "佇列正常",
+    "en": " queue is healthy"
+  },
+  "memory_job": {
+    "zh-CN": "记忆任务",
+    "zh-TW": "記憶任務",
+    "en": "Memory job"
+  },
+  "knowledge_job": {
+    "zh-CN": "知识任务",
+    "zh-TW": "知識任務",
+    "en": "Knowledge job"
+  },
+  "knowledge_backlog_because_the_worker_has_not_started": {
+    "zh-CN": "知识任务积压：消费进程未启动",
+    "zh-TW": "知識任務積壓：消費程序未啟動",
+    "en": "Knowledge backlog because the worker has not started"
+  },
+  "knowledge_backlog_because_the_worker_heartbeat_timed_out": {
+    "zh-CN": "知识任务积压：消费进程心跳超时",
+    "zh-TW": "知識任務積壓：消費程序心跳超時",
+    "en": "Knowledge backlog because the worker heartbeat timed out"
+  },
+  "channel_message": {
+    "zh-CN": "渠道消息",
+    "zh-TW": "渠道訊息",
+    "en": "Channel message"
+  },
+  "webhook_delivery": {
+    "zh-CN": "Webhook 投递",
+    "zh-TW": "Webhook 投遞",
+    "en": "Webhook delivery"
+  },
+  "sample_size_is_too_small": {
+    "zh-CN": "样本不足",
+    "zh-TW": "樣本不足",
+    "en": " sample size is too small"
+  },
+  "failure_rate_is_critically_high": {
+    "zh-CN": "失败率过高",
+    "zh-TW": "失敗率過高",
+    "en": " failure rate is critically high"
+  },
+  "failure_rate_is_rising": {
+    "zh-CN": "失败率上升",
+    "zh-TW": "失敗率上升",
+    "en": " failure rate is rising"
+  },
+  "run_24h": {
+    "zh-CN": "24 小时运行",
+    "zh-TW": "24 小時執行",
+    "en": "Run (24h)"
+  },
+  "tool_call": {
+    "zh-CN": "工具调用",
+    "zh-TW": "工具呼叫",
+    "en": "Tool call"
+  },
+  "no_pending_handoffs": {
+    "zh-CN": "没有等待接管",
+    "zh-TW": "沒有等待接管",
+    "en": "No pending handoffs"
+  },
+  "human_handoffs_have_been_waiting_too_long": {
+    "zh-CN": "人工接管长时间无人处理",
+    "zh-TW": "人工接管長時間無人處理",
+    "en": "Human handoffs have been waiting too long"
+  },
+  "human_handoff_wait_time_is_elevated": {
+    "zh-CN": "人工接管等待偏久",
+    "zh-TW": "人工接管等待偏久",
+    "en": "Human handoff wait time is elevated"
+  },
+  "human_handoff_queue_is_healthy": {
+    "zh-CN": "人工接管队列正常",
+    "zh-TW": "人工接管佇列正常",
+    "en": "Human handoff queue is healthy"
+  },
+  "memory_job_queue": {
+    "zh-CN": "记忆任务队列",
+    "zh-TW": "記憶任務佇列",
+    "en": "Memory job queue"
+  },
+  "knowledge_job_queue": {
+    "zh-CN": "知识任务队列",
+    "zh-TW": "知識任務佇列",
+    "en": "Knowledge job queue"
+  },
+  "channel_message_queue": {
+    "zh-CN": "渠道消息队列",
+    "zh-TW": "渠道訊息佇列",
+    "en": "Channel message queue"
+  },
+  "webhook_delivery_queue": {
+    "zh-CN": "Webhook 投递队列",
+    "zh-TW": "Webhook 投遞佇列",
+    "en": "Webhook delivery queue"
+  },
+  "run_failure_rate_24h": {
+    "zh-CN": "24 小时运行失败率",
+    "zh-TW": "24 小時執行失敗率",
+    "en": "Run failure rate (24h)"
+  },
+  "tool_call_failure_rate": {
+    "zh-CN": "工具调用失败率",
+    "zh-TW": "工具呼叫失敗率",
+    "en": "Tool call failure rate"
+  },
+  "human_handoff_backlog": {
+    "zh-CN": "人工接管积压",
+    "zh-TW": "人工接管積壓",
+    "en": "Human handoff backlog"
+  },
+  "middleware_and_infrastructure": {
+    "zh-CN": "中间件与基础设施",
+    "zh-TW": "中介軟體與基礎設施",
+    "en": "Middleware and infrastructure"
+  },
+  "model_providers": {
+    "zh-CN": "模型渠道",
+    "zh-TW": "模型渠道",
+    "en": "Model providers"
+  },
+  "queues_and_background_jobs": {
+    "zh-CN": "队列与后台任务",
+    "zh-TW": "佇列與後臺任務",
+    "en": "Queues and background jobs"
+  },
+  "external_integrations": {
+    "zh-CN": "外部集成",
+    "zh-TW": "外部整合",
+    "en": "External integrations"
+  },
+  "business_workflows": {
+    "zh-CN": "业务链路",
+    "zh-TW": "業務鏈路",
+    "en": "Business workflows"
+  },
+  "data_collection_failed": {
+    "zh-CN": "采集失败",
+    "zh-TW": "採集失敗",
+    "en": "Data collection failed"
+  },
+  "cpu_usage_is_critically_high": {
+    "zh-CN": "CPU 使用率过高",
+    "zh-TW": "CPU 使用率過高",
+    "en": "CPU usage is critically high"
+  },
+  "cpu_usage_is_high": {
+    "zh-CN": "CPU 使用率偏高",
+    "zh-TW": "CPU 使用率偏高",
+    "en": "CPU usage is high"
+  },
+  "cpu_usage_is_normal": {
+    "zh-CN": "CPU 使用率正常",
+    "zh-TW": "CPU 使用率正常",
+    "en": "CPU usage is normal"
+  },
+  "memory_usage_is_critically_high": {
+    "zh-CN": "内存使用率过高",
+    "zh-TW": "記憶體使用率過高",
+    "en": "Memory usage is critically high"
+  },
+  "memory_usage_is_high": {
+    "zh-CN": "内存使用率偏高",
+    "zh-TW": "記憶體使用率偏高",
+    "en": "Memory usage is high"
+  },
+  "memory_usage_is_normal": {
+    "zh-CN": "内存使用率正常",
+    "zh-TW": "記憶體使用率正常",
+    "en": "Memory usage is normal"
+  },
+  "memory_job_queue_is_idle": {
+    "zh-CN": "记忆任务队列空闲",
+    "zh-TW": "記憶任務佇列空閒",
+    "en": "Memory job queue is idle"
+  },
+  "memory_job_queue_backlog_is_overdue": {
+    "zh-CN": "记忆任务队列积压过久",
+    "zh-TW": "記憶任務佇列積壓過久",
+    "en": "Memory job queue backlog is overdue"
+  },
+  "memory_job_queue_has_a_backlog": {
+    "zh-CN": "记忆任务队列存在积压",
+    "zh-TW": "記憶任務佇列存在積壓",
+    "en": "Memory job queue has a backlog"
+  },
+  "memory_job_queue_is_healthy": {
+    "zh-CN": "记忆任务队列正常",
+    "zh-TW": "記憶任務佇列正常",
+    "en": "Memory job queue is healthy"
+  },
+  "knowledge_job_queue_is_idle": {
+    "zh-CN": "知识任务队列空闲",
+    "zh-TW": "知識任務佇列空閒",
+    "en": "Knowledge job queue is idle"
+  },
+  "knowledge_job_queue_backlog_is_overdue": {
+    "zh-CN": "知识任务队列积压过久",
+    "zh-TW": "知識任務佇列積壓過久",
+    "en": "Knowledge job queue backlog is overdue"
+  },
+  "knowledge_job_queue_has_a_backlog": {
+    "zh-CN": "知识任务队列存在积压",
+    "zh-TW": "知識任務佇列存在積壓",
+    "en": "Knowledge job queue has a backlog"
+  },
+  "knowledge_job_queue_is_healthy": {
+    "zh-CN": "知识任务队列正常",
+    "zh-TW": "知識任務佇列正常",
+    "en": "Knowledge job queue is healthy"
+  },
+  "channel_message_queue_is_idle": {
+    "zh-CN": "渠道消息队列空闲",
+    "zh-TW": "渠道訊息佇列空閒",
+    "en": "Channel message queue is idle"
+  },
+  "channel_message_queue_backlog_is_overdue": {
+    "zh-CN": "渠道消息队列积压过久",
+    "zh-TW": "渠道訊息佇列積壓過久",
+    "en": "Channel message queue backlog is overdue"
+  },
+  "channel_message_queue_has_a_backlog": {
+    "zh-CN": "渠道消息队列存在积压",
+    "zh-TW": "渠道訊息佇列存在積壓",
+    "en": "Channel message queue has a backlog"
+  },
+  "channel_message_queue_is_healthy": {
+    "zh-CN": "渠道消息队列正常",
+    "zh-TW": "渠道訊息佇列正常",
+    "en": "Channel message queue is healthy"
+  },
+  "webhook_delivery_queue_is_idle": {
+    "zh-CN": "Webhook 投递队列空闲",
+    "zh-TW": "Webhook 投遞佇列空閒",
+    "en": "Webhook delivery queue is idle"
+  },
+  "webhook_delivery_queue_backlog_is_overdue": {
+    "zh-CN": "Webhook 投递队列积压过久",
+    "zh-TW": "Webhook 投遞佇列積壓過久",
+    "en": "Webhook delivery queue backlog is overdue"
+  },
+  "webhook_delivery_queue_has_a_backlog": {
+    "zh-CN": "Webhook 投递队列存在积压",
+    "zh-TW": "Webhook 投遞佇列存在積壓",
+    "en": "Webhook delivery queue has a backlog"
+  },
+  "webhook_delivery_queue_is_healthy": {
+    "zh-CN": "Webhook 投递队列正常",
+    "zh-TW": "Webhook 投遞佇列正常",
+    "en": "Webhook delivery queue is healthy"
+  },
+  "run_24h_sample_size_is_too_small": {
+    "zh-CN": "24 小时运行样本不足",
+    "zh-TW": "24 小時執行樣本不足",
+    "en": "Run (24h) sample size is too small"
+  },
+  "run_24h_failure_rate_is_critically_high": {
+    "zh-CN": "24 小时运行失败率过高",
+    "zh-TW": "24 小時執行失敗率過高",
+    "en": "Run (24h) failure rate is critically high"
+  },
+  "run_24h_failure_rate_is_rising": {
+    "zh-CN": "24 小时运行失败率上升",
+    "zh-TW": "24 小時執行失敗率上升",
+    "en": "Run (24h) failure rate is rising"
+  },
+  "run_24h_is_normal": {
+    "zh-CN": "24 小时运行正常",
+    "zh-TW": "24 小時執行正常",
+    "en": "Run (24h) is normal"
+  },
+  "tool_call_sample_size_is_too_small": {
+    "zh-CN": "工具调用样本不足",
+    "zh-TW": "工具呼叫樣本不足",
+    "en": "Tool call sample size is too small"
+  },
+  "tool_call_failure_rate_is_critically_high": {
+    "zh-CN": "工具调用失败率过高",
+    "zh-TW": "工具呼叫失敗率過高",
+    "en": "Tool call failure rate is critically high"
+  },
+  "tool_call_failure_rate_is_rising": {
+    "zh-CN": "工具调用失败率上升",
+    "zh-TW": "工具呼叫失敗率上升",
+    "en": "Tool call failure rate is rising"
+  },
+  "tool_call_is_normal": {
+    "zh-CN": "工具调用正常",
+    "zh-TW": "工具呼叫正常",
+    "en": "Tool call is normal"
+  }
+}

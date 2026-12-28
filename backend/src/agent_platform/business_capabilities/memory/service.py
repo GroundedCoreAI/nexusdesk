@@ -35,6 +35,8 @@ from agent_platform.core_platform.platform_services.tenant_isolation.service imp
     resource_scope_values,
 )
 
+from .translations import messages
+
 logger = logging.getLogger(__name__)
 
 # Rough characters-per-token estimate, same convention as the summary module.
@@ -42,15 +44,15 @@ CHARS_PER_TOKEN = 2
 # Injected memory is capped at 1000 tokens (FR-3); the item cap comes from
 # settings.memory_inject_max_items.
 INJECT_MAX_TOKENS = 1000
-PROFILE_HEADER = "【客户画像】"
-PREFERENCE_HEADER = "【客户偏好】"
+PROFILE_HEADER = messages.text("profile")
+PREFERENCE_HEADER = messages.text("preference")
 
 # Phase 4 flag memories (FR-2): injected ahead of the profile section under
 # their own cap (settings.memory_flag_inject_max), outside the token budget.
-FLAG_HEADER = "【服务标记】"
-FLAG_LABELS = {"vip": "VIP 客户", "complaint_risk": "投诉风险", "blacklist": "黑名单"}
+FLAG_HEADER = messages.text("flags")
+FLAG_LABELS = {key: messages.text(key) for key in ("vip", "complaint_risk", "blacklist")}
 # Fixed instruction appended whenever a blacklist flag is present (R15).
-BLACKLIST_INSTRUCTION = "谨慎服务，涉承诺一律转人工确认"
+BLACKLIST_INSTRUCTION = messages.text("escalate")
 
 # Human-protection suggestion rows (R4): an extraction update against a
 # protected row becomes a pending "<key>:suggested" item instead of an
@@ -63,9 +65,10 @@ SUGGESTED_BASE_MAX = 89
 # Phase 3 event items. The in-flight injection keys (open tickets and pending
 # commitments) share the items table with plain event records; the key prefix
 # is what makes an item appear in the 【待跟进事项】 section.
-EVENT_HEADER = "【待跟进事项】"
+EVENT_HEADER = messages.text("events")
 OPEN_TICKET_PREFIX = "open_ticket:"
 COMMITMENT_PREFIX = "commitment:"
+
 
 # Confidence routing (FR-2): high confidence takes effect immediately, medium
 # waits for human confirmation, low is dropped. Thresholds are settings.
@@ -98,7 +101,9 @@ def trim_items(items, max_items, max_tokens=INJECT_MAX_TOKENS):
     return kept
 
 
-def render_memory_injection(items):
+def render_memory_injection(
+    items: list[dict], *, locale: str = "zh-CN"
+) -> tuple[str | None, list[tuple]]:
     """Render active items as the injected system message body (P2-UT-12).
 
     Returns ``(text, injected)``: the text is byte-identical to the pre-
@@ -114,7 +119,8 @@ def render_memory_injection(items):
             groups[item["type"]].append(item)
     sections = []
     injected = []
-    for item_type, header in (("profile", PROFILE_HEADER), ("preference", PREFERENCE_HEADER)):
+    for item_type in ("profile", "preference"):
+        header = messages.text(item_type, locale)
         if groups[item_type]:
             lines = "\n".join(f"- {item['key']}: {item['content']}" for item in groups[item_type])
             sections.append(f"{header}\n{lines}")
@@ -125,7 +131,9 @@ def render_memory_injection(items):
     return ("\n\n".join(sections) if sections else None), injected
 
 
-def render_event_injection(items):
+def render_event_injection(
+    items: list[dict], *, locale: str = "zh-CN"
+) -> tuple[str | None, list[tuple]]:
     """Render the high-priority event section (FR-3), appended after the
     profile/preference rendering so the injection order stays
     summary → profile/preference → pending events.
@@ -140,16 +148,19 @@ def render_event_injection(items):
     for item in items:
         key = item["key"]
         if key.startswith(OPEN_TICKET_PREFIX):
-            lines.append(f"- 工单 {key[len(OPEN_TICKET_PREFIX):]} 处理中：{item['content']}")
+            prefix = messages.text("ticket", locale).format(number=key[len(OPEN_TICKET_PREFIX) :])
+            lines.append(f"- {prefix}{item['content']}")
         elif key.startswith(COMMITMENT_PREFIX):
-            lines.append(f"- 承诺待兑现：{item['content']}")
+            lines.append(f"- {messages.text('commitment', locale)}{item['content']}")
         else:
             continue
         injected.append((item.get("id"), "event", None))
-    return (f"{EVENT_HEADER}\n" + "\n".join(lines) if lines else None), injected
+    return (f"{messages.text('events', locale)}\n" + "\n".join(lines) if lines else None), injected
 
 
-def render_flag_injection(flags):
+def render_flag_injection(
+    flags: list[dict], *, locale: str = "zh-CN"
+) -> tuple[str | None, list[tuple]]:
     """Render the flag section (FR-2), placed ahead of the profile section
     (R15). Returns ``(text, injected)`` like :func:`render_memory_injection`;
     ``None`` text means "inject nothing" — with no flags the message body
@@ -159,11 +170,15 @@ def render_flag_injection(flags):
     """
     if not flags:
         return None, []
-    lines = [f"- {FLAG_LABELS.get(flag['key'], flag['key'])}：{flag['content']}" for flag in flags]
+    lines = []
+    for flag in flags:
+        key = flag["key"]
+        label = messages.text(key, locale) if key in FLAG_LABELS else key
+        lines.append(f"- {label}{messages.text('separator', locale)}{flag['content']}")
     if any(flag["key"] == "blacklist" for flag in flags):
-        lines.append(f"- {BLACKLIST_INSTRUCTION}")
+        lines.append(f"- {messages.text('escalate', locale)}")
     injected = [(flag.get("id"), "flag", None) for flag in flags]
-    return f"{FLAG_HEADER}\n" + "\n".join(lines), injected
+    return f"{messages.text('flags', locale)}\n" + "\n".join(lines), injected
 
 
 # L3 reference signal (R11): an injected item counts as referenced when its
@@ -368,7 +383,12 @@ class MemoryService:
             )
 
     async def injection_items(
-        self, tenant, customer_id, max_items, types=("profile", "preference"), max_tokens=INJECT_MAX_TOKENS
+        self,
+        tenant,
+        customer_id,
+        max_items,
+        types=("profile", "preference"),
+        max_tokens=INJECT_MAX_TOKENS,
     ):
         """Service-layer trimming: count and token budgets applied here (FR-3).
 
@@ -385,8 +405,16 @@ class MemoryService:
     # ------------------------------------------------------------------
 
     async def add_event_item(
-        self, c, tenant, customer_id, key, content, source_ref, expires_at=None,
-        clear_embedding=False, pii_hits=None,
+        self,
+        c,
+        tenant,
+        customer_id,
+        key,
+        content,
+        source_ref,
+        expires_at=None,
+        clear_embedding=False,
+        pii_hits=None,
     ):
         """Insert or overwrite one event item inside the caller's transaction.
 
@@ -728,17 +756,17 @@ class MemoryService:
                 """SELECT c.id,c.created_at,c.updated_at,
                 (SELECT COALESCE(array_agg(i.external_key ORDER BY i.created_at),'{}')
                  FROM memory_identities i WHERE i.customer_id=c.id AND i.tenant_id=c.tenant_id"""
-                 + scope_sql
-                 + """) AS external_keys,
+                + scope_sql
+                + """) AS external_keys,
                 (SELECT count(*)::int FROM memory_items m
                  WHERE m.customer_id=c.id AND m.tenant_id=c.tenant_id"""
-                 + scope_sql
-                 + """ AND m.status<>'deleted'
+                + scope_sql
+                + """ AND m.status<>'deleted'
                 ) AS item_count,
                 (SELECT max(m.updated_at) FROM memory_items m
                  WHERE m.customer_id=c.id AND m.tenant_id=c.tenant_id"""
-                 + scope_sql
-                 + """ AND m.status<>'deleted'
+                + scope_sql
+                + """ AND m.status<>'deleted'
                 ) AS last_active_at
                 FROM memory_customers c WHERE """
                 + where
@@ -956,7 +984,15 @@ class MemoryService:
             return row
 
     async def _set_status(
-        self, tenant, actor, item_id, action, allowed, target, conflict, repeat_ok=False,
+        self,
+        tenant,
+        actor,
+        item_id,
+        action,
+        allowed,
+        target,
+        conflict,
+        repeat_ok=False,
         refresh_on=(),
     ):
         scope_sql, scope_params = resource_scope_clause()

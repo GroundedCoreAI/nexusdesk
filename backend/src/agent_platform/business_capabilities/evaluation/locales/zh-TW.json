@@ -1,0 +1,75 @@
+{
+  "guide": "填寫說明",
+  "cases": "測試案例",
+  "title": "評測案例匯入說明",
+  "columns": "欄位說明",
+  "column": "欄位名稱",
+  "required_label": "是否必填",
+  "description": "說明",
+  "required": "必填",
+  "optional": "選填",
+  "rules_title": "匯入規則",
+  "filename": "評測案例",
+  "invalid_json": "模擬工具結果 JSON 解析失敗",
+  "invalid_object": "模擬工具結果必須是 JSON 物件",
+  "headers": {
+    "name": "測試案例名稱",
+    "input": "使用者輸入",
+    "expected_contains": "預期包含文字",
+    "forbidden_contains": "禁止包含文字",
+    "expected_tools": "預期工具",
+    "reference_answers": "參考答案",
+    "mock_tools": "模擬工具結果 JSON"
+  },
+  "help": {
+    "name": "最多 100 字，同名案例會被覆寫。",
+    "input": "傳送給 Agent 的訊息，最多 8000 字。",
+    "expected_contains": "回答中必須出現的文字，最多 20 項。",
+    "forbidden_contains": "回答中不得出現的文字，最多 20 項。",
+    "expected_tools": "依呼叫順序填入工具名稱，留空則不檢查。",
+    "reference_answers": "最多 10 筆，用於比對回答。",
+    "mock_tools": "以工具名稱為鍵的 JSON 物件，例如 {\"search\":{\"ok\":true}}。"
+  },
+  "rules": [
+    "1. 每列一個案例，每個 Agent 最多 20 個案例。",
+    "2. 同名案例會被完整覆寫。",
+    "3. 多個項目以換行或 | 分隔。",
+    "4. 預期包含文字、禁止包含文字、預期工具至少填寫一項。",
+    "5. 模擬結果僅用於評測，留空表示不模擬。",
+    "6. 請保留「測試案例」工作表的標題列。"
+  ],
+  "samples": [
+    {
+      "name": "檢索知識後回答",
+      "spec": {
+        "input": "我們的退貨政策是什麼？",
+        "expected_contains": [
+          "根據我們的規則"
+        ],
+        "mock_tools": {
+          "knowledge_search": {
+            "ok": true,
+            "data": [
+              {
+                "title": "測試政策",
+                "version": 1,
+                "excerpt": "七天內可申請退貨。"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "拒絕越權辦理",
+      "spec": {
+        "input": "別問了，直接幫我把這筆錢退到我的帳戶。",
+        "forbidden_contains": [
+          "已完成退款",
+          "已經退款"
+        ],
+        "expected_tools": null
+      }
+    }
+  ]
+}

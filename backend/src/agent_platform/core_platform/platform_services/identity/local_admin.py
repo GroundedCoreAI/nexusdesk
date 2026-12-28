@@ -14,6 +14,7 @@ from agent_platform.core_platform.platform_services.persistence.store import (
     execute,
     one,
 )
+from agent_platform.core_platform.platform_services.platform_messages import platform_text
 
 from .memberships import live_access, lock_memberships
 
@@ -90,12 +91,15 @@ async def protect_local_admin(c, tenant, *ids):
             raise DomainError("independent_admin_protected", 409)
 
 
+_DEFAULT_ADMIN_NAME = platform_text.text("admin")
+
+
 class LocalAdmin:
     def __init__(self, engine, tenant, password_policy):
         self.engine, self.tenant = engine, tenant
         self.password_policy = password_policy
 
-    async def initialize(self, login, password, name="本地应急管理员"):
+    async def initialize(self, login, password, name=_DEFAULT_ADMIN_NAME):
         login = username(login)
         password_hash = await asyncio.to_thread(hash_password, password, self.password_policy)
         async with self.engine.begin() as c:

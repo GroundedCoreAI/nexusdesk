@@ -5,8 +5,10 @@ from getpass import getpass
 
 from sqlalchemy.ext.asyncio import create_async_engine
 
+from agent_platform.applications.seed_messages import seed_language
 from agent_platform.core_platform.platform_services.identity.local_admin import LocalAdmin
 from agent_platform.core_platform.platform_services.persistence.store import DomainError
+from agent_platform.core_platform.platform_services.platform_messages import platform_text
 from agent_platform.core_platform.platform_services.platform_settings.settings import Settings
 
 
@@ -15,7 +17,7 @@ async def initialize(login, password):
     engine = create_async_engine(settings.database_url.get_secret_value())
     try:
         return await LocalAdmin(engine, settings.tenant_id, settings.password_policy).initialize(
-            login, password
+            login, password, name=platform_text.text("admin", seed_language(settings))
         )
     finally:
         await engine.dispose()

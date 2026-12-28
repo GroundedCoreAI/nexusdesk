@@ -1,10 +1,12 @@
 from uuid import UUID, uuid4
 
 from agent_platform.business_capabilities.conversation.customer_scope import customer_scope
+from agent_platform.business_capabilities.conversation.messages import conversation_language
 from agent_platform.business_capabilities.conversation.service import add_message
 from agent_platform.business_capabilities.customer_service.service_apps.business_conversations import (
     BusinessConversationService,
 )
+from agent_platform.business_capabilities.service_messages import service_text
 from agent_platform.core_platform.authorization.bindings import RunIdentity
 from agent_platform.core_platform.platform_services.persistence.store import (
     DomainError,
@@ -122,11 +124,14 @@ class HandoffService:
                 "SELECT role,content FROM conversation_messages WHERE conversation_id=:id ORDER BY seq DESC LIMIT 10",
                 id=cid,
             )
+            locale = await conversation_language(c, tenant, conv)
             recent = "\n".join(f"{m['role']}: {m['content'][:300]}" for m in reversed(messages))
             # Rolling summary (when present) plus the recent raw messages; without
             # a summary the handoff text is exactly what it used to be.
             if conv.get("summary"):
-                summary = "【对话摘要】" + conv["summary"] + "\n\n【最近消息】\n" + recent
+                summary = service_text.text("summary", locale).format(
+                    summary=conv["summary"], recent=recent
+                )
             else:
                 summary = recent
             row = await one(
@@ -181,7 +186,7 @@ class HandoffService:
                     await self.repository._event(
                         c, run["id"], "run.cancel_requested", {"reason": "human_handoff"}
                     )
-            system_content = "已申请人工服务，自动回复暂停。"
+            system_content = service_text.text("paused", locale)
             runtime_message_id = await add_message(c, cid, "system", system_content)
             handoff_scope = BusinessScope(
                 tenant_id=tenant,
@@ -235,9 +240,9 @@ class HandoffService:
                     **scope_params,
                 )
             )
-            await one(
+            conversation = await one(
                 c,
-                """SELECT id FROM runtime_conversations
+                """SELECT id,agent_id,agent_version FROM runtime_conversations
                 WHERE id=:id AND tenant_id=:t AND """
                 + scope_sql
                 + " FOR UPDATE",
@@ -305,8 +310,9 @@ class HandoffService:
                     id=ref["conversation_id"],
                     mode="bot" if operation == "resume" else "closed",
                 )
-                system_content = (
-                    "人工服务结束，已恢复自动服务。" if operation == "resume" else "会话已结束。"
+                locale = await conversation_language(c, tenant, conversation)
+                system_content = service_text.text(
+                    "resumed" if operation == "resume" else "ended", locale
                 )
                 runtime_message_id = await add_message(
                     c,
