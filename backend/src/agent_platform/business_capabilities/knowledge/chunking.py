@@ -5,6 +5,9 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from agent_platform.business_capabilities.service_messages import service_text
+from agent_platform.core_platform.platform_services.i18n import customer_language
+
 
 class ChunkingPolicy(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -154,7 +157,10 @@ def chunk_pages(pages, policy=None, progress=None):
                         groups.append(
                             (
                                 i + policy.header_row + 1,
-                                "问题：" + row[policy.question_column],
+                                service_text.text(
+                                    "question", customer_language(None, row[policy.question_column])
+                                )
+                                + row[policy.question_column],
                                 row[policy.answer_column],
                             )
                         )

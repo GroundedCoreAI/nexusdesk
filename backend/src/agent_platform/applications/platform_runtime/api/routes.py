@@ -138,6 +138,7 @@ from agent_platform.core_platform.platform_services.persistence.store import (
     one,
 )
 from agent_platform.core_platform.platform_services.persistence.store import audit as audit_record
+from agent_platform.core_platform.platform_services.platform_messages import platform_text
 from agent_platform.core_platform.platform_services.platform_settings.settings import Settings
 from agent_platform.core_platform.platform_services.tenant_isolation.service import (
     persisted_scope,
@@ -189,7 +190,9 @@ _GOV_CREDENTIAL_ACTIONS = frozenset(
 )
 
 
-def _ui_manifest_payload(manifest, user=None, extensions=None, *, menu_identity=None):
+def _ui_manifest_payload(
+    manifest, user=None, extensions=None, *, menu_identity=None, locale="zh-CN"
+):
     if extensions is not None and not extensions.is_enabled(manifest.extension_id):
         return None
 
@@ -221,7 +224,14 @@ def _ui_manifest_payload(manifest, user=None, extensions=None, *, menu_identity=
         "navigation": [
             {
                 "id": item.id,
-                "labelKey": item.label_key,
+                "labelKey": platform_text.text(item.id, locale)
+                if (manifest.extension_id, item.id)
+                in {
+                    ("customer-service", "tickets"),
+                    ("knowledge", "knowledge"),
+                    ("approval", "approvals"),
+                }
+                else item.label_key,
                 "path": item.path,
                 "icon": item.icon,
                 "group": item.group,
@@ -317,6 +327,7 @@ async def ui_extension_manifests(request: Request, user: Authenticated):
                 user,
                 request.app.state.runtime.extensions,
                 menu_identity=request.app.state.valid_console_menu_identity,
+                locale=request_locale(request),
             )
         )
         is not None

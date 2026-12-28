@@ -9,7 +9,9 @@ import wave
 
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
 
+from agent_platform.core_platform.platform_services.i18n import resolve_locale
 from agent_platform.core_platform.platform_services.persistence.store import DomainError
+from agent_platform.core_platform.platform_services.platform_messages import platform_text
 
 from .service import DemoModel
 from .thinking import provider_messages, provider_parameters, reasoning_fields
@@ -66,7 +68,7 @@ def to_messages(messages):
     return result
 
 
-async def demo(route, request, media):
+async def demo(route, request, media, *, locale: str = "zh-CN"):
     op = request["operation"]
     if op == "chat":
         reply = await DemoModel(request["tools"]).ainvoke(to_messages(request["messages"]))
@@ -93,7 +95,9 @@ async def demo(route, request, media):
             "results": sorted(rows, key=lambda x: x["score"], reverse=True)[: request["top_n"]]
         }, None
     if op == "transcribe":
-        return {"text": "[演示模式] 此结果不是音频识别结果。"}, None
+        return {
+            "text": platform_text.text("asr", resolve_locale(request.get("language"), locale))
+        }, None
     if op == "synthesize":
         if request["format"] != "wav":
             raise DomainError("demo_tts_requires_wav")
@@ -106,7 +110,7 @@ async def demo(route, request, media):
         return {"audio_bytes": buffer.getvalue(), "mime_type": "audio/wav"}, None
     return {
         "pages": [
-            {"source_id": p["source_id"], "text": "[演示模式] 此结果不是 OCR 识别结果。"}
+            {"source_id": p["source_id"], "text": platform_text.text("ocr", resolve_locale(locale))}
             for p in request["pages"]
         ]
     }, None
@@ -338,7 +342,11 @@ async def stream_chat_http(client, route, request, credential, parameters, max_b
                         call["id"] += item.get("id", "")
                         call["name"] += item.get("function", {}).get("name", "")
                         call["arguments"] += item.get("function", {}).get("arguments", "")
-                    if delta.get("content") or delta.get("tool_calls") or reasoning_piece is not None:
+                    if (
+                        delta.get("content")
+                        or delta.get("tool_calls")
+                        or reasoning_piece is not None
+                    ):
                         piece = {}
                         if delta.get("content"):
                             piece["content"] = delta["content"]

@@ -9,6 +9,8 @@ from fastapi.encoders import jsonable_encoder
 from fastapi.responses import HTMLResponse, RedirectResponse
 from pydantic import BaseModel, ConfigDict, Field
 
+from agent_platform.business_capabilities.service_messages import service_text
+from agent_platform.core_platform.platform_services.i18n import request_locale
 from agent_platform.core_platform.platform_services.identity.guards import (
     IdentityManage,
     MemberManage,
@@ -118,6 +120,10 @@ async def embed_config(app_id: UUID, request: Request, user: OpenPlatformManage)
 
 @management.put("/applications/{app_id}/embed")
 async def save_embed(app_id: UUID, body: EmbedInput, request: Request, user: OpenPlatformManage):
+    if "title" not in body.model_fields_set:
+        body = body.model_copy(
+            update={"title": service_text.text("assistant", request_locale(request))}
+        )
     return await ent(request).save_embed(user.actor, app_id, body)
 
 
@@ -222,13 +228,13 @@ async def start(
     return response
 
 
-def callback_html(data, target):
+def callback_html(data, target, *, locale: str = "zh-CN"):
     nonce = secrets.token_urlsafe(24)
     payload = json.dumps(jsonable_encoder(data), ensure_ascii=True).replace("<", "\\u003c")
     target_json = json.dumps(target).replace("<", "\\u003c")
     response = HTMLResponse(
-        f'''<!doctype html><html><head><meta charset="utf-8"><title>企业登录</title></head>
-      <body><p>登录处理完成，请返回原窗口。Login processed. Return to the original window.</p>
+        f'''<!doctype html><html><head><meta charset="utf-8"><title>{service_text.text("login", locale)}</title></head>
+      <body><p>{service_text.text("processed", locale)}</p>
       <script nonce="{nonce}">if(window.opener){{window.opener.postMessage({payload},{target_json});window.close();}}</script></body></html>''',
         headers={
             "Cache-Control": "no-store",
@@ -330,7 +336,7 @@ async def callback(
         result["error"] = exc.code
     except (KeyError, ValueError, TypeError):
         result["error"] = "invalid_identity_provider_response"
-    return callback_html(result, p["config"]["platform_origin"])
+    return callback_html(result, p["config"]["platform_origin"], locale=request_locale(request))
 
 
 @public.post("/logout")
@@ -426,7 +432,7 @@ async def hosted_session(key: HostedKey, request: Request, body: HostedVisitorIn
             c,
             "hosted:" + str(cfg["app_id"]),
             visitor,
-            "网页访客-" + visitor[-6:],
+            service_text.text("guest", request_locale(request)) + visitor[-6:],
         )
         session = await e.issue(
             c,

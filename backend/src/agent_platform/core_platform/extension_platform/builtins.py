@@ -2,6 +2,7 @@
 
 from collections.abc import Mapping
 
+from agent_platform.core_platform.platform_services.platform_messages import platform_text
 from agent_platform.extension_contracts import (
     CapabilityLifecycle,
     CapabilityManifest,
@@ -66,7 +67,7 @@ CUSTOMER_SERVICE_UI_MANIFEST = UiExtensionManifest(
     navigation=(
         UiNavigationItem(
             id="tickets",
-            label_key="服务工单",
+            label_key=platform_text.text("tickets"),
             path="/tickets",
             icon="ticket",
             group="customer-service",
@@ -90,7 +91,7 @@ KNOWLEDGE_UI_MANIFEST = UiExtensionManifest(
     navigation=(
         UiNavigationItem(
             id="knowledge",
-            label_key="知识库",
+            label_key=platform_text.text("knowledge"),
             path="/knowledge",
             icon="book",
             group="knowledge",
@@ -114,7 +115,7 @@ APPROVAL_UI_MANIFEST = UiExtensionManifest(
     navigation=(
         UiNavigationItem(
             id="approvals",
-            label_key="审批工作台",
+            label_key=platform_text.text("approvals"),
             path="/approvals",
             icon="audit",
             group="approval",

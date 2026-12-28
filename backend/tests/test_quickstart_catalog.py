@@ -99,7 +99,29 @@ async def test_catalog_startup_preserves_user_edits(migration_database, tmp_path
                 text("""UPDATE ai_teams SET revision=2, description='Custom'
                 WHERE id=(SELECT id FROM ai_teams ORDER BY id LIMIT 1)""")
             )
-        upgraded = await import_all(settings, scope)
+        async with engine.begin() as conn:
+            await conn.execute(
+                text(
+                    "UPDATE gateway_connections SET name='Edited demo' WHERE spec->>'protocol'='demo'"
+                )
+            )
+            original_libraries = set(
+                (await conn.execute(text("SELECT id FROM knowledge_bases"))).scalars()
+            )
+        upgraded = await import_all(settings.model_copy(update={"seed_locale": "en"}), scope)
+        assert not {k: v["failed"] for k, v in upgraded.items() if v.get("failed")}
+        assert upgraded["profiles"] == report["profiles"]
+        async with engine.connect() as conn:
+            assert (
+                set((await conn.execute(text("SELECT id FROM knowledge_bases"))).scalars())
+                == original_libraries
+            )
+            assert (
+                await conn.scalar(
+                    text("SELECT count(*) FROM gateway_connections WHERE name='Edited demo'")
+                )
+                == 1
+            )
         assert upgraded["employees"]["avatars"] == 0 and upgraded["teams"]["avatars"] == 0
         assert len(upgraded["teams"]["upgraded"]) == len(report["teams"]["created"]) - 1
         assert len(upgraded["teams"]["preserved"]) == 1

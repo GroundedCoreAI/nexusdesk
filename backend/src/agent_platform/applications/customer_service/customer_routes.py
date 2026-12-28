@@ -39,6 +39,7 @@ from agent_platform.applications.platform_runtime.api.schemas import (
 from agent_platform.business_capabilities.conversation import personal_assistant as assistant
 from agent_platform.business_capabilities.customer_service import operations
 from agent_platform.business_capabilities.customer_service.service import UNSET
+from agent_platform.core_platform.platform_services.i18n import request_locale
 from agent_platform.core_platform.platform_services.identity.access import (
     Principal,
     require_permission,
@@ -568,6 +569,7 @@ async def ticket(tid: UUID, body: TicketUpdate, request: Request, user: TicketMa
         body.revision,
         body.is_commitment,
         due_at=due_at,
+        locale=request_locale(request),
         run_identity=runtime_identity(request, user),
         assignee_id=body.assignee_id if "assignee_id" in body.model_fields_set else UNSET,
         scope=request.state.business_scope,

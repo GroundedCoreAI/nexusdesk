@@ -27,6 +27,8 @@ scripts/*
 !scripts/ai-pr-review/
 # The architecture gate is source and runs in CI.
 !scripts/check_architecture.py
+!scripts/check_backend_i18n.py
+!scripts/backend_i18n_allowlist.json
 # The one-command production deploy is source, not a local scratch script.
 !scripts/deploy-production.sh
 !scripts/init-production.sh

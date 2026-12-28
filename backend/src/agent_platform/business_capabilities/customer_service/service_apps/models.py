@@ -14,6 +14,8 @@ from jsonschema import Draft202012Validator
 from jsonschema.exceptions import SchemaError
 from pydantic import BaseModel, ConfigDict, Field, SecretStr, field_validator, model_validator
 
+from agent_platform.business_capabilities.service_messages import service_text
+
 APPLICATION_KEY_PATTERN = r"^[a-z][a-z0-9_-]{0,63}$"
 RESOURCE_KEY_PATTERN = r"^[a-zA-Z][a-zA-Z0-9_-]{0,63}$"
 HEADER_NAME_PATTERN = re.compile(r"^[!#$%&'*+.^_`|~0-9A-Za-z-]+$")
@@ -429,7 +431,7 @@ class ServiceExperienceConfig(ServiceApplicationModel):
 
     schema_version: Literal["v1"] = "v1"
     welcome_text: str = Field(
-        default="您好，请问有什么可以帮您？",
+        default=service_text.text("welcome"),
         min_length=1,
         max_length=1000,
     )

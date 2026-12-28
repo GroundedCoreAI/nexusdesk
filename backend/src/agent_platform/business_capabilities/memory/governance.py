@@ -18,6 +18,7 @@ import logging
 from uuid import UUID
 
 from agent_platform.business_capabilities.memory.pii import mask
+from agent_platform.core_platform.platform_services.i18n import resolve_locale
 from agent_platform.core_platform.platform_services.persistence.store import (
     DomainError,
     audit,
@@ -35,6 +36,8 @@ from agent_platform.core_platform.platform_services.tenant_isolation.service imp
     resource_scope_values,
 )
 from agent_platform.extension_contracts import BusinessScope
+
+from .translations import messages as labels
 
 logger = logging.getLogger(__name__)
 
@@ -523,7 +526,9 @@ async def scan_overdue_tickets(engine, settings):
             )
             if not exists:
                 continue
-            content = f"超时未响应工单 {row['overdue_count']} 条，请优先跟进"
+            content = labels.text("overdue", resolve_locale(settings.seed_locale)).format(
+                count=row["overdue_count"]
+            )
             token = bind_scope(
                 BusinessScope(
                     tenant_id=tenant,

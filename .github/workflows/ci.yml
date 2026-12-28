@@ -240,6 +240,10 @@ jobs:
         working-directory: backend
         run: uv run ruff check .
 
+      - name: Backend localization
+        if: needs.changes.outputs.backend == 'true' || github.event_name != 'pull_request'
+        run: uv run --directory backend python "$GITHUB_WORKSPACE/scripts/check_backend_i18n.py"
+
       - name: Architecture gates
         if: needs.changes.outputs.backend == 'true' || github.event_name != 'pull_request'
         run: uv run --directory backend python "$GITHUB_WORKSPACE/scripts/check_architecture.py"

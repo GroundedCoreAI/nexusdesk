@@ -7,6 +7,9 @@ from typing import Protocol
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
 from pydantic import BaseModel, ConfigDict, Field
 
+from agent_platform.business_capabilities.service_messages import service_text
+from agent_platform.core_platform.platform_services.i18n import customer_language
+
 
 class Fact(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid", str_strip_whitespace=True)
@@ -37,7 +40,11 @@ class Offline:
 
     async def extract(self, text: str) -> tuple[Fact, ...]:
         heading = text.strip().splitlines()[0].lstrip("# ")
-        title = (heading.split("·")[-1].strip() or heading or "文档")[:90]
+        title = (
+            heading.split("·")[-1].strip()
+            or heading
+            or service_text.text("document", customer_language(None, text))
+        )[:90]
         answer = re.search(r"“([^”]+)”\s*可直接答复：“([^”]+)”", text)
         alias, quote = answer.groups() if answer else ("", text)
         links = tuple(dict.fromkeys(re.findall(r"再查看《([^》]+)》", text)))

@@ -63,6 +63,9 @@ class Catalog:
         entry = self._entries[key]
         return entry.get(locale, entry["zh-CN"])
 
+    def variants(self, key: str) -> frozenset[str]:
+        return frozenset(self._entries[key].values())
+
     def key_for(self, text: str) -> str | None:
         return self._legacy.get(text)
 
@@ -76,7 +79,7 @@ def customer_language(language: str | None, text: str) -> str:
     if not language or language == "auto":
         language = "zh-CN"
         if re.search("[一-鿿]", text):
-            if re.search("[嗎謝幫請問開關訂單資訊這個還顧對話處臺灣]", text):
+            if re.search("[嗎謝幫請問開關訂單資訊這個還顧對話處臺灣詢]", text):
                 language = "zh-TW"
         elif re.search("[ऀ-ॿ]", text):
             language = "hi"

@@ -476,7 +476,9 @@ class ModelGateway:
             limit = self.connections.setdefault(route["connection_id"], ConnectionLimit())
             async with limit.slot(current_connection["spec"]["concurrency"]):
                 if route["connection"]["protocol"] == "demo":
-                    result, raw_usage = await demo(route, request, media)
+                    result, raw_usage = await demo(
+                        route, request, media, locale=self.settings.seed_locale
+                    )
                     if emit:
                         await emit(result)
                 elif emit:
