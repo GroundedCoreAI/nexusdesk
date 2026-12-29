@@ -455,6 +455,11 @@ def _runtime_fingerprint_exclude_fields() -> set[str]:
         "viewer_api_token",
         "model_api_key",
         "embedded_worker",
+        *(
+            name
+            for name in Settings.model_fields
+            if name.startswith(("scheduler_", "task_automation_"))
+        ),
         "worker_concurrency",
         "authorization_context_ttl_seconds",
         "assistant_profile_scope",

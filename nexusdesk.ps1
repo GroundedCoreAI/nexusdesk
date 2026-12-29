@@ -160,7 +160,7 @@ if ($packaged -or $Pull) {
 } else {
     Invoke-Compose build
 }
-$application = @('web','api','runtime-worker','channel-worker','knowledge-worker','memory-worker')
+$application = @('web','api','runtime-worker','channel-worker','knowledge-worker','memory-worker','scheduler-worker')
 if ($Bundled) {
     Invoke-Compose up -d --wait --wait-timeout 300 postgres milvus minio
     Invoke-Compose run --rm --no-deps minio-init

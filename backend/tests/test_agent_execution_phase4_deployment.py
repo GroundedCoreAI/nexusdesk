@@ -279,7 +279,14 @@ def test_production_host_id_is_declared_only_where_the_root_lives():
     prod = _prod()
     shared = prod["services"]["runtime-worker"]["environment"]
     assert shared["AGENT_EXECUTION_RUNTIME_HOST_ID"].startswith("${NEXUSDESK_RUNTIME_HOST_ID")
-    for name in ("migrate", "api", "channel-worker", "knowledge-worker", "memory-worker"):
+    for name in (
+        "migrate",
+        "api",
+        "channel-worker",
+        "knowledge-worker",
+        "memory-worker",
+        "scheduler-worker",
+    ):
         environment = prod["services"][name].get("environment", {})
         assert "AGENT_EXECUTION_RUNTIME_HOST_ID" not in environment, name
 
@@ -294,7 +301,14 @@ def test_production_other_workers_have_no_execution_surface():
     # One Host per execution root (03 §4.4): the volume's absence on every
     # other backend service is itself the AC-12 topology check.
     prod = _prod()
-    for name in ("migrate", "api", "channel-worker", "knowledge-worker", "memory-worker"):
+    for name in (
+        "migrate",
+        "api",
+        "channel-worker",
+        "knowledge-worker",
+        "memory-worker",
+        "scheduler-worker",
+    ):
         service = prod["services"][name]
         volumes = service.get("volumes", [])
         assert not any("execution_data" in str(item) for item in volumes), name

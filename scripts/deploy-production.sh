@@ -73,7 +73,7 @@ fi
 
 # The application services started at the end of a deployment. Kept in one
 # place so the external and bundled flows cannot drift apart.
-APP_SERVICES="web workspace api runtime-worker channel-worker knowledge-worker memory-worker"
+APP_SERVICES="web workspace api runtime-worker channel-worker knowledge-worker memory-worker scheduler-worker"
 
 usage() {
   sed -n '2,44p' "$0" | sed -E 's/^# ?/ /'

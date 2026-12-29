@@ -91,9 +91,7 @@ def _alembic_heads() -> list[str]:
     try:
         return list(ScriptDirectory.from_config(config).get_heads())
     except CommandError as exc:
-        raise CollectorError(
-            "alembic_config_missing", error_code=type(exc).__name__
-        ) from None
+        raise CollectorError("alembic_config_missing", error_code=type(exc).__name__) from None
 
 
 async def pg_migration(ctx: CollectorContext) -> dict:
@@ -432,7 +430,10 @@ async def worker_heartbeat(ctx: CollectorContext) -> dict:
     async with ctx.engine.connect() as conn:
         rows = await many(
             conn,
-            """SELECT worker_id, EXTRACT(EPOCH FROM now() - beat_at) AS age_seconds
+            """SELECT worker_id, EXTRACT(EPOCH FROM now() - beat_at) AS age_seconds,
+            CASE WHEN worker_id='scheduler' THEN
+              EXTRACT(EPOCH FROM now() - CAST(detail->>'last_scan_at' AS timestamptz))
+            END AS scan_age
             FROM worker_heartbeats""",
         )
     ages = {str(row["worker_id"]): float(row["age_seconds"] or 0) for row in rows}
@@ -440,7 +441,16 @@ async def worker_heartbeat(ctx: CollectorContext) -> dict:
     timeout = float(ctx.settings.monitor_worker_heartbeat_timeout_seconds)
     missing = [role for role in expected if role not in ages]
     stale = [role for role, age in present.items() if age > timeout]
+    progress = {}
+    if "scheduler" in present:
+        age = next(row.get("scan_age") for row in rows if row["worker_id"] == "scheduler")
+        progress["scheduler_scan_age_seconds"] = float(age) if age is not None else -1
+        if "scheduler" not in stale and (
+            age is None or age > max(timeout, 3 * ctx.settings.scheduler_poll_seconds)
+        ):
+            stale.append("scheduler")
     return {
+        **progress,
         "expected": ",".join(expected),
         "missing": ",".join(missing),
         "stale": ",".join(stale),

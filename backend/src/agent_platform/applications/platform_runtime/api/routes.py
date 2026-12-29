@@ -56,6 +56,8 @@ from agent_platform.applications.platform_runtime.api.schemas import (
     ToolSimulation,
     VersionInput,
 )
+from agent_platform.applications.platform_runtime.api.task_automation import record_acceptance
+from agent_platform.applications.platform_runtime.api.task_automation import router as plans_router
 from agent_platform.applications.platform_runtime.team_health import (
     _adapter_registered,
     codex_unavailable_reason,
@@ -150,6 +152,7 @@ from agent_platform.core_platform.tool_gateway.service import ToolInput
 from agent_platform.extension_contracts import CapabilityManifest
 
 router = APIRouter(tags=["platform"])
+router.include_router(plans_router)
 ingress = APIRouter(tags=["channel-ingress"])
 logger = logging.getLogger(__name__)
 
@@ -1149,9 +1152,12 @@ async def control_team_task(
         if not previous:
             raise DomainError("ai_team_task_not_found", 404)
         if review:
-            return await teams.record_decision(
+            saved = await teams.record_decision(
                 c, team_id, user.actor, previous, body.action, body.id, body.note
             )
+            if body.action == "accept" and previous["delivery"] == "approved":
+                await record_acceptance(request, user, c, team_id, task_id)
+            return saved
         if body.action == "revise":
             if previous["delivery"] == "revised" and previous["revised_id"] == body.id:
                 saved = await teams.get_task(c, team_id, body.id, user.actor)

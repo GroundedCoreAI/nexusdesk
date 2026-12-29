@@ -432,6 +432,7 @@ def test_deployment_topologies_and_no_secret_copy():
         "channel-worker",
         "knowledge-worker",
         "memory-worker",
+        "scheduler-worker",
         "mock-business",
         # One-shot root-shape preparation for the execution volume; it exits
         # before the runtime worker starts (see the Phase 4 deployment test).
@@ -452,7 +453,14 @@ def test_deployment_topologies_and_no_secret_copy():
     workspace_conf = "deploy/production/workspace.nginx.conf"
     assert (ROOT / workspace_conf).is_file()
     assert f"COPY {workspace_conf} /etc/nginx/conf.d/default.conf" in dockerfile
-    for name in ("api", "runtime-worker", "channel-worker", "knowledge-worker", "memory-worker"):
+    for name in (
+        "api",
+        "runtime-worker",
+        "channel-worker",
+        "knowledge-worker",
+        "memory-worker",
+        "scheduler-worker",
+    ):
         assert prod["services"][name]["environment"]["AGENT_EMBEDDED_WORKER"] == "false"
         assert (
             prod["services"][name]["depends_on"]["migrate"]["condition"]
@@ -480,9 +488,17 @@ def test_deployment_topologies_and_no_secret_copy():
         line for line in deploy_script.splitlines() if line.startswith("APP_SERVICES=")
     )
     assert "workspace" in app_services
+    scheduler = prod["services"]["scheduler-worker"]
+    assert scheduler["image"] == prod["services"]["api"]["image"]
+    assert scheduler["command"] == ["python", "-m", "agent_platform.applications.worker.scheduler"]
+    assert scheduler["healthcheck"]["test"] == ["CMD", *scheduler["command"], "--healthcheck"]
+    assert "ports" not in scheduler and "scheduler-worker" in app_services
+    assert "'scheduler-worker'" in (ROOT / "nexusdesk.ps1").read_text(encoding="utf-8")
     for directory, service in (("quickstart", "app"), ("demo", "app")):
         config = yaml.safe_load((ROOT / "deploy" / directory / "compose.yaml").read_text("utf-8"))
         environment = config["services"][service].get("environment", {})
+        assert environment["AGENT_EMBEDDED_WORKER"] == "true"
+        assert "scheduler-worker" not in config["services"]
         assert "AGENT_SEED_WORKSPACE_DEMO" not in environment
         assert "AGENT_SEED_KNOWLEDGE_RUNTIME_DEMO" not in environment
         assert "AGENT_SEED_LOCALE" not in environment

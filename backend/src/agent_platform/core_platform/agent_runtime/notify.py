@@ -11,6 +11,8 @@ import json
 from uuid import UUID
 
 import asyncpg
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncConnection
 
 _PREFIX = "runtime_evt_"
 
@@ -36,6 +38,11 @@ class Notifier:
         self.dsn = _dsn(database_url)
         self.conn: asyncpg.Connection | None = None
         self.lock = asyncio.Lock()
+
+    @staticmethod
+    async def wake(connection: AsyncConnection, channel_name: str) -> None:
+        """PostgreSQL delivers this empty hint only if the caller's transaction commits."""
+        await connection.execute(text("SELECT pg_notify(:channel, '')"), {"channel": channel_name})
 
     async def send(self, run_id, payload: dict):
         async with self.lock:

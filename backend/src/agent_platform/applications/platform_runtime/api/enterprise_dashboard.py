@@ -153,7 +153,13 @@ async def dashboard(request: Request, user: Principal) -> dict:
                     conn,
                     """SELECT count(DISTINCT worker_id) n FROM worker_heartbeats
                   WHERE worker_id=ANY(CAST(:roles AS text[]))
-                  AND extract(epoch FROM now()-beat_at)<=:timeout""",
+                  AND extract(epoch FROM now()-beat_at)<=:timeout
+                  AND (worker_id<>'scheduler' OR
+                    extract(epoch FROM now()-CAST(detail->>'last_scan_at' AS timestamptz))<=:scan_timeout)""",
+                    scan_timeout=max(
+                        settings.monitor_worker_heartbeat_timeout_seconds,
+                        3 * settings.scheduler_poll_seconds,
+                    ),
                     roles=expected,
                     timeout=settings.monitor_worker_heartbeat_timeout_seconds,
                 )

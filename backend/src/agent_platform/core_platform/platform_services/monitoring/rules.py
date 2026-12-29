@@ -342,6 +342,10 @@ def judge_worker_heartbeat(sample: dict, settings: Settings) -> Judgment:
         "total": int(_float(sample.get("total"))),
         "age_seconds": round(_float(sample.get("age_seconds")), 1),
     }
+    if "scheduler_scan_age_seconds" in sample:
+        evidence["scheduler_scan_age_seconds"] = round(
+            _float(sample["scheduler_scan_age_seconds"]), 1
+        )
     if missing and stale:
         return Judgment(
             "fail", messages.text("worker_has_not_started_and_its_heartbeat_timed_out"), evidence

@@ -75,6 +75,11 @@ class Settings(BaseSettings):
     """
 
     model_config = SettingsConfigDict(env_prefix="AGENT_", env_file=".env", extra="ignore")
+    task_automation_enabled: bool = False
+    task_automation_events_enabled: bool = False
+    task_automation_executors: dict[str, int] = Field(default_factory=dict)
+    scheduler_poll_seconds: int = Field(default=30, ge=1, le=60)
+    scheduler_batch_size: int = Field(default=50, ge=1, le=500)
     app_name: str = "nexusdesk"
     quickstart_mode: bool = False
     # Optional demo catalog import at startup. Unlike baseline capabilities this
@@ -919,6 +924,8 @@ class Settings(BaseSettings):
         # ``worker.knowledge`` as its own container. A deployment that removed
         # knowledge entirely breaks the checklist, which is the intent.
         roles.append("knowledge")
+        if self.task_automation_enabled:
+            roles.append("scheduler")
         return tuple(roles)
 
     @property

@@ -20,3 +20,15 @@ quickstart/开发版保持嵌入：`AGENT_EMBEDDED_CHANNEL_WORKER` 未设置时�
 唤醒与并发：入站落库、出站入队与人工重放都在同一事务里 `pg_notify('channel_work')`，两个循环用共享 `LISTEN` 连接即时唤醒；`AGENT_CHANNEL_WORKER_POLL_SECONDS`（默认 5）是未收到通知或回收过期租约时的兜底轮询。每进程并发领取循环数由 `AGENT_CHANNEL_WORKER_CONCURRENCY`（默认 4）控制，`FOR UPDATE SKIP LOCKED` 保证同一行只被处理一次。
 
 共享 token：各 provider 的 access token 走 `channel_access_tokens` 二级缓存（scope 用密钥哈希，不落明文），避免多副本各自向 provider 取 token。
+
+# Scheduler Worker
+
+Run `uv run python -m agent_platform.applications.worker.scheduler` with `AGENT_EMBEDDED_WORKER=false` after migrations. The production service uses the same image as the API and shares deployment settings. It does not need an execution volume or a listener port. With automation disabled the process waits in standby without connecting to PostgreSQL or reporting a scheduler role. A configuration change requires restarting the affected processes.
+
+The API captures the acceptance event in the review transaction. The scheduler processes durable manual, calendar and acceptance occurrences through the automation dispatcher. Direct employee work enters a fresh, existing or plan-dedicated Workspace conversation. Team work enters the ordinary team task flow. Runtime workers execute admitted tasks. Existing team lifecycle handling stays in the API.
+
+The scheduler subscribes to `task_plan_work` on the shared runtime Listener. Each committed plan change or new manual or acceptance occurrence can wake the current wait. The next due time, retry time and maximum fallback wait determine the timer. Both deployment modes detach the handler at shutdown without closing the shared listener. The runtime owns its connection.
+
+The role heartbeat updates every 15 seconds. The latest successful poll is in `worker_heartbeats.detail.last_scan_at`. Role-level monitoring reports stale progress beyond the greater of three maximum fallback waits and the heartbeat timeout. The local `--healthcheck` uses a container-local progress marker so another replica cannot make a stuck container appear ready. Standby also refreshes its local marker. With multiple replicas, the role record describes aggregate availability.
+
+See the [plan API](../../business_capabilities/task_automation/README.md) for schedule definitions, retry behavior and permissions.

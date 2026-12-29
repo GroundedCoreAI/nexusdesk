@@ -58,19 +58,25 @@ async def enqueue(
     message: str,
     *,
     origin: RunOrigin,
+    conversation: dict | None = None,
     attachment_ids=(),
 ) -> UUID:
-    conversation = await services.conversations.create(
-        scope.tenant_id,
-        actor,
-        f"ai-team-{uuid4()}" if origin.team_id else f"delegated-{uuid4()}",
-        person["id"],
-        channel="console",
-        connection=c,
-        scope=scope,
-        authorization_owner_id=identity.principal_id if identity else None,
-    )
-    # create() bound this fresh row to identity in this transaction.
+    employee = origin.entry_point == "workspace_employee"
+    if conversation is None:
+        prefix = "automation" if employee else ("ai-team" if origin.team_id else "delegated")
+        conversation = await services.conversations.create(
+            scope.tenant_id,
+            actor,
+            f"{prefix}-{uuid4()}",
+            person["id"],
+            channel="workspace" if employee else "console",
+            connection=c,
+            scope=scope,
+            authorization_owner_id=identity.principal_id if identity else None,
+        )
+    elif not employee or conversation["channel"] != "workspace" or not identity:
+        raise DomainError("task_plan_session_unavailable", 404)
+    # The dispatcher locks reused destinations before runtime admission.
     await execute(c, "SELECT pg_advisory_xact_lock(71432019)")
     agent = await services.agents.snapshot(
         scope.tenant_id,
@@ -78,7 +84,7 @@ async def enqueue(
         c,
         **(
             {"resource_query": message, "resource_identity": identity}
-            if origin.parent_run_id
+            if origin.parent_run_id or employee
             else {}
         ),
     )
@@ -170,6 +176,7 @@ async def submit(
     *,
     previous: dict | None = None,
     operation: str = "submit",
+    automated: bool = False,
     parent_run_id: UUID | None = None,
 ) -> dict:
     key = {"team": team["id"], "actor": actor, "id": body.id}
@@ -233,6 +240,8 @@ async def submit(
             "identity": identity.model_dump(mode="json") if identity else None,
             "authorization_revision": await authorization_revision(c, scope) if identity else None,
         }
+        if automated:
+            plan["automated"] = True
         if previous and operation == "retry":
             if previous["plan_revision"] != team["revision"] or any(
                 old["version"] != new["version"] or old["agent_id"] != new["agent_id"]
@@ -392,6 +401,13 @@ async def advance(services: BusinessCapabilityServices, key: dict) -> None:
                     people[UUID(s["agent_id"])]["published_version"] != s["version"] for s in steps
                 ):
                     raise DomainError("ai_team_executor_changed", 409)
+                if plan.get("automated"):
+                    settings = services.submission.settings
+                    if not settings.task_automation_enabled or any(
+                        settings.task_automation_executors.get(step["agent_id"]) != step["version"]
+                        for step in steps
+                    ):
+                        raise DomainError("task_plan_executor_denied", 403)
                 try:
                     identity = (
                         RunIdentity.model_validate(plan["identity"])

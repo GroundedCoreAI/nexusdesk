@@ -13,7 +13,9 @@ from agent_platform.core_platform.platform_services.persistence.store import Dom
 
 @dataclass(frozen=True)
 class RunOrigin:
-    entry_point: Literal["team", "workspace_assistant", "open_api", "customer_service"]
+    entry_point: Literal[
+        "team", "workspace_employee", "workspace_assistant", "open_api", "customer_service"
+    ]
     invocation: Literal[
         "direct", "team_member", "team_summary", "delegation", "assistant_summary"
     ] = "direct"

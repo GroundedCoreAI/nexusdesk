@@ -46,6 +46,7 @@ from agent_platform.applications.platform_runtime.api.system_settings import (
     router as settings_router,
 )
 from agent_platform.applications.platform_runtime.runtime_composition import runtime_services
+from agent_platform.applications.platform_runtime.scheduler import embedded_scheduler_worker
 from agent_platform.applications.platform_runtime.worker_heartbeat import serve_heartbeats
 from agent_platform.applications.platform_runtime.worker_probe import (
     local_codex_defaults,
@@ -283,6 +284,8 @@ def create_app(
                 attachment_worker.serve(business.agents.engine, settings)
             )
             team_task = asyncio.create_task(team_dispatch.serve(business))
+            scheduler = embedded_scheduler_worker(business, settings, services.listener)
+            plans_task = asyncio.create_task(scheduler.serve()) if scheduler else None
             delegation_task = asyncio.create_task(delegation.serve(business))
             webhook_task = asyncio.create_task(application.open_platform.webhooks.serve())
             monitor_task = asyncio.create_task(application.monitoring.serve())
@@ -305,6 +308,7 @@ def create_app(
                             "runtime": task,
                             "memory": memory_task,
                             "knowledge": knowledge_task,
+                            "scheduler": plans_task,
                             "webhook": webhook_task,
                             "channel_delivery": channel_task,
                             "channel_inbound": channel_inbound_task,
@@ -319,6 +323,10 @@ def create_app(
                 application.open_platform.webhooks.stopping.set()
                 attachment_task.cancel()
                 team_task.cancel()
+                if scheduler and plans_task:
+                    scheduler.stop()
+                    plans_task.cancel()
+                    await asyncio.gather(plans_task, return_exceptions=True)
                 delegation_task.cancel()
                 await asyncio.gather(
                     attachment_task, team_task, delegation_task, return_exceptions=True
