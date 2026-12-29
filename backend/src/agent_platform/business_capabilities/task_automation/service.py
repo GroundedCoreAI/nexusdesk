@@ -510,3 +510,57 @@ async def next_delay(c: AsyncConnection, fallback: int) -> float:
         return float(fallback)
     # Backlog or a locked team can remain due after the batch. Avoid a hot loop.
     return 0.25 if delay <= 0 else min(fallback, float(delay))
+
+
+async def approvals(c: AsyncConnection, owner: dict, offset: int, size: int) -> list[dict]:
+    return await many(
+        c,
+        """SELECT r.id,r.plan_id,r.revision,r.scheduled_at,r.approval_deadline,
+        p.name,p.instruction,p.executor_id,p.team_id,p.executor_version,r.source
+        FROM (SELECT * FROM task_plans WHERE """
+        + _OWNER
+        + """ AND state='enabled') p
+        JOIN task_plan_runs r ON r.plan_id=p.id AND r.revision=p.revision
+        WHERE r.status='pending' AND r.approval_state='pending' AND r.approval_deadline>now()
+        ORDER BY r.approval_deadline,r.id LIMIT :size OFFSET :offset""",
+        **owner,
+        size=size,
+        offset=offset,
+    )
+
+
+async def monitor(c: AsyncConnection, scope: dict, executors: dict[str, int]) -> dict:
+    totals = await one(
+        c,
+        """WITH plans AS (
+        SELECT id,state,next_due_at FROM task_plans
+        WHERE tenant_id=:tenant AND business_id=:business AND workspace_id=:workspace)
+        SELECT (SELECT count(*) FROM plans WHERE state='enabled') AS enabled,
+        (SELECT count(*) FROM plans WHERE state='enabled' AND next_due_at<=now()) AS due,
+        count(*) FILTER(WHERE status='pending') AS pending,
+        count(*) FILTER(WHERE status='pending' AND approval_state='pending') AS awaiting,
+        count(*) FILTER(WHERE status IN ('failed','blocked') AND decided_at>=now()-interval '24 hours') AS failures
+        FROM task_plan_runs WHERE plan_id IN (SELECT id FROM plans)
+        AND (status='pending' OR decided_at>=now()-interval '24 hours')""",
+        **scope,
+    )
+    events = await many(
+        c,
+        """SELECT id,action,created_at FROM audit_records
+        WHERE tenant_id=:tenant AND business_id=:business AND workspace_id=:workspace
+        AND starts_with(action,'task_plan.') ORDER BY id DESC LIMIT 30""",
+        **scope,
+    )
+    agents = await many(
+        c,
+        """SELECT id,name,published_version FROM agents
+        WHERE tenant_id=:tenant AND business_id=:business AND workspace_id=:workspace
+        AND id::text=ANY(CAST(:ids AS text[])) ORDER BY name,id""",
+        **scope,
+        ids=list(executors),
+    )
+    return dict(
+        **totals,
+        events=events,
+        executors=[dict(**a, allowed_version=executors[str(a["id"])]) for a in agents],
+    )

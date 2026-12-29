@@ -232,3 +232,14 @@ Include this object in a plan on create or replace. Omitted policies retain lega
 - With `runtime.read`, use `GET /api/v1/task-plans/{pid}/usage` for integer `tokens`, decimal `cost_cny`, `missing_tokens` and `missing_cost`. The runtime ledger supplies effective token totals and gateway billing supplies CNY amounts. A missing required measurement for a completed run pauses further admission. Re-enable after correcting evidence or adjusting the limit.
 - Budget checks run before admission and on scheduled checks every 30 seconds while enabled. Budgets exclude parallel occurrence delivery. A running task, multiple team members or delayed billing can exceed a threshold. These limits do not reserve provider funds.
 - Drain old schedulers and upgrade all API and worker replicas together. Migration 0126 indexes gateway calls by run. Schedule a maintenance window for large billing tables. Downgrade to 0125 refuses plans with stored restrictions, stop reasons or occurrence approval history.
+
+## Workspace and Console
+
+Workspace exposes personal plans at `#/automations`. Editing a plan replaces its full configuration, preserves its target and returns it to draft. Enabling, pausing, manual triggering and permanent archival require explicit confirmation. A scheduled delivery estimate uses the selected timezone. History shows local timestamps. A manual trigger can remain pending until reviewed.
+
+| Read endpoint under /api/v1/task-plans | Required access | Scope and response |
+|---|---|---|
+| GET /approvals | Authenticated personal owner with team.task.read, team.task.submit and approval.process | Current enabled revision and pending unexpired occurrences, earliest deadline first. Use offset and size (1–100). Review against the returned plan_id, id and revision. |
+| GET /monitor | audit.read | Deployment configuration and workspace totals, scoped executor names and allowed vs. published versions, newest 30 event IDs, actions and timestamps. Available while plan execution is disabled. |
+
+The Console automation monitor is a read-only tab under observability. It reports the configured scheduler topology. It does not probe worker liveness. Failure counts include blocked or failed admissions in the previous 24 hours. Runtime errors after admission belong to the owner's execution history. No instructions, results, actors or audit payloads are returned by the monitor.

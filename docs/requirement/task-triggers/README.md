@@ -27,6 +27,7 @@ Workspace already submits individual requests through `frontend-workspace/src/fe
 | 9 | Invocation tracking | Execution progress and outcomes | High | T9.6 | [Invocations](phase-9-invocations/) |
 | 10 | Guardrails and approvals | Bounded unattended work | High | T9.7 | [Guardrails](phase-10-guardrails/) |
 | 11 | Workspace automation center | Find and operate personal plans | Medium | T10.1 | [Workspace center](phase-11-workspace-center/) |
+| 12 | Authoring, delivery, history, approvals and monitoring | Operate plans safely | High | T10.2–T10.6 | [Automation workflows](phase-12-automation-workflows/) |
 
 Read [goals](phase-1-team-tasks/01-business-goals.md), [requirements](phase-1-team-tasks/02-requirements.md), [design](phase-1-team-tasks/03-technical-design.md), [tests](phase-1-team-tasks/04-test-plan.md) and [acceptance](phase-1-team-tasks/05-acceptance-plan.md) in order. See the [test report](phase-1-team-tasks/06-test-report.md) and [backend self-check](phase-1-team-tasks/07-acceptance-report.md).
 
@@ -53,3 +54,5 @@ Phase 9 includes the [invocation design](phase-9-invocations/03-technical-design
 Phase 10 includes the [guardrails design](phase-10-guardrails/03-technical-design.md), [test report](phase-10-guardrails/06-test-report.md) and [backend self-check](phase-10-guardrails/07-acceptance-report.md).
 
 Phase 11 includes the [Workspace center design](phase-11-workspace-center/03-technical-design.md), [test report](phase-11-workspace-center/06-test-report.md) and [acceptance report](phase-11-workspace-center/07-acceptance-report.md).
+
+Phase 12 includes the [authoring and monitoring design](phase-12-automation-workflows/03-technical-design.md), [test report](phase-12-automation-workflows/06-test-report.md) and [acceptance report](phase-12-automation-workflows/07-acceptance-report.md).

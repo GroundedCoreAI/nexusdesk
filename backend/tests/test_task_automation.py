@@ -233,6 +233,8 @@ async def _exercise(url, monkeypatch, *, targets=False, sessions=False, busy=Fal
     team, agent, uid = uuid4(), uuid4(), uuid4()
     settings = SimpleNamespace(
         scheduler_batch_size=50,
+        embedded_worker=True,
+        scheduler_poll_seconds=30,
         task_automation_enabled=False,
         task_automation_events_enabled=True,
         task_automation_executors={str(agent): 1},
@@ -398,6 +400,32 @@ async def _exercise(url, monkeypatch, *, targets=False, sessions=False, busy=Fal
                         resolved_permissions=user.permissions
                         | {"approval.process", "runtime.read"},
                     )
+                    guarded_path, _ = await activate(
+                        {**direct, "guardrails": {"approval_mode": "each_run"}}
+                    )
+                    occurrence = (
+                        await client.post(
+                            guarded_path + "/runs", json={"request_id": str(uuid4()), "revision": 2}
+                        )
+                    ).json()
+                    assert (await client.get(base + "/approvals")).json()[0]["id"] == occurrence[
+                        "id"
+                    ]
+                    owner = user
+                    user = replace(user, user_id=str(uuid4()))
+                    assert (await client.get(base + "/approvals")).json() == []
+                    assert (
+                        await client.post(
+                            guarded_path + "/runs/" + occurrence["id"] + "/approval",
+                            json={"revision": 2, "decision": "approve"},
+                        )
+                    ).status_code == 404
+                    user = owner
+                    assert (
+                        await client.post(
+                            guarded_path + "/state", json={"revision": 2, "action": "archive"}
+                        )
+                    ).status_code == 200
                 if targets:
                     user = replace(user, resolved_permissions=user.permissions | {"runtime.read"})
                 await _targets(
@@ -431,6 +459,31 @@ async def _exercise(url, monkeypatch, *, targets=False, sessions=False, busy=Fal
             ).status_code == 403
             settings.task_automation_events_enabled = True
             path, plan = await activate(body)
+            assert (await client.get(base + "/monitor")).status_code == 403
+            assert (await client.get(base + "/approvals")).status_code == 403
+            original = user
+            user = replace(user, resolved_permissions=frozenset({"audit.read"}))
+            snapshot = (await client.get(base + "/monitor")).json()
+            assert (
+                snapshot["enabled"] == 1
+                and len(snapshot["executors"]) == 1
+                and snapshot["embedded"]
+            )
+            assert snapshot["events"] and set(snapshot["events"][0]) == {
+                "id",
+                "action",
+                "created_at",
+            }
+            assert "instruction" not in snapshot
+            home_scope = scope
+            scope = scope.model_copy(update={"workspace_id": "other"})
+            isolated = (await client.get(base + "/monitor")).json()
+            assert isolated["enabled"] == 0 and not isolated["events"] and not isolated["executors"]
+            scope = home_scope
+            settings.embedded_worker = False
+            assert not (await client.get(base + "/monitor")).json()["embedded"]
+            settings.embedded_worker = True
+            user = original
             filtered = base + "?q=Rie&state=enabled&size=1"
             assert [p["id"] for p in (await client.get(filtered)).json()] == [plan["id"]]
             assert (await client.get(filtered + "&offset=1")).json() == []
@@ -1256,6 +1309,8 @@ async def _guardrails(client, activate, engine, settings, services, direct, trig
     )
     item = await trigger(path)
     assert item["invocation_status"] == "waiting_approval" and not item["run_id"], item
+    inbox = (await client.get("/task-plans/approvals")).json()
+    assert [r["id"] for r in inbox] == [item["id"]]
     assert (await client.get("/task-plans/metrics")).json()["awaiting_approval"] == 1
     url = path + "/runs/" + item["id"] + "/approval"
     assert (await client.post(url, json={"decision": "reject", "revision": 2})).status_code == 200
@@ -1276,6 +1331,7 @@ async def _guardrails(client, activate, engine, settings, services, direct, trig
         *(client.post(url, json={"decision": "approve", "revision": 2}) for _ in range(2))
     )
     assert sorted(r.status_code for r in reviews) == [200, 409]
+    assert (await client.get("/task-plans/approvals")).json() == []
     await scan()
     result = (await client.get(path + "/runs")).json()[0]
     assert result["status"] == "admitted", result

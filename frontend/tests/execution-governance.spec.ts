@@ -1,3 +1,4 @@
+import { defaultSettings } from "../src/features/system-settings/settings";
 import { expect, test, type Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -156,6 +157,7 @@ const CREDENTIALS = {
 };
 
 interface Options {
+  auditAccess?: boolean;
   role?: string;
   governance?: Partial<Record<GovKey, unknown>>;
   /** Status code applied to every governance endpoint (e.g. 403). */
@@ -178,7 +180,13 @@ async function mock(page: Page, options: Options): Promise<Harness> {
     const path = url.pathname.replace('/api/v1', '');
     const call = `${method} ${path}${url.search}`;
     harness.calls.push(call);
-    if (path === '/me') return route.fulfill({ json: { role: options.role ?? 'admin', can_operate: options.role !== 'viewer', permissions: (options.role ?? 'admin') === 'admin' ? ['role.manage'] : [], tenant: '测试企业' } });
+    if (path === '/me') return route.fulfill({ json: { role: options.role ?? 'admin', can_operate: options.role !== 'viewer', permissions: (options.role ?? 'admin') === 'admin' ? ['role.manage', ...(options.auditAccess ? ['audit.read'] : [])] : [], tenant: '测试企业' } });
+    if (path === "/system/settings/preferences") return route.fulfill({json: {version:1, values:defaultSettings}});
+    if (path === '/task-plans/monitor') return route.fulfill({json: {
+      automation:true, events_enabled:false, embedded:false, poll_seconds:30, enabled:5, due:1, pending:8, awaiting:2, failures:3,
+      executors:[{id:'agent',name:'Daily reports',allowed_version:1,published_version:2}],
+      events:[{id:1,action:'task_plan.saved',created_at:'2026-12-30T01:00:00Z'}],
+    }});
     if (path.startsWith(GOV_PREFIX)) {
       const key = path.slice(GOV_PREFIX.length) as GovKey;
       if (options.govStatus) return route.fulfill({ status: options.govStatus, json: { detail: options.govError ?? 'insufficient_role' } });
@@ -402,4 +410,16 @@ test('FE-10 four locales translate the tab; hashRouter and global nav stay uncha
   const app = readFileSync(fileURLToPath(new URL('../src/app/App.tsx', import.meta.url)), 'utf8');
   expect(app).not.toContain("['执行治理'");
   expect(app).not.toContain("'governance'");
+});
+
+test('automation monitor requires audit access and loads scoped data on demand', async ({page}) => {
+  const first = await open(page);
+  await expect(page.getByRole('tab',{name:'自动化监控'})).toHaveCount(0);
+  expect(first.calls).not.toContain('GET /task-plans/monitor');
+  await page.unrouteAll();
+  const second = await open(page,{auditAccess:true});
+  await page.getByRole('tab',{name:'自动化监控'}).click();
+  await expect(page.getByText('Daily reports')).toBeVisible();
+  await expect(page.getByText('task_plan.saved')).toBeVisible();
+  expect(second.calls).toContain('GET /task-plans/monitor');
 });

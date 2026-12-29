@@ -20,6 +20,7 @@ import {
     type Summary,
 } from '../../shared/api/client';
 import { Alert, Badge, Panel, Trace, time, useAccess, useAction, useResource } from '../../shared/components/ui';
+import { AutomationMonitor } from './AutomationMonitor';
 import { ExecutionGovernancePanel } from './ExecutionGovernancePanel';
 
 interface Paged<T> {
@@ -253,7 +254,7 @@ function eventStatus(status: ExtensionEventStatus) {
 
 export function ObservabilityPage() {
     const summary = useResource<Summary>('/observability/summary', 5000);
-    const { admin } = useAccess();
+    const { admin, permissions } = useAccess();
     const extensions = useResource<CapabilityObservability>('/extensions/capabilities', 5000);
     const [eventStatusFilter, setEventStatusFilter] = useState<ExtensionEventStatus>();
     const [eventPage, setEventPage] = useState(1);
@@ -401,6 +402,9 @@ export function ObservabilityPage() {
                 if (selected) correlation.refresh();
             }}>{t("刷新")}</Button>}
             items={[
+                ...(permissions.includes('audit.read') ? [{
+                    key: 'automation', label: t('automation.title'), children: <AutomationMonitor />,
+                }] : []),
                 {
                     key: 'overview',
                     label: t('运行总览'),

@@ -141,7 +141,7 @@ function App({user, signOut}: {user: Me; signOut: () => Promise<void>}) {
     }
     if (route === 'history') return <History operator={canChat}/>;
     if (route === 'automations') return canPlans
-      ? <AutomationCenter key={activityKey} canSubmit={canDispatch} canApprove={user.permissions.includes('approval.process')}/>
+      ? <AutomationCenter permissions={user.permissions} key={activityKey} canSubmit={canDispatch} canApprove={user.permissions.includes('approval.process')}/>
       : <section className="page"><p role="alert">{automation.denied}</p></section>;
     if (route === 'inbox') return <Inbox operator={canChat} key={route} results={false}/>;
     return <section className="page"><p>{c.missing}</p><a href="#/">{c.newWork}</a></section>;

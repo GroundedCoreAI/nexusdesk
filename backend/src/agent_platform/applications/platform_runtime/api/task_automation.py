@@ -19,6 +19,7 @@ from agent_platform.business_capabilities.task_automation.schemas import (
 )
 from agent_platform.core_platform.platform_services.identity.access import Principal
 from agent_platform.core_platform.platform_services.identity.guards import (
+    AuditRead,
     TeamTaskRead,
     TeamTaskSubmit,
 )
@@ -70,6 +71,37 @@ async def plan_metrics(request: Request, user: TeamTaskRead) -> dict:
     _, owner = owner_context(request, user)
     async with business(request).agents.engine.connect() as c:
         return await service.metrics(c, owner)
+
+
+@router.get("/approvals")
+async def pending_approvals(
+    request: Request,
+    user: TeamTaskSubmit,
+    offset: int = Query(0, ge=0),
+    size: int = Query(25, ge=1, le=100),
+) -> list[dict]:
+    _, owner = owner_context(request, user)
+    if not user.can("approval.process"):
+        raise DomainError("insufficient_permission", 403)
+    async with business(request).agents.engine.connect() as c:
+        return await service.approvals(c, owner, offset, size)
+
+
+@router.get("/monitor")
+async def monitor(request: Request, user: AuditRead) -> dict:
+    scope = persisted_scope(user.tenant, request.state.business_scope)
+    settings = runtime(request).settings
+    async with business(request).agents.engine.connect() as c:
+        data = await service.monitor(
+            c, teams.scope_params(scope), settings.task_automation_executors
+        )
+    return dict(
+        **data,
+        automation=settings.task_automation_enabled,
+        events_enabled=settings.task_automation_events_enabled,
+        embedded=settings.embedded_worker,
+        poll_seconds=settings.scheduler_poll_seconds,
+    )
 
 
 @router.get("/{pid}")

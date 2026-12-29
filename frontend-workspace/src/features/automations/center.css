@@ -64,3 +64,29 @@ article.auto-row:hover {background:#fbfdff}
   .auto-tools label {width:100%}
   .auto-stats dt {font-size:var(--type-meta)}
 }
+.plan-buttons,.plan-days,.plan-resource {display:flex;flex-wrap:wrap;align-items:center;gap:10px}
+.automation header {flex-wrap:wrap}
+.auto-actions {flex-wrap:wrap;gap:6px 14px}
+.auto-head span:nth-child(5),.auto-actions {width:194px}
+.auto-actions button,.auto-actions button:first-child {border:0;padding:3px 0;color:var(--blue);background:transparent}
+.auto-actions button:hover {text-decoration:underline}
+.auto-actions button:last-child:not(:only-child) {color:var(--muted)}
+.automation .plan-dialog {width:min(720px,95vw);max-width:95vw;max-height:90dvh;padding:0 22px 22px}
+.plan-dialog header,.plan-dialog form>footer {position:sticky;background:white;z-index:1;padding:16px 0}
+.plan-dialog header {top:0;border-bottom:1px solid var(--line);margin-bottom:14px}
+.plan-dialog form>footer {bottom:0;border-top:1px solid var(--line)}
+.plan-dialog fieldset {border:0;padding:0;margin:0;min-width:0}
+.plan-dialog label,.plan-dialog h3,.plan-guards summary {display:block;font-size:var(--type-label);font-weight:600;margin:10px 0}
+.plan-dialog input:not([type=checkbox]),.plan-dialog select,.plan-dialog textarea {
+  width:100%;min-width:0;display:block;border:1px solid var(--line);border-radius:8px;padding:8px;margin-top:5px;font-weight:400
+}
+.plan-dialog textarea {resize:vertical}
+.plan-grid {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 16px}
+.plan-resource {justify-content:space-between}
+.plan-resource>label:has(textarea),.plan-resource>input {flex:1}
+.plan-dialog article,.plan-guards {border:1px solid var(--line);border-radius:10px;padding:12px 16px;margin-top:14px}
+.plan-guards summary {display:list-item;cursor:pointer;color:var(--blue)}
+.plan-dialog article p,.plan-dialog article pre {margin:8px 0}
+.plan-dialog pre {max-height:32vh;overflow:auto;background:#f5f8fd;padding:12px;border-radius:8px}
+@container(max-width:840px){.auto-actions{width:auto;justify-content:flex-start}}
+@media(max-width:600px){.plan-grid{grid-template-columns:1fr}.automation .plan-dialog{padding-inline:14px}}
