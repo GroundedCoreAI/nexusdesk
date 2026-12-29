@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { MenuOutlined, TeamOutlined, CheckSquareOutlined, FolderOpenOutlined, SettingOutlined, UserOutlined, PlusOutlined, BellOutlined } from '@ant-design/icons';
+import { ScheduleOutlined, MenuOutlined, TeamOutlined, CheckSquareOutlined, FolderOpenOutlined, SettingOutlined, UserOutlined, PlusOutlined, BellOutlined } from '@ant-design/icons';
 import { createRoot } from 'react-dom/client';
 import brandGlyph from '../../frontend/public/images/nexusdesk-mark.png';
 import '../../frontend/src/styles/typography-tokens.css';
@@ -18,6 +18,8 @@ import { Recent, Task, Inbox } from './features/dispatch/Tasks';
 import c from './features/dispatch/zh-CN.json';
 import './features/dispatch/work.css';
 import './features/employees/chat.css';
+import { AutomationCenter } from './features/automations/AutomationCenter';
+import automation from './features/automations/zh-CN.json';
 import { Library } from './features/library/Library';
 
 function Mark() {
@@ -27,6 +29,7 @@ function Mark() {
 function App({user, signOut}: {user: Me; signOut: () => Promise<void>}) {
   const currentUserName = user.name || user.actor;
   const canChat = user.permissions.includes('runtime.run');
+  const canPlans = user.permissions.includes('team.task.read');
   const canDispatch = user.permissions.includes('team.task.submit');
   const canFiles = canDispatch || user.permissions.includes('conversation.write');
   const canControl = user.permissions.includes('team.task.control');
@@ -137,6 +140,9 @@ function App({user, signOut}: {user: Me; signOut: () => Promise<void>}) {
         onTab={next => open('library/' + next)} open={open}/>;
     }
     if (route === 'history') return <History operator={canChat}/>;
+    if (route === 'automations') return canPlans
+      ? <AutomationCenter key={activityKey} canSubmit={canDispatch} canApprove={user.permissions.includes('approval.process')}/>
+      : <section className="page"><p role="alert">{automation.denied}</p></section>;
     if (route === 'inbox') return <Inbox operator={canChat} key={route} results={false}/>;
     return <section className="page"><p>{c.missing}</p><a href="#/">{c.newWork}</a></section>;
   }
@@ -151,6 +157,8 @@ function App({user, signOut}: {user: Me; signOut: () => Promise<void>}) {
       <nav aria-label={c.nav}>
         <button className={['directory','teams','employee-chat'].includes(route) ? 'selected' : ''} onClick={() => open('directory')}><TeamOutlined aria-hidden="true"/> {c.directory}</button>
         <button className={['inbox','work'].includes(route) ? 'selected' : ''} onClick={() => open('inbox')}><CheckSquareOutlined aria-hidden="true"/> {c.inbox}</button>
+        {canPlans && <button className={route === 'automations' ? 'selected' : ''} aria-current={route === 'automations' ? 'page' : undefined}
+          onClick={() => open('automations')}><ScheduleOutlined aria-hidden="true"/> {automation.title}</button>}
         <button className={['library','results','attachments'].includes(route) ? 'selected' : ''} onClick={() => open('library')}><FolderOpenOutlined aria-hidden="true"/> {c.librarySpace}</button>
       </nav>
       {canChat && <RecentChats key={'chats-'+route+recent} resume={chat=>{
@@ -175,7 +183,7 @@ function App({user, signOut}: {user: Me; signOut: () => Promise<void>}) {
       <div className="utility">
         <button className="mobile-menu" aria-expanded={menu} aria-label={c.nav} onClick={()=>setMenu(!menu)}><MenuOutlined/></button>
         <button onClick={() => setActivity(!activity)} aria-expanded={activity}><BellOutlined aria-hidden="true"/> {c.activity}{unread && <span className="ws-dot" aria-label={c.newActivity} role="status"/>}</button></div>
-      {!canChat && <p className="ws-readonly">{c.readonly}</p>}
+      {!canChat && route !== 'automations' && <p className="ws-readonly">{c.readonly}</p>}
       {page()}
     </main>
     {activity && <aside className="activity panel">

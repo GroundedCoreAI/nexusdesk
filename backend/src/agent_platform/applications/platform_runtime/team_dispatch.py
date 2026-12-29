@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 from agent_platform.applications.platform_runtime.service_groups import BusinessCapabilityServices
 from agent_platform.applications.platform_runtime.team_health import diagnose
 from agent_platform.business_capabilities.agent_config import teams
+from agent_platform.business_capabilities.task_automation.guardrails import check_resources
 from agent_platform.core_platform.agent_runtime.lineage import RunOrigin
 from agent_platform.core_platform.agent_runtime.schemas import BusyError, CapacityError
 from agent_platform.core_platform.authorization.bindings import RunIdentity, has_live_action
@@ -59,6 +60,7 @@ async def enqueue(
     *,
     origin: RunOrigin,
     conversation: dict | None = None,
+    safeguards: dict | None = None,
     attachment_ids=(),
 ) -> UUID:
     employee = origin.entry_point == "workspace_employee"
@@ -100,6 +102,14 @@ async def enqueue(
             },
         }
     snapshot = {**services.submission.snapshot, "agent": agent}
+    if safeguards:
+        check_resources(safeguards, agent["config"])
+        if "allowed_tools" in safeguards and any(
+            spec.get("name") not in safeguards["allowed_tools"] for spec in agent.get("tools", [])
+        ):
+            raise DomainError("task_plan_resource_denied", 403)
+        if "run_timeout_seconds" in safeguards:
+            snapshot["automation_timeout_seconds"] = safeguards["run_timeout_seconds"]
     run = await services.submission.submit(
         c, conversation, snapshot, message, actor, identity, origin=origin
     )
@@ -177,6 +187,7 @@ async def submit(
     previous: dict | None = None,
     operation: str = "submit",
     automated: bool = False,
+    safeguards: dict | None = None,
     parent_run_id: UUID | None = None,
 ) -> dict:
     key = {"team": team["id"], "actor": actor, "id": body.id}
@@ -225,6 +236,7 @@ async def submit(
             people[default],
             message,
             attachment_ids=body.attachment_ids,
+            safeguards=safeguards,
             origin=RunOrigin("team", "team_member", team["id"], body.id, parent_run_id),
         )
     else:
@@ -242,6 +254,7 @@ async def submit(
         }
         if automated:
             plan["automated"] = True
+            plan["safeguards"] = safeguards
         if previous and operation == "retry":
             if previous["plan_revision"] != team["revision"] or any(
                 old["version"] != new["version"] or old["agent_id"] != new["agent_id"]
@@ -264,6 +277,7 @@ async def submit(
                     people[UUID(step["agent_id"])],
                     prompt(message, step, []),
                     attachment_ids=body.attachment_ids,
+                    safeguards=safeguards,
                     origin=RunOrigin("team", "team_member", team["id"], body.id, parent_run_id),
                 )
             )
@@ -452,6 +466,7 @@ async def advance(services: BusinessCapabilityServices, key: dict) -> None:
                     people[UUID(step["agent_id"])],
                     message,
                     attachment_ids=row.get("attachment_ids", []),
+                    safeguards=plan.get("safeguards"),
                     origin=RunOrigin(
                         "team",
                         "team_summary" if step is steps[-1] else "team_member",

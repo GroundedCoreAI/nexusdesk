@@ -1,6 +1,6 @@
 # Scheduled and proactive employee and team tasks
 
-> Backend slice tested locally, UI pending · Created 2026-12-29 · Based on integration 790050c and the task trigger request.
+> Backend and Workspace center tested locally, authoring UI pending · Created 2026-12-29 · Based on integration 790050c and the task trigger request.
 
 ## Background
 
@@ -24,6 +24,9 @@ Workspace already submits individual requests through `frontend-workspace/src/fe
 | 6 | Employee and team delivery | Direct and collaborative work | High | T9.3 | [Targets](phase-6-targets/) |
 | 7 | Session policies | Workspace context continuity | High | T9.4 | [Sessions](phase-7-sessions/) |
 | 8 | Busy policies | Backlog and concurrency control | High | T9.5 | [Busy policies](phase-8-busy/) |
+| 9 | Invocation tracking | Execution progress and outcomes | High | T9.6 | [Invocations](phase-9-invocations/) |
+| 10 | Guardrails and approvals | Bounded unattended work | High | T9.7 | [Guardrails](phase-10-guardrails/) |
+| 11 | Workspace automation center | Find and operate personal plans | Medium | T10.1 | [Workspace center](phase-11-workspace-center/) |
 
 Read [goals](phase-1-team-tasks/01-business-goals.md), [requirements](phase-1-team-tasks/02-requirements.md), [design](phase-1-team-tasks/03-technical-design.md), [tests](phase-1-team-tasks/04-test-plan.md) and [acceptance](phase-1-team-tasks/05-acceptance-plan.md) in order. See the [test report](phase-1-team-tasks/06-test-report.md) and [backend self-check](phase-1-team-tasks/07-acceptance-report.md).
 
@@ -44,3 +47,9 @@ Phase 6 includes the [employee and team design](phase-6-targets/03-technical-des
 Phase 7 includes the [session design](phase-7-sessions/03-technical-design.md), [test report](phase-7-sessions/06-test-report.md) and [backend self-check](phase-7-sessions/07-acceptance-report.md).
 
 Phase 8 includes the [busy policy design](phase-8-busy/03-technical-design.md), [test report](phase-8-busy/06-test-report.md) and [backend self-check](phase-8-busy/07-acceptance-report.md).
+
+Phase 9 includes the [invocation design](phase-9-invocations/03-technical-design.md), [test report](phase-9-invocations/06-test-report.md) and [backend self-check](phase-9-invocations/07-acceptance-report.md).
+
+Phase 10 includes the [guardrails design](phase-10-guardrails/03-technical-design.md), [test report](phase-10-guardrails/06-test-report.md) and [backend self-check](phase-10-guardrails/07-acceptance-report.md).
+
+Phase 11 includes the [Workspace center design](phase-11-workspace-center/03-technical-design.md), [test report](phase-11-workspace-center/06-test-report.md) and [acceptance report](phase-11-workspace-center/07-acceptance-report.md).

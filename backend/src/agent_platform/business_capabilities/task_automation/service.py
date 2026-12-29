@@ -10,13 +10,20 @@ from agent_platform.core_platform.agent_runtime.notify import Notifier
 from agent_platform.core_platform.authorization.personal_assistant import PREFIX
 from agent_platform.core_platform.platform_services.persistence.store import (
     DomainError,
+    audit,
     execute,
     many,
     one,
     required,
 )
+from agent_platform.core_platform.platform_services.tenant_isolation.context import (
+    bind_scope,
+    reset_scope,
+)
+from agent_platform.extension_contracts import BusinessScope
 
-from .schemas import Plan, RunNow, Schedule, Transition
+from . import guardrails, invocations
+from .schemas import Approval, Plan, RunNow, Schedule, Transition
 
 WORK_CHANNEL = "task_plan_work"
 LATE_WINDOW = timedelta(minutes=30)
@@ -39,12 +46,18 @@ async def get(c: AsyncConnection, owner: dict, pid: UUID, *, lock: bool = False)
     )
 
 
-async def listing(c: AsyncConnection, owner: dict, offset: int, size: int) -> list[dict]:
+async def listing(
+    c: AsyncConnection, owner: dict, offset: int, size: int, q: str = "", state: str | None = None
+) -> list[dict]:
     return await many(
         c,
         "SELECT * FROM task_plans WHERE "
         + _OWNER
+        + (" AND strpos(lower(name),lower(:q))>0" if q else "")
+        + (" AND state=:state" if state else "")
         + " ORDER BY updated_at DESC,id LIMIT :size OFFSET :start",
+        q=q,
+        state=state,
         **owner,
         size=size,
         start=offset,
@@ -58,7 +71,7 @@ async def metrics(c: AsyncConnection, owner: dict) -> dict:
         """WITH owned AS (SELECT id,state,next_due_at FROM task_plans WHERE """
         + _OWNER
         + """), queue AS (
-        SELECT a.status,a.reason,a.attempts,h.retry_at,a.created_at,a.decided_at
+        SELECT a.status,a.reason,a.approval_state,a.attempts,h.retry_at,a.created_at,a.decided_at
         FROM task_plan_runs a JOIN owned p ON p.id=a.plan_id
         LEFT JOIN task_plan_heads h ON h.id=a.id
         WHERE a.status='pending' OR a.created_at>=date_trunc('day',now(),'UTC')
@@ -67,6 +80,7 @@ async def metrics(c: AsyncConnection, owner: dict) -> dict:
             (SELECT count(*) FROM owned WHERE state='enabled' AND next_due_at<=now()) AS due,
             (SELECT min(next_due_at) FROM owned WHERE state='enabled' AND next_due_at<=now()) AS oldest_due_at,
             count(*) FILTER(WHERE status='pending') AS pending,
+            count(*) FILTER(WHERE status='pending' AND approval_state='pending') AS awaiting_approval,
             min(retry_at) FILTER(WHERE status='pending' AND retry_at<=now()) AS oldest_ready_at,
             count(*) FILTER(WHERE status='pending' AND attempts>0) AS retrying,
             count(*) FILTER(WHERE status='pending' AND
@@ -80,21 +94,44 @@ async def metrics(c: AsyncConnection, owner: dict) -> dict:
     )
 
 
-async def history(c: AsyncConnection, owner: dict, pid: UUID, offset: int, size: int) -> list[dict]:
-    await get(c, owner, pid)
-    return await many(
+async def history(
+    c: AsyncConnection,
+    owner: dict,
+    pid: UUID,
+    offset: int,
+    size: int,
+    *,
+    occurrence_id: UUID | None = None,
+    runtime_read: bool = False,
+) -> list[dict]:
+    plan = await get(c, owner, pid)
+    detail = occurrence_id is not None
+    read_output = detail and (runtime_read or plan["team_id"] is not None)
+    rows = await many(
         c,
-        """SELECT r.*, t.delivery, x.status AS execution_status, x.id AS run_id, x.conversation_id
-        FROM task_plan_runs r JOIN task_plans p ON p.id=r.plan_id
-        LEFT JOIN ai_team_tasks t ON t.id=r.task_id AND t.team_id=p.team_id AND t.created_by=p.actor
-        LEFT JOIN runtime_runs x ON x.id=coalesce(r.direct_run_id,t.run_id)
-        AND x.tenant_id=p.tenant_id AND x.business_id=p.business_id AND x.workspace_id=p.workspace_id
-        AND x.authorization_owner_id=p.owner_id::text
-        WHERE r.plan_id=:pid ORDER BY r.created_at DESC,r.id LIMIT :size OFFSET :start""",
+        """WITH page AS (
+            SELECT * FROM task_plan_runs WHERE plan_id=:pid
+            AND (CAST(:rid AS uuid) IS NULL OR id=:rid)
+            ORDER BY created_at DESC,id LIMIT :size OFFSET :start)
+        SELECT r.*, t.delivery, coalesce(r.direct_run_id,t.run_id) AS final_id,
+            t.pending AS team_pending,t.stop_reason,t.plan->>'failure' AS team_failure,
+            t.delivered_output IS NOT NULL AS delivered,
+            CASE WHEN :detail THEN t.delivered_output END AS team_result,
+            ARRAY(SELECT (s->>'run_id')::uuid FROM jsonb_array_elements(t.plan->'steps') s) AS step_ids,
+            r.status='pending' AND r.busy_policy='queue' AND h.id IS NULL AS behind_head
+        FROM page r LEFT JOIN ai_team_tasks t ON t.id=r.task_id AND t.team_id=:team AND t.created_by=:actor
+        LEFT JOIN task_plan_heads h ON h.id=r.id
+        ORDER BY r.created_at DESC,r.id""",
         pid=pid,
+        rid=occurrence_id,
+        team=plan["team_id"],
+        actor=plan["actor"],
+        detail=detail,
         size=size,
         start=offset,
     )
+    await invocations.populate(c, owner, rows, detail=detail, read_output=read_output)
+    return rows
 
 
 def check_revision(plan: dict, revision: int) -> None:
@@ -155,6 +192,7 @@ async def save(
     contributors: dict[UUID, dict] | None = None,
 ) -> dict:
     args = {
+        "guard": body.guardrails.model_dump_json(exclude_none=True, exclude_defaults=True),
         "name": body.name,
         "instruction": body.instruction,
         "timeout": (body.timeout_minutes or 60) if team else None,
@@ -189,9 +227,9 @@ async def save(
             c,
             """INSERT INTO task_plans
             (id,tenant_id,business_id,workspace_id,owner_id,actor,team_id,team_revision,
-            executor_id,executor_version,name,instruction,timeout_minutes,schedule,state,mode,assignments,session_policy,conversation_id,busy_policy)
+            executor_id,executor_version,name,instruction,timeout_minutes,schedule,state,mode,assignments,session_policy,conversation_id,busy_policy,guardrails)
             VALUES (:pid,:tenant,:business,:workspace,:owner,:actor,:team,:team_revision,
-            :executor,:version,:name,:instruction,:timeout,CAST(:schedule AS jsonb),'draft',:mode,CAST(:assignments AS jsonb),:policy,:cid,:busy)
+            :executor,:version,:name,:instruction,:timeout,CAST(:schedule AS jsonb),'draft',:mode,CAST(:assignments AS jsonb),:policy,:cid,:busy,CAST(:guard AS jsonb))
             RETURNING *""",
             pid=uuid4(),
             **owner,
@@ -208,6 +246,7 @@ async def save(
         saved = await one(
             c,
             """UPDATE task_plans SET name=:name,instruction=:instruction,
+            guardrails=CAST(:guard AS jsonb),guard_check_at=NULL,stop_reason=NULL,
             session_policy=:policy,conversation_id=:cid,busy_policy=:busy,
             timeout_minutes=:timeout,mode=:mode,assignments=CAST(:assignments AS jsonb),schedule=CAST(:schedule AS jsonb),team_revision=:team_revision,
             executor_id=:executor,executor_version=:version,revision=revision+1,state='draft',
@@ -223,10 +262,17 @@ async def save(
 async def transition(c: AsyncConnection, plan: dict, body: Transition) -> dict:
     check_revision(plan, body.revision)
     state = {"enable": "enabled", "pause": "paused", "archive": "archived"}[body.action]
-    due = None
+    due = check = None
     if state == "enabled":
         if plan["state"] not in ("paused", "draft"):
             raise DomainError("task_plan_conflict", 409)
+        clock = await one(c, "SELECT clock_timestamp() AS instant")
+        reason = await guardrails.limit(
+            c, {**plan, "revision": plan["revision"] + 1}, clock["instant"]
+        )
+        if reason:
+            raise DomainError("task_plan_" + reason, 409)
+        check = guardrails.next_check(plan["guardrails"], clock["instant"])
         await destination(c, plan)
         schedule = Schedule.model_validate(plan["schedule"])
         if schedule.kind == "accepted" and await one(
@@ -239,7 +285,6 @@ async def transition(c: AsyncConnection, plan: dict, body: Transition) -> dict:
         ):
             raise DomainError("task_plan_event_exists", 409)
         if schedule.timed:
-            clock = await one(c, "SELECT clock_timestamp() AS instant")
             times = schedule.upcoming(clock["instant"], 1)
             if not times:
                 raise DomainError("task_plan_past", 422)
@@ -250,7 +295,8 @@ async def transition(c: AsyncConnection, plan: dict, body: Transition) -> dict:
     changed = await one(
         c,
         """UPDATE task_plans SET state=:state,revision=revision+1,
-        next_due_at=:due,updated_at=now() WHERE id=:pid RETURNING *""",
+        next_due_at=:due,guard_check_at=:check,stop_reason=NULL,updated_at=now() WHERE id=:pid RETURNING *""",
+        check=check,
         state=state,
         due=due,
         pid=plan["id"],
@@ -263,14 +309,19 @@ async def enqueue(
     c: AsyncConnection, plan: dict, source: str, key: str, at: datetime, task: UUID | None = None
 ) -> dict:
     args = {"pid": plan["id"], "source": source, "key": key}
+    gate = plan["guardrails"].get("approval_mode") == "each_run"
     row = await one(
         c,
         """INSERT INTO task_plan_runs
-        (id,plan_id,revision,source,dedupe_key,scheduled_at,source_task_id,status,session_policy,busy_policy)
-        VALUES (:rid,:pid,:rev,:source,:key,:at,:task,'pending',:policy,:busy)
+        (id,plan_id,revision,source,dedupe_key,scheduled_at,source_task_id,status,session_policy,busy_policy,approval_state,approval_deadline,retry_at)
+        VALUES (:rid,:pid,:rev,:source,:key,:at,:task,'pending',:policy,:busy,
+            CASE WHEN :gate THEN 'pending' END,
+            CASE WHEN :gate THEN now()+interval '30 minutes' END,
+            CASE WHEN :gate THEN now()+interval '30 minutes' ELSE now() END)
         ON CONFLICT(plan_id,source,dedupe_key) DO NOTHING RETURNING *""",
         rid=uuid4(),
         rev=plan["revision"],
+        gate=gate,
         policy=plan["session_policy"],
         busy=plan["busy_policy"],
         at=at,
@@ -301,6 +352,36 @@ async def enqueue(
         WHERE plan_id=:pid AND source=:source AND dedupe_key=:key""",
         **args,
     )
+
+
+async def review(c: AsyncConnection, plan: dict, rid: UUID, body: Approval) -> dict:
+    check_revision(plan, body.revision)
+    if plan["state"] != "enabled":
+        raise DomainError("task_plan_conflict", 409)
+    row = await one(
+        c,
+        """UPDATE task_plan_runs SET approval_state=:decision,
+        reviewed_at=clock_timestamp(),retry_at=clock_timestamp()
+        WHERE id=:rid AND plan_id=:pid AND revision=:revision AND status='pending'
+        AND approval_state='pending' AND approval_deadline>clock_timestamp() RETURNING *""",
+        rid=rid,
+        pid=plan["id"],
+        revision=body.revision,
+        decision="approved" if body.decision == "approve" else "rejected",
+    )
+    if not row:
+        raise DomainError("task_plan_review_conflict", 409)
+    await audit(
+        c,
+        plan["tenant_id"],
+        plan["actor"],
+        "task_plan." + row["approval_state"],
+        rid,
+        plan_id=plan["id"],
+        revision=body.revision,
+    )
+    await Notifier.wake(c, WORK_CHANNEL)
+    return row
 
 
 async def run_now(c: AsyncConnection, plan: dict, body: RunNow) -> dict:
@@ -345,7 +426,52 @@ async def source_text(c: AsyncConnection, plan: dict, task: UUID) -> str | None:
     return row and row["excerpt"]
 
 
+async def stop(c: AsyncConnection, plan: dict, reason: str) -> None:
+    status = "finished" if reason in {"max_runs", "end_reached"} else "paused"
+    await execute(
+        c,
+        """UPDATE task_plans SET state=:state,stop_reason=:reason,guard_check_at=NULL,
+        next_due_at=NULL,revision=revision+1,updated_at=now() WHERE id=:pid""",
+        state=status,
+        reason=reason if plan["guardrails"] else None,
+        pid=plan["id"],
+    )
+    await cancel_pending(c, plan["id"])
+    scope = BusinessScope(**{k: plan[k] for k in ("tenant_id", "business_id", "workspace_id")})
+    token = bind_scope(scope)
+    try:
+        await audit(
+            c,
+            plan["tenant_id"],
+            "scheduler",
+            "task_plan." + status,
+            plan["id"],
+            revision=plan["revision"],
+            reason=reason,
+        )
+    finally:
+        reset_scope(token)
+
+
 async def tick(c: AsyncConnection, now: datetime, batch_size: int) -> None:
+    checks = await many(
+        c,
+        """SELECT * FROM task_plans WHERE state='enabled'
+        AND guard_check_at<=:now ORDER BY guard_check_at,id LIMIT :batch FOR UPDATE SKIP LOCKED""",
+        now=now,
+        batch=batch_size,
+    )
+    for plan in checks:
+        reason = await guardrails.limit(c, plan, now)
+        if reason:
+            await stop(c, plan, reason)
+        else:
+            await execute(
+                c,
+                "UPDATE task_plans SET guard_check_at=:next WHERE id=:pid",
+                next=guardrails.next_check(plan["guardrails"], now),
+                pid=plan["id"],
+            )
     plans = await many(
         c,
         """SELECT * FROM task_plans WHERE state='enabled' AND next_due_at<=:now
@@ -373,7 +499,8 @@ async def next_delay(c: AsyncConnection, fallback: int) -> float:
     row = await one(
         c,
         """SELECT EXTRACT(EPOCH FROM (
-        LEAST((SELECT min(next_due_at) FROM task_plans
+        LEAST((SELECT min(guard_check_at) FROM task_plans WHERE state='enabled'),
+              (SELECT min(next_due_at) FROM task_plans
                WHERE state='enabled' AND next_due_at IS NOT NULL),
               (SELECT min(retry_at) FROM task_plan_heads))
         - clock_timestamp())) AS delay""",

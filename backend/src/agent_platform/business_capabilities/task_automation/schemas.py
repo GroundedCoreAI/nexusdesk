@@ -1,11 +1,12 @@
 """UTC elapsed intervals and civil-time plans with persisted UTC cursors."""
 
 from datetime import UTC, date, datetime, time, timedelta
+from decimal import Decimal
 from typing import Literal, Self
 from uuid import UUID
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, model_validator
 
 from agent_platform.business_capabilities.agent_config.teams import Assignment
 
@@ -94,7 +95,21 @@ class Schedule(Input):
 SessionPolicy = Literal["new_session", "existing_session", "dedicated_session"]
 
 
+class Guardrails(Input):
+    approval_mode: Literal["inherit", "each_run"] = "inherit"
+    ends_at: AwareDatetime | None = None
+    max_runs: int | None = Field(default=None, strict=True, ge=1, le=1000000)
+    max_consecutive_failures: int | None = Field(default=None, strict=True, ge=1, le=100)
+    run_timeout_seconds: int | None = Field(default=None, strict=True, ge=1, le=86400)
+    token_budget: int | None = Field(default=None, strict=True, ge=1, le=10**12)
+    cost_budget_cny: Decimal | None = Field(default=None, gt=0, max_digits=18, decimal_places=8)
+    allowed_tools: list[str] | None = Field(default=None, max_length=30)
+    allowed_knowledge_base_ids: list[UUID] | None = Field(default=None, max_length=30)
+    allowed_skill_ids: list[UUID] | None = Field(default=None, max_length=10)
+
+
 class Plan(Input):
+    guardrails: Guardrails = Field(default_factory=Guardrails)
     busy_policy: Literal["queue", "skip", "coalesce", "parallel"] | None = None
     session_policy: SessionPolicy = "new_session"
     conversation_id: UUID | None = None
@@ -111,6 +126,10 @@ class Plan(Input):
     def target(self) -> Self:
         if (self.team_id is None) == (self.agent_id is None):
             raise ValueError("exactly_one_automation_target")
+        if self.busy_policy == "parallel" and (
+            self.guardrails.token_budget or self.guardrails.cost_budget_cny
+        ):
+            raise ValueError("budget_requires_serial_admission")
         if self.busy_policy == "parallel" and self.session_policy != "new_session":
             raise ValueError("parallel_requires_new_session")
         if (self.session_policy == "existing_session") != (self.conversation_id is not None):
@@ -143,3 +162,7 @@ class Transition(Revision):
 
 class RunNow(Revision):
     request_id: UUID
+
+
+class Approval(Revision):
+    decision: Literal["approve", "reject"]

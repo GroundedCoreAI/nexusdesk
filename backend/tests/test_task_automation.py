@@ -25,11 +25,14 @@ from agent_platform.applications.platform_runtime.runtime_hooks import (
 )
 from agent_platform.business_capabilities.conversation.execution import RunSubmission
 from agent_platform.business_capabilities.conversation.service import ConversationService
+from agent_platform.business_capabilities.task_automation.guardrails import check_resources
+from agent_platform.business_capabilities.task_automation.invocations import state
 from agent_platform.business_capabilities.task_automation.schemas import Plan, Schedule
 from agent_platform.business_capabilities.task_automation.service import WORK_CHANNEL, next_delay
 from agent_platform.core_platform.agent_runtime.notify import Listener
 from agent_platform.core_platform.agent_runtime.repository import RunRepository
 from agent_platform.core_platform.agent_runtime.schemas import CapacityError
+from agent_platform.core_platform.agent_runtime.worker import execution_timeout
 from agent_platform.core_platform.platform_services.identity.access import Principal, principal
 from agent_platform.core_platform.platform_services.persistence.store import (
     DomainError,
@@ -80,10 +83,10 @@ def test_invalid_schedule(data):
 
 @pytest.mark.postgres
 def test_plan_lifecycle(migration_database, monkeypatch):
-    migrate(migration_database, "0125_automation_busy")
+    migrate(migration_database, "0126_automation_guardrails")
     asyncio.run(_exercise(migration_database, monkeypatch))
     migrate(migration_database, "0122_task_plans", "downgrade")
-    migrate(migration_database, "0125_automation_busy")
+    migrate(migration_database, "0126_automation_guardrails")
 
     assert query(
         migration_database,
@@ -138,7 +141,7 @@ def test_target_contract():
 
 @pytest.mark.postgres
 def test_target_delivery(migration_database, monkeypatch):
-    migrate(migration_database, "0125_automation_busy")
+    migrate(migration_database, "0126_automation_guardrails")
     asyncio.run(_exercise(migration_database, monkeypatch, targets=True))
     result = migrate(migration_database, "0122_task_plans", "downgrade", success=False)
     assert "Employee or collaborative plans require" in result.stderr
@@ -146,7 +149,7 @@ def test_target_delivery(migration_database, monkeypatch):
 
 @pytest.mark.postgres
 def test_session_delivery(migration_database, monkeypatch):
-    migrate(migration_database, "0125_automation_busy")
+    migrate(migration_database, "0126_automation_guardrails")
     asyncio.run(_exercise(migration_database, monkeypatch, sessions=True))
     result = migrate(migration_database, "0123_automation_targets", "downgrade", success=False)
     assert "Bound session plans or history require" in result.stderr
@@ -177,13 +180,54 @@ def test_busy_contract():
 
 @pytest.mark.postgres
 def test_busy_delivery(migration_database, monkeypatch):
-    migrate(migration_database, "0125_automation_busy")
+    migrate(migration_database, "0126_automation_guardrails")
     asyncio.run(_exercise(migration_database, monkeypatch, busy=True))
     result = migrate(migration_database, "0124_automation_sessions", "downgrade", success=False)
     assert "Busy policies or history require" in result.stderr
 
 
-async def _exercise(url, monkeypatch, *, targets=False, sessions=False, busy=False):
+def test_guardrail_contract():
+    plan = {
+        "agent_id": uuid4(),
+        "instruction": "check",
+        "name": "Plan",
+        "schedule": {"kind": "manual"},
+    }
+    for policy in (
+        {"ends_at": "2030-01-01T01:00:00"},
+        {"max_runs": 0},
+        {"token_budget": False},
+        {"cost_budget_cny": -1},
+        {"approval_mode": "auto_approve"},
+        {"run_timeout_seconds": 0},
+    ):
+        with pytest.raises(ValidationError):
+            Plan(**plan, guardrails=policy)
+    with pytest.raises(ValidationError):
+        Plan(**plan, guardrails={"token_budget": 100}, busy_policy="parallel")
+    assert execution_timeout({"automation_timeout_seconds": 90}, 30) == 30
+    assert execution_timeout({"automation_timeout_seconds": 5}, 30) == 5
+    for policy, config in [
+        ({"allowed_tools": []}, {"tool_names": ["write"]}),
+        ({"allowed_tools": []}, {"resource_mode": "global"}),
+        ({"allowed_skill_ids": []}, {"skill_refs": [{"id": str(uuid4())}]}),
+        ({"allowed_knowledge_base_ids": []}, {"knowledge_base_ids": [str(uuid4())]}),
+    ]:
+        with pytest.raises(DomainError):
+            check_resources(policy, config)
+
+
+@pytest.mark.postgres
+def test_guardrail_delivery(migration_database, monkeypatch):
+    migrate(migration_database, "0126_automation_guardrails")
+    migrate(migration_database, "0125_automation_busy", "downgrade")
+    migrate(migration_database, "0126_automation_guardrails")
+    asyncio.run(_exercise(migration_database, monkeypatch, guards=True))
+    result = migrate(migration_database, "0125_automation_busy", "downgrade", success=False)
+    assert "Plan safeguards require" in result.stderr
+
+
+async def _exercise(url, monkeypatch, *, targets=False, sessions=False, busy=False, guards=False):
     engine = create_async_engine(url.replace("postgresql://", "postgresql+asyncpg://"))
     observer = Listener(url)
     team, agent, uid = uuid4(), uuid4(), uuid4()
@@ -327,7 +371,7 @@ async def _exercise(url, monkeypatch, *, targets=False, sessions=False, busy=Fal
                 assert res.status_code == 200, res.text
                 return path, res.json()
 
-            if targets or sessions or busy:
+            if targets or sessions or busy or guards:
                 direct = {
                     "agent_id": str(agent),
                     "name": "Brief",
@@ -343,6 +387,19 @@ async def _exercise(url, monkeypatch, *, targets=False, sessions=False, busy=Fal
                     await client.post(base, json={**direct, "session_policy": "dedicated_session"})
                 ).status_code == 403
                 user = replace(user, resolved_permissions=user.permissions | {"conversation.read"})
+                if guards:
+                    assert (
+                        await client.post(
+                            base, json={**direct, "guardrails": {"approval_mode": "each_run"}}
+                        )
+                    ).status_code == 403
+                    user = replace(
+                        user,
+                        resolved_permissions=user.permissions
+                        | {"approval.process", "runtime.read"},
+                    )
+                if targets:
+                    user = replace(user, resolved_permissions=user.permissions | {"runtime.read"})
                 await _targets(
                     client,
                     activate,
@@ -354,6 +411,7 @@ async def _exercise(url, monkeypatch, *, targets=False, sessions=False, busy=Fal
                     real_enqueue,
                     sessions=sessions,
                     busy=busy,
+                    guards=guards,
                 )
                 return
             denied = await client.post(base, json=body)
@@ -373,6 +431,11 @@ async def _exercise(url, monkeypatch, *, targets=False, sessions=False, busy=Fal
             ).status_code == 403
             settings.task_automation_events_enabled = True
             path, plan = await activate(body)
+            filtered = base + "?q=Rie&state=enabled&size=1"
+            assert [p["id"] for p in (await client.get(filtered)).json()] == [plan["id"]]
+            assert (await client.get(filtered + "&offset=1")).json() == []
+            assert (await client.get(base + "?q=%25")).json() == []
+            assert (await client.get(base + "?state=unknown")).status_code == 422
             assert {"interval_minutes", "cron"}.isdisjoint(plan["schedule"])
             cmd = {"revision": 2, "request_id": str(uuid4())}
             a, b = await asyncio.gather(*(client.post(path + "/runs", json=cmd) for _ in range(2)))
@@ -390,6 +453,8 @@ async def _exercise(url, monkeypatch, *, targets=False, sessions=False, busy=Fal
                 resolved_permissions=original.permissions,
             )
             assert (await client.get(path + "/runs")).status_code == 404
+            assert (await client.get(path + "/runs/" + a.json()["id"])).status_code == 404
+            assert (await client.get(filtered)).json() == []
             assert (await client.get(base)).json() == []
             assert (await client.get(base + "/metrics")).json()["pending"] == 0
             user = original
@@ -408,6 +473,9 @@ async def _exercise(url, monkeypatch, *, targets=False, sessions=False, busy=Fal
             await worker.poll(services, settings)
             history = (await client.get(path + "/runs")).json()
             assert len(history) == 1 and history[0]["status"] == "admitted", history
+            assert history[0]["invocation_status"] == "completed" and "output" not in history[0]
+            detail = (await client.get(path + "/runs/" + history[0]["id"])).json()
+            assert detail["output"] == "result"
             async with engine.begin() as c:
                 await execute(c, "UPDATE task_plans SET next_due_at=now()-interval '1 minute'")
             await asyncio.gather(worker.poll(services, settings), worker.poll(services, settings))
@@ -637,7 +705,18 @@ async def _recurrence(client, engine, body, activate, services, settings):
 
 
 async def _targets(
-    client, activate, engine, settings, services, body, monkeypatch, real_enqueue, *, sessions, busy
+    client,
+    activate,
+    engine,
+    settings,
+    services,
+    body,
+    monkeypatch,
+    real_enqueue,
+    *,
+    sessions,
+    busy,
+    guards,
 ):
     employee = uuid4()
     members = [uuid4(), uuid4()]
@@ -737,6 +816,11 @@ async def _targets(
             and scheduled_runs[0]["execution_status"] == "queued"
         )
         assert scheduled_runs[0]["conversation_id"] != item["conversation_id"]
+        assert item["invocation_status"] == "queued" and "output" not in item
+        assert (await client.get(scheduled + "/runs/" + item["id"])).status_code == 404
+        if guards:
+            await _guardrails(client, activate, engine, settings, services, direct, trigger)
+            return
         if busy:
             await _busy_policies(
                 client, activate, engine, settings, services, direct, item, trigger
@@ -747,6 +831,7 @@ async def _targets(
                 client, activate, engine, settings, services, direct, item, trigger, monkeypatch
             )
             return
+        await _invocation_controls(client, engine, path, item)
         settings.task_automation_executors.pop(str(employee))
         assert (await trigger(path))["reason"] == "task_plan_executor_denied"
 
@@ -779,6 +864,8 @@ async def _targets(
         path, plan = await activate({**collaborative, "mode": mode})
         item = await trigger(path)
         assert item["task_id"] == item["id"] and item["run_id"] is None, item
+        assert item["invocation_status"] == "running" and item["steps_total"] == 3
+        assert item["steps_completed"] == (1 if mode == "serial" else 2)
         key = {"team_id": team, "id": item["id"], "created_by": "owner"}
         async with engine.begin() as c:
             task = await one(c, "SELECT plan FROM ai_team_tasks WHERE id=:id", id=item["id"])
@@ -790,6 +877,11 @@ async def _targets(
         await team_dispatch.advance(services, key)
         final = (await client.get(path + "/runs")).json()[0]
         assert final["execution_status"] == "completed" and final["conversation_id"], final
+        detail = (await client.get(path + "/runs/" + item["id"])).json()
+        assert detail["invocation_status"] == "completed" and detail["output"] == "result"
+        assert detail["steps_completed"] == 3 and all(
+            "output" not in step for step in detail["steps"]
+        )
     item = await trigger(path)
     settings.task_automation_executors.pop(str(members[0]))
     await team_dispatch.advance(
@@ -798,6 +890,11 @@ async def _targets(
     async with engine.begin() as c:
         task = await one(c, "SELECT plan FROM ai_team_tasks WHERE id=:id", id=item["id"])
         assert task["plan"]["failure"] == "task_plan_executor_denied"
+    failed = (await client.get(path + "/runs/" + item["id"])).json()
+    assert (
+        failed["invocation_status"] == "failed"
+        and failed["error_code"] == "task_plan_executor_denied"
+    )
     assert (await trigger(path))["reason"] == "task_plan_executor_denied"
 
 
@@ -867,6 +964,11 @@ async def _sessions(
     assert resumed["conversation_id"] == cid and resumed["run_id"] != first["run_id"]
     assert resumed["session_policy"] == "existing_session"
     await finish(resumed["run_id"])
+    async with engine.begin() as c:
+        await execute(
+            c, "UPDATE runtime_runs SET output='restricted' WHERE id=:id", id=resumed["run_id"]
+        )
+    assert (await client.get(path + "/runs/" + resumed["id"])).json()["output"] is None
     async with engine.begin() as c:
         await execute(c, "UPDATE runtime_conversations SET mode='closed' WHERE id=:id", id=cid)
     blocked = await trigger(path)
@@ -964,6 +1066,7 @@ async def _busy_policies(client, activate, engine, settings, services, direct, f
     rows = await history(queue)
     assert rows[a["id"]]["reason"] == "waiting_session" and rows[b["id"]]["reason"] is None
     assert rows[a["id"]]["attempts"] == 0
+    assert all(row["invocation_status"] == "waiting" for row in rows.values())
     async with engine.begin() as c:
         assert 1 < await next_delay(c, 30) <= 15
         # Both items arrived on time but have waited behind a long turn.
@@ -1048,3 +1151,216 @@ async def _busy_policies(client, activate, engine, settings, services, direct, f
     updated = await client.put(parallel, json={"revision": 2, "plan": direct})
     assert updated.json()["busy_policy"] is None
     assert all(r["busy_policy"] == "parallel" for r in (await history(parallel)).values())
+
+
+def test_invocation_precedence():
+    row = {
+        "status": "admitted",
+        "stop_reason": None,
+        "team_failure": None,
+        "team_pending": False,
+        "delivered": False,
+    }
+    assert state(row, [], None)[0] == "unavailable"
+    assert (
+        state(
+            {"status": "pending", "reason": "capacity", "behind_head": False, "attempts": 1},
+            [],
+            None,
+        )[0]
+        == "retrying"
+    )
+    for status, code, cancel, expected in [
+        ("failed", "queue_timeout", False, "timed_out"),
+        ("failed", "run_timeout", False, "timed_out"),
+        ("failed", "cancellation_unconfirmed", True, "failed"),
+        ("running", None, True, "cancelling"),
+        ("cancelled", None, True, "cancelled"),
+    ]:
+        run = {"status": status, "error_code": code, "cancel_requested": cancel}
+        assert state(row, [run], run)[0] == expected
+    assert state({**row, "stop_reason": "timeout"}, [], None)[0] == "timed_out"
+    timed_out = {"status": "failed", "error_code": "run_timeout"}
+    assert state({**row, "team_failure": "ai_team_step_failed"}, [timed_out], None) == (
+        "timed_out",
+        "run_timeout",
+    )
+
+
+async def _invocation_controls(client, engine, path, item):
+    url = path + "/runs/" + item["id"]
+    rid, turn = item["run_id"], uuid4()
+    async with engine.begin() as c:
+        await execute(
+            c,
+            """UPDATE runtime_runs SET status='running',owner=gen_random_uuid(),
+              started_at=now(),lease_epoch=3,lease_until=now()+interval '5 minutes' WHERE id=:rid""",
+            rid=rid,
+        )
+        await execute(
+            c,
+            """INSERT INTO runtime_controls(id,run_id,epoch,turn,kind,state,expires_at)
+            VALUES (:turn,:rid,3,:turn,'channel','open',now()+interval '5 minutes'),
+            (gen_random_uuid(),:rid,3,:turn,'command','pending',now()+interval '5 minutes'),
+            (gen_random_uuid(),:rid,3,:turn,'input','pending',now()+interval '5 minutes')""",
+            rid=rid,
+            turn=turn,
+        )
+    assert (await client.get(url)).json()["invocation_status"] == "waiting_approval"
+    async with engine.begin() as c:
+        await execute(
+            c,
+            "UPDATE runtime_controls SET expires_at=now() WHERE run_id=:rid AND kind='command'",
+            rid=rid,
+        )
+    assert (await client.get(url)).json()["invocation_status"] == "waiting_input"
+    async with engine.begin() as c:
+        await execute(c, "UPDATE runtime_runs SET lease_epoch=4 WHERE id=:rid", rid=rid)
+    assert (await client.get(url)).json()["invocation_status"] == "running"
+    async with engine.begin() as c:
+        await execute(
+            c,
+            """UPDATE runtime_runs SET status='completed',finished_at=now(),output='summary'
+            WHERE id=:rid""",
+            rid=rid,
+        )
+    final = (await client.get(url)).json()
+    assert final["invocation_status"] == "completed" and final["output"] == "summary"
+    assert final["started_at"] and final["finished_at"] and "config" not in final
+    async with engine.begin() as c:
+        await execute(
+            c,
+            "UPDATE runtime_runs SET authorization_owner_id=:other WHERE id=:rid",
+            other=str(uuid4()),
+            rid=rid,
+        )
+    missing = (await client.get(url)).json()
+    assert missing["invocation_status"] == "unavailable"
+    assert missing["run_id"] is None and missing["output"] is None
+
+
+async def _guardrails(client, activate, engine, settings, services, direct, trigger):
+    async def create(**policy):
+        return await activate({**direct, "guardrails": policy})
+
+    async def scan():
+        await asyncio.gather(worker.poll(services, settings), worker.poll(services, settings))
+
+    async def check_now(pid):
+        async with engine.begin() as c:
+            await execute(c, "UPDATE task_plans SET guard_check_at=now() WHERE id=:pid", pid=pid)
+        await scan()
+
+    path, plan = await create(
+        approval_mode="each_run", max_runs=1, run_timeout_seconds=7, allowed_tools=[]
+    )
+    item = await trigger(path)
+    assert item["invocation_status"] == "waiting_approval" and not item["run_id"], item
+    assert (await client.get("/task-plans/metrics")).json()["awaiting_approval"] == 1
+    url = path + "/runs/" + item["id"] + "/approval"
+    assert (await client.post(url, json={"decision": "reject", "revision": 2})).status_code == 200
+    await scan()
+    assert (await client.get(path + "/runs")).json()[0]["reason"] == "approval_rejected"
+    item = await trigger(path)
+    async with engine.begin() as c:
+        await execute(
+            c,
+            "UPDATE task_plan_runs SET approval_deadline=now(),retry_at=now() WHERE id=:id",
+            id=item["id"],
+        )
+    await scan()
+    assert (await client.get(path + "/runs")).json()[0]["approval_state"] == "expired"
+    item = await trigger(path)
+    url = path + "/runs/" + item["id"] + "/approval"
+    reviews = await asyncio.gather(
+        *(client.post(url, json={"decision": "approve", "revision": 2}) for _ in range(2))
+    )
+    assert sorted(r.status_code for r in reviews) == [200, 409]
+    await scan()
+    result = (await client.get(path + "/runs")).json()[0]
+    assert result["status"] == "admitted", result
+    finished = (await client.get(path)).json()
+    assert finished["state"] == "finished" and finished["stop_reason"] == "max_runs"
+    async with engine.begin() as c:
+        assert (await one(c, "SELECT config FROM runtime_runs WHERE id=:id", id=result["run_id"]))[
+            "config"
+        ]["automation_timeout_seconds"] == 7
+        assert (
+            await one(
+                c,
+                "SELECT count(*) AS n FROM audit_records WHERE action='task_plan.approved' AND resource=:id",
+                id=item["id"],
+            )
+        )["n"] == 1
+
+    guarded = await client.post(
+        "/task-plans", json={**direct, "guardrails": {"approval_mode": "each_run"}}
+    )
+    draft = "/task-plans/" + guarded.json()["id"]
+    assert (await client.put(draft, json={"revision": 1, "plan": direct})).status_code == 409
+    assert (await client.get(draft)).json()["guardrails"]["approval_mode"] == "each_run"
+
+    path, plan = await create(ends_at="2099-01-01T00:00:00Z")
+    async with engine.begin() as c:
+        await execute(
+            c,
+            """UPDATE task_plans SET guardrails=jsonb_set(guardrails,'{ends_at}',to_jsonb(now()-interval '1 minute')) WHERE id=:pid""",
+            pid=plan["id"],
+        )
+    await check_now(plan["id"])
+    assert (await client.get(path)).json()["stop_reason"] == "end_reached"
+
+    for policy, reason in [
+        ({"max_consecutive_failures": 1}, "failure_limit"),
+        ({"token_budget": 10}, "token_budget"),
+        ({"token_budget": 10}, "usage_unknown"),
+        ({"cost_budget_cny": "1.25"}, "cost_unknown"),
+        ({"cost_budget_cny": "1.25"}, "cost_budget"),
+    ]:
+        path, plan = await create(**policy)
+        item = await trigger(path)
+        assert item["status"] == "admitted", item
+        async with engine.begin() as c:
+            await execute(
+                c,
+                "UPDATE runtime_runs SET status='failed',finished_at=now() WHERE id=:id",
+                id=item["run_id"],
+            )
+            if reason == "cost_budget":
+                call, attempt, model = uuid4(), uuid4(), uuid4()
+                await execute(
+                    c,
+                    """INSERT INTO gateway_calls(id,tenant_id,profile_id,profile_version,operation,run_id,status)
+                    VALUES(:call,'tenant',gen_random_uuid(),1,'chat',:rid,'completed')""",
+                    call=call,
+                    rid=item["run_id"],
+                )
+                await execute(
+                    c,
+                    """INSERT INTO gateway_attempts(id,call_id,model_id,model_name,connection_id,status)
+                    VALUES(:attempt,:call,:model,'demo',gen_random_uuid(),'completed')""",
+                    attempt=attempt,
+                    call=call,
+                    model=model,
+                )
+                await execute(
+                    c,
+                    """INSERT INTO gateway_costs(attempt_id,tenant_id,model_id,call_id,amount,pricing,usage)
+                    VALUES(:attempt,'tenant',:model,:call,1.50,'{}','{}')""",
+                    attempt=attempt,
+                    call=call,
+                    model=model,
+                )
+            if reason == "token_budget":
+                await execute(
+                    c,
+                    """INSERT INTO runtime_usage_ledger(id,run_id,tenant_id,lease_epoch,source,source_event_id,usage)
+                    VALUES(gen_random_uuid(),:rid,'tenant',1,'test','t',CAST(:usage AS jsonb))""",
+                    rid=item["run_id"],
+                    usage='{"total_tokens":12}',
+                )
+        if reason == "token_budget":
+            assert (await client.get(path + "/usage")).json()["tokens"] == 12
+        await check_now(plan["id"])
+        paused = (await client.get(path)).json()
+        assert paused["state"] == "paused" and paused["stop_reason"] == reason, paused

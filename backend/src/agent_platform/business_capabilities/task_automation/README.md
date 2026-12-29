@@ -4,7 +4,7 @@ The Workspace and Console can use the same endpoints under `/api/v1/task-plans`.
 
 ## Setup
 
-Apply Alembic through `0125_automation_busy`. Demo and Quickstart run the scheduler inside the API. Production uses the dedicated scheduler-worker process. No extra queue service is needed. Use consistent deployment settings across replicas.
+Apply Alembic through `0126_automation_guardrails`. Demo and Quickstart run the scheduler inside the API. Production uses the dedicated scheduler-worker process. No extra queue service is needed. Use consistent deployment settings across replicas.
 
 | Setting | Default | Meaning |
 |---|---|---|
@@ -35,12 +35,36 @@ POST a draft to the collection with an existing eligible team ID.
 |---|---|---|
 | POST /preview | Schedule object only | Up to three UTC dates, no run |
 | POST / | Plan as above, use collection URL without trailing slash | Draft with id and revision |
-| GET / or /{id} | List uses offset and size (1–100) | Own plans or detail |
+| GET / or /{id} | List accepts literal case-insensitive name search `q` (up to 120 characters) and exact `state` before offset and size (1–100) | Own plans or detail |
 | PUT /{id} | revision and full plan under plan | Pin current published versions and return to draft. Target ID and type are immutable |
 | POST /{id}/state | revision and action (enable, pause, archive) | Updated plan and new revision |
 | POST /{id}/runs | revision and request_id UUID | 202 with occurrence. Reuse request_id on uncertain response |
 | GET /metrics | None | Own enabled and overdue plan counts, oldest due and ready times, pending and retrying counts and UTC-day triggers, failures and skips. Failures include blocked admission, not later inference failures |
-| GET /{id}/runs | offset and size | Decisions, task ID for teams, run ID, conversation ID, runtime status and delivery |
+| GET /{id}/runs | offset and size | Admission, current invocation state, team progress and runtime references |
+| GET /{id}/runs/{occurrence_id} | Occurrence ID from history | Same fields plus step metadata and authorized final output |
+
+## Invocation tracking
+
+Use the occurrence `id` returned by run now or history as `occurrence_id`. The ID stays stable during admission retries. Both reads are owner-scoped within the current tenant, business and workspace. An inaccessible plan or a mismatched occurrence returns 404.
+
+- `status` retains the durable admission decision. `admitted` means the dispatcher handed off work.
+- `invocation_status` describes the current state of that occurrence across the queue and runtime.
+- `execution_status` is the raw state of the direct employee or lead run. It can be null while contributors work.
+- `delivery` is the separate team review state. Completed work may still await review.
+
+| invocation_status | Interpretation |
+|---|---|
+| pending, waiting, retrying | A new request, a blocked FIFO follower or occupied destination, or a scheduled admission retry |
+| skipped, blocked | Admission ended without creating work. See reason and coalesced_into_id |
+| queued, running | Runtime work is queued, running or between team steps |
+| waiting_approval, waiting_input | A live command or file approval, or a live input request. Approval takes precedence |
+| cancelling, cancelled | Cancellation is in progress or confirmed. Plan changes may also cancel pending occurrences |
+| completed, failed, timed_out | A result, failure or timeout. Unconfirmed cancellation is reported as failed |
+| unavailable | No authorized runtime evidence remains for the admitted result |
+
+`started_at` uses the earliest visible step start. `finished_at` uses the final run's end if present. `error_code` describes the outcome. Collaborative `steps_total` includes the lead synthesis step. Single executions have zero collaboration steps. Detail `steps` follow assignment order with the lead last. Each step contains a scoped run ID, status and error code. Use the existing authorized runtime interaction API to inspect or respond to a live request.
+
+Only detail can return `output`. Team results follow team task read access. Direct employee results require `runtime.read` as well as plan read access. Incomplete, missing or restricted results return null. Lists omit output and step bodies. No contributor output, control payloads or internal configuration are returned. These reads project current state from existing records. They do not retain a full transition log or produce a separate result archive.
 
 ## Target selection
 
@@ -173,10 +197,38 @@ Use five fields, up to 128 characters. Names are case insensitive. Use `*`, comm
 
 **Quota**. The default 20 admissions per UTC day is shared across this owner's plans in the workspace, including manual runs. A 30-minute schedule has 48 possible slots on a full day. After the limit additional slots are recorded as skipped. Review history and metrics for quota, overlap and expiry decisions.
 
-**Rollout**. Drain old schedulers, migrate through 0125 and upgrade all API and worker replicas before creating employee or collaborative plans. A previous scheduler can ignore queue order, start a fresh session or submit collaborative work to the lead alone. Downgrade to 0124 refuses explicit busy policies in plans or history. Downgrade to 0123 refuses session-bound plans or occurrence history. Downgrade to 0122 refuses incompatible plans, including archived ones. Keep the current schema and use a compatible build if such plans exist.
+**Rollout**. Drain old schedulers, migrate through 0126 and upgrade all API and worker replicas before enabling guardrails or creating employee or collaborative plans. A previous scheduler can ignore queue order, start a fresh session or submit collaborative work to the lead alone. Downgrade to 0124 refuses explicit busy policies in plans or history. Downgrade to 0123 refuses session-bound plans or occurrence history. Downgrade to 0122 refuses incompatible plans, including archived ones. Keep the current schema and use a compatible build if such plans exist.
 
 ## Automation delivery
 
 Both scheduler modes call `applications/platform_runtime/task_automation.poll`. It materializes due slots and calls `automation_dispatcher.dispatch_next` once per ready occurrence, up to the batch limit. Manual and accepted-result triggers also enter through the pending table. New trigger producers should enqueue a durable occurrence and leave team submission to the dispatcher.
 
 The dispatcher locks and rechecks the occurrence, reconstructs current owner access and applies executor, overlap and quota checks. A team admission stores the occurrence ID as the task ID. Collaborative runs initially expose only the task ID. The lead run and conversation become available after contributor completion. A direct employee admission stores the runtime ID in `direct_run_id` and leaves `task_id` null. Read `run_id`, `conversation_id` and `execution_status` from occurrence history for either target. An incomplete receipt rolls back submission and defers retry by one minute. Execution and review continue through the existing runtime and team services.
+
+## Optional plan guardrails
+
+Include this object in a plan on create or replace. Omitted policies retain legacy defaults on create. Replacing a guarded plan requires an explicit `guardrails` object. Use `{}` to remove restrictions. Editing a plan with per-run approval or setting this mode requires `approval.process`.
+
+```json
+{
+  "guardrails": {
+    "approval_mode": "each_run",
+    "ends_at": "2027-12-31T16:00:00Z",
+    "max_runs": 30,
+    "max_consecutive_failures": 3,
+    "run_timeout_seconds": 600,
+    "token_budget": 200000,
+    "cost_budget_cny": "50.00",
+    "allowed_tools": [],
+    "allowed_skill_ids": [],
+    "allowed_knowledge_base_ids": []
+  }
+}
+```
+
+- Each allowlist restricts the corresponding published resources of every participant. Empty lists deny that category. Omitted lists inherit existing controls. Dynamic global resource selection is incompatible with allowlists. A mismatch blocks delivery. Native tool approvals and sandbox policies still apply.
+- Approval defaults to `inherit`. With `each_run`, the owner with submit and approval rights sends `POST /api/v1/task-plans/{pid}/runs/{occurrence_id}/approval` with `{"revision":2,"decision":"approve"}` or `"reject"`. Check the current revision and the pending occurrence first. The review window is 30 minutes from enqueue. Existing lateness rules still apply. Duplicate or stale decisions return 409. Approval wakes the scheduler for authorization and delivery checks. This is owner confirmation, with no independent second reviewer.
+- End time and lifetime admitted count finish the plan. Consecutive failures since enable and cumulative usage thresholds pause it. Inspect `stop_reason` and occurrence history. Pending entries are cancelled on automatic stop. Already admitted work continues. The timeout applies per runtime run and can only shorten the platform limit.
+- With `runtime.read`, use `GET /api/v1/task-plans/{pid}/usage` for integer `tokens`, decimal `cost_cny`, `missing_tokens` and `missing_cost`. The runtime ledger supplies effective token totals and gateway billing supplies CNY amounts. A missing required measurement for a completed run pauses further admission. Re-enable after correcting evidence or adjusting the limit.
+- Budget checks run before admission and on scheduled checks every 30 seconds while enabled. Budgets exclude parallel occurrence delivery. A running task, multiple team members or delayed billing can exceed a threshold. These limits do not reserve provider funds.
+- Drain old schedulers and upgrade all API and worker replicas together. Migration 0126 indexes gateway calls by run. Schedule a maintenance window for large billing tables. Downgrade to 0125 refuses plans with stored restrictions, stop reasons or occurrence approval history.

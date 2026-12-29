@@ -1,14 +1,16 @@
 """Personal work plans shared by Workspace and Console."""
 
 from datetime import UTC, datetime
+from typing import Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Query, Request
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from agent_platform.business_capabilities.agent_config import teams
-from agent_platform.business_capabilities.task_automation import service
+from agent_platform.business_capabilities.task_automation import guardrails, service
 from agent_platform.business_capabilities.task_automation.schemas import (
+    Approval,
     Plan,
     Replace,
     RunNow,
@@ -47,12 +49,14 @@ def owner_context(request: Request, user: Principal) -> tuple[BusinessScope, dic
 async def plans(
     request: Request,
     user: TeamTaskRead,
+    q: str = Query("", max_length=120),
+    state: Literal["draft", "enabled", "paused", "finished", "archived"] | None = None,
     offset: int = Query(0, ge=0),
     size: int = Query(25, ge=1, le=100),
 ) -> list[dict]:
     _, owner = owner_context(request, user)
     async with business(request).agents.engine.connect() as c:
-        return await service.listing(c, owner, offset, size)
+        return await service.listing(c, owner, offset, size, q.strip(), state)
 
 
 @router.post("/preview")
@@ -90,6 +94,18 @@ async def _save(
     scope, owner = owner_context(request, user)
     services = business(request)
     async with services.agents.engine.begin() as c:
+        previous = {}
+        if pid:
+            current = await service.get(c, owner, pid)
+            service.check_revision(current, revision)
+            previous = current["guardrails"]
+        if previous and "guardrails" not in body.model_fields_set:
+            raise DomainError("task_plan_guardrails_required", 409)
+        if "each_run" in (
+            previous.get("approval_mode"),
+            body.guardrails.approval_mode,
+        ) and not user.can("approval.process"):
+            raise DomainError("insufficient_permission", 403)
         team = await teams.get_team(c, scope, body.team_id, lock=True) if body.team_id else None
         if not team:
             _employee_access(user, body.session_policy)
@@ -108,7 +124,15 @@ async def _save(
             contributors=people,
         )
         await audit(
-            c, user.tenant, user.actor, "task_plan.saved", row["id"], revision=row["revision"]
+            c,
+            user.tenant,
+            user.actor,
+            "task_plan.saved",
+            row["id"],
+            revision=row["revision"],
+            executor_id=row["executor_id"],
+            executor_version=row["executor_version"],
+            guardrails=row["guardrails"],
         )
         return row
 
@@ -131,6 +155,10 @@ async def change(pid: UUID, request: Request, user: TeamTaskSubmit, body: Transi
         if body.action == "enable":
             current = await service.get(c, owner, pid)
             service.check_revision(current, body.revision)
+            if current["guardrails"].get("approval_mode") == "each_run" and not user.can(
+                "approval.process"
+            ):
+                raise DomainError("insufficient_permission", 403)
             team = None
             if current["team_id"]:
                 team = await teams.get_team(c, scope, current["team_id"], lock=True)
@@ -167,6 +195,40 @@ async def runs(
     _, owner = owner_context(request, user)
     async with business(request).agents.engine.connect() as c:
         return await service.history(c, owner, pid, offset, size)
+
+
+@router.get("/{pid}/runs/{occurrence_id}")
+async def invocation(pid: UUID, occurrence_id: UUID, request: Request, user: TeamTaskRead) -> dict:
+    _, owner = owner_context(request, user)
+    async with business(request).agents.engine.connect() as c:
+        rows = await service.history(
+            c, owner, pid, 0, 1, occurrence_id=occurrence_id, runtime_read=user.can("runtime.read")
+        )
+        if not rows:
+            raise DomainError("task_plan_run_not_found", 404)
+        return rows[0]
+
+
+@router.get("/{pid}/usage")
+async def usage(pid: UUID, request: Request, user: TeamTaskRead) -> dict:
+    _, owner = owner_context(request, user)
+    if not user.can("runtime.read"):
+        raise DomainError("insufficient_permission", 403)
+    async with business(request).agents.engine.connect() as c:
+        totals = await guardrails.usage(c, await service.get(c, owner, pid))
+        return {**totals, "tokens": int(totals["tokens"])}
+
+
+@router.post("/{pid}/runs/{occurrence_id}/approval")
+async def review(
+    pid: UUID, occurrence_id: UUID, body: Approval, request: Request, user: TeamTaskSubmit
+) -> dict:
+    _, owner = owner_context(request, user)
+    if not user.can("approval.process"):
+        raise DomainError("insufficient_permission", 403)
+    async with business(request).agents.engine.begin() as c:
+        plan = await service.get(c, owner, pid, lock=True)
+        return await service.review(c, plan, occurrence_id, body)
 
 
 async def record_acceptance(

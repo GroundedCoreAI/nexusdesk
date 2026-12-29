@@ -1,0 +1,66 @@
+.automation {container-type:inline-size;max-width:1480px;margin:auto}
+.automation header,.automation footer,.auto-tools,.auto-tools label,.auto-actions,.auto-stats dt {
+  display:flex;align-items:center;gap:10px
+}
+.automation header {justify-content:space-between}
+.automation footer,.auto-actions {justify-content:flex-end}
+.automation footer {margin-top:18px}
+.auto-stats {
+  grid-template-columns:repeat(4,minmax(0,1fr));gap:0;margin:24px 0;padding:20px 0;
+  border:1px solid var(--line);border-radius:14px;background:linear-gradient(110deg,#f3f8ff,#fcfdff)
+}
+.auto-stats>div {padding:0 22px;border-left:1px solid var(--line)}
+.auto-stats>div:first-child {border:0}
+.auto-stats dt {font-size:var(--type-label);gap:7px}
+.auto-stats .anticon {font-size:17px;color:var(--blue)}
+.auto-stats>div:first-child .anticon {color:#00845d}
+.auto-stats>div:last-child .anticon {color:#b46500}
+.auto-stats dd {font-size:26px;line-height:1.2;font-weight:600;margin-top:9px;font-variant-numeric:tabular-nums}
+.auto-tools {flex-wrap:wrap;margin:22px 0 14px}
+.auto-tools label {border:1px solid var(--line);border-radius:9px;color:var(--muted);padding:7px 11px;min-width:0;width:min(300px,100%)}
+.auto-tools label:focus-within {border-color:var(--blue)}
+.auto-tools input {padding:0;outline:0;min-width:0;width:100%;border:0;color:#101d3b}
+.auto-list,.auto-empty {border:1px solid var(--line);border-radius:12px;overflow:hidden}
+.auto-empty {text-align:center;color:var(--muted);padding:64px 14px}
+.auto-empty>.anticon {font-size:36px;color:var(--blue)}
+.auto-empty h2 {font-size:var(--type-section);color:#101d3b;margin:12px 0 4px}
+.auto-row {display:grid;grid-template-columns:1.4fr 1fr 1fr .8fr auto;align-items:center;gap:14px;padding:18px 20px;font-size:var(--type-label)}
+.auto-row>div {min-width:0;overflow-wrap:anywhere}
+.auto-head {color:var(--muted);background:#f5f8fd;padding-block:11px}
+.auto-head span:nth-child(5),.auto-actions {width:152px;text-align:right}
+article.auto-row {border-top:1px solid #e6edf7}
+article.auto-row:hover {background:#fbfdff}
+.auto-row small {display:block;font-size:var(--type-meta);color:var(--muted);margin-top:4px}
+.auto-row summary {cursor:pointer;font-weight:600;font-size:var(--nexus-body)}
+.auto-row summary::marker {color:#778ba9;font-size:.76em}
+.auto-row details p {white-space:pre-wrap;max-height:180px;overflow:auto;margin:6px 0}
+.auto-state {display:inline-flex;gap:6px;align-items:center;font-size:var(--type-meta);padding:3px 9px;border-radius:20px;background:#eef2f7;color:#455874}
+.auto-state::before {content:'';background:currentColor;width:6px;height:6px;border-radius:50%}
+.auto-state.enabled {background:#e4f8ee;color:#06734f}
+.auto-state.paused {background:#fff4da;color:#915100}
+.auto-actions button {padding:6px 9px}
+.auto-actions button:first-child {color:var(--blue);background:#f3f7ff}
+.auto-label {display:none}
+.automation dialog {overflow-wrap:anywhere}
+.automation dialog p {margin:12px 0;color:var(--muted)}
+.automation p[role] {padding:12px;background:#f0f6ff;border-radius:9px;margin:10px 0}
+.automation p[role=alert] {color:#913311;background:#fff5eb}
+@container (max-width:840px) {
+  .auto-head {display:none}
+  .auto-list {border:0;display:grid;gap:12px}
+  article.auto-row {border:1px solid var(--line);border-radius:12px;grid-template-columns:minmax(0,1fr) auto;align-items:start;gap:10px;padding:16px}
+  .auto-row>div:nth-child(4) {grid-row:1;grid-column:2;text-align:right;max-width:110px}
+  .auto-row>div:nth-child(2),.auto-row>div:nth-child(3),.auto-actions {grid-column:1/-1}
+  .auto-label {display:inline-block;color:var(--muted);min-width:5.5em}
+  .auto-row>div:nth-child(2) small {display:inline;margin-left:8px}
+  .auto-actions {width:auto}
+  .auto-actions:empty {display:none}
+  .auto-stats>div {padding:0 12px}
+}
+@container (max-width:600px) {
+  .auto-stats {grid-template-columns:1fr 1fr;row-gap:18px;margin:18px 0}
+  .auto-stats>div:nth-child(3) {border:0}
+  .auto-stats dd {font-size:22px}
+  .auto-tools label {width:100%}
+  .auto-stats dt {font-size:var(--type-meta)}
+}

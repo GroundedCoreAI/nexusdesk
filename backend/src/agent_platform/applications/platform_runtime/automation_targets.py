@@ -5,7 +5,8 @@ from uuid import UUID
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from agent_platform.business_capabilities.agent_config import teams
-from agent_platform.core_platform.platform_services.persistence.store import DomainError
+from agent_platform.business_capabilities.task_automation.guardrails import check_resources
+from agent_platform.core_platform.platform_services.persistence.store import DomainError, many
 from agent_platform.core_platform.platform_services.platform_settings.settings import Settings
 from agent_platform.extension_contracts import BusinessScope
 
@@ -78,4 +79,19 @@ async def verify(
             raise DomainError("ai_team_executor_changed", 409)
         if settings.task_automation_executors.get(str(aid)) != version:
             raise DomainError("task_plan_executor_denied", 403)
+    policy = plan["guardrails"]
+    if any(key.startswith("allowed_") for key in policy):
+        versions = await many(
+            c,
+            """SELECT a.id,v.config FROM agents a JOIN agent_versions v
+             ON v.agent_id=a.id AND v.version=a.published_version
+             WHERE a.id=ANY(CAST(:ids AS uuid[])) AND a.tenant_id=:tenant
+             AND a.business_id=:business AND a.workspace_id=:workspace""",
+            ids=list(pins),
+            **teams.scope_params(scope),
+        )
+        if len(versions) != len(pins):
+            raise DomainError("ai_team_executor_unavailable", 409)
+        for version in versions:
+            check_resources(policy, version["config"])
     return people[executor]

@@ -41,6 +41,11 @@ from agent_platform.extension_contracts import (
 logger = logging.getLogger(__name__)
 
 
+def execution_timeout(config: Mapping, maximum: int) -> int:
+    """A per-run limit may only shorten the platform deadline."""
+    return min(maximum, config.get("automation_timeout_seconds", maximum))
+
+
 class RuntimeWorker:
     def __init__(
         self,
@@ -268,6 +273,7 @@ class RuntimeWorker:
                 raise RuntimeFault("persistent_session_execution_unavailable")
             if has_snapshot and not protected and self.orchestrator is None:
                 raise RuntimeFault("execution_error")
+            timeout = execution_timeout(config, effective(self.settings).run_timeout_seconds)
             if orchestrated:
                 engine_session = None
                 if row.get("session_mode") == "persistent":
@@ -294,7 +300,7 @@ class RuntimeWorker:
                     summary_message=self._summary_message(row),
                     customer_memory=await self._customer_memory(row),
                     trace_id=row.get("trace_id"),
-                    timeout_seconds=effective(self.settings).run_timeout_seconds,
+                    timeout_seconds=timeout,
                     owner=self.owner,
                     lease_epoch=lease_epoch,
                     scope=scope,
@@ -356,7 +362,10 @@ class RuntimeWorker:
                     )
                 )
                 watcher = asyncio.create_task(monitor(execution))
-                output, history, dropped = await execution
+                async with asyncio.timeout(
+                    timeout if "automation_timeout_seconds" in config else None
+                ):
+                    output, history, dropped = await execution
                 await self.repository.finish(
                     row["id"],
                     self.owner,

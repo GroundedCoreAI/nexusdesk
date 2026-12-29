@@ -10,7 +10,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from agent_platform.business_capabilities.agent_config import teams
-from agent_platform.business_capabilities.task_automation import service
+from agent_platform.business_capabilities.task_automation import guardrails, service
 from agent_platform.business_capabilities.task_automation.schemas import SessionPolicy
 from agent_platform.core_platform.agent_runtime.lineage import RunOrigin
 from agent_platform.core_platform.agent_runtime.schemas import BusyError, CapacityError
@@ -53,6 +53,7 @@ class DispatchRequest:
     conversation_id: UUID | None
     timeout_minutes: int | None
     content: str = field(repr=False)
+    safeguards: dict = field(repr=False)
 
 
 @dataclass(frozen=True, slots=True)
@@ -89,6 +90,7 @@ async def deliver_team(
             assignments=list(request.assignments),
         ),
         automated=True,
+        safeguards=request.safeguards,
     )
     if (
         task.get("id") != request.occurrence_id
@@ -134,6 +136,7 @@ async def deliver_employee(
         request.content,
         origin=RunOrigin("workspace_employee"),
         conversation=conversation,
+        safeguards=request.safeguards,
     )
     row = await one(
         c,
@@ -176,6 +179,10 @@ async def _dispatch(
     required = {"team.task.read", "team.task.submit"}
     if not team:
         required.update(automation_targets.employee_actions(plan["session_policy"]))
+    if plan["guardrails"].get("approval_mode") == "each_run":
+        required.add("approval.process")
+        if run["approval_state"] != "approved":
+            raise DomainError("task_plan_approval_required", 403)
     if not role or not required <= actions:
         raise DomainError("task_plan_permission_revoked", 403)
     identity = RunIdentity(
@@ -236,6 +243,7 @@ async def _dispatch(
         session_policy=plan["session_policy"],
         conversation_id=plan["conversation_id"],
         timeout_minutes=plan["timeout_minutes"],
+        safeguards=plan["guardrails"],
         content=content,
     )
     if team is None:
@@ -339,6 +347,21 @@ async def _decide(
     cutoff = run["created_at"] if wait and run["reason"] != "admission_error" else now
     if plan["state"] != "enabled" or plan["revision"] != run["revision"]:
         state, reason = "cancelled", "plan_changed"
+    elif run["approval_state"] == "rejected":
+        state, reason = "cancelled", "approval_rejected"
+    elif run["approval_state"] == "pending":
+        if now < run["approval_deadline"]:
+            await execute(
+                c, "UPDATE task_plan_runs SET retry_at=approval_deadline WHERE id=:id", id=run["id"]
+            )
+            return
+        await execute(
+            c, "UPDATE task_plan_runs SET approval_state='expired' WHERE id=:id", id=run["id"]
+        )
+        state, reason = "cancelled", "approval_expired"
+    elif reason := await guardrails.limit(c, plan, now):
+        await service.stop(c, plan, reason)
+        return
     elif cutoff - run["scheduled_at"] > service.LATE_WINDOW:
         state, reason = "skipped", "expired"
     else:
@@ -390,13 +413,13 @@ async def _decide(
         direct=direct_run_id,
     )
     if state == "blocked":
-        await execute(
-            c,
-            """UPDATE task_plans SET state='paused',next_due_at=NULL,
-            revision=revision+1,updated_at=now() WHERE id=:pid""",
-            pid=plan["id"],
-        )
-        await service.cancel_pending(c, plan["id"])
+        await service.stop(c, plan, reason)
+    elif (
+        state == "admitted"
+        and plan["guardrails"].get("max_runs")
+        and (stop_reason := await guardrails.limit(c, plan, now))
+    ):
+        await service.stop(c, plan, stop_reason)
     elif (
         plan["schedule"]["kind"] == "once"
         and (run["source"] == "schedule" or (wait and plan["next_due_at"] is None))

@@ -1,0 +1,17 @@
+{
+  "title":"自动化任务","subtitle":"这里显示你在当前工作区创建的计划。下次触发时间按本地时区显示。","refresh":"刷新",
+  "denied":"你没有查看自动化任务的权限。","disabled":"当前环境未启用自动化任务。","readonly":"当前为只读模式。",
+  "metrics":{"enabled":"已启用计划","triggered_today":"今日触发 · UTC","pending":"等待投递","awaiting_approval":"待审批"},
+  "search":"搜索计划名称","all":"全部状态","filter":"计划状态","reset":"清除筛选",
+  "states":{"enabled":"已启用","paused":"已暂停","draft":"草稿","finished":"已结束","archived":"已归档"},
+  "name":"计划名称","rule":"触发规则","next":"下次触发","status":"状态","actions":"操作","employee":"员工","team":"团队","review":"每次需审批",
+  "manual":"手动触发","accepted":"成果验收后触发","once":"单次","daily":"每天","weekly":"每周","monthly":"每月","day":"日","interval":"每隔","minutes":"分钟","cron":"Cron","weekdays":["一","二","三","四","五","六","日"],
+  "empty":"还没有自动化计划","emptyHint":"在此工作区创建的个人计划会显示在这里。","noMatch":"没有符合条件的计划","loading":"正在加载计划…","failed":"计划加载失败，请刷新重试。","metricsFailed":"统计数据暂不可用",
+  "back":"上一页","more":"下一页","page":"第 {n} 页",
+  "action":{"enable":"启用","pause":"暂停","run":"立即触发"},"cancel":"取消","working":"正在提交…",
+  "confirm":{"enable":"启用后，计划将按配置的规则触发。","pause":"暂停会取消尚未投递的任务，已投递的任务将继续执行。","run":"将额外提交一次任务，仍需通过权限和调度检查。"},
+  "success":{"enable":"计划已启用。","pause":"计划已暂停。","run":"已提交触发请求，等待调度。"},
+  "awaiting":"已提交触发请求，等待审批。","stale":"计划已变更或当前状态不允许该操作，已重新加载。","rejected":"当前账号或执行目标不满足权限要求。","unknown":"无法确认操作结果，请刷新并核实后再操作。","blocked":"当前计划不满足执行条件，请检查规则和权限。",
+  "reasons":{"end_reached":"已到截止时间","max_runs":"已达执行次数上限","failure_limit":"连续失败达到上限","token_budget":"Token 预算已用完","cost_budget":"费用预算已用完","cost_unknown":"费用数据不完整","usage_unknown":"用量数据不完整"},
+  "stop":"投递受限","details":"任务指令"
+}
