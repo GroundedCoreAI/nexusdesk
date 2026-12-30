@@ -7,6 +7,7 @@ from uuid import UUID
 
 from pydantic import ConfigDict, Field
 
+from agent_platform.business_capabilities.service_messages import localized_tool, service_text
 from agent_platform.core_platform.platform_services.persistence.store import DomainError
 from agent_platform.extension_contracts import (
     BusinessScope,
@@ -47,7 +48,7 @@ class DecideApprovalInput(ContractModel):
 APPROVAL_TOOL_DEFINITIONS: dict[str, ToolDefinition] = {
     "approval_lookup": ToolDefinition(
         name="approval_lookup",
-        description="查询审批申请状态，不执行审批决策。",
+        description=service_text.text("approval_lookup"),
         parameters=ApprovalLookupInput.model_json_schema(),
         capability="approval",
         risk="read",
@@ -55,7 +56,7 @@ APPROVAL_TOOL_DEFINITIONS: dict[str, ToolDefinition] = {
     ),
     "submit_approval": ToolDefinition(
         name="submit_approval",
-        description="提交审批申请，返回待处理的审批提案。",
+        description=service_text.text("submit_approval"),
         parameters=SubmitApprovalInput.model_json_schema(),
         capability="approval",
         risk="proposal",
@@ -63,7 +64,7 @@ APPROVAL_TOOL_DEFINITIONS: dict[str, ToolDefinition] = {
     ),
     "decide_approval": ToolDefinition(
         name="decide_approval",
-        description="批准或驳回一项待处理审批申请。",
+        description=service_text.text("decide_approval"),
         parameters=DecideApprovalInput.model_json_schema(),
         capability="approval",
         risk="write",
@@ -93,15 +94,15 @@ class ApprovalToolContribution:
     def handlers(self, row: dict[str, object], emit) -> tuple[ApprovalToolHandler, ...]:
         return (
             ApprovalToolHandler(
-                definition=APPROVAL_TOOL_DEFINITIONS["approval_lookup"],
+                definition=localized_tool(APPROVAL_TOOL_DEFINITIONS["approval_lookup"], row),
                 callback=self._lookup,
             ),
             ApprovalToolHandler(
-                definition=APPROVAL_TOOL_DEFINITIONS["submit_approval"],
+                definition=localized_tool(APPROVAL_TOOL_DEFINITIONS["submit_approval"], row),
                 callback=self._submit,
             ),
             ApprovalToolHandler(
-                definition=APPROVAL_TOOL_DEFINITIONS["decide_approval"],
+                definition=localized_tool(APPROVAL_TOOL_DEFINITIONS["decide_approval"], row),
                 callback=self._decide,
             ),
         )

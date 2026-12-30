@@ -24,31 +24,50 @@ from agent_platform.core_platform.platform_services.integrations.channels.crypto
     decrypt_wechat_payload,
     wechat_signature,
 )
+from agent_platform.core_platform.platform_services.integrations.channels.translations import (
+    messages,
+)
 from agent_platform.core_platform.platform_services.persistence.store import DomainError
 
 
 class WeComKfAdapter:
     provider = "wecom_kf"
     max_message_chars = 2048
-    name = "微信客服"
-    description = "企业微信「微信客服」回调，同步客户消息并支持客服文本回复。"
+    name = messages.text("wechat_customer_service")
+    description = messages.text(
+        "sync_customer_messages_and_send_text_replies_via_wecom_customer_service_callbacks"
+    )
 
     def __init__(self):
         self.tokens = TokenCache()
 
     def config_fields(self) -> list[dict[str, Any]]:
         return [
-            {"name": "corp_id", "label": "企业 ID", "required": True},
-            {"name": "open_kfid", "label": "客服账号 OpenKfId", "required": False},
+            {"name": "corp_id", "label": messages.text("enterprise_id"), "required": True},
+            {
+                "name": "open_kfid",
+                "label": messages.text("customer_service_openkfid"),
+                "required": False,
+            },
         ]
 
     def credential_fields(self) -> list[dict[str, Any]]:
         return [
-            {"name": "secret", "label": "微信客服 Secret", "required": True, "secret": True},
-            {"name": "token", "label": "回调 Token", "required": True, "secret": True},
+            {
+                "name": "secret",
+                "label": messages.text("wechat_customer_service_secret"),
+                "required": True,
+                "secret": True,
+            },
+            {
+                "name": "token",
+                "label": messages.text("callback_token"),
+                "required": True,
+                "secret": True,
+            },
             {
                 "name": "encoding_aes_key",
-                "label": "回调 EncodingAESKey",
+                "label": messages.text("callback_encodingaeskey"),
                 "required": True,
                 "secret": True,
             },
@@ -79,9 +98,7 @@ class WeComKfAdapter:
         if challenge:
             self._verify(token, timestamp, nonce, challenge, signature)
             return WebhookResult(
-                challenge=decrypt_wechat_payload(
-                    aes_key, challenge, expected_receive_id=corp_id
-                )
+                challenge=decrypt_wechat_payload(aes_key, challenge, expected_receive_id=corp_id)
             )
 
         try:

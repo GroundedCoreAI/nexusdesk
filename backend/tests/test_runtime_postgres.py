@@ -311,7 +311,7 @@ async def test_worker_runs_real_graph_and_persists_events(database):
                 }:
                     await asyncio.sleep(0.05)
             assert final["status"] == "completed"
-            assert "演示模式" in final["output"]
+            assert "[Demo mode]" in final["output"]
             events = await repo.events(row["id"], settings.tenant_id)
             assert events[-1]["type"] == "run.completed"
         finally:

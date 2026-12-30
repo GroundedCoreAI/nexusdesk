@@ -6,6 +6,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict
 
+from agent_platform.business_capabilities.service_messages import localized_tool, service_text
 from agent_platform.core_platform.platform_services.persistence.store import DomainError
 from agent_platform.extension_contracts import (
     BusinessScope,
@@ -28,7 +29,7 @@ class TicketLookupInput(BaseModel):
 CUSTOMER_SERVICE_TOOL_DEFINITIONS: dict[str, ToolDefinition] = {
     "ticket_lookup": ToolDefinition(
         name="ticket_lookup",
-        description="查询当前会话内已创建工单的实际状态，不执行办理。",
+        description=service_text.text("ticket_lookup"),
         parameters=TicketLookupInput.model_json_schema(),
         capability="customer-service",
         risk="read",
@@ -36,7 +37,7 @@ CUSTOMER_SERVICE_TOOL_DEFINITIONS: dict[str, ToolDefinition] = {
     ),
     "propose_ticket": ToolDefinition(
         name="propose_ticket",
-        description="拟定工单，返回待确认操作。需要人工确认后才能创建，不能声称已创建。",
+        description=service_text.text("propose_ticket"),
         parameters=TicketProposal.model_json_schema(),
         capability="customer-service",
         risk="proposal",
@@ -63,11 +64,11 @@ class CustomerServiceToolContribution:
     def handlers(self, row, emit) -> tuple[_CustomerServiceToolHandler, ...]:
         return (
             _CustomerServiceToolHandler(
-                CUSTOMER_SERVICE_TOOL_DEFINITIONS["ticket_lookup"],
+                localized_tool(CUSTOMER_SERVICE_TOOL_DEFINITIONS["ticket_lookup"], row),
                 lambda request: self._lookup(request, row),
             ),
             _CustomerServiceToolHandler(
-                CUSTOMER_SERVICE_TOOL_DEFINITIONS["propose_ticket"],
+                localized_tool(CUSTOMER_SERVICE_TOOL_DEFINITIONS["propose_ticket"], row),
                 lambda request: self._propose(request, row),
             ),
         )

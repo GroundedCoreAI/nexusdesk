@@ -5,10 +5,12 @@ import re
 
 import yaml
 
+from agent_platform.core_platform.platform_services.i18n import Locale
 from agent_platform.core_platform.platform_services.persistence.store import DomainError
+from agent_platform.core_platform.tool_gateway.translations import messages
 
 
-def preview(content):
+def preview(content: str, *, locale: Locale = "zh-CN") -> dict:
     if len(content.encode()) > 1_000_000:
         raise DomainError("openapi_file_too_large", 422)
     try:
@@ -52,7 +54,9 @@ def preview(content):
                 or ref in seen
                 or len(seen) > 15
             ):
-                raise ValueError("不支持外部或循环引用")
+                raise ValueError(
+                    messages.text("external_or_circular_references_are_unsupported", locale)
+                )
             seen.add(ref)
             value = doc
             for part in ref[2:].split("/"):
@@ -61,12 +65,14 @@ def preview(content):
 
     def expand_schema(value, refs=(), depth=0):
         if depth > 24:
-            raise ValueError("Schema 嵌套过深")
+            raise ValueError(messages.text("schema_nesting_exceeds_the_limit", locale))
         if isinstance(value, dict):
             if "$ref" in value:
                 ref = value["$ref"]
                 if ref in refs:
-                    raise ValueError("不支持循环 Schema 引用")
+                    raise ValueError(
+                        messages.text("circular_schema_references_are_unsupported", locale)
+                    )
                 return expand_schema(dereference(value), (*refs, ref), depth + 1)
             return {k: expand_schema(v, refs, depth + 1) for k, v in value.items()}
         if isinstance(value, list):
@@ -81,7 +87,7 @@ def preview(content):
         try:
             item = dereference(raw)
             if not isinstance(item, dict):
-                raise TypeError("无效路径定义")
+                raise TypeError(messages.text("invalid_path_definition", locale))
             for method, operation in item.items():
                 if method not in {
                     "get",
@@ -96,9 +102,9 @@ def preview(content):
                     continue
                 reason = None
                 if method not in {"get", "post"}:
-                    reason = "当前仅支持 GET 和 POST"
+                    reason = messages.text("only_get_and_post_are_supported", locale)
                 elif "{" in path or "}" in path:
-                    reason = "暂不支持动态路径参数"
+                    reason = messages.text("dynamic_path_parameters_are_unsupported", locale)
                 if reason:
                     skipped.append({"path": path, "method": method.upper(), "reason": reason})
                     continue
@@ -106,20 +112,37 @@ def preview(content):
                     operation = dereference(operation)
                     properties, required = {}, []
                     if method == "get" and operation.get("requestBody"):
-                        raise ValueError("GET 请求体暂不支持")
+                        raise ValueError(
+                            messages.text("get_request_bodies_are_unsupported", locale)
+                        )
                     if operation.get("servers") or item.get("servers"):
-                        raise ValueError("操作级服务地址需手动配置")
+                        raise ValueError(
+                            messages.text("configure_operation_servers_manually", locale)
+                        )
                     for param in item.get("parameters", []) + operation.get("parameters", []):
                         if method == "post":
-                            raise ValueError("POST 参数请使用 JSON 请求体，暂不支持混合 query 参数")
+                            raise ValueError(
+                                messages.text(
+                                    "use_a_json_body_for_post_without_query_parameters", locale
+                                )
+                            )
                         param = dereference(param)
                         if param.get("in") != "query":
-                            raise ValueError("仅支持 query 参数，其他参数请手动配置")
+                            raise ValueError(
+                                messages.text(
+                                    "only_query_parameters_are_supported_configure_other_parameters_manually",
+                                    locale,
+                                )
+                            )
                         schema = dereference(param.get("schema", {}))
                         if schema.get("type") not in {"string", "integer", "number", "boolean"}:
-                            raise ValueError("仅支持标量查询参数")
+                            raise ValueError(
+                                messages.text("only_scalar_query_parameters_are_supported", locale)
+                            )
                         if "$ref" in json.dumps(schema):
-                            raise ValueError("嵌套 Schema 引用需手动展开")
+                            raise ValueError(
+                                messages.text("expand_nested_schema_references_manually", locale)
+                            )
                         name = param["name"]
                         properties[name] = {
                             **schema,
@@ -141,10 +164,14 @@ def preview(content):
                         request_body = dereference(operation["requestBody"])
                         media = request_body.get("content", {}).get("application/json")
                         if not media:
-                            raise ValueError("POST 仅支持 application/json 请求体")
+                            raise ValueError(
+                                messages.text("post_requires_an_application_json_body", locale)
+                            )
                         parameters = expand_schema(media.get("schema", {}))
                         if parameters.get("type") != "object":
-                            raise ValueError("POST 请求体必须是 JSON 对象")
+                            raise ValueError(
+                                messages.text("post_body_must_be_a_json_object", locale)
+                            )
                         parameters.setdefault("additionalProperties", False)
                     name = re.sub(
                         r"[^a-zA-Z0-9_]",
@@ -176,7 +203,13 @@ def preview(content):
                         {"path": path, "method": method.upper(), "reason": str(exc)[:150]}
                     )
         except (ValueError, KeyError, TypeError, AttributeError):
-            skipped.append({"path": str(path), "method": "—", "reason": "无法解析路径定义"})
+            skipped.append(
+                {
+                    "path": str(path),
+                    "method": "—",
+                    "reason": messages.text("could_not_parse_the_path_definition", locale),
+                }
+            )
     servers = doc.get("servers") or []
     if not isinstance(servers, list):
         raise DomainError("invalid_openapi_document", 422)
@@ -185,7 +218,7 @@ def preview(content):
         raise DomainError("invalid_openapi_document", 422)
     info = doc.get("info") if isinstance(doc.get("info"), dict) else {}
     return {
-        "name": str(info.get("title") or "导入工具集")[:64],
+        "name": str(info.get("title") or messages.text("imported_tools", locale))[:64],
         "description": str(info.get("description") or "")[:200],
         "base_url": base,
         "items": items[:100],

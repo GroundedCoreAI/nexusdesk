@@ -5,6 +5,8 @@ the sample, and every threshold comes from ``Settings``. That keeps the truth
 tables cheap to test and makes the numbers tunable without a code change.
 """
 
+from agent_platform.core_platform.platform_services.monitoring.translations import messages
+
 from ..platform_settings.settings import Settings
 from .registry import Judgment
 
@@ -24,8 +26,14 @@ def judge_pg_connection(sample: dict, settings: Settings) -> Judgment:
     latency = int(_float(sample.get("latency_ms")))
     limit = settings.monitor_pg_latency_warn_ms
     if latency > limit:
-        return Judgment("warn", "数据库查询变慢", {"latency_ms": latency, "threshold": limit})
-    return Judgment("pass", "数据库连接正常", {"latency_ms": latency})
+        return Judgment(
+            "warn",
+            messages.text("database_queries_are_slow"),
+            {"latency_ms": latency, "threshold": limit},
+        )
+    return Judgment(
+        "pass", messages.text("database_connection_is_healthy"), {"latency_ms": latency}
+    )
 
 
 def judge_pg_migration(sample: dict, settings: Settings) -> Judgment:
@@ -34,27 +42,39 @@ def judge_pg_migration(sample: dict, settings: Settings) -> Judgment:
         "heads": ",".join(sample.get("heads") or []),
     }
     if sample.get("multi_head"):
-        return Judgment("fail", "迁移存在多个 head", evidence)
+        return Judgment("fail", messages.text("multiple_migration_heads_detected"), evidence)
     if sample.get("behind"):
-        return Judgment("fail", "数据库迁移版本落后于代码", evidence)
-    return Judgment("pass", "数据库迁移版本一致", evidence)
+        return Judgment("fail", messages.text("database_migrations_are_behind_the_code"), evidence)
+    return Judgment("pass", messages.text("database_migrations_are_up_to_date"), evidence)
 
 
 def judge_pgvector(sample: dict, settings: Settings) -> Judgment:
     version = sample.get("version", "")
     if not sample.get("installed"):
-        return Judgment("warn", "pgvector 扩展未安装，向量检索降级为关键词检索", {})
-    return Judgment("pass", "pgvector 扩展可用", {"version": version})
+        return Judgment(
+            "warn",
+            messages.text("pgvector_is_missing_vector_search_falls_back_to_keyword_search"),
+            {},
+        )
+    return Judgment("pass", messages.text("pgvector_is_available"), {"version": version})
 
 
 def judge_db_pool(sample: dict, settings: Settings) -> Judgment:
     ratio = _ratio(_float(sample.get("checked_out")), _float(sample.get("capacity")))
     evidence = {"checked_out": sample.get("checked_out"), "capacity": sample.get("capacity")}
     if ratio >= settings.monitor_pool_fail_ratio:
-        return Judgment("fail", "数据库连接池已耗尽", {**evidence, "ratio": round(ratio, 3)})
+        return Judgment(
+            "fail",
+            messages.text("database_connection_pool_exhausted"),
+            {**evidence, "ratio": round(ratio, 3)},
+        )
     if ratio >= settings.monitor_pool_warn_ratio:
-        return Judgment("warn", "数据库连接池使用率偏高", {**evidence, "ratio": round(ratio, 3)})
-    return Judgment("pass", "数据库连接池正常", evidence)
+        return Judgment(
+            "warn",
+            messages.text("database_connection_pool_usage_is_high"),
+            {**evidence, "ratio": round(ratio, 3)},
+        )
+    return Judgment("pass", messages.text("database_connection_pool_is_healthy"), evidence)
 
 
 def _judge_capacity(sample: dict, label: str, warn_ratio: float, fail_ratio: float) -> Judgment:
@@ -68,16 +88,16 @@ def _judge_capacity(sample: dict, label: str, warn_ratio: float, fail_ratio: flo
         "source": sample.get("source", ""),
     }
     if percent >= fail_ratio * 100:
-        return Judgment("fail", f"{label}过高", evidence)
+        return Judgment("fail", label + messages.text("is_critically_high"), evidence)
     if percent >= warn_ratio * 100:
-        return Judgment("warn", f"{label}偏高", evidence)
-    return Judgment("pass", f"{label}正常", evidence)
+        return Judgment("warn", label + messages.text("is_high"), evidence)
+    return Judgment("pass", label + messages.text("is_normal"), evidence)
 
 
 def judge_cpu_usage(sample: dict, settings: Settings) -> Judgment:
     return _judge_capacity(
         sample,
-        "CPU 使用率",
+        messages.text("cpu_usage"),
         settings.monitor_cpu_warn_ratio,
         settings.monitor_cpu_fail_ratio,
     )
@@ -86,7 +106,7 @@ def judge_cpu_usage(sample: dict, settings: Settings) -> Judgment:
 def judge_memory_usage(sample: dict, settings: Settings) -> Judgment:
     return _judge_capacity(
         sample,
-        "内存使用率",
+        messages.text("memory_usage"),
         settings.monitor_memory_warn_ratio,
         settings.monitor_memory_fail_ratio,
     )
@@ -95,21 +115,27 @@ def judge_memory_usage(sample: dict, settings: Settings) -> Judgment:
 def judge_required_config(sample: dict, settings: Settings) -> Judgment:
     missing = sample.get("missing", "")
     if sample.get("missing_count"):
-        return Judgment("fail", "必填配置缺失", {"missing": missing})
-    return Judgment("pass", "必填配置完整", {})
+        return Judgment(
+            "fail", messages.text("required_settings_are_missing"), {"missing": missing}
+        )
+    return Judgment("pass", messages.text("all_required_settings_are_present"), {})
 
 
 def judge_credential_resolve(sample: dict, settings: Settings) -> Judgment:
     # A credential store we cannot read is an outage, not a neutral state: the
     # platform cannot decrypt a single stored secret in that case.
     if not sample.get("readable"):
-        return Judgment("fail", "模型凭据不可读", {"exists": sample.get("exists", False)})
-    return Judgment("pass", "模型凭据可读", {})
+        return Judgment(
+            "fail",
+            messages.text("model_credentials_are_unreadable"),
+            {"exists": sample.get("exists", False)},
+        )
+    return Judgment("pass", messages.text("model_credentials_are_readable"), {})
 
 
 def judge_milvus(sample: dict, settings: Settings) -> Judgment:
     if not sample.get("configured"):
-        return Judgment("not_configured", "Milvus 未接入", {})
+        return Judgment("not_configured", messages.text("milvus_is_not_configured"), {})
     status_code = int(_float(sample.get("http_status")))
     raw_code = sample.get("code")
     code = -1 if raw_code is None else int(_float(raw_code))
@@ -119,10 +145,10 @@ def judge_milvus(sample: dict, settings: Settings) -> Judgment:
         "latency_ms": sample.get("latency_ms"),
     }
     if status_code >= 500:
-        return Judgment("warn", "Milvus 健康检查返回异常", evidence)
+        return Judgment("warn", messages.text("milvus_health_check_failed"), evidence)
     if status_code != 200 or code != 0:
-        return Judgment("warn", "Milvus 拒绝请求", evidence)
-    return Judgment("pass", "Milvus 可用", evidence)
+        return Judgment("warn", messages.text("milvus_rejected_the_request"), evidence)
+    return Judgment("pass", messages.text("milvus_is_available"), evidence)
 
 
 def judge_object_storage(sample: dict, settings: Settings) -> Judgment:
@@ -130,10 +156,12 @@ def judge_object_storage(sample: dict, settings: Settings) -> Judgment:
     # capability is broken for every upload that needs archiving. Report it as a
     # fault so it is either wired up or taken out of the checklist.
     if not sample.get("configured"):
-        return Judgment("fail", "对象存储未接入", {"integrated": False})
+        return Judgment(
+            "fail", messages.text("object_storage_is_not_configured"), {"integrated": False}
+        )
     return Judgment(
         "pass",
-        "对象存储可用",
+        messages.text("object_storage_is_available"),
         {"bucket": sample.get("bucket", ""), "latency_ms": sample.get("latency_ms")},
     )
 
@@ -145,33 +173,37 @@ def judge_knowledge_parser(sample: dict, settings: Settings) -> Judgment:
     if not sample.get("configured"):
         return Judgment(
             "fail",
-            "外部格式解析未接入（doc/xls/扫描件会跳过）",
+            messages.text("external_parsing_is_disabled_doc_xls_and_scanned_files_will_be_skipped"),
             {"integrated": False, "local_formats_only": True},
         )
     status_code = int(_float(sample.get("http_status")))
     evidence = {"http_status": status_code, "latency_ms": sample.get("latency_ms")}
     if status_code >= 500:
-        return Judgment("fail", "知识解析服务不可用", evidence)
+        return Judgment("fail", messages.text("knowledge_parser_unavailable"), evidence)
     if status_code == 404:
-        return Judgment("pass", "知识解析服务可达（无健康检查路由）", evidence)
-    return Judgment("pass", "知识解析服务可用", evidence)
+        return Judgment(
+            "pass", messages.text("knowledge_parser_reachable_without_a_health_endpoint"), evidence
+        )
+    return Judgment("pass", messages.text("knowledge_parser_available"), evidence)
 
 
 def judge_model_chat_available(sample: dict, settings: Settings) -> Judgment:
     usable = int(_float(sample.get("usable")))
     evidence = {"usable": usable, "published": sample.get("published", 0)}
     if usable <= 0:
-        return Judgment("fail", "没有可用的真实 Chat 渠道", evidence)
-    return Judgment("pass", "模型渠道可用", evidence)
+        return Judgment("fail", messages.text("no_live_chat_provider_is_available"), evidence)
+    return Judgment("pass", messages.text("model_provider_available"), evidence)
 
 
 def judge_model_profile_capability(sample: dict, settings: Settings) -> Judgment:
     missing = int(_float(sample.get("missing_tools")))
     if missing:
         return Judgment(
-            "fail", "已发布 Profile 要求的工具调用能力不被模型支持", {"missing_tools": missing}
+            "fail",
+            messages.text("the_model_lacks_tool_calling_required_by_a_published_profile"),
+            {"missing_tools": missing},
         )
-    return Judgment("pass", "Profile 能力匹配", {})
+    return Judgment("pass", messages.text("model_capabilities_match_profile_requirements"), {})
 
 
 def judge_model_profile_consistency(sample: dict, settings: Settings) -> Judgment:
@@ -183,34 +215,52 @@ def judge_model_profile_consistency(sample: dict, settings: Settings) -> Judgmen
         "disabled_connection": sample.get("disabled_connection", 0),
     }
     if broken:
-        return Judgment("fail", "已发布 Profile 引用了禁用的模型或连接", evidence)
-    return Judgment("pass", "已发布 Profile 引用一致", evidence)
+        return Judgment(
+            "fail",
+            messages.text("a_published_profile_references_a_disabled_model_or_connection"),
+            evidence,
+        )
+    return Judgment("pass", messages.text("published_profile_references_are_valid"), evidence)
 
 
 def judge_model_success_rate(sample: dict, settings: Settings) -> Judgment:
     samples = int(_float(sample.get("samples")))
     completed = int(_float(sample.get("completed")))
     if samples < 10:
-        return Judgment("unknown", "24 小时调用样本不足", {"samples": samples})
+        return Judgment(
+            "unknown",
+            messages.text("insufficient_calls_in_the_last_24_hours"),
+            {"samples": samples},
+        )
     rate = _ratio(completed, samples)
     evidence = {"samples": samples, "rate": round(rate, 3)}
     if rate < settings.monitor_model_success_fail_ratio:
-        return Judgment("fail", "模型调用成功率过低", evidence)
+        return Judgment(
+            "fail", messages.text("model_request_success_rate_is_critically_low"), evidence
+        )
     if rate < settings.monitor_model_success_warn_ratio:
-        return Judgment("warn", "模型调用成功率下降", evidence)
-    return Judgment("pass", "模型调用成功率正常", evidence)
+        return Judgment("warn", messages.text("model_request_success_rate_is_falling"), evidence)
+    return Judgment("pass", messages.text("model_request_success_rate_is_normal"), evidence)
 
 
 def judge_model_error_class(sample: dict, settings: Settings) -> Judgment:
     samples = int(_float(sample.get("samples")))
     bad = int(_float(sample.get("bad")))
     if samples < 10:
-        return Judgment("unknown", "24 小时调用样本不足", {"samples": samples})
+        return Judgment(
+            "unknown",
+            messages.text("insufficient_calls_in_the_last_24_hours"),
+            {"samples": samples},
+        )
     rate = _ratio(bad, samples)
     evidence = {"samples": samples, "bad": bad, "rate": round(rate, 3)}
     if rate > settings.monitor_model_error_warn_ratio:
-        return Judgment("warn", "超时与传输类错误占比偏高", evidence)
-    return Judgment("pass", "错误类型分布正常", evidence)
+        return Judgment(
+            "warn",
+            messages.text("timeouts_and_transport_errors_account_for_a_high_share_of_failures"),
+            evidence,
+        )
+    return Judgment("pass", messages.text("error_distribution_is_normal"), evidence)
 
 
 def judge_model_latency(sample: dict, settings: Settings) -> Judgment:
@@ -218,18 +268,30 @@ def judge_model_latency(sample: dict, settings: Settings) -> Judgment:
     p95 = sample.get("p95_ms")
     baseline = sample.get("baseline_p95_ms")
     if samples < 10 or p95 is None:
-        return Judgment("unknown", "模型调用样本不足", {"samples": samples})
+        return Judgment(
+            "unknown", messages.text("insufficient_model_requests"), {"samples": samples}
+        )
     if baseline is None or _float(baseline) <= 0:
         return Judgment(
-            "unknown", "缺少延迟基线", {"samples": samples, "p95_ms": round(_float(p95))}
+            "unknown",
+            messages.text("no_latency_baseline"),
+            {"samples": samples, "p95_ms": round(_float(p95))},
         )
     ratio = _float(p95) / _float(baseline)
     evidence = {"p95_ms": round(_float(p95)), "baseline_ms": round(_float(baseline))}
     if ratio > 1 + settings.monitor_model_latency_fail_ratio:
-        return Judgment("fail", "模型调用延迟显著恶化", {**evidence, "ratio": round(ratio, 3)})
+        return Judgment(
+            "fail",
+            messages.text("model_latency_has_increased_sharply"),
+            {**evidence, "ratio": round(ratio, 3)},
+        )
     if ratio > 1 + settings.monitor_model_latency_warn_ratio:
-        return Judgment("warn", "模型调用延迟上升", {**evidence, "ratio": round(ratio, 3)})
-    return Judgment("pass", "模型调用延迟正常", {**evidence, "ratio": round(ratio, 3)})
+        return Judgment(
+            "warn", messages.text("model_latency_is_rising"), {**evidence, "ratio": round(ratio, 3)}
+        )
+    return Judgment(
+        "pass", messages.text("model_latency_is_normal"), {**evidence, "ratio": round(ratio, 3)}
+    )
 
 
 def judge_model_quota(sample: dict, settings: Settings) -> Judgment:
@@ -238,16 +300,20 @@ def judge_model_quota(sample: dict, settings: Settings) -> Judgment:
     ratio = _ratio(active, capacity)
     evidence = {"active_leases": active, "capacity": capacity, "ratio": round(ratio, 3)}
     if ratio >= settings.monitor_quota_fail_ratio:
-        return Judgment("fail", "模型并发额度耗尽", evidence)
+        return Judgment("fail", messages.text("model_concurrency_limit_reached"), evidence)
     if ratio >= settings.monitor_quota_warn_ratio:
-        return Judgment("warn", "模型并发额度紧张", evidence)
-    return Judgment("pass", "模型并发额度充足", evidence)
+        return Judgment("warn", messages.text("model_concurrency_is_near_the_limit"), evidence)
+    return Judgment("pass", messages.text("model_concurrency_capacity_is_sufficient"), evidence)
 
 
 def judge_model_probe_freshness(sample: dict, settings: Settings) -> Judgment:
     age = sample.get("age_seconds")
     if age is None:
-        return Judgment("fail", "从未成功验证模型渠道", {"probe_samples": 0})
+        return Judgment(
+            "fail",
+            messages.text("model_provider_has_never_passed_verification"),
+            {"probe_samples": 0},
+        )
     age_minutes = _float(age) / 60
     evidence = {
         "age_minutes": round(age_minutes, 1),
@@ -258,10 +324,10 @@ def judge_model_probe_freshness(sample: dict, settings: Settings) -> Judgment:
         # Stale verification is hygiene, not a fault: the channel's real health
         # is measured by model.chat.available and model.success_rate. Failing
         # here only punished an idle box that simply had no traffic.
-        return Judgment("warn", "模型渠道验证信息陈旧", evidence)
+        return Judgment("warn", messages.text("model_provider_verification_is_outdated"), evidence)
     if age_minutes > settings.monitor_probe_warn_age_minutes:
-        return Judgment("warn", "模型渠道验证信息偏旧", evidence)
-    return Judgment("pass", "模型渠道近期验证成功", evidence)
+        return Judgment("warn", messages.text("model_provider_verification_is_aging"), evidence)
+    return Judgment("pass", messages.text("model_provider_recently_passed_verification"), evidence)
 
 
 def judge_worker_heartbeat(sample: dict, settings: Settings) -> Judgment:
@@ -277,32 +343,34 @@ def judge_worker_heartbeat(sample: dict, settings: Settings) -> Judgment:
         "age_seconds": round(_float(sample.get("age_seconds")), 1),
     }
     if missing and stale:
-        return Judgment("fail", "Worker 未启动且心跳超时", evidence)
+        return Judgment(
+            "fail", messages.text("worker_has_not_started_and_its_heartbeat_timed_out"), evidence
+        )
     if missing:
-        return Judgment("fail", "Worker 未启动", evidence)
+        return Judgment("fail", messages.text("worker_has_not_started"), evidence)
     if stale:
-        return Judgment("fail", "Worker 心跳超时", evidence)
-    return Judgment("pass", "Worker 心跳正常", evidence)
+        return Judgment("fail", messages.text("worker_heartbeat_timed_out"), evidence)
+    return Judgment("pass", messages.text("worker_heartbeat_is_healthy"), evidence)
 
 
 def judge_queue_runtime(sample: dict, settings: Settings) -> Judgment:
     queued = int(_float(sample.get("queued")))
     if not queued:
-        return Judgment("pass", "运行队列空闲", {"queued": 0})
+        return Judgment("pass", messages.text("run_queue_is_idle"), {"queued": 0})
     oldest = _float(sample.get("oldest_seconds"))
     evidence = {"queued": queued, "oldest_seconds": round(oldest)}
     if oldest > settings.monitor_queue_fail_age_seconds:
-        return Judgment("fail", "运行队列积压过久", evidence)
+        return Judgment("fail", messages.text("run_queue_backlog_is_overdue"), evidence)
     if oldest > settings.monitor_queue_warn_age_seconds:
-        return Judgment("warn", "运行队列存在积压", evidence)
-    return Judgment("pass", "运行队列正常", evidence)
+        return Judgment("warn", messages.text("run_queue_has_a_backlog"), evidence)
+    return Judgment("pass", messages.text("run_queue_is_healthy"), evidence)
 
 
 def judge_runtime_lease_expired(sample: dict, settings: Settings) -> Judgment:
     expired = int(_float(sample.get("expired")))
     if expired:
-        return Judgment("warn", "存在过期的运行租约", {"expired": expired})
-    return Judgment("pass", "运行租约正常", {"expired": 0})
+        return Judgment("warn", messages.text("expired_run_leases_detected"), {"expired": expired})
+    return Judgment("pass", messages.text("run_leases_are_healthy"), {"expired": 0})
 
 
 def judge_monitor_scan(sample: dict, settings: Settings) -> Judgment:
@@ -310,8 +378,8 @@ def judge_monitor_scan(sample: dict, settings: Settings) -> Judgment:
     limit = settings.monitor_fast_interval_seconds * 2
     evidence = {"age_seconds": round(age), "threshold": limit}
     if age > limit:
-        return Judgment("fail", "巡检器已停止工作", evidence)
-    return Judgment("pass", "巡检器运行中", evidence)
+        return Judgment("fail", messages.text("monitoring_scanner_stopped"), evidence)
+    return Judgment("pass", messages.text("monitoring_scanner_is_running"), evidence)
 
 
 JUDGES = {

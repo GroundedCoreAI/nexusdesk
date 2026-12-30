@@ -26,6 +26,7 @@ from agent_platform.business_capabilities.memory.service import (
     render_memory_injection,
 )
 from agent_platform.business_capabilities.memory.summary import render_injection
+from agent_platform.core_platform.platform_services.i18n import customer_language
 
 logger = logging.getLogger(__name__)
 
@@ -84,9 +85,10 @@ class MemoryInjection:
         for item_id in overlap_ids([*items, *events], row.get("input") or ""):
             key = str(item_id)
             reinforce[key] = reinforce.get(key, 0) + 1
-        flag_text, flag_log = render_flag_injection(flags)
-        memory_text, memory_log = render_memory_injection(items)
-        event_text, event_log = render_event_injection(events)
+        locale = customer_language(agent.get("reply_language"), row.get("input") or "")
+        flag_text, flag_log = render_flag_injection(flags, locale=locale)
+        memory_text, memory_log = render_memory_injection(items, locale=locale)
+        event_text, event_log = render_event_injection(events, locale=locale)
         sections = [section for section in (flag_text, memory_text, event_text) if section]
         if sections:
             rendered = [*flag_log, *memory_log, *event_log]

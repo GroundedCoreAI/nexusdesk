@@ -12,6 +12,7 @@ exists instead of creating duplicates.
 
 from __future__ import annotations
 
+import asyncio
 import io
 import os
 import zipfile
@@ -19,15 +20,12 @@ from contextlib import nullcontext
 from pathlib import Path
 from uuid import UUID
 
+from agent_platform.applications.seed_messages import seed_language, seeds
+
 from .catalog import ROOT, load, read
+from .departments import department_names, install_departments
 
 ACTOR_PREFIX = "seed:official-resources-v3.3"
-SKILL_RELEASE_NOTES = "官方资源包 v3.3 导入"
-DEMO_CONNECTION_NAME = "官方资源包 Demo 连接"
-DEMO_CHAT_MODEL_NAME = "官方资源包 Demo Chat 模型"
-DEMO_CHAT_PROFILE_NAME = "官方资源包 Demo Chat Profile"
-DEMO_EMBED_MODEL_NAME = "官方资源包 Demo Embedding 模型"
-DEMO_EMBED_PROFILE_NAME = "官方资源包 Demo Embedding Profile"
 DEMO_EMBED_DIMENSION = 8
 DEMO_VECTOR_SPACE = "demo-v1"
 
@@ -137,7 +135,9 @@ async def _validated_team_members(connection, tenant: str, scope, team_id, label
 # ---------------------------------------------------------------------------
 
 
-async def ensure_demo_profiles(catalog, tenant: str, actor: str) -> dict[str, dict]:
+async def ensure_demo_profiles(
+    catalog, tenant: str, actor: str, *, locale: str = "zh-CN"
+) -> dict[str, dict]:
     """Ensure published demo chat + embedding profiles exist; return both refs."""
 
     from agent_platform.core_platform.platform_services.model_gateway.contracts import (
@@ -145,27 +145,63 @@ async def ensure_demo_profiles(catalog, tenant: str, actor: str) -> dict[str, di
         Model,
         Profile,
     )
+    from agent_platform.core_platform.platform_services.persistence.store import many
 
-    async def find(kind: str, name: str):
-        for row in await catalog.list(tenant, kind):
-            if row["name"] == name:
-                return row
+    # Gateway resources are tenant-wide. Scope-specific knowledge bases use the
+    # per-library actor below. A name alone never authorizes adopting a resource.
+    async def find(kind: str, key: str, operation: str | None = None):
+        if kind not in ("connections", "models", "profiles"):
+            raise ValueError("invalid resource kind")
+        async with catalog.engine.connect() as conn:
+            rows = await many(
+                conn,
+                f"""
+                SELECT * FROM (SELECT g.*, EXISTS (
+                    SELECT 1 FROM audit_records a WHERE a.tenant_id=g.tenant_id
+                    AND a.actor=:actor AND a.action=:action AND a.resource=g.id::text
+                    AND a.details->>'revision'='1'
+                ) AS seeded
+                FROM gateway_{kind} g WHERE g.tenant_id=:tenant AND NOT g.archived) candidate
+                WHERE seeded OR name=ANY(CAST(:names AS text[]))
+                """,
+                names=list(seeds.variants(key)),
+                actor=actor,
+                action=f"model.{kind}.saved",
+                tenant=tenant,
+            )
+        matches = [
+            row
+            for row in rows
+            if row["seeded"]
+            and (
+                operation is None
+                or row["spec"].get("operation") == operation
+                or row["spec"].get("operations") == [operation]
+            )
+        ]
+        if len(matches) > 1:
+            raise RuntimeError("Ambiguous official demo resources")
+        if matches:
+            return matches[0]
+        if any(row["name"] in seeds.variants(key) for row in rows):
+            raise RuntimeError("Reserved demo name is already in use")
         return None
 
-    connection = await find("connections", DEMO_CONNECTION_NAME)
+    connection = await find("connections", "connection")
     if connection is None:
         connection = await catalog.save(
             tenant,
             actor,
             "connections",
-            Connection(name=DEMO_CONNECTION_NAME, protocol="demo", base_url=""),
+            Connection(name=seeds.text("connection", locale), protocol="demo", base_url=""),
         )
     if connection["spec"]["protocol"] != "demo":
         raise RuntimeError("Official resources require a demo connection")
     connection_id = connection["id"]
 
-    async def ensure_model(name: str, operations: list[str], **extra):
-        row = await find("models", name)
+    async def ensure_model(key: str, operations: list[str], **extra):
+        name = seeds.text(key, locale)
+        row = await find("models", key, operations[0])
         if row is None:
             row = await catalog.save(
                 tenant,
@@ -174,7 +210,7 @@ async def ensure_demo_profiles(catalog, tenant: str, actor: str) -> dict[str, di
                 Model(
                     name=name,
                     connection_id=connection_id,
-                    model_name=name,
+                    model_name=key,
                     operations=operations,
                     **extra,
                 ),
@@ -183,8 +219,9 @@ async def ensure_demo_profiles(catalog, tenant: str, actor: str) -> dict[str, di
             raise RuntimeError("Official model is bound to another connection")
         return row
 
-    async def ensure_profile(name: str, operation: str, model_id: UUID, **extra) -> dict:
-        row = await find("profiles", name)
+    async def ensure_profile(key: str, operation: str, model_id: UUID, **extra) -> dict:
+        name = seeds.text(key, locale)
+        row = await find("profiles", key, operation)
         if row is not None and not row.get("published_version"):
             raise RuntimeError("Existing unpublished profile is reserved for its owner")
         if row is None:
@@ -203,18 +240,18 @@ async def ensure_demo_profiles(catalog, tenant: str, actor: str) -> dict[str, di
 
     # The bundled skill-creator instructions exceed the default 32k characters.
     chat_model = await ensure_model(
-        DEMO_CHAT_MODEL_NAME, ["chat"], tool_calling=True, max_input_chars=64000
+        "chat_model", ["chat"], tool_calling=True, max_input_chars=64000
     )
-    chat_profile = await ensure_profile(DEMO_CHAT_PROFILE_NAME, "chat", chat_model["id"])
+    chat_profile = await ensure_profile("chat_profile", "chat", chat_model["id"])
 
     embed_model = await ensure_model(
-        DEMO_EMBED_MODEL_NAME,
+        "embed_model",
         ["embed"],
         tool_calling=False,
         embedding_dimension=DEMO_EMBED_DIMENSION,
         vector_space=DEMO_VECTOR_SPACE,
     )
-    embed_profile = await ensure_profile(DEMO_EMBED_PROFILE_NAME, "embed", embed_model["id"])
+    embed_profile = await ensure_profile("embed_profile", "embed", embed_model["id"])
     return {"chat": chat_profile, "embed": embed_profile}
 
 
@@ -246,6 +283,8 @@ async def import_skills(
     scope,
     chat_profile: dict,
     root: Path,
+    *,
+    locale: str = "zh-CN",
 ) -> dict:
     from agent_platform.business_capabilities.skill_library.models import (
         SkillDraftUpdate,
@@ -321,7 +360,7 @@ async def import_skills(
                 SkillTestRequest(
                     draft_revision=revision,
                     input={},
-                    scenario="官方资源包导入自检",
+                    scenario=seeds.text("test", locale),
                     client_request_id=f"official-v3.3-{key}-r{revision}",
                 ),
                 scope=scope,
@@ -338,7 +377,7 @@ async def import_skills(
                 SkillPublishRequest(
                     revision=revision,
                     bump="minor",
-                    release_notes=SKILL_RELEASE_NOTES,
+                    release_notes=seeds.text("release", locale),
                 ),
                 scope=scope,
             )
@@ -483,6 +522,8 @@ async def import_teams(
     groups: list[dict],
     ids: dict,
     root: Path | None = None,
+    *,
+    locale: str = "zh-CN",
 ) -> dict:
     from agent_platform.business_capabilities.agent_config import teams
     from agent_platform.core_platform.platform_services.persistence.store import many
@@ -524,6 +565,13 @@ async def import_teams(
             ]
             if missing:
                 raise ValueError(f"missing employee ids: {missing}")
+            # Upgrade a legacy template using its original language. A custom
+            # scope must still fail the exact comparison below.
+            team_scope = seeds.text("team_scope", locale)
+            if current:
+                previous_scope = current["settings"].get("scope")
+                if previous_scope in seeds.variants("team_scope"):
+                    team_scope = previous_scope
             body = teams.TeamDraft(
                 name=team["name"],
                 description=team["output"],
@@ -531,7 +579,7 @@ async def import_teams(
                 owner_agent_id=ids[team["leader"]],
                 default_agent_id=ids[team["leader"]],
                 settings=teams.TeamSettings(
-                    realtime=True, duties=[team["output"]], scope="按任务选择成员；核验结果后交付"
+                    realtime=True, duties=[team["output"]], scope=team_scope
                 ),
                 members=[
                     teams.TeamMemberInput(
@@ -609,12 +657,12 @@ async def _ensure_library(
     async with engine.connect() as c:
         existing = await one(
             c,
-            """SELECT k.*, EXISTS (
+            """SELECT * FROM (SELECT k.*, EXISTS (
                 SELECT 1 FROM audit_records a WHERE a.tenant_id=k.tenant_id
                 AND a.business_id=k.business_id AND a.workspace_id=k.workspace_id
                 AND a.resource=k.id::text AND a.action='knowledge_base.created' AND a.actor=:actor
             ) AS seeded FROM knowledge_bases k WHERE tenant_id=:t AND business_id=:b
-              AND workspace_id=:w AND name=:n ORDER BY enabled DESC LIMIT 1""",
+              AND workspace_id=:w) candidate WHERE seeded OR name=:n ORDER BY seeded DESC,enabled DESC,id LIMIT 1""",
             actor=actor,
             t=tenant,
             b=scope.business_id,
@@ -757,12 +805,14 @@ async def _import_connector_template(
     app_key: str,
     scope,
     connector: dict,
+    *,
+    locale: str = "zh-CN",
 ) -> tuple[list[str], list[str]]:
     """Create disabled template connections and skills from fixed-path operations."""
 
     base = str(connector.get("base_url") or "").strip() or _mock_base_url()
     base = base.rstrip("/")
-    connector_name = str(connector.get("name") or "连接器模板").strip()
+    connector_name = str(connector.get("name") or seeds.text("connector", locale)).strip()
     connection_keys: list[str] = []
     skill_keys: list[str] = []
     seen_connections: set[str] = set()
@@ -812,7 +862,7 @@ async def _import_connector_template(
                 "key": name,
                 "type": "action" if write else "query",
                 "name": description[:100],
-                "description": f"{connector_name}：{description}（禁用模板技能，启用前请核对地址与审批）"[
+                "description": f"{connector_name}：{description}{seeds.text('disabled', locale)}"[
                     :1000
                 ],
                 "enabled": False,
@@ -850,6 +900,8 @@ async def import_examples(
     team_ids: dict,
     library_ids: dict,
     root: Path,
+    *,
+    locale: str = "zh-CN",
 ) -> dict:
     from agent_platform.business_capabilities.customer_service.service_apps.models import (
         ReceptionPolicy,
@@ -963,7 +1015,7 @@ async def import_examples(
                 tenant,
                 scope,
                 actor,
-                f"{manifest['name']}（案例知识库）",
+                f"{manifest['name']}{seeds.text('case_kb', locale)}",
                 docs,
                 embed_profile,
             )
@@ -1024,12 +1076,12 @@ WHERE id=:id AND tenant_id=:t AND business_id=:b AND workspace_id=:w AND enabled
                 transaction = await connection.begin()
                 try:
                     application = await service_apps.create(
-                        tenant, actor, app_key, body, scope=scope
+                        tenant, actor, app_key, body, scope=scope, locale=locale
                     )
                     skill_body = {
                         "key": f"{case_key}-knowledge",
                         "type": "knowledge",
-                        "name": f"{manifest['name']}知识检索",
+                        "name": f"{manifest['name']}{seeds.text('search', locale)}",
                         "description": app_spec.get("description", "")[:1000],
                         "enabled": True,
                         "knowledge_base_ids": kb_ids,
@@ -1045,7 +1097,7 @@ WHERE id=:id AND tenant_id=:t AND business_id=:b AND workspace_id=:w AND enabled
                         skill_key = skill_body["key"]
                     if fixed_connector:
                         connection_keys, connector_skills = await _import_connector_template(
-                            service_apps, tenant, actor, app_key, scope, connector
+                            service_apps, tenant, actor, app_key, scope, connector, locale=locale
                         )
                     await transaction.commit()
                 except Exception:
@@ -1074,7 +1126,7 @@ WHERE id=:id AND tenant_id=:t AND business_id=:b AND workspace_id=:w AND enabled
                     {
                         "key": case_key,
                         "connector": connector.get("name"),
-                        "note": "已生成禁用的模板连接与技能，需管理员核对地址与审批后启用",
+                        "note": seeds.text("connector_note", locale),
                         "skills": connector_skills,
                     }
                 )
@@ -1083,7 +1135,7 @@ WHERE id=:id AND tenant_id=:t AND business_id=:b AND workspace_id=:w AND enabled
                     {
                         "key": case_key,
                         "connector": connector.get("name"),
-                        "note": "连接器模板默认禁用且 base_url 为空，需管理员填写后启用",
+                        "note": seeds.text("empty_url", locale),
                     }
                 )
         except Exception as exc:  # noqa: BLE001
@@ -1147,6 +1199,10 @@ async def import_all(
     tenant = settings.tenant_id
     actor = f"{ACTOR_PREFIX}:bootstrap"
     installation = f"{ACTOR_PREFIX}:realtime-v1"
+    if tenant != scope.tenant_id:
+        raise ValueError("Tenant must match configured tenant")
+    locale = seed_language(settings)
+    names = await asyncio.to_thread(department_names, root)
     people, team_specs = load(root)
     report: dict = {}
     lock_key = (
@@ -1164,6 +1220,9 @@ async def import_all(
                 text("SELECT pg_advisory_lock(hashtext(:key))"), {"key": lock_key}
             )
             token = bind_scope(scope)
+            # Older catalog installations predate tenant-level departments.
+            async with engine.begin() as conn:
+                report["departments"] = await install_departments(conn, scope, names)
             # Recheck under the same lock as import, including concurrent app starts.
             # A completed catalog version must not resurrect removed demo records.
             if once and await lock_connection.scalar(
@@ -1172,18 +1231,24 @@ async def import_all(
                 AND actor=:actor AND resource=:installation AND action='demo.catalog_installed' LIMIT 1"""),
                 {**scope.model_dump(), "actor": actor, "installation": installation},
             ):
-                return {"catalog": {"preserved": True}}
+                return {**report, "catalog": {"preserved": True}}
             report["profiles"] = profiles = await ensure_demo_profiles(
-                groups_.runtime.gateway.catalog, tenant, actor
+                groups_.runtime.gateway.catalog, tenant, actor, locale=locale
             )
             report["skills"] = await import_skills(
-                groups_.business.skill_library, engine, tenant, scope, profiles["chat"], root
+                groups_.business.skill_library,
+                engine,
+                tenant,
+                scope,
+                profiles["chat"],
+                root,
+                locale=locale,
             )
             report["employees"] = employees = await import_employees(
                 groups_.business.agents, engine, tenant, scope, profiles["chat"], people, root
             )
             report["teams"] = team_result = await import_teams(
-                engine, tenant, scope, team_specs, employees["ids"], root
+                engine, tenant, scope, team_specs, employees["ids"], root, locale=locale
             )
             report["assistant"] = await bind_system_assistant(
                 engine, settings, scope, actor, people, employees["ids"]
@@ -1215,6 +1280,7 @@ async def import_all(
                     team_result["ids"],
                     library_ids,
                     root,
+                    locale=locale,
                 )
             if once and not any(
                 group.get("failed") or group.get("drafts") for group in report.values()

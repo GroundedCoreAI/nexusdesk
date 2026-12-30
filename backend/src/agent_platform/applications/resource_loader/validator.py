@@ -1,6 +1,6 @@
 """Offline validation for the v3.3 merged resource bundle (no DB writes).
 
-Four layers are checked: official skills (upstream catalog + SHA-256),
+The bundle includes default departments, official skills (upstream catalog + SHA-256),
 official employees/teams, ten knowledge libraries with structured
 evaluations, and the six ReAct example cases.  Finally the bundle manifest
 counts and the package-wide SHA256SUMS are verified.
@@ -195,6 +195,9 @@ def _check_bundle(root, counts):
 
 
 def validate(root=ROOT):
+    from .departments import department_names
+
+    departments = department_names(root)
     people, teams = load(root)
     official = root / "official"
     skills_dir = official / "skills"
@@ -232,11 +235,13 @@ def validate(root=ROOT):
         "knowledge_libraries": len(libraries),
         "knowledge_documents": sum(x["documents"] for x in libraries),
         "knowledge_evaluations": sum(x["evaluations"] for x in libraries),
+        "departments": len(departments),
         "employees": len(people),
         "teams": len(teams),
         "skills": len(entries),
         **_validate_examples(root, employee_keys),
     }
+    assert read(official / "manifest.json")["departments"] == len(departments)
     assert read(official / "manifest.json")["skills"] == len(entries)
     counts["bundle_version"] = _check_bundle(root, counts)
     return counts

@@ -25,6 +25,9 @@ from agent_platform.core_platform.platform_services.tenant_isolation.service imp
     resource_scope_values,
 )
 
+from .translations import messages as copybook
+from .translations import prompt_language
+
 logger = logging.getLogger(__name__)
 
 EXTRACT_KIND = "memory_extract"
@@ -37,19 +40,6 @@ CONTROLLED_KEYS = {
 KEY_PATTERN = re.compile(r"^[a-z][a-z0-9_]{0,99}$")
 MAX_CONTENT_CHARS = 500
 
-EXTRACT_PROMPT = """你是客户记忆抽取助手。从客服对话中抽取"客户明确陈述的、跨会话有长期价值"的事实与偏好。
-
-规则：
-- 只抽取客户（user）明确陈述的信息；客服（assistant）说的内容不能作为事实来源，除非客户明确确认；
-- 每条记忆属于两类之一：profile（身份事实）或 preference（偏好）；
-- key 必须从受控词表选择：profile 用 {profile_keys}；preference 用 {preference_keys}；确有词表无法表达的内容，可用 custom_ 开头的扩展键（小写字母、数字、下划线）；
-- 不要抽取：一次性的订单号/工单号、临时情绪与寒暄、问题描述本身、任何你不确定的信息；
-- 对照"已有记忆"决定操作：新键用 add；同键但内容有实质变化用 update；同键且内容等价用 noop；
-- 每条给出 confidence（0~1）：客户明确陈述给 0.9 及以上；需要一定推断的给 0.5~0.8；低于 0.5 的不要输出；
-- 只输出 JSON 数组，不要输出任何解释或标记：
-  [{{"op":"add|update|noop","type":"profile|preference","key":"...","content":"...","confidence":0.9,"reason":"判断依据"}}]
-- 没有可抽取的内容时输出 []。"""
-
 
 def valid_key(item_type, key):
     """Controlled vocabulary plus ``custom_*`` extensions (P2-UT-10)."""
@@ -61,19 +51,21 @@ def valid_key(item_type, key):
     return key.startswith("custom_") and len(key) > len("custom_")
 
 
-def build_extraction_prompt(messages, existing_keys):
+def build_extraction_prompt(
+    messages: list[dict], existing_keys: list[dict], *, locale: str = "zh-CN"
+) -> list[dict]:
     """Assemble the chat messages for one extraction call."""
     sections = []
     if existing_keys:
         lines = "\n".join(f"- {item['type']}.{item['key']}" for item in existing_keys)
-        sections.append("【已有记忆】\n" + lines)
+        sections.append(copybook.text("existing", locale) + "\n" + lines)
     lines = [
         f"{item['role']}: {item['content']}"
         for item in messages
         if item.get("role") in ("user", "assistant") and item.get("content")
     ]
-    sections.append("【对话内容】\n" + "\n".join(lines))
-    prompt = EXTRACT_PROMPT.format(
+    sections.append(copybook.text("dialogue", locale) + "\n" + "\n".join(lines))
+    prompt = copybook.text("extract", locale).format(
         profile_keys="/".join(sorted(CONTROLLED_KEYS["profile"])),
         preference_keys="/".join(sorted(CONTROLLED_KEYS["preference"])),
     )
@@ -196,7 +188,7 @@ class ExtractionService:
             return None
         return await one(
             c,
-            """SELECT v.config->>'model_profile_id' AS profile_id,
+            """SELECT v.config->>'model_profile_id' AS profile_id, v.config->>'reply_language' AS reply_language,
             (v.config->>'model_profile_version')::int AS profile_version
             FROM agents a
             JOIN agent_versions v ON v.agent_id=a.id AND v.version=a.published_version
@@ -259,7 +251,9 @@ class ExtractionService:
                 workspace_id=task.get("workspace_id", "default"),
             )
         profile_id, profile_version = require_binding(binding)
-        prompt = build_extraction_prompt(messages, existing)
+        prompt = build_extraction_prompt(
+            messages, existing, locale=prompt_language(binding.get("reply_language"), messages)
+        )
         try:
             result = await self.gateway.invoke(
                 tenant,

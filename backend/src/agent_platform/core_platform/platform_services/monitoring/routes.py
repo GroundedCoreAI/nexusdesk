@@ -10,10 +10,13 @@ from uuid import UUID
 from fastapi import APIRouter, HTTPException, Query, Request
 from pydantic import BaseModel, Field
 
+from agent_platform.core_platform.platform_services.i18n import request_locale
 from agent_platform.core_platform.platform_services.identity.guards import (
     MonitoringManage,
     MonitoringRead,
 )
+
+from .translations import messages
 
 router = APIRouter(tags=["notifications"])
 
@@ -31,7 +34,17 @@ def monitoring(request: Request):
 
 @router.get("/notifications/checklist")
 async def checklist(request: Request, user: MonitoringRead):
-    return await monitoring(request).checklist(user.tenant)
+    data = await monitoring(request).checklist(user.tenant)
+    locale = request_locale(request)
+    for group in data["groups"]:
+        group["title"] = messages.localize(group["title"], locale)
+        for item in group["items"]:
+            item["title"] = messages.localize(item["title"], locale)
+            item["summary_key"] = messages.key_for(item["summary"])
+            item["summary"] = messages.localize(item["summary"], locale)
+            if action := item["action"]:
+                action["label"] = messages.localize(action["label"], locale)
+    return data
 
 
 @router.get("/notifications/unread-count")
@@ -53,7 +66,7 @@ async def list_notifications(
     limit: int = Query(default=30, ge=1, le=200),
     offset: int = Query(default=0, ge=0),
 ):
-    return await monitoring(request).notifications(
+    data = await monitoring(request).notifications(
         user.tenant,
         status=status,
         severity=severity,
@@ -61,6 +74,12 @@ async def list_notifications(
         limit=limit,
         offset=offset,
     )
+    locale = request_locale(request)
+    for item in data["items"]:
+        for field in ("title", "impact", "action_label"):
+            if item[field]:
+                item[field] = messages.localize(item[field], locale)
+    return data
 
 
 @router.post("/notifications/read-all")

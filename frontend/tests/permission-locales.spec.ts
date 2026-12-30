@@ -208,3 +208,130 @@ test('late role results cannot replace the new workspace after switching', async
   await expect(page.locator('.rc-main')).toContainText('Support beta');
   await expect(page.locator('.authz-console')).not.toContainText('Support alpha');
 });
+
+test('department selection keeps the organization page visible and reuses the directory', async ({ page }) => {
+  await setup(page, 'zh-CN');
+  const items = [{ id: 'workspace-authorization', allowed: true }];
+  let checks = 0;
+  let loads = 0;
+  await page.route('**/api/v1/me', route => route.fulfill({ json: {
+    tenant: 'local', actor: 'admin', permissions: ['role.manage'], menu_access: { items },
+  } }));
+  await page.route('**/menu-access', route => {
+    checks++;
+    return route.fulfill({ json: { items } });
+  });
+  await page.route('**/directory/nodes', route => {
+    loads++;
+    const sales = directory.items[0];
+    return route.fulfill({ json: { ...directory, items: [sales, { ...sales, id: 'hr', name: 'HR' }] } });
+  });
+  await page.goto('/#/workspace-authorization?section=organization');
+  const heading = page.locator('.org-heading h2');
+  await expect(heading).toHaveText('Sales');
+  const initial = { checks, loads };
+  await page.locator('.org-row').filter({ hasText: 'HR' }).click();
+  await expect(page).toHaveURL(/node=hr/);
+  await expect(heading).toHaveText('HR');
+  await page.goBack();
+  await expect(heading).toHaveText('Sales');
+  await page.goForward();
+  await expect(heading).toHaveText('HR');
+  expect({ checks, loads }).toEqual(initial);
+  await page.locator('.authz-tabs').getByText(zhCN['permission.members']).click();
+  await expect.poll(() => checks).toBeGreaterThan(initial.checks);
+});
+
+test('department deletion requires confirmation and rejects non-empty departments', async ({ page }) => {
+  await setup(page, 'zh-CN');
+  const calls: boolean[] = [];
+  const empty = { ...directory.items[0], id: 'empty', name: 'HR', member_ids: [] };
+  await page.route('**/directory/nodes', route => route.fulfill({ json: {
+    ...directory, items: calls.includes(false) ? directory.items : [...directory.items, empty],
+  } }));
+  await page.route('**/local-departments/empty', route => {
+    const body = route.request().postDataJSON();
+    expect(body.retire).toBe(true);
+    if (!body.preview) expect(body.digest).toBe('preview-digest');
+    calls.push(body.preview);
+    return route.fulfill({ json: { id: 'empty', digest: 'preview-digest', before: ['HR'], after: [] } });
+  });
+  await page.goto('/#/workspace-authorization?section=organization');
+  const remove = page.getByRole('button', { name: /删除部门/ });
+  const dialog = page.getByRole('dialog');
+  const confirm = dialog.getByRole('button', { name: '确认删除' });
+  await remove.click();
+  await expect(confirm).toBeDisabled();
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeHidden();
+  await page.locator('.org-row').filter({ hasText: 'HR' }).click();
+  await remove.click();
+  await expect(dialog).toContainText('确定要删除「HR」部门吗？');
+  await dialog.getByRole('button', { name: /取\s*消/ }).click();
+  await expect(dialog).toBeHidden();
+  expect(calls).toEqual([]);
+  await remove.click();
+  await confirm.click();
+  await expect(page.locator('.org-heading h2')).toHaveText('Sales');
+  expect(calls).toEqual([true, false]);
+});
+
+test('role tabs distinguish default library scope, direct rules and member access', async ({ page }) => {
+  await setup(page, 'zh-CN');
+  const admin = {
+    id: 'admin-role', name: 'admin', code: 'admin', builtin: true, is_protected: true,
+    member_ids: [member.id], scope_type: 'TENANT', rules: [],
+    actions: ['knowledge.browse', 'knowledge.read', 'knowledge.manage', 'knowledge.publish', 'knowledge.acl.manage'],
+  };
+  const custom = {
+    id: roleId, name: '售后专员', scope_type: 'WORKSPACE', actions: ['knowledge.read'],
+    member_ids: [], rules: [{ id: 'allow', resource_type: 'KB', resource_id: 'private',
+      state: 'ACTIVE', effect: 'ALLOW', action: 'SEARCH' }],
+  };
+  await page.route('**/authorization/console/roles', route => route.fulfill({ json: {
+    items: [admin, custom], members: [member], revision: 1, editable_actions: ['knowledge.read'],
+  } }));
+  await page.route('**/authorization/workspace/**', route => {
+    const url = new URL(route.request().url());
+    const endpoint = url.pathname.split('/').pop();
+    if (endpoint === 'workspaces') return route.fulfill({ json: { items: [{ workspace_id: 'default', name: 'Default' }] } });
+    if (endpoint === 'libraries') return route.fulfill({ json: { items: [
+      { id: 'public', name: '产品知识库', enabled: true, enrolled: false },
+      { id: 'private', name: '财务知识库', enabled: true, enrolled: true },
+      { id: 'inactive', name: '历史知识库', enabled: false, enrolled: false },
+    ] } });
+    if (endpoint === 'knowledge-rules') {
+      expect(url.searchParams.get('subject_type')).toBe('ROLE');
+      const granted = url.searchParams.get('subject_id') === roleId;
+      return route.fulfill({ json: { has_more: false, items: granted ? [{
+        id: 'allow', target_kind: 'KB', target_id: 'private', library_name: '财务知识库', library_id: 'private',
+        subject_type: 'ROLE', subject_id: roleId, action: 'SEARCH', effect: 'ALLOW', status: 'ACTIVE',
+      }] : [] } });
+    }
+    return route.fulfill({ json: { items: [], knowledge_protection: true } });
+  });
+  await page.goto('/#/workspace-authorization?section=roles');
+  const main = page.locator('.rc-main');
+  const resources = main.getByRole('tab', { name: '资源权限' });
+  await resources.click();
+  await expect(page.locator('.authorization-picker')).toHaveCount(0);
+  const libraries = main.locator('.rc-libraries');
+  await expect(libraries.getByRole('row').filter({ hasText: '产品知识库' })).toContainText('浏览、读取');
+  await expect(libraries.getByRole('row').filter({ hasText: '财务知识库' })).toContainText('无库级授权');
+  await expect(libraries).not.toContainText('历史知识库');
+  await expect(main.locator('.rc-rule-empty')).toContainText('暂无单独授权记录');
+  await main.getByRole('tab', { name: '关联成员' }).click();
+  await expect(main).toContainText(member.name);
+  await main.getByRole('tab', { name: '基本信息' }).click();
+  await expect(main).toContainText('作用范围');
+  await page.locator('.rc-index .rc-row').filter({ hasText: custom.name }).click();
+  await resources.click();
+  await expect(libraries).toContainText('已授予读取，缺少浏览权限');
+  await expect(libraries).toContainText('允许 · 检索');
+  await expect(main.locator('.authorization-rules-table')).toContainText('财务知识库');
+  await libraries.getByText('财务知识库').click();
+  await main.getByRole('button', { name: '新增授权' }).click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.getByRole('combobox', { name: /授权对象$/ })).toBeDisabled();
+  await expect(dialog).toContainText(custom.name);
+});

@@ -161,8 +161,9 @@ def freeze_prompt(base: str, config: dict, entry: str) -> dict:
         return config
     if entry == "customer_service":
         base += (
-            "\n仅通过提供的工具查询业务数据。不得执行退款等外部写入操作。"
-            "propose_ticket 只拟定工单，须等待客服确认；只有系统确认后才可声称工单已创建。"
+            "\nUse only the provided tools to query business data. Never issue refunds or perform "
+            "other external writes. propose_ticket only drafts a ticket. Wait for staff approval "
+            "and claim creation only after the system confirms it."
         )
     engine = agent["config"].get("engine") or {}
     if engine.get("engine_id", "react") != "react":

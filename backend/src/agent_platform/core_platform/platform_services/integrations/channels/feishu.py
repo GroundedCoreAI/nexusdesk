@@ -20,14 +20,19 @@ from agent_platform.core_platform.platform_services.integrations.channels.crypto
     decrypt_feishu_payload,
     feishu_signature,
 )
+from agent_platform.core_platform.platform_services.integrations.channels.translations import (
+    messages,
+)
 from agent_platform.core_platform.platform_services.persistence.store import DomainError
 
 
 class FeishuAdapter:
     provider = "feishu"
     max_message_chars = None
-    name = "飞书"
-    description = "飞书自建应用事件订阅，支持文本消息和机器人主动回复。"
+    name = messages.text("feishu")
+    description = messages.text(
+        "subscribe_to_custom_feishu_app_events_and_reply_to_text_messages_via_bot"
+    )
 
     def __init__(self):
         self.tokens = TokenCache()
@@ -75,9 +80,7 @@ class FeishuAdapter:
             except json.JSONDecodeError:
                 raise DomainError("channel_invalid_webhook_payload", 400) from None
         expected_token = str(credentials["verification_token"])
-        if payload.get("token") and not hmac.compare_digest(
-            str(payload["token"]), expected_token
-        ):
+        if payload.get("token") and not hmac.compare_digest(str(payload["token"]), expected_token):
             raise DomainError("channel_invalid_verification_token", 401)
         if payload.get("type") == "url_verification":
             challenge = payload.get("challenge")

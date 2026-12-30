@@ -2,10 +2,11 @@ import asyncio
 import json
 import re
 import time
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 from jsonschema import Draft202012Validator
 
+from agent_platform.core_platform.platform_services.i18n import Locale
 from agent_platform.core_platform.platform_services.persistence.store import (
     DomainError,
     audit,
@@ -17,7 +18,7 @@ from agent_platform.core_platform.platform_services.persistence.store import (
 
 from .contracts import EvaluationCase
 from .scoring import Scorer, ScoringOptions, verdict
-from .workbook import build_workbook, parse_workbook
+from .workbook import TEMPLATES, build_workbook, parse_workbook
 
 __all__ = ["MAX_CASES", "EvaluationCase", "EvaluationService", "MockTools"]
 
@@ -134,7 +135,9 @@ class EvaluationService:
             await audit(c, tenant, actor, "evaluation.case_created", row["id"])
             return row
 
-    async def template(self, tenant, aid):
+    async def template(
+        self, tenant: str, aid: UUID, *, locale: Locale = "zh-CN"
+    ) -> tuple[bytes, str]:
         """Current cases (or samples when empty) as a downloadable xlsx payload."""
         async with self.engine.connect() as c:
             agent = required(
@@ -152,9 +155,8 @@ class EvaluationService:
                 id=aid,
             )
         stem = INVALID_FILENAME.sub("_", agent["name"]).strip()[:60] or "agent"
-        return build_workbook([{"name": r["name"], "spec": r["spec"]} for r in rows]), (
-            f"{stem}-评测用例.xlsx"
-        )
+        filename = f"{stem}-{TEMPLATES[locale]['filename']}.xlsx"
+        return build_workbook(rows, locale=locale), filename
 
     async def import_workbook(self, tenant, actor, aid, content, filename=""):
         """Merge a filled workbook into the agent's cases, keyed by case name.

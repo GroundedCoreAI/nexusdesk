@@ -3,6 +3,7 @@
 from uuid import uuid4
 
 from agent_platform.applications.platform_runtime.runtime_composition import RuntimeServices
+from agent_platform.applications.seed_messages import seed_language, seeds
 from agent_platform.business_capabilities.agent_config.config_models import AgentConfig, AgentDraft
 from agent_platform.business_capabilities.knowledge.acl_repository import AclRepository
 from agent_platform.business_capabilities.knowledge.service import DocumentInput
@@ -27,6 +28,7 @@ _ACTOR = "quickstart-assistants-v1"
 
 
 async def provision_assistants(runtime: RuntimeServices, settings: Settings) -> None:
+    locale = seed_language(settings)
     tenant = settings.tenant_id
     scope = BusinessScope(
         tenant_id=tenant, business_id=DEFAULT_BUSINESS_ID, workspace_id=DEFAULT_WORKSPACE_ID
@@ -57,7 +59,7 @@ async def provision_assistants(runtime: RuntimeServices, settings: Settings) -> 
                 tenant,
                 _ACTOR,
                 "connections",
-                Connection(name="Quickstart · 本地演示", protocol="demo"),
+                Connection(name=seeds.text("local_demo", locale), protocol="demo"),
                 connection=conn,
             )
             model = await catalog.save(
@@ -65,7 +67,7 @@ async def provision_assistants(runtime: RuntimeServices, settings: Settings) -> 
                 _ACTOR,
                 "models",
                 Model(
-                    name="Quickstart · 对话模型",
+                    name=seeds.text("chat", locale),
                     connection_id=channel["id"],
                     model_name="demo",
                     operations=["chat"],
@@ -78,7 +80,7 @@ async def provision_assistants(runtime: RuntimeServices, settings: Settings) -> 
                 _ACTOR,
                 "profiles",
                 Profile(
-                    name="Quickstart · 售后客服",
+                    name=seeds.text("support", locale),
                     model_id=model["id"],
                     operation="chat",
                     require_tools=True,
@@ -89,20 +91,27 @@ async def provision_assistants(runtime: RuntimeServices, settings: Settings) -> 
                 tenant, _ACTOR, profile["id"], profile["revision"], connection=conn
             )
             business = runtime.groups.business
-            examples = [("工单查询", "ticket_lookup", [], "根据当前会话的工单编号查询工单状态。")]
+            examples = [
+                (
+                    seeds.text("lookup", locale),
+                    "ticket_lookup",
+                    [],
+                    seeds.text("lookup_prompt", locale),
+                )
+            ]
             directory = settings.knowledge_directory_scope
             if directory and directory.scope == scope:
                 # Bind only a new synthetic library. Access requires explicit ACL and tool grants.
                 kb = await business.knowledge.create_base(
-                    tenant, _ACTOR, "Quickstart · 春季退货政策", connection=conn
+                    tenant, _ACTOR, seeds.text("library", locale), connection=conn
                 )
                 await business.knowledge.save_document(
                     tenant,
                     _ACTOR,
                     kb["id"],
                     DocumentInput(
-                        title="春季退货",
-                        content="春季退货：普通订单可在14天内申请。演示凭证 QS-14。",
+                        title=seeds.text("document", locale),
+                        content=seeds.text("policy", locale),
                     ),
                     connection=conn,
                 )
@@ -118,7 +127,12 @@ async def provision_assistants(runtime: RuntimeServices, settings: Settings) -> 
                 await AclRepository._advance(conn, scope)
                 await audit(conn, tenant, _ACTOR, "knowledge.acl.enroll", kb["id"])
                 examples.append(
-                    ("退货政策", "knowledge_search", [kb["id"]], "仅根据可访问的春季退货政策回答。")
+                    (
+                        seeds.text("returns", locale),
+                        "knowledge_search",
+                        [kb["id"]],
+                        seeds.text("returns_prompt", locale),
+                    )
                 )
             for name, tool, libraries, prompt in examples:
                 draft = AgentDraft(

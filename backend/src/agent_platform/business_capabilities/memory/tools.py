@@ -9,6 +9,11 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from agent_platform.business_capabilities.agent_config.memory import resolve_agent_memory
 from agent_platform.business_capabilities.memory.store import current_search_mode
+from agent_platform.business_capabilities.service_messages import (
+    localized_tool,
+    service_text,
+    tool_language,
+)
 from agent_platform.core_platform.platform_services.platform_settings.settings import Settings
 from agent_platform.extension_contracts import (
     EventEnvelope,
@@ -29,7 +34,7 @@ class MemorySearchInput(BaseModel):
 
 MEMORY_SEARCH_TOOL = ToolDefinition(
     name="memory_search",
-    description="检索当前客户的历史服务记录与过往事项（工单事件、待办承诺）。",
+    description=service_text.text("memory_search"),
     parameters=MemorySearchInput.model_json_schema(),
     capability="memory",
     risk="read",
@@ -65,7 +70,7 @@ class MemoryToolContribution:
         config = resolve_agent_memory(agent, self.settings)
         return (
             _MemoryToolHandler(
-                MEMORY_SEARCH_TOOL,
+                localized_tool(MEMORY_SEARCH_TOOL, row),
                 lambda request: self._search(request, row, emit, config.search_limit),
             ),
         )
@@ -130,5 +135,5 @@ class MemoryToolContribution:
         return ToolExecutionResult(
             status="succeeded",
             data=data,
-            message="未找到相关历史记录" if not data else None,
+            message=service_text.text("no_records", tool_language(row)) if not data else None,
         )

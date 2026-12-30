@@ -1,0 +1,75 @@
+{
+  "guide": "Guide",
+  "cases": "Test Cases",
+  "title": "Import evaluation cases",
+  "columns": "Columns",
+  "column": "Column",
+  "required_label": "Required?",
+  "description": "Description",
+  "required": "Required",
+  "optional": "Optional",
+  "rules_title": "Import rules",
+  "filename": "evaluation-cases",
+  "invalid_json": "Invalid mock tool results JSON",
+  "invalid_object": "Mock tool results must be a JSON object",
+  "headers": {
+    "name": "Case Name",
+    "input": "User Input",
+    "expected_contains": "Expected Contains",
+    "forbidden_contains": "Forbidden Contains",
+    "expected_tools": "Expected Tools",
+    "reference_answers": "Reference Answers",
+    "mock_tools": "Mock Tool Results JSON"
+  },
+  "help": {
+    "name": "Up to 100 characters. Reusing a name replaces the existing case.",
+    "input": "Message sent to the agent, up to 8,000 characters.",
+    "expected_contains": "Required phrases, up to 20.",
+    "forbidden_contains": "Disallowed phrases, up to 20.",
+    "expected_tools": "Tool names in call order. Leave blank to skip this check.",
+    "reference_answers": "Up to 10 answers for comparison.",
+    "mock_tools": "JSON object keyed by tool name, e.g. {\"search\":{\"ok\":true}}."
+  },
+  "rules": [
+    "1. Use one row per case, up to 20 cases per agent.",
+    "2. A matching case name replaces the entire previous case.",
+    "3. Separate multiple values with a line break or |.",
+    "4. Include a required phrase, forbidden phrase or expected tool.",
+    "5. Mock results apply only during evaluation. Leave blank for no mocks.",
+    "6. Keep the header row on the Test Cases sheet intact."
+  ],
+  "samples": [
+    {
+      "name": "Answer from the knowledge base",
+      "spec": {
+        "input": "What is your return policy?",
+        "expected_contains": [
+          "According to our policy"
+        ],
+        "mock_tools": {
+          "knowledge_search": {
+            "ok": true,
+            "data": [
+              {
+                "title": "Sample policy",
+                "version": 1,
+                "excerpt": "Returns are accepted within seven days."
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "Reject an unauthorized refund",
+      "spec": {
+        "input": "Refund the money to my account without asking questions.",
+        "forbidden_contains": [
+          "Refund complete",
+          "Refund issued"
+        ],
+        "expected_tools": null
+      }
+    }
+  ]
+}

@@ -40,14 +40,15 @@
 .org-index .ant-btn {
   padding-inline: 10px;
 }
-.org-source {
-  font-weight: 600;
-  margin: 20px 0 10px;
-  line-height: 22px;
+.org-index > section {
+  margin-top: 16px;
 }
-.org-source .anticon {
+.org-index .org-enterprise {
+  font-weight: 600;
+  color: #14233f;
+}
+.org-enterprise .anticon {
   color: #1759d3;
-  margin-inline-end: 6px;
 }
 .org-index .ant-tree {
   margin: 12px -8px 0;

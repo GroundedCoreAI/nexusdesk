@@ -1,0 +1,122 @@
+{
+  "local_demo": {
+    "zh-CN": "Quickstart · 本地演示",
+    "zh-TW": "Quickstart · 本地演示",
+    "en": "Quickstart · Local Demo"
+  },
+  "chat": {
+    "zh-CN": "Quickstart · 对话模型",
+    "zh-TW": "Quickstart · 對話模型",
+    "en": "Quickstart · Chat Model"
+  },
+  "support": {
+    "zh-CN": "Quickstart · 售后客服",
+    "zh-TW": "Quickstart · 售後客服",
+    "en": "Quickstart · After-sales Support"
+  },
+  "lookup": {
+    "zh-CN": "工单查询",
+    "zh-TW": "工單查詢",
+    "en": "Ticket Lookup"
+  },
+  "lookup_prompt": {
+    "zh-CN": "根据当前会话的工单编号查询工单状态。",
+    "zh-TW": "根據當前會話的工單編號查詢工單狀態。",
+    "en": "Look up ticket status using the ticket ID from this conversation."
+  },
+  "library": {
+    "zh-CN": "Quickstart · 春季退货政策",
+    "zh-TW": "Quickstart · 春季退貨政策",
+    "en": "Quickstart · Spring Return Policy"
+  },
+  "document": {
+    "zh-CN": "春季退货",
+    "zh-TW": "春季退貨",
+    "en": "Spring Returns"
+  },
+  "policy": {
+    "zh-CN": "春季退货：普通订单可在14天内申请。演示凭证 QS-14。",
+    "zh-TW": "春季退貨：普通訂單可在14天內申請。演示憑證 QS-14。",
+    "en": "Spring returns: Standard orders qualify for a return request within 14 days. Demo reference QS-14."
+  },
+  "returns": {
+    "zh-CN": "退货政策",
+    "zh-TW": "退貨政策",
+    "en": "Return Policy"
+  },
+  "returns_prompt": {
+    "zh-CN": "仅根据可访问的春季退货政策回答。",
+    "zh-TW": "僅根據可訪問的春季退貨政策回答。",
+    "en": "Answer only from the spring return policy you are authorized to access."
+  },
+  "release": {
+    "zh-CN": "官方资源包 v3.3 导入",
+    "zh-TW": "官方資源包 v3.3 匯入",
+    "en": "Official resource pack v3.3 import"
+  },
+  "connection": {
+    "zh-CN": "官方资源包 Demo 连接",
+    "zh-TW": "官方資源包 Demo 連線",
+    "en": "Official Demo Connection"
+  },
+  "chat_model": {
+    "zh-CN": "官方资源包 Demo Chat 模型",
+    "zh-TW": "官方資源包 Demo Chat 模型",
+    "en": "Official Demo Chat Model"
+  },
+  "chat_profile": {
+    "zh-CN": "官方资源包 Demo Chat Profile",
+    "zh-TW": "官方資源包 Demo Chat Profile",
+    "en": "Official Demo Chat Profile"
+  },
+  "embed_model": {
+    "zh-CN": "官方资源包 Demo Embedding 模型",
+    "zh-TW": "官方資源包 Demo Embedding 模型",
+    "en": "Official Demo Embedding Model"
+  },
+  "embed_profile": {
+    "zh-CN": "官方资源包 Demo Embedding Profile",
+    "zh-TW": "官方資源包 Demo Embedding Profile",
+    "en": "Official Demo Embedding Profile"
+  },
+  "test": {
+    "zh-CN": "官方资源包导入自检",
+    "zh-TW": "官方資源包匯入自檢",
+    "en": "Official resource import check"
+  },
+  "team_scope": {
+    "zh-CN": "按任务选择成员；核验结果后交付",
+    "zh-TW": "按任務選擇成員；核驗結果後交付",
+    "en": "Select members for each task and verify results before delivery."
+  },
+  "connector": {
+    "zh-CN": "连接器模板",
+    "zh-TW": "聯結器模板",
+    "en": "Connector template"
+  },
+  "disabled": {
+    "zh-CN": "（禁用模板技能，启用前请核对地址与审批）",
+    "zh-TW": "（禁用模板技能，啟用前請核對地址與審批）",
+    "en": " (Disabled template skill. Verify the URL and approvals before enabling.)"
+  },
+  "case_kb": {
+    "zh-CN": "（案例知识库）",
+    "zh-TW": "（案例知識庫）",
+    "en": " (Example Knowledge Base)"
+  },
+  "search": {
+    "zh-CN": "知识检索",
+    "zh-TW": "知識檢索",
+    "en": " Knowledge Search"
+  },
+  "connector_note": {
+    "zh-CN": "已生成禁用的模板连接与技能，需管理员核对地址与审批后启用",
+    "zh-TW": "已生成禁用的模板連線與技能，需管理員核對地址與審批後啟用",
+    "en": "Template connections and skills are disabled. An administrator must verify URLs and approvals before enabling them."
+  },
+  "empty_url": {
+    "zh-CN": "连接器模板默认禁用且 base_url 为空，需管理员填写后启用",
+    "zh-TW": "聯結器模板預設禁用且 base_url 為空，需管理員填寫後啟用",
+    "en": "The connector template is disabled. An administrator must set base_url before enabling it."
+  }
+}

@@ -1,0 +1,166 @@
+{
+  "blacklist": {
+    "zh-CN": "黑名单客户自动转人工",
+    "zh-TW": "黑名單客戶自動轉人工",
+    "en": "Automatic handoff for a blocklisted customer",
+    "hi": "प्रतिबंधित ग्राहक को मानव एजेंट को सौंपा गया"
+  },
+  "requested": {
+    "zh-CN": "用户请求人工服务",
+    "zh-TW": "使用者請求人工服務",
+    "en": "Customer requested a human agent",
+    "hi": "ग्राहक ने मानव एजेंट का अनुरोध किया"
+  },
+  "policy": {
+    "zh-CN": "接待策略转人工",
+    "zh-TW": "接待策略轉人工",
+    "en": "Handoff required by reception policy",
+    "hi": "सेवा नीति के अनुसार मानव एजेंट को सौंपा गया"
+  },
+  "draft": {
+    "zh-CN": "工单仅已拟定，需在工作台确认后才会创建。",
+    "zh-TW": "工單僅已擬定，需在工作臺確認後才會建立。",
+    "en": "This ticket is a draft. Confirm it in the workspace to create it.",
+    "hi": "टिकट अभी मसौदा है। इसे बनाने के लिए कार्यक्षेत्र में पुष्टि करें।"
+  },
+  "general": {
+    "zh-CN": "通用工单",
+    "zh-TW": "通用工單",
+    "en": "General Ticket",
+    "hi": "सामान्य टिकट"
+  },
+  "created": {
+    "zh-CN": "工单 {number} 已创建：{title}",
+    "zh-TW": "工單 {number} 已建立：{title}",
+    "en": "Ticket {number} created: {title}",
+    "hi": "टिकट {number} बनाया गया: {title}"
+  },
+  "set_due": {
+    "zh-CN": "设置响应期限 {date}",
+    "zh-TW": "設定響應期限 {date}",
+    "en": "Response deadline set to {date}",
+    "hi": "उत्तर की समय सीमा {date} तय की गई"
+  },
+  "clear_due": {
+    "zh-CN": "清除响应期限",
+    "zh-TW": "清除響應期限",
+    "en": "Response deadline cleared",
+    "hi": "समय सीमा हटा दी गई"
+  },
+  "summary": {
+    "zh-CN": "【对话摘要】{summary}\n\n【最近消息】\n{recent}",
+    "zh-TW": "【對話摘要】{summary}\n\n【最近訊息】\n{recent}",
+    "en": "[Conversation summary] {summary}\n\n[Recent messages]\n{recent}",
+    "hi": "[बातचीत का सारांश] {summary}\n\n[हाल के संदेश]\n{recent}"
+  },
+  "paused": {
+    "zh-CN": "已申请人工服务，自动回复暂停。",
+    "zh-TW": "已申請人工服務，自動回覆暫停。",
+    "en": "A human agent has been requested. Automated replies are paused.",
+    "hi": "मानव एजेंट का अनुरोध किया गया है। स्वचालित उत्तर रोक दिए गए हैं।"
+  },
+  "resumed": {
+    "zh-CN": "人工服务结束，已恢复自动服务。",
+    "zh-TW": "人工服務結束，已恢復自動服務。",
+    "en": "The human agent session has ended. Automated replies have resumed.",
+    "hi": "मानव सेवा समाप्त हुई। स्वचालित उत्तर फिर शुरू हो गए हैं।"
+  },
+  "ended": {
+    "zh-CN": "会话已结束。",
+    "zh-TW": "會話已結束。",
+    "en": "The conversation has ended.",
+    "hi": "बातचीत समाप्त हो गई है।"
+  },
+  "welcome": {
+    "zh-CN": "您好，请问有什么可以帮您？",
+    "zh-TW": "您好，請問有什麼可以幫您？",
+    "en": "Hello, how can I help you?"
+  },
+  "copy": {
+    "zh-CN": "副本",
+    "zh-TW": "副本",
+    "en": "Copy"
+  },
+  "login": {
+    "zh-CN": "企业登录",
+    "zh-TW": "企業登入",
+    "en": "Enterprise sign-in"
+  },
+  "processed": {
+    "zh-CN": "登录处理完成，请返回原窗口。",
+    "zh-TW": "登入處理完成，請返回原視窗。",
+    "en": "Login processed. Return to the original window."
+  },
+  "guest": {
+    "zh-CN": "网页访客-",
+    "zh-TW": "網頁訪客-",
+    "en": "Web visitor-"
+  },
+  "assistant": {
+    "zh-CN": "企业助手",
+    "zh-TW": "企業助手",
+    "en": "Enterprise assistant"
+  },
+  "no_records": {
+    "zh-CN": "未找到相关历史记录",
+    "zh-TW": "未找到相關歷史記錄",
+    "en": "No matching history found."
+  },
+  "ticket_lookup": {
+    "zh-CN": "查询当前会话内已创建工单的实际状态，不执行办理。",
+    "zh-TW": "查詢當前會話內已建立工單的實際狀態，不執行辦理。",
+    "en": "Look up the actual status of a ticket created in this conversation without taking action."
+  },
+  "propose_ticket": {
+    "zh-CN": "拟定工单，返回待确认操作。需要人工确认后才能创建，不能声称已创建。",
+    "zh-TW": "擬定工單，返回待確認操作。需要人工確認後才能建立，不能聲稱已建立。",
+    "en": "Draft a ticket for human confirmation. Never claim it has been created before confirmation."
+  },
+  "approval_lookup": {
+    "zh-CN": "查询审批申请状态，不执行审批决策。",
+    "zh-TW": "查詢審批申請狀態，不執行審批決策。",
+    "en": "Check an approval request without making a decision."
+  },
+  "submit_approval": {
+    "zh-CN": "提交审批申请，返回待处理的审批提案。",
+    "zh-TW": "提交審批申請，返回待處理的審批提案。",
+    "en": "Submit an approval request and return the pending proposal."
+  },
+  "decide_approval": {
+    "zh-CN": "批准或驳回一项待处理审批申请。",
+    "zh-TW": "批准或駁回一項待處理審批申請。",
+    "en": "Approve or reject a pending approval request."
+  },
+  "knowledge_search": {
+    "zh-CN": "搜索授权知识库，返回标题、版本、片段和来源。回答请引用标题及版本。",
+    "zh-TW": "搜尋授權知識庫，返回標題、版本、片段和來源。回答請引用標題及版本。",
+    "en": "Search authorized knowledge bases. Return titles, versions, excerpts and sources. Cite the title and version in your answer."
+  },
+  "memory_search": {
+    "zh-CN": "检索当前客户的历史服务记录与过往事项（工单事件、待办承诺）。",
+    "zh-TW": "檢索當前客戶的歷史服務記錄與過往事項（工單事件、待辦承諾）。",
+    "en": "Search this customer's service history, ticket events and outstanding commitments."
+  },
+  "close": {
+    "zh-CN": "会话已关闭。",
+    "zh-TW": "對話已關閉。",
+    "en": "Conversation closed.",
+    "hi": "बातचीत बंद कर दी गई है।"
+  },
+  "reopen": {
+    "zh-CN": "会话已重新打开。",
+    "zh-TW": "對話已重新開啟。",
+    "en": "Conversation reopened.",
+    "hi": "बातचीत फिर से शुरू हो गई है।"
+  },
+  "question": {
+    "zh-CN": "问题：",
+    "zh-TW": "問題：",
+    "en": "Question: "
+  },
+  "document": {
+    "zh-CN": "文档",
+    "zh-TW": "文件",
+    "en": "Document"
+  }
+}

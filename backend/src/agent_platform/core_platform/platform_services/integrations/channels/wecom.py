@@ -19,31 +19,44 @@ from agent_platform.core_platform.platform_services.integrations.channels.crypto
     decrypt_wechat_payload,
     wechat_signature,
 )
+from agent_platform.core_platform.platform_services.integrations.channels.translations import (
+    messages,
+)
 from agent_platform.core_platform.platform_services.persistence.store import DomainError
 
 
 class WeComAdapter:
     provider = "wecom"
     max_message_chars = 2048
-    name = "企业微信"
-    description = "企业微信应用消息，支持回调验签、文本消息和主动回复。"
+    name = messages.text("wecom")
+    description = messages.text("verify_callbacks_receive_text_and_send_replies_through_wecom_apps")
 
     def __init__(self):
         self.tokens = TokenCache()
 
     def config_fields(self) -> list[dict[str, Any]]:
         return [
-            {"name": "corp_id", "label": "企业 ID", "required": True},
-            {"name": "agent_id", "label": "应用 AgentId", "required": True},
+            {"name": "corp_id", "label": messages.text("enterprise_id"), "required": True},
+            {"name": "agent_id", "label": messages.text("app_agentid"), "required": True},
         ]
 
     def credential_fields(self) -> list[dict[str, Any]]:
         return [
-            {"name": "secret", "label": "应用 Secret", "required": True, "secret": True},
-            {"name": "token", "label": "回调 Token", "required": True, "secret": True},
+            {
+                "name": "secret",
+                "label": messages.text("app_secret"),
+                "required": True,
+                "secret": True,
+            },
+            {
+                "name": "token",
+                "label": messages.text("callback_token"),
+                "required": True,
+                "secret": True,
+            },
             {
                 "name": "encoding_aes_key",
-                "label": "回调 EncodingAESKey",
+                "label": messages.text("callback_encodingaeskey"),
                 "required": True,
                 "secret": True,
             },
@@ -131,9 +144,7 @@ class WeComAdapter:
         config: dict[str, Any],
         credentials: dict[str, Any],
     ) -> DeliveryResult:
-        access_token = await self._access_token(
-            str(config["corp_id"]), str(credentials["secret"])
-        )
+        access_token = await self._access_token(str(config["corp_id"]), str(credentials["secret"]))
         payload = {
             "touser": str(target.get("touser") or ""),
             "msgtype": "text",

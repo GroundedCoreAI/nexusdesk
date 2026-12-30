@@ -114,7 +114,7 @@ export function KnowledgeLibraryDetail({ library, workspace, showDocuments, onIm
     [<AppstoreOutlined />, '关联应用', '—'], [<RobotOutlined />, '关联 AI 员工', library.agents],
   ] as const;
   const taskStates: Record<string, string> = { queued: '排队中', running: '处理中', completed: '已完成', failed: '失败', cancelled: '已取消' };
-  const sections = tab === 3 ? facts.slice(4) : tab === 5 ? [['访问权限', t('知识库沿用当前工作区的访问权限')]] : tab === 7
+  const sections = tab === 3 ? facts.slice(4) : tab === 5 ? [['访问权限', t('workspaceAuthorization.askAdmin')]] : tab === 7
     ? workspace.tasks.map(task => [t('索引构建'), t(taskStates[task.status] ?? task.status) + (task.error_code ? ' · ' + task.error_code : ''), dateTime(task.updated_at)]) : [];
 
   return <div className="kd-stack kl-page">

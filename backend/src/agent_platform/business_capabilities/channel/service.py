@@ -18,6 +18,7 @@ from agent_platform.business_capabilities.customer_service.service_apps.business
 from agent_platform.business_capabilities.customer_service.service_apps.runtime import (
     ApplicationRuntimeResolver,
 )
+from agent_platform.core_platform.platform_services.i18n import Locale
 from agent_platform.core_platform.platform_services.integrations.channels import provider_catalog
 from agent_platform.core_platform.platform_services.integrations.channels.base import (
     CHANNEL_WORK_CHANNEL,
@@ -114,8 +115,8 @@ class ChannelService:
 
         self.listener = listener
 
-    def providers(self):
-        return provider_catalog()
+    def providers(self, locale: Locale = "zh-CN") -> list[dict]:
+        return provider_catalog(locale)
 
     async def list(self, tenant):
         scope_sql, scope_params = resource_scope_clause(alias="c")

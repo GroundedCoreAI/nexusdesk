@@ -1,0 +1,52 @@
+{
+  "demo_tool": {
+    "zh-CN": "[演示模式] API 工具结果：",
+    "zh-TW": "[演示模式] API 工具結果：",
+    "en": "[Demo mode] API tool result: "
+  },
+  "demo_hint": {
+    "zh-CN": "[演示模式] Runtime 已收到消息。发送“查询演示”可验证 HTTP 工具链路。",
+    "zh-TW": "[示範模式] Runtime 已收到訊息。傳送「查詢演示」可驗證 HTTP 工具鏈路。",
+    "en": "[Demo mode] Message received. Send “Run demo query” to test the HTTP tool chain."
+  },
+  "demo_reply": {
+    "zh-CN": "[演示模式] Runtime 已收到消息。",
+    "zh-TW": "[演示模式] Runtime 已收到訊息。",
+    "en": "[Demo mode] Message received."
+  },
+  "asr": {
+    "zh-CN": "[演示模式] 此结果不是音频识别结果。",
+    "zh-TW": "[演示模式] 此結果不是音訊識別結果。",
+    "en": "[Demo mode] This is a simulated transcription."
+  },
+  "ocr": {
+    "zh-CN": "[演示模式] 此结果不是 OCR 识别结果。",
+    "zh-TW": "[演示模式] 此結果不是 OCR 識別結果。",
+    "en": "[Demo mode] This is a simulated OCR result."
+  },
+  "admin": {
+    "zh-CN": "本地应急管理员",
+    "zh-TW": "本地應急管理員",
+    "en": "Local emergency administrator"
+  },
+  "other": {
+    "zh-CN": "其他",
+    "zh-TW": "其他",
+    "en": "Other"
+  },
+  "tickets": {
+    "zh-CN": "服务工单",
+    "zh-TW": "服務工單",
+    "en": "Service tickets"
+  },
+  "knowledge": {
+    "zh-CN": "知识库",
+    "zh-TW": "知識庫",
+    "en": "Knowledge bases"
+  },
+  "approvals": {
+    "zh-CN": "审批工作台",
+    "zh-TW": "審批工作臺",
+    "en": "Approval workspace"
+  }
+}

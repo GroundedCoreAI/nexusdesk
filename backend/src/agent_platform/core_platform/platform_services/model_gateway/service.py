@@ -1,9 +1,11 @@
 import re
 from typing import Protocol
 
-from langchain_core.messages import AIMessage, BaseMessage, ToolMessage
+from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, ToolMessage
 
 from agent_platform.core_platform.agent_runtime.schemas import RuntimeFault
+from agent_platform.core_platform.platform_services.i18n import customer_language
+from agent_platform.core_platform.platform_services.platform_messages import platform_text
 from agent_platform.core_platform.platform_services.platform_settings.settings import Settings
 
 
@@ -21,18 +23,26 @@ class DemoModel:
     #: without a real model backend. Each entry: keyword, tool name, argument
     #: name, fixture-ID regex, fallback fixture ID.
     _SKILL_ROUTES: tuple[tuple[str, str, str, str, str], ...] = (
-        ("订单", "order_lookup", "order_no", r"PO\d+", "PO20261110001"),
-        ("行程", "trip_lookup", "trip_no", r"TR\d+", "TR20261110001"),
-        ("作品", "content_status", "work_id", r"WK\d+", "WK20261110001"),
-        ("角色", "player_lookup", "role_id", r"ROLE-\d+", "ROLE-1001"),
+        (r"订单|訂單|\border\b", "order_lookup", "order_no", r"PO\d+", "PO20261110001"),
+        (r"行程|\btrip\b", "trip_lookup", "trip_no", r"TR\d+", "TR20261110001"),
+        (r"作品|\bwork status\b", "content_status", "work_id", r"WK\d+", "WK20261110001"),
+        (r"角色|\bplayer\b", "player_lookup", "role_id", r"ROLE-\d+", "ROLE-1001"),
     )
 
     def __init__(self, schemas=None):
         self.available = {s["function"]["name"] for s in (schemas or [])}
 
     async def ainvoke(self, messages):
+        user_text = next(
+            (str(msg.content) for msg in reversed(messages) if isinstance(msg, HumanMessage)), ""
+        )
+        locale = customer_language(None, user_text)
+        if locale == "hi":
+            locale = "en"
         if isinstance(messages[-1], ToolMessage):
-            return AIMessage(content="[演示模式] API 工具结果：" + str(messages[-1].content))
+            return AIMessage(
+                content=platform_text.text("demo_tool", locale) + str(messages[-1].content)
+            )
         text = str(messages[-1].content)
         if text.strip() == "/demo-replay":
             if "ticket_lookup" not in self.available:
@@ -49,8 +59,9 @@ class DemoModel:
                     }
                 ],
             )
+        demo_query = bool(re.search(r"查[询詢]演示|\brun demo query\b", text, re.IGNORECASE))
         for keyword, tool, argument, pattern, fallback in self._SKILL_ROUTES:
-            if keyword in text and tool in self.available:
+            if re.search(keyword, text, re.IGNORECASE) and tool in self.available:
                 match = re.search(pattern, text)
                 return AIMessage(
                     content="",
@@ -78,7 +89,10 @@ class DemoModel:
                     }
                 ],
             )
-        if "工单" in text and "propose_ticket" in self.available:
+        if (
+            re.search(r"工[单單]|\b(?:create|open|draft) (?:a )?ticket\b", text, re.IGNORECASE)
+            and "propose_ticket" in self.available
+        ):
             return AIMessage(
                 content="",
                 tool_calls=[
@@ -89,7 +103,10 @@ class DemoModel:
                     }
                 ],
             )
-        if "上次" in text and "memory_search" in self.available:
+        if (
+            re.search(r"上次|\blast time\b", text, re.IGNORECASE)
+            and "memory_search" in self.available
+        ):
             return AIMessage(
                 content="",
                 tool_calls=[
@@ -100,7 +117,7 @@ class DemoModel:
                     }
                 ],
             )
-        if "knowledge_search" in self.available and "查询演示" not in text:
+        if "knowledge_search" in self.available and not demo_query:
             return AIMessage(
                 content="",
                 tool_calls=[
@@ -113,7 +130,7 @@ class DemoModel:
             )
         # Never emit a tool call the caller did not offer: summary-style chats
         # pass no tools, and quoting an earlier demo reply must not change that.
-        if "查询演示" in str(messages[-1].content) and "demo_order_lookup" in self.available:
+        if demo_query and "demo_order_lookup" in self.available:
             return AIMessage(
                 content="",
                 tool_calls=[
@@ -125,10 +142,8 @@ class DemoModel:
                 ],
             )
         if "demo_order_lookup" in self.available:
-            return AIMessage(
-                content="[演示模式] Runtime 已收到消息。发送“查询演示”可验证 HTTP 工具链路。"
-            )
-        return AIMessage(content="[演示模式] Runtime 已收到消息。")
+            return AIMessage(content=platform_text.text("demo_hint", locale))
+        return AIMessage(content=platform_text.text("demo_reply", locale))
 
 
 class UnconfiguredModel:

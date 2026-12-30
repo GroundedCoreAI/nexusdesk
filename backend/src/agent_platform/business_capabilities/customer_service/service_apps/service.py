@@ -16,6 +16,7 @@ from uuid import UUID, uuid4
 
 from pydantic import ValidationError
 
+from agent_platform.business_capabilities.service_messages import service_text
 from agent_platform.core_platform.agent_runtime.schemas import TERMINAL
 from agent_platform.core_platform.platform_services.persistence.store import (
     DomainError,
@@ -1003,6 +1004,7 @@ WHERE a.tenant_id=:tenant AND {scope_sql} AND a.id=:agent_id
         key: str,
         body: Any,
         *,
+        locale: str = "zh-CN",
         scope: BusinessScope | None = None,
     ) -> dict[str, Any]:
         key = _key(key, "service_application_key_invalid")
@@ -1010,6 +1012,11 @@ WHERE a.tenant_id=:tenant AND {scope_sql} AND a.id=:agent_id
             raise DomainError("service_application_key_reserved", 422)
         resolved = persisted_scope(tenant, scope)
         draft, agent_id, agent_version = self._normalise_draft(body.config, body=body)
+        if (
+            "welcome_text" not in (body.config.get("experience") or {})
+            and getattr(body, "experience", None) is None
+        ):
+            draft["experience"]["welcome_text"] = service_text.text("welcome", locale)
         _, scope_params = scope_predicate(resolved, alias="a")
         async with self.engine.begin() as connection:
             agent = await self._validate_agent(
@@ -1707,6 +1714,7 @@ WHERE tenant_id=:tenant AND business_id=:scope_business
         key: str,
         *,
         target_key: str | None = None,
+        locale: str = "zh-CN",
         name: str | None = None,
         scope: BusinessScope | None = None,
     ) -> dict[str, Any]:
@@ -1726,7 +1734,7 @@ WHERE tenant_id=:tenant AND business_id=:scope_business
             new_key = _key(new_key, "service_application_key_invalid")
             if new_key.startswith(EXAMPLE_KEY_PREFIX):
                 raise DomainError("service_application_key_reserved", 422)
-            new_name = (name or f"{source['name']} 副本").strip()
+            new_name = (name or f"{source['name']} {service_text.text('copy', locale)}").strip()
             if not new_name or len(new_name) > 100:
                 raise DomainError("service_application_name_invalid", 422)
             draft = self._config_from_row(source)

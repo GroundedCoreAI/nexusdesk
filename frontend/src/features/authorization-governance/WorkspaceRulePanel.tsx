@@ -3,13 +3,15 @@ import { ExportOutlined, PlusOutlined, SafetyCertificateOutlined } from '@ant-de
 import { MenuVisibility, refreshMenuAccess } from '../../app/menuAccess';
 import { MenuTree, MenuVerification } from './MenuPages';
 import { useCallback, useContext, useState } from 'react';
-import { Alert, Button, Descriptions, Drawer, Form, Popconfirm, Select, Space, Table, Tag } from 'antd';
+import { Alert, Button, Descriptions, Drawer, Form, Modal, Popconfirm, Radio, Select, Space, Table, Tag } from 'antd';
 import { useTranslation } from 'react-i18next';
 import { dateTime } from '../../i18n';
 import type {
   AuthorizationPage, BusinessRole, GrantResource, ResourceGrant, RuleFilters, RuleState,
   RuleSubject, WorkspaceAuthorizationClient, WorkspaceLibraryBinding,
 } from '../../shared/api/workspaceAuthorization';
+import type { ConsoleRole } from '../../shared/api/rolesConsole';
+import { RoleLibraryScope } from './RoleLibraryScope';
 import { ResourceAuthorizationCheck } from './AuthorizationCheck';
 import { ErrorAlert, PolicyForm, type PolicyFields, useMutation, useRequest } from './workspaceRuleControls';
 import './workspace-rule-panel.css';
@@ -77,11 +79,50 @@ interface RuleEditorProps {
   resources: ResourceChoice[];
   selectedId?: string;
   subject?: RuleSubject;
+  fixedSubject?: boolean;
   documentNames?: Map<string, string>;
   roles: BusinessRole[];
   client: WorkspaceAuthorizationClient;
   busy: boolean;
   save: (values: EditorFields) => void;
+}
+
+function LibraryAccess({ library, available, busy, configure }: {
+  library: ResourceChoice;
+  available?: boolean;
+  busy: boolean;
+  configure: () => Promise<void>;
+}) {
+  const { t } = useTranslation();
+  const [confirming, setConfirming] = useState(false);
+  const restricted = Boolean(library.enrolled);
+  return <section className="library-access">
+    <div className="library-access-heading">
+      <strong>{t(ns + 'libraryAccess')}</strong>
+      {!restricted && available && <Button disabled={busy} onClick={() => setConfirming(true)}>
+        {t(ns + 'protect')}
+      </Button>}
+    </div>
+    <Radio.Group aria-label={t(ns + 'libraryAccess')} value={restricted ? 'restricted' : 'workspace'}
+      onChange={() => setConfirming(true)}>
+      <Radio value="workspace" disabled={restricted}>
+        <strong>{t(ns + 'unprotectedLibrary')}</strong>
+        <span className="library-access-help">{t(ns + 'unprotected')}</span>
+      </Radio>
+      <Radio value="restricted" disabled={!restricted && (!available || busy)}>
+        <strong>{t(ns + 'protectedLibrary')}</strong>
+        <span className="library-access-help">{t(ns + 'restrictedHelp')}</span>
+      </Radio>
+    </Radio.Group>
+    {available === false && !restricted && <div className="library-access-help">{t(ns + 'knowledgeUnavailable')}</div>}
+    <Modal open={confirming && !restricted && !!available} title={t(ns + 'protectConfirm')}
+      okText={t(ns + 'confirmAccess')} confirmLoading={busy} cancelButtonProps={{ disabled: busy }}
+      onCancel={() => { if (!busy) setConfirming(false); }}
+      onOk={async () => { await configure(); setConfirming(false); }}>
+      <strong>{library.label}</strong>
+      <Alert showIcon type="warning" title={t(ns + 'accessWarning')} />
+    </Modal>
+  </section>;
 }
 
 function EditorResource({ resources, fixed, knowledge }: { resources: ResourceChoice[]; fixed: boolean; knowledge: boolean }) {
@@ -96,11 +137,11 @@ function EditorResource({ resources, fixed, knowledge }: { resources: ResourceCh
   </Form.Item>;
 }
 
-function RuleEditor({ type, resources, selectedId, subject, documentNames, roles, client, busy, save }: RuleEditorProps) {
+function RuleEditor({ type, resources, selectedId, subject, fixedSubject, documentNames, roles, client, busy, save }: RuleEditorProps) {
   const { t } = useTranslation();
   return <PolicyForm<EditorFields> client={client} roles={roles} busy={busy}
     initialValues={{ resource: selectedId, target: type === 'KNOWLEDGE' ? selectedId : undefined }}
-    subject={subject} save={save}>
+    subject={subject} fixedSubject={fixedSubject} save={save}>
     <EditorResource resources={resources} fixed={Boolean(selectedId)} knowledge={type === 'KNOWLEDGE'} />
     {type === 'KNOWLEDGE' ? <KnowledgeTarget client={client} documentNames={documentNames} />
       : <p>{t(ns + 'action')} <Tag>{t(ns + (type === 'MENU' ? 'ACCESS' : type === 'SKILL' ? 'USE' : 'INVOKE'))}</Tag></p>}
@@ -116,13 +157,15 @@ export interface WorkspaceRulePanelProps {
   actions?: HTMLDivElement | 'inline' | null;
   legacyTool?: boolean;
   documentNames?: Map<string, string>;
+  fixedRole?: ConsoleRole;
+  onChanged?: () => void;
   initialSubject?: RuleSubject;
   onClearLinkedRole?: () => void;
   initialVerification?: boolean;
 }
 
 export function WorkspaceRulePanel({
-  type, client, roles, workspace, fixedLibraryId, actions, legacyTool, documentNames, initialSubject, onClearLinkedRole, initialVerification,
+  type, client, roles, workspace, fixedLibraryId, actions, legacyTool, documentNames, fixedRole, onChanged, initialSubject, onClearLinkedRole, initialVerification,
 }: WorkspaceRulePanelProps) {
   const { t } = useTranslation();
   const [selection, setSelection] = useState<string>();
@@ -147,7 +190,8 @@ export function WorkspaceRulePanel({
     : Promise.resolve(undefined), [client, type]));
   const catalog = useRequest(useCallback(() => type === 'CONNECTOR' ? client.connectorCatalog()
     : Promise.resolve(undefined), [client, type]));
-  const members = useRequest(useCallback(() => client.members(memberSearch), [client, memberSearch]));
+  const members = useRequest(useCallback(() => fixedRole ? Promise.resolve(undefined)
+    : client.members(memberSearch), [client, memberSearch, fixedRole]));
   const action = useMutation();
 
   const connectors = catalog.data?.connectors ?? [];
@@ -161,6 +205,9 @@ export function WorkspaceRulePanel({
       || (type === 'CONNECTOR' && item.resource_type === 'TOOL')) ?? [];
   const connectorNames = new Map(connectors.map(item => ['connector:' + item.id,
     item.name || t(item.kind === 'builtin' ? '平台内置' : '服务端配置')]));
+  const noGrantableSkills = type === 'SKILL' && !!grantCatalog.data && !currentGrants.length;
+  const inventory = useRequest(useCallback(() => noGrantableSkills
+    ? client.skillInventory() : Promise.resolve(undefined), [client, noGrantableSkills]));
   const grantsById = new Map(currentGrants.map(item => [item.resource_id, item]));
 
   function grantName(row: Pick<ResourceGrant, 'resource_id' | 'resource_name'>) {
@@ -243,6 +290,7 @@ export function WorkspaceRulePanel({
   function create(values: EditorFields) {
     const choice = eligible.find(item => item.id === values.resource);
     if (!choice) return;
+    if (fixedRole && (values.subject_type !== 'ROLE' || values.subject_id !== fixedRole.id)) return;
     const expiry = values.expires_at?.toISOString() ?? null;
     if (type === 'KNOWLEDGE' && values.target && values.action) {
       const target = values.target;
@@ -251,7 +299,12 @@ export function WorkspaceRulePanel({
         target_kind: target === choice.id ? 'KB' : 'DOCUMENT', target_id: target,
         subject_type: values.subject_type, subject_id: values.subject_id,
         effect: values.effect, action: actionName, expires_at: expiry,
-      }), () => { setEditing(false); setOffset(0); rules.refresh(); });
+      }), () => {
+        setEditing(false);
+        setOffset(0);
+        rules.refresh();
+        onChanged?.();
+      });
     } else if (choice.grant) {
       const grant = choice.grant;
       void action.run(() => client.createGrant(grant, values.subject_type, values.subject_id, values.effect, expiry),
@@ -259,6 +312,7 @@ export function WorkspaceRulePanel({
           if (type === 'MENU') refreshMenuAccess();
           if (grant.resource_type === 'CONNECTOR') setToolOnly(false);
           setEditing(false); setOffset(0); rules.refresh();
+          onChanged?.();
         });
     }
   }
@@ -266,7 +320,7 @@ export function WorkspaceRulePanel({
   function clearFilters() {
     if (type !== 'MENU') setSelection(undefined);
     setToolOnly(false);
-    setSubject(undefined);
+    if (!fixedRole) setSubject(undefined);
     setSelectedSubjectLabel(undefined);
     setState(undefined);
     setOffset(0);
@@ -283,11 +337,12 @@ export function WorkspaceRulePanel({
         if (type === 'MENU') refreshMenuAccess();
         if (state && offset && rules.data?.items.length === 1) setOffset(offset - 50);
         rules.refresh();
+        onChanged?.();
       });
   }
 
   const catalogFailed = menus.failed || grantCatalog.failed || libraries.failed || catalog.failed || members.failed;
-  const filtered = Boolean((selection && type !== 'MENU') || subject || state || toolOnly);
+  const filtered = Boolean((selection && type !== 'MENU') || (!fixedRole && subject) || state || toolOnly);
   const activeRule = details && describe(details);
 
   const controls = <div className="authorization-rule-actions">
@@ -301,7 +356,9 @@ export function WorkspaceRulePanel({
         tab.opener = null;
         tab.location.replace(new URL(view.path, window.location.href).href);
       }} icon={<ExportOutlined aria-hidden />} iconPlacement="end">{t(ns + view.link)}</Button>}
-    <Button icon={<SafetyCertificateOutlined aria-hidden />} onClick={() => setChecking(true)}>{t(ns + 'check')}</Button>
+    <Button icon={<SafetyCertificateOutlined aria-hidden />} onClick={() => setChecking(true)}>
+      {t(fixedRole ? 'roleConsole.checkSelf' : ns + 'check')}
+    </Button>
     <Button type="primary" icon={<PlusOutlined aria-hidden />} disabled={!canCreate}
       onClick={() => setEditing(true)}>{t(ns + 'addRule')}</Button>
   </div>;
@@ -317,14 +374,14 @@ export function WorkspaceRulePanel({
     <ErrorAlert error={!editing ? action.error : ''} />
     <div className="authorization-rule-toolbar workspace-controls">
       <div className="authorization-rule-controls">
-        {type !== 'MENU' && !fixedLibraryId && <Select value={selection} aria-label={t(ns + view.select)} showSearch allowClear
+        {type !== 'MENU' && !fixedLibraryId && !noGrantableSkills && <Select value={selection} aria-label={t(ns + view.select)} showSearch allowClear
           loading={type === 'KNOWLEDGE' ? libraries.loading : grantCatalog.loading || catalog.loading}
           placeholder={t(ns + view.select)} optionFilterProp="label" disabled={editing}
           options={available.map(item => ({
             value: item.id, label: [item.label, item.secondary].filter(Boolean).join(' · '),
           }))} onChange={id => { setSelection(id); setToolOnly(false); setOffset(0); }} />}
         {toolOnly && <Tag closable onClose={() => setToolOnly(false)}>{t(ns + 'tools')}</Tag>}
-        <Select aria-label={t(ns + 'ruleSubjectFilter')} value={subjectValue} placeholder={t(ns + 'ruleSubjectFilter')}
+        {!fixedRole && <Select aria-label={t(ns + 'ruleSubjectFilter')} value={subjectValue} placeholder={t(ns + 'ruleSubjectFilter')}
           allowClear showSearch onSearch={setMemberSearch} filterOption={(search, option) =>
             option?.type === 'USER' || Boolean(option?.label.toLocaleLowerCase().includes(search.toLocaleLowerCase()))}
           options={subjectOptions} onChange={value => {
@@ -333,7 +390,7 @@ export function WorkspaceRulePanel({
             setSelectedSubjectLabel(match?.label);
             setOffset(0);
             if (!match && initialSubject) onClearLinkedRole?.();
-          }} />
+          }} />}
         <Select aria-label={t(ns + 'ruleStatusFilter')} value={state} placeholder={t(ns + 'ruleStatusFilter')}
           allowClear options={states.map(value => ({ value, label: t(ns + value) }))}
           onChange={value => { setState(value); setOffset(0); }} />
@@ -341,6 +398,9 @@ export function WorkspaceRulePanel({
       </div>
       {fixedLibraryId && <Button type="primary" disabled={!canCreate} onClick={() => setEditing(true)}>{t(ns + 'addRule')}</Button>}
     </div>
+    {noGrantableSkills && <Alert showIcon type="info"
+      title={t(ns + (inventory.data?.total === 0 ? 'emptySkillLibrary' : 'noGrantableSkills'))}
+      description={t(ns + 'skillEligibility')} />}
     {catalogFailed && <Alert showIcon type="warning" title={t(ns + 'catalogUnavailable')}
       action={<Button onClick={() => { menus.refresh(); grantCatalog.refresh(); libraries.refresh(); catalog.refresh(); members.refresh(); }}>
         {t(ns + 'retryRules')}
@@ -348,30 +408,44 @@ export function WorkspaceRulePanel({
     {type === 'MENU' && <Alert showIcon type="info" title={t(ns + 'menuHint')} />}
     {type !== 'MENU' && type !== 'KNOWLEDGE' && grantCatalog.data && grantCatalog.data.authorization_mode !== 'enforce'
       && <Alert type="info" showIcon title={t(ns + 'modeUnavailable')} />}
-    {type === 'KNOWLEDGE' && selected && !selected.enrolled && selected.enabled !== false &&
-      <Alert showIcon type="info" title={t(ns + 'unprotected')}
-        description={!grantCatalog.data?.knowledge_protection && t(ns + 'knowledgeUnavailable')}
-        action={<Popconfirm title={t(ns + 'protectConfirm')}
-          onConfirm={() => void action.run(() => client.protectLibrary(selected.id), () => { libraries.refresh(); rules.refresh(); })}>
-          <Button disabled={!grantCatalog.data?.knowledge_protection} loading={action.busy}>{t(ns + 'protect')}</Button>
-        </Popconfirm>} />}
+    {fixedRole && type === 'KNOWLEDGE' && libraries.data?.items && (
+      <RoleLibraryScope role={fixedRole} libraries={libraries.data.items} selection={selection}
+        onSelect={id => { setSelection(id); setOffset(0); }} />
+    )}
+    {!fixedRole && type === 'KNOWLEDGE' && selected && selected.enabled !== false &&
+      <LibraryAccess key={selected.id} library={selected} busy={action.busy}
+        available={grantCatalog.data?.knowledge_protection}
+        configure={() => action.run(() => client.protectLibrary(selected.id), () => {
+          libraries.refresh();
+          rules.refresh();
+        })} />}
     {type === 'KNOWLEDGE' && selected?.enabled === false &&
       <Alert showIcon type="info" title={t(ns + 'libraryDisabled')} />}
     {type === 'CONNECTOR' && selected && selected.grant?.resource_type !== 'TOOL' &&
       <Alert showIcon type="info" title={t(ns + (selected.grant ? 'connectorGrantable' : 'connectorUnavailable'))}
         description={selected.grant ? t(ns + 'connectorScope') : undefined} />}
+    {fixedRole && type === 'KNOWLEDGE' && libraries.data && !canCreate && !grantCatalog.loading &&
+      selected?.enabled !== false && !grantCatalog.failed && (
+        <div className="library-access-help">
+          {grantCatalog.data?.knowledge_protection ? t('roleConsole.enableFirst') : t(ns + 'knowledgeUnavailable')}
+        </div>
+      )}
+    {fixedRole && <strong>{t('roleConsole.directRules')}</strong>}
     {rules.failed ? <Alert showIcon type="error" title={t(ns + 'requestFailed')}
       action={<Button onClick={rules.refresh}>{t(ns + 'retryRules')}</Button>} />
+      : fixedRole && !rules.loading && !rules.data?.items?.length
+        ? <div className="rc-rule-empty">{filtered ? t(ns + 'noMatchingRules')
+          : type === 'MENU' ? t(ns + 'menuDefault') : t('roleConsole.noDirectRules')}</div>
       : <Table<ListedRule> className="authorization-rules-table" size="small" rowKey={row =>
         'target_kind' in row ? row.id + ':' + (row.library_id ?? '') : row.id}
-        pagination={false} scroll={{ x: type === 'MENU' ? 620 : 860 }} loading={rules.loading} dataSource={rules.data?.items ?? []}
+        pagination={false} scroll={{ x: (type === 'MENU' ? 620 : 860) - (fixedRole ? 160 : 0) }} loading={rules.loading} dataSource={rules.data?.items ?? []}
         locale={{ emptyText: rules.loading ? null : t(ns + (filtered ? 'noMatchingRules' : type === 'MENU' ? 'menuDefault' : 'noRules')) }}
         columns={[
           { title: t(ns + 'resource'), hidden: type === 'MENU', width: 220, render: (_, row) => {
             const label = describe(row);
             return <div className="authorization-rule-label"><span>{label.title}</span><small>{label.subtitle}</small></div>;
           } },
-          { title: t(ns + 'subject'), width: 160, render: (_, row) =>
+          { title: t(ns + 'subject'), hidden: !!fixedRole, width: 160, render: (_, row) =>
             <div className="authorization-rule-label"><span>{subjectName(row)}</span>
               <small>{t(ns + 'subjectType.' + row.subject_type, { defaultValue: row.subject_type })}</small></div> },
           { title: t(ns + 'action'), hidden: type === 'MENU', width: 75, dataIndex: 'action', render: value => t(ns + value) },
@@ -390,7 +464,7 @@ export function WorkspaceRulePanel({
             </Popconfirm>}
           </Space> },
         ]} />}
-    <div className="authorization-rule-footer">
+    {(!fixedRole || offset > 0 || rules.data?.has_more) && <div className="authorization-rule-footer">
       <Space wrap>
         {type === 'SKILL' && visible('skills') && grantCatalog.data?.reviewed_skill_authoring && !currentGrants.length &&
           <Button loading={action.busy} onClick={() => void action.run(async () => {
@@ -403,7 +477,7 @@ export function WorkspaceRulePanel({
         <Button disabled={!offset || rules.loading} onClick={() => setOffset(offset - 50)}>{t(ns + 'previous')}</Button>
         <Button disabled={!rules.data?.has_more} onClick={() => setOffset(offset + 50)}>{t(ns + 'next')}</Button>
       </Space>
-    </div>
+    </div>}
     <Drawer title={t(ns + 'check')} open={checking} onClose={() => setChecking(false)} size="large" destroyOnHidden>
       <Alert showIcon type="info" title={t('memberConsole.selfOnly')} />
       {view.tab === 'menu' ? <MenuVerification client={client} initial={resourceId} />
@@ -412,7 +486,7 @@ export function WorkspaceRulePanel({
     </Drawer>
     <Drawer title={t(ns + 'addRule')} open={editing} onClose={() => setEditing(false)} destroyOnHidden>
       <ErrorAlert error={action.error} />
-      <RuleEditor type={type} resources={eligible} selectedId={selected?.id} subject={subject}
+      <RuleEditor type={type} resources={eligible} selectedId={selected?.id} subject={subject} fixedSubject={!!fixedRole}
         documentNames={documentNames} roles={roles} client={client} busy={action.busy} save={create} />
     </Drawer>
     <Drawer className="authorization-rule-details" title={t(ns + 'ruleDetails')} open={Boolean(details)} onClose={() => setDetails(undefined)} destroyOnHidden>

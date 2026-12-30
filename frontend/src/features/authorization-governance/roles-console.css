@@ -298,3 +298,44 @@ button.rc-row:hover {
     margin-left: 24px;
   }
 }
+
+.rc-main .rc-resources .authorization-resources {
+  container-type: inline-size;
+  padding: 0;
+}
+.rc-resources .authorization-resources > .ant-tabs-nav { padding-bottom: 10px; }
+.rc-resources .authorization-resources > .ant-tabs-nav {
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.rc-resources .authorization-resources > .ant-tabs-nav > .ant-tabs-nav-wrap {
+  flex: 1 1 410px;
+  max-width: 100%;
+}
+.rc-resources .ant-tabs-extra-content { max-width: 100%; margin-inline-start: auto; }
+.rc-resources .authorization-rule-controls { width: 100%; }
+.rc-resources .authorization-rule-controls .ant-select:first-child {
+  flex: 1 1 200px;
+  max-width: 100%;
+  min-width: 0;
+}
+.rc-library-summary {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 18px;
+}
+.rc-library-summary strong { margin-inline-end: auto; font-size: 16px; }
+.rc-library-summary b { color: #1759d3; margin-inline-start: 4px; }
+.rc-libraries p, .rc-rule-empty { color: #52647e; line-height: 1.6; }
+.rc-libraries p { margin: 6px 0 12px; }
+.rc-libraries .ant-btn-link {
+  padding: 0;
+  height: auto;
+  white-space: normal;
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+.rc-rule-empty { padding: 12px 14px; border-radius: 8px; background: #f6f8fc; }
+.rc-libraries .ant-tag { white-space: normal; margin: 2px 0; }
+.rc-libraries .ant-table-cell { overflow-wrap: anywhere; }

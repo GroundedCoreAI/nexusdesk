@@ -43,7 +43,12 @@ async def test_quickstart_assistants(migration_database: str) -> None:
     app = create_app(settings)
     async with app.router.lifespan_context(app):
         runtime = app.state.runtime
-        await asyncio.gather(*(provision_assistants(runtime, settings) for _ in range(2)))
+        await asyncio.gather(
+            *(
+                provision_assistants(runtime, settings.model_copy(update={"seed_locale": locale}))
+                for locale in ("en", "zh-TW")
+            )
+        )
         async with runtime.repository.engine.connect() as conn:
             rows = (
                 (

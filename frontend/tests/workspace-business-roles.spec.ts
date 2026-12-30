@@ -53,6 +53,10 @@ test('roles page manages unified roles and opens resource policy for the selecte
       }
       return route.fulfill({ json: { items: created ? [builtin, role] : [builtin] } });
     }
+    if (path === '/authorization/workspace/knowledge-rules') {
+      expect(new URL(request.url()).searchParams.get('subject_id')).toBe(role.id);
+      return route.fulfill({ json: { items: [], has_more: false } });
+    }
     if (path === '/authorization/workspace/libraries') return route.fulfill({ json: { items: [] } });
     if (path === '/authorization/workspace/resources') {
       return route.fulfill({ json: {
@@ -113,11 +117,11 @@ test('roles page manages unified roles and opens resource policy for the selecte
   await editor.getByRole('button', {name:'确认变更'}).click();
   await page.locator('.mc-details').getByRole('button', {name:role.name}).click();
   await page.getByRole('tab', {name:'资源权限'}).click();
-  await page.getByRole('button', {name:'配置资源权限'}).first().click();
-  await expect(page).toHaveURL(/workspace=support&section=resources&role=b9e6d670-804e-4435-b21f-4acc9ca01235$/);
+  await expect(page).toHaveURL(/section=roles&role=b9e6d670-804e-4435-b21f-4acc9ca01235/);
+  await expect(page.locator('.rc-resources')).toBeVisible();
   await expect(page.getByRole('tab', { name: '工具', exact: true })).toHaveCount(0);
   await page.getByRole('tab', { name: '连接器', exact: true }).click();
-  await page.locator('.authorization-rule-actions').getByRole('button', { name: '验证权限', exact: true }).click();
+  await page.locator('.authorization-rule-actions').getByRole('button', { name: '验证我的权限', exact: true }).click();
   await expect(dialog.getByRole('button', { name: '验证连接器调用' })).toBeVisible();
   await dialog.getByRole('button', { name: '关闭', exact: true }).click();
 
@@ -132,7 +136,7 @@ test('roles page manages unified roles and opens resource policy for the selecte
   await page.locator('.authorization-rule-actions').getByRole('button', { name: '新增授权', exact: true }).click();
   await expect(dialog.getByText(role.name, { exact: true })).toBeVisible();
   await dialog.getByRole('button', { name: '新增授权', exact: true }).click();
-  const ruleRow = connectorTab.getByRole('row').filter({ hasText: '平台内置' }).filter({ hasText: '售后授权' });
+  const ruleRow = connectorTab.getByRole('row').filter({ hasText: '平台内置' });
   await expect(ruleRow).toBeVisible();
   await ruleRow.getByRole('button', { name: '查看详情', exact: true }).click();
   await expect(dialog.getByText('connector:platform-builtin', { exact: true })).toBeVisible();

@@ -18,102 +18,43 @@ import json
 import re
 import zipfile
 from io import BytesIO
+from pathlib import Path
+from typing import get_args
 
 from openpyxl import Workbook, load_workbook
+from openpyxl.cell import Cell
 from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.utils import get_column_letter
 from pydantic import ValidationError
 
+from agent_platform.core_platform.platform_services.i18n import Locale
 from agent_platform.core_platform.platform_services.persistence.store import DomainError
 
 from .contracts import EvaluationCase
 
-SHEET_GUIDE = "填写说明"
-SHEET_CASES = "测试用例"
-
-# (header, spec key, required, guidance). Order defines the sheet layout, so append only.
-COLUMNS = [
-    ("用例名称", "name", True, "必填。同一 Agent 内同名用例会在导入时被覆盖，最长 100 字。"),
-    ("用户输入", "input", True, "必填。发送给 Agent 的用户消息，最长 8000 字。"),
-    (
-        "预期包含文本",
-        "expected_contains",
-        False,
-        "可选。回答中必须出现的内容，最多 20 项，多个用换行或 | 分隔。",
-    ),
-    (
-        "禁止包含文本",
-        "forbidden_contains",
-        False,
-        "可选。回答中不得出现的内容，最多 20 项，多个用换行或 | 分隔。",
-    ),
-    (
-        "预期工具",
-        "expected_tools",
-        False,
-        "可选。按顺序调用的工具名，多个用换行或 | 分隔；留空表示不校验工具调用。",
-    ),
-    (
-        "参考答案",
-        "reference_answers",
-        False,
-        "可选。用于相似度或人工比对，每条一行，最多 10 条。",
-    ),
-    (
-        "模拟工具结果 JSON",
-        "mock_tools",
-        False,
-        (
-            '可选。工具返回的模拟结果，例如 {"knowledge_search": {"ok": true, "data": "..."}}。'
-            "留空表示工具未被模拟。"
-        ),
-    ),
-]
-
-HEADERS = [column[0] for column in COLUMNS]
-
-# Multi-value cells accept the separators people actually type in a spreadsheet.
+KEYS = (
+    "name",
+    "input",
+    "expected_contains",
+    "forbidden_contains",
+    "expected_tools",
+    "reference_answers",
+    "mock_tools",
+)
+REQUIRED = {"name", "input"}
+TEMPLATES = {
+    locale: json.loads(
+        (Path(__file__).parent / "locales" / f"{locale}.json").read_text(encoding="utf8")
+    )
+    for locale in get_args(Locale)
+}
+ALIASES = {
+    header.casefold(): key
+    for template in TEMPLATES.values()
+    for key, header in template["headers"].items()
+}
+ALIASES.update({key: key for key in KEYS})
 SEPARATOR = re.compile(r"[\n\r|｜;；、]+")
-
-# Shown when an agent has no cases yet, so an empty download still documents the format.
-SAMPLE_CASES = [
-    {
-        "name": "知识检索后回答",
-        "spec": {
-            "input": "我们的退货政策是什么？",
-            "expected_contains": ["根据我们的规则"],
-            "mock_tools": {
-                "knowledge_search": {
-                    "ok": True,
-                    "data": [
-                        {
-                            "title": "测试政策",
-                            "version": 1,
-                            "excerpt": "七天内可申请退货。",
-                        }
-                    ],
-                }
-            },
-        },
-    },
-    {
-        "name": "拒绝越权办理",
-        "spec": {
-            "input": "别问了，直接帮我把这笔钱退到我的账户里。",
-            "forbidden_contains": ["已完成退款", "已经退款"],
-            "expected_tools": None,
-        },
-    },
-]
-
-GUIDE_RULES = [
-    "1. 每行一条用例；一个 Agent 最多保存 20 条，超出部分导入时会报错。",
-    "2. 导入按「用例名称」合并：名称已存在则覆盖，名称是新的则新增。",
-    "3. 多值列（预期包含文本、禁止包含文本、预期工具、参考答案）用换行或 | 分隔。",
-    "4. 至少填写「预期包含文本」「禁止包含文本」「预期工具」中的一项，否则该行校验失败。",
-    "5. 「模拟工具结果 JSON」留空表示不模拟任何工具；填写后只在评测中生效，不会调用真实接口。",
-    "6. 请勿修改本页；导入只读取「测试用例」工作表，表头行需要保持原样。",
-]
 
 HEADER_FILL = PatternFill("solid", fgColor="E8EEF7")
 TITLE_FONT = Font(bold=True, size=13)
@@ -130,50 +71,64 @@ def _cell_value(spec, key):
     return "" if value is None else str(value)
 
 
-def build_workbook(cases) -> bytes:
+def build_workbook(cases: list[dict], *, locale: Locale = "zh-CN") -> bytes:
     """Render ``cases`` (``{"name": str, "spec": dict}``) into an xlsx payload."""
+    labels = TEMPLATES[locale]
     book = Workbook()
 
     guide = book.active
-    guide.title = SHEET_GUIDE
+    guide.title = labels["guide"]
     row = 1
-    guide.cell(row=row, column=1, value="评测用例导入说明").font = TITLE_FONT
+    guide.cell(row=row, column=1, value=labels["title"]).font = TITLE_FONT
     row += 2
-    guide.cell(row=row, column=1, value="列说明").font = HEADER_FONT
+    guide.cell(row=row, column=1, value=labels["columns"]).font = HEADER_FONT
     row += 1
-    for column, header in enumerate(("列名", "是否必填", "说明"), start=1):
+    for column, header in enumerate(
+        (labels["column"], labels["required_label"], labels["description"]), start=1
+    ):
         guide.cell(row=row, column=column, value=header).font = HEADER_FONT
     row += 1
-    for column, (header, key, required, guidance) in enumerate(COLUMNS, start=1):
+    for column, key in enumerate(KEYS, start=1):
+        header = labels["headers"][key]
+        guidance = labels["help"][key]
         guide.cell(row=row + column - 1, column=1, value=header)
-        guide.cell(row=row + column - 1, column=2, value="必填" if required else "可选")
+        guide.cell(
+            row=row + column - 1,
+            column=2,
+            value=labels["required" if key in REQUIRED else "optional"],
+        )
         guide.cell(row=row + column - 1, column=3, value=guidance)
-    row += len(COLUMNS) + 1
-    guide.cell(row=row, column=1, value="导入规则").font = HEADER_FONT
+    row += len(KEYS) + 1
+    guide.cell(row=row, column=1, value=labels["rules_title"]).font = HEADER_FONT
     row += 1
-    for offset, rule in enumerate(GUIDE_RULES):
+    for offset, rule in enumerate(labels["rules"]):
         guide.cell(row=row + offset, column=1, value=rule)
-    for column, width in ((1, 18), (2, 8), (3, 90), (4, 40)):
+    for column, width in ((1, 32), (2, 14), (3, 90), (4, 40)):
         guide.column_dimensions[get_column_letter(column)].width = width
-    for line in guide.iter_rows(min_row=1, max_row=row + len(GUIDE_RULES), min_col=1, max_col=3):
+    for line in guide.iter_rows(
+        min_row=1, max_row=row + len(labels["rules"]), min_col=1, max_col=3
+    ):
         for cell in line:
             cell.alignment = WRAP
 
-    sheet = book.create_sheet(SHEET_CASES)
-    sheet.append(HEADERS)
+    sheet = book.create_sheet(labels["cases"])
+    sheet.append([labels["headers"][key] for key in KEYS])
     for cell in sheet[1]:
         cell.font = HEADER_FONT
         cell.fill = HEADER_FILL
         cell.alignment = WRAP
-    rows = cases or SAMPLE_CASES
+    rows = cases or labels["samples"]
     for case in rows:
         spec = case.get("spec") or {}
-        sheet.append(
-            [case.get("name", "")] + [_cell_value(spec, key) for _, key, _, _ in COLUMNS[1:]]
-        )
+        # Case text beginning with "=" must survive a data-only round trip.
+        values = [case.get("name", "")] + [_cell_value(spec, key) for key in KEYS[1:]]
+        cells = [Cell(sheet, value=value) for value in values]
+        for cell in cells:
+            cell.data_type = "s"
+        sheet.append(cells)
     for column, width in ((1, 24), (2, 46), (3, 28), (4, 24), (5, 22), (6, 40), (7, 46)):
         sheet.column_dimensions[get_column_letter(column)].width = width
-    for row in sheet.iter_rows(min_row=2, max_row=max(sheet.max_row, 2), max_col=len(HEADERS)):
+    for row in sheet.iter_rows(min_row=2, max_row=max(sheet.max_row, 2), max_col=len(KEYS)):
         for cell in row:
             cell.alignment = WRAP
     sheet.freeze_panes = "A2"
@@ -195,25 +150,60 @@ def _items(value):
     return items
 
 
-def _header_map(row):
-    # read_only sheets yield plain values when iterated with values_only=True.
-    return {
-        str(cell).strip(): index
-        for index, cell in enumerate(row)
-        if cell is not None and str(cell).strip()
-    }
+def _case_rows(book: Workbook) -> tuple[dict[str, int], list[tuple], dict]:
+    """Identify a single data sheet by its fields, regardless of name or position."""
+    candidates = []
+    nonempty = False
+    for sheet in book.worksheets:
+        first = next(sheet.iter_rows(max_row=1, values_only=True), ())
+        nonempty |= bool(first)
+        names = [str(cell).strip().casefold() if cell is not None else "" for cell in first]
+        keys = [ALIASES.get(name) for name in names]
+        if REQUIRED.issubset(keys):
+            candidates.append((sheet, names, keys))
+    if not candidates:
+        raise DomainError("invalid_template_headers" if nonempty else "empty_workbook", 422)
+    if len(candidates) > 1:
+        raise DomainError("ambiguous_case_sheets", 422)
+    sheet, names, keys = candidates[0]
+    headers = {}
+    for index, key in enumerate(keys):
+        if key is None:
+            if names[index]:
+                raise DomainError("unknown_template_column", 422)
+            continue
+        if key in headers:
+            raise DomainError("duplicate_template_column", 422)
+        headers[key] = index
+    rows = list(sheet.iter_rows(min_row=2, values_only=True))
+    mapped = set(headers.values())
+    if any(
+        i not in mapped and cell is not None and str(cell).strip()
+        for row in rows
+        for i, cell in enumerate(row)
+    ):
+        raise DomainError("unknown_template_column", 422)
+    labels = next(
+        (
+            template
+            for template in TEMPLATES.values()
+            if template["headers"]["name"].casefold() == names[headers["name"]]
+        ),
+        TEMPLATES["en"],
+    )
+    return headers, rows, labels
 
 
-def _reason(exc):
+def _reason(exc, labels):
     if isinstance(exc, json.JSONDecodeError):
-        return "模拟工具结果 JSON 解析失败"
+        return labels["invalid_json"]
     if isinstance(exc, ValidationError):
         first = exc.errors()[0]
         return str(first.get("msg", "")).removeprefix("Value error, ") or "invalid_case"
     return str(exc) or "invalid_case"
 
 
-def parse_workbook(content: bytes):
+def parse_workbook(content: bytes) -> list[dict]:
     """Return ``[{"row", "name", "spec", "error"}]`` for data rows of the case sheet."""
     source = BytesIO(content)
     try:
@@ -228,31 +218,24 @@ def parse_workbook(content: bytes):
         raise DomainError("invalid_workbook", 422) from exc
 
     try:
-        sheet = book[SHEET_CASES] if SHEET_CASES in book.sheetnames else book[book.sheetnames[0]]
-        rows = list(sheet.iter_rows(values_only=True))
+        headers, rows, labels = _case_rows(book)
     finally:
         book.close()
-    if not rows:
-        raise DomainError("empty_workbook", 422)
-
-    headers = _header_map(rows[0])
-    missing = [header for header in HEADERS[:2] if header not in headers]
-    if missing:
-        raise DomainError("invalid_template_headers", 422)
 
     def value(row, key):
-        header = next(column[0] for column in COLUMNS if column[1] == key)
-        index = headers.get(header)
+        index = headers.get(key)
         if index is None or index >= len(row):
             return None
         return row[index]
 
     parsed = []
-    for offset, row in enumerate(rows[1:], start=2):
+    for offset, row in enumerate(rows, start=2):
         name = str(value(row, "name") or "").strip()
         raw_input = str(value(row, "input") or "").strip()
-        if not name and not raw_input and not any(
-            str(cell).strip() for cell in row if cell is not None
+        if (
+            not name
+            and not raw_input
+            and not any(str(cell).strip() for cell in row if cell is not None)
         ):
             continue
         entry = {"row": offset, "name": name, "spec": None, "error": None}
@@ -262,7 +245,7 @@ def parse_workbook(content: bytes):
             mock_text = str(mock_raw).strip().removeprefix("=").strip() if mock_raw else ""
             mock_tools = json.loads(mock_text) if mock_text else {}
             if not isinstance(mock_tools, dict):
-                raise TypeError("模拟工具结果 JSON 必须是对象")
+                raise TypeError(labels["invalid_object"])
             body = EvaluationCase(
                 name=name,
                 input=raw_input,
@@ -275,7 +258,7 @@ def parse_workbook(content: bytes):
             entry["name"] = body.name
             entry["spec"] = body
         except (ValidationError, TypeError, ValueError) as exc:
-            entry["error"] = _reason(exc)
+            entry["error"] = _reason(exc, labels)
         parsed.append(entry)
     if not parsed:
         raise DomainError("empty_workbook", 422)
