@@ -332,39 +332,19 @@ sh nexusdesk quickstart
 
 Quickstart 和独立 Demo 镜像都内置了 Workspace。默认访问 <https://localhost:8080/workspace/>，由同一个 nginx 提供静态文件，无需启动额外容器或开放新端口。
 
-### Codex CLI：镜像内置，默认可用
+### Remote Codex
 
-`quickstart` / `demo` 镜像自带固定版本的 Codex CLI
-（`/opt/nexusdesk/codex/bin/codex`，构建期校验版本号与 `codex exec --ephemeral`），
-默认信任租户 `local`，版本白名单与镜像内置版本一致。Worker 通过 CLI 和工作目录能力探测并上报心跳后，管理端才会显示可用。
+Application images do not contain a Codex executable. A local path, PATH discovery or a tenant allowlist alone cannot enable execution. Keep the [OpenSandbox service](opensandbox/README.md) separate. A Docker resource provider is not a Codex execution route. Keep unqualified deployments disabled and retain the original cleanup service during rollback.
 
-本地开发使用默认 API 入口、`development` 环境及内嵌 Worker 时，启动阶段会从 PATH 查找 Codex，
-自动补齐未配置的版本、当前租户和本地主机标识。显式设置的白名单（包括空数组）优先。
-生产和独立 Worker 需要显式配置受信任的路径、版本、租户和执行主机标识。
+### Private listeners for isolated server tests
 
-Windows 原生环境可以探测 CLI，但执行宿主依赖 POSIX 目录隔离。请在 Docker 或 WSL 的 Linux 文件系统中运行 Worker。
+Run the backend image with its normal database and execution vault configuration. Provision two distinct private IPv4 addresses and TLS certificates with matching IP subject alternative names. Trust their issuing CA in the worker and workload images. Restrict inbound access to the worker and the execution network. Keep these services off the public reverse proxy. Each process binds only its own address on port 443.
 
-- 关掉 Codex：清空两份白名单（`AGENT_CODEX_ALLOWED_VERSIONS=[]` 或
-  `AGENT_CODEX_TRUSTED_TENANTS=[]`）——空名单等于「谁都不信」，比记一个开关更难配错。
-- 真跑一轮仍需要模型方案（连接 + `tool_calling` + `codex_wire_api=responses` + 凭据引用）：
-  默认 `AGENT_MODEL_BACKEND=demo` 是 mock，未配连接的 Run 会被拒。
-- 升级镜像内 CLI：修改 `Dockerfile` 的 `ARG CODEX_CLI_VERSION`，同时同步两处白名单
-  （`deploy/quickstart/compose.yaml` 与 `deploy/production/.env.example`，有测试锁住三者一致）。
-- Codex 的工具调用由内置 `bwrap` 沙箱执行，需要非特权 user namespace；Docker 默认 seccomp 会拦截，
-  表现为命令一律报 `bwrap: No permissions to create a new namespace`。`deploy/quickstart/compose.yaml`
-  给 `app` 配了 `seccomp:unconfined`，体验环境可直接执行本地命令；生产模板仍保持默认 seccomp，
-  如需在生产开启工具执行，应改用只放行 userns 的定制 profile 并按部署加固流程审批。
-- 生产模板同样默认开通：`deploy/production/.env.example` 写满两份名单、
-  内存抬到 1 GiB 下限，`runtime-worker` 由 `NEXUSDESK_RUNTIME_HOST_ID` 装配 Host（Host 没有开关，只有这一个标识）。
-  生产是「API 与执行根分容器」拓扑，Host 只在 `runtime-worker` 上，所以 API 与执行能力的
-  关系是这样分开的：**能否注册/校验** 只取决于部署事实（版本白名单 + 信任租户），
-  **能否真的拉起子进程** 才要求本进程持有 Host。于是员工配置里能否选到 Codex，取决于
-  `runtime-worker` 的心跳：`/agents/config-schema` 会查 `runtime_worker_probes`，只有在
-  45 秒内上报过 `cli_verified` 的 worker 存在时才返回可用，否则返回兼容机读码
-  `no_verified_worker`（面板「系统设置 → 执行引擎」同一判定）。
-  - 由此带来的行为：`runtime-worker` 未启动或刚重启时，Codex 选项会短暂置灰（探针最长
-    60 秒重探一次、心跳 15 秒一次），属预期而非故障。
-  - 保存/发布**不受心跳影响**：worker 掉线时仍可编辑与发布 Codex 配置，`Run` 会在真正
-    执行时失败，而不是让控制台连配置都改不了。
-  - 注意探针行的 `tenant_id` 是 worker 自己的 `AGENT_TENANT_ID`。生产默认单租户
-    （`local`）；若将来多租户共用一个 `runtime-worker`，其他租户查不到心跳，会一直不可用。
+```sh
+python -m agent_platform.applications.platform_runtime.sandbox_listeners model --cert /run/tls/model.crt --key /run/tls/model.key
+python -m agent_platform.applications.platform_runtime.sandbox_listeners mcp --cert /run/tls/mcp.crt --key /run/tls/mcp.key
+```
+
+Configure the model and MCP IPs, immutable Codex image, approved qualification digest and gateway switch on both listeners. Only the application and worker need the management endpoint and API key for remote admission. Inject secrets at runtime. The deployment identifier is the SHA-256 of the lower-case gateway authority, the digest-pinned image and the network policy digest joined with vertical bars. The policy digest comes from `Destinations.digest()`. Matching this identifier detects configuration drift. It does not prove that an environment passed acceptance.
+
+Require authenticated management lookup and HTTPS readiness from both listeners. Confirm the network boundary, resource limits and private gateway behavior independently before enabling admission. Keep App Server limited to explicitly enrolled development tenants. The built-in MCP binding exposes only authorized attachment reads. Stop new admissions on every replica before draining. Retain the original endpoint, key, image and listener addresses for reconciliation until there are no outstanding instances. A missing cleanup receipt requires investigation.

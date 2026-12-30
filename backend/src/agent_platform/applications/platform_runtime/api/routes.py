@@ -123,6 +123,7 @@ from agent_platform.core_platform.platform_services.identity.guards import (
     KnowledgeManage,
     ObservabilityRead,
     PlatformRead,
+    SandboxAudit,
     TeamManage,
     TeamRead,
     TeamTaskRead,
@@ -770,8 +771,8 @@ async def agent_config_schema(request: Request, user: AgentRead):
         == persisted_scope(user.tenant, request.state.business_scope),
         "codex": {
             "unavailable_reason": reason,
-            "allowed_versions": list(settings.codex_allowed_versions) if reason is None else [],
-            "persistent_sessions": reason is None,
+            "allowed_versions": ["0.177.0"] if reason is None else [],
+            "persistent_sessions": False,
             **(
                 {"app_server": True}
                 if reason is None
@@ -1551,7 +1552,11 @@ async def versions(aid: UUID, request: Request, user: AgentRead):
 @router.post("/agents/{aid}/publish")
 async def publish(aid: UUID, body: RevisionInput, request: Request, user: AgentPublish):
     settings = runtime(request).settings
-    reason = None if user.tenant in settings.codex_trusted_tenants else "tenant_not_allowed"
+    reason = (
+        "persistent_session_disabled"
+        if user.tenant in settings.codex_trusted_tenants
+        else "tenant_not_allowed"
+    )
     return await business(request).agents.publish(
         user.tenant,
         user.actor,
@@ -1940,6 +1945,17 @@ async def memory_alerts(
     # Phase 7 Task 3: recent memory.alert.* firings (Task 2 audit rows),
     # newest first, capped server-side at the latest 200 rows.
     return await application(request).observability.memory_alerts(user.tenant, window_hours)
+
+
+@router.get("/observability/sandbox/{rid}")
+async def sandbox_operations(rid: UUID, request: Request, user: SandboxAudit) -> JSONResponse:
+    identity = runtime_identity(request, user)
+    if identity is None:
+        raise DomainError("IDENTITY_REQUIRED", 403)
+    result = await application(request).observability.sandbox_summary(rid, identity)
+    if result is None:
+        raise DomainError("not_found", 404)
+    return JSONResponse(result, headers={"Cache-Control": "private, no-store"})
 
 
 @router.get("/observability/runs/{rid}/detail")

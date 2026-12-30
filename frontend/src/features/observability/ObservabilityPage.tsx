@@ -1,3 +1,4 @@
+import { SandboxAudit } from './SandboxAudit';
 import { StatusLabel } from '../../shared/components/StatusLabel';
 import { t } from '../../i18n/index';
 import { useState, type ReactNode } from 'react';
@@ -254,7 +255,7 @@ function eventStatus(status: ExtensionEventStatus) {
 
 export function ObservabilityPage() {
     const summary = useResource<Summary>('/observability/summary', 5000);
-    const { admin } = useAccess();
+    const { admin, permissions } = useAccess();
     const extensions = useResource<CapabilityObservability>('/extensions/capabilities', 5000);
     const [eventStatusFilter, setEventStatusFilter] = useState<ExtensionEventStatus>();
     const [eventPage, setEventPage] = useState(1);
@@ -548,6 +549,11 @@ export function ObservabilityPage() {
         </Panel>}
                     </>,
                 },
+                ...(permissions.includes('sandbox.audit') ? [{
+                    key: 'sandbox',
+                    label: t('sandboxOps.title'),
+                    children: activeTab === 'sandbox' ? <SandboxAudit/> : null,
+                }] : []),
                 ...(admin ? [{
                     key: 'governance',
                     label: t('执行治理'),

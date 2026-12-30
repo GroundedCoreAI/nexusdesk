@@ -240,6 +240,13 @@ if [ "$CHECK" -eq 1 ]; then
   exit 0
 fi
 
+# The sandbox project is independent of the application stop/migrate sequence.
+if [ -n "${NEXUSDESK_OPENSANDBOX_MODE:-}" ]; then
+  if ! python3 "$ROOT/deploy/opensandbox/manage.py" prepare --project nexusdesk-production; then
+    echo "OpenSandbox unavailable. Execution remains disabled. / 沙箱未就绪，执行保持禁用。" >&2
+  fi
+fi
+
 # 4. Build or pull images.
 if [ "$PULL" -eq 1 ]; then
   # Shell environment wins over the env file, so `--ref` (which exports a SHA

@@ -9,8 +9,6 @@ same state and cannot drift apart. These tests lock the removal and the
 fingerprint contract that protected queued Runs from rollout flips.
 """
 
-from pathlib import Path
-
 from agent_platform.applications.platform_runtime import runtime_composition
 from agent_platform.core_platform.platform_services.platform_settings.settings import (
     Settings,
@@ -43,7 +41,7 @@ def test_an_unconfigured_deployment_still_states_nothing() -> None:
 
     assert settings.codex_allowed_versions == ()
     assert settings.codex_trusted_tenants == ()
-    assert settings.codex_cli_executable_path == ""
+    assert "codex_cli_executable_path" not in Settings.model_fields
 
 
 def test_codex_settings_never_change_the_runtime_fingerprint() -> None:
@@ -53,7 +51,6 @@ def test_codex_settings_never_change_the_runtime_fingerprint() -> None:
         _settings(
             codex_allowed_versions=("0.169.0",),
             codex_trusted_tenants=("tenant-a",),
-            codex_cli_executable_path=str(Path.cwd() / "codex"),
             execution_resource_memory_bytes=2_147_483_648,
         ),
         [],

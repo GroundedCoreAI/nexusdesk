@@ -44,7 +44,7 @@ async def context(c, identity, cid: UUID) -> dict:
         selected = selection["attachment_ids"]
     items = await many(
         c,
-        """SELECT id,name,size_bytes,status,chars FROM workspace_attachments
+        """SELECT id,name,size_bytes,status,chars,outline->'artifact' AS artifact FROM workspace_attachments
         WHERE id=ANY(CAST(:ids AS uuid[])) AND status='ready' AND """
         + service.OWNED
         + " ORDER BY array_position(CAST(:ids AS uuid[]),id)",

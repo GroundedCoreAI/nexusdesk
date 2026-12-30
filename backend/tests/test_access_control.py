@@ -164,3 +164,25 @@ async def test_last_admin_and_self_protection(platform):
     )
     assert denied.status_code == 409
     assert denied.json()["detail"] == "cannot_modify_self"
+
+
+@pytest.mark.asyncio
+async def test_sandbox_audit_is_separate_from_observability(platform):
+    from uuid import uuid4
+
+    from agent_platform.core_platform.platform_services.identity.permissions import ACTION_REGISTRY
+
+    action = ACTION_REGISTRY["sandbox.audit"]
+    assert action.assignable and not action.delegable
+    client, _, _ = platform
+    account = await invite(client, "sandbox-audit-operator", "operator")
+    _, headers = await activate(client, "sandbox-audit-operator", account["temporary_password"])
+    headers["X-Workspace-ID"] = "default"
+    path = "/api/v1/observability/sandbox/" + str(uuid4())
+    assert (await client.get(path, headers=headers)).status_code == 403
+    # The fixture default is a service token, including for platform-admin.
+    assert (await client.get(path)).status_code == 403
+    admin = await invite(client, "sandbox-audit-admin", "admin")
+    _, human = await activate(client, "sandbox-audit-admin", admin["temporary_password"])
+    human["X-Workspace-ID"] = "default"
+    assert (await client.get(path, headers=human)).status_code == 404

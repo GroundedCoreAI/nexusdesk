@@ -977,7 +977,17 @@ class RunRepository:
                 # The submitter may lose access while the model is running.
                 # Fence the output, history, business hooks and persistent session
                 # in the same transaction as the terminal transition.
-                if status == "completed" and row.get("authorization_binding") is not None:
+                # A revoked gateway grant can also close the relay before
+                # completion. Preserve genuine protocol and cleanup failures.
+                relay_failure = (
+                    status == "failed"
+                    and error in {"protocol_error", "engine_unavailable"}
+                    and cleanup_confirmed
+                    and not row["cancel_requested"]
+                )
+                if (status == "completed" or relay_failure) and row.get(
+                    "authorization_binding"
+                ) is not None:
                     try:
                         binding = restore_binding(row)
                         if not await run_allowed(conn, binding, row):

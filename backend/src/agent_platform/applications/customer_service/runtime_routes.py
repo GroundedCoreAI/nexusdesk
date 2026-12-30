@@ -30,6 +30,8 @@ from agent_platform.core_platform.platform_services.identity.access import (
     require_permission,
 )
 from agent_platform.core_platform.platform_services.identity.guards import RuntimeRead
+from agent_platform.core_platform.platform_services.observability.service import sandbox_attempt
+from agent_platform.core_platform.platform_services.tenant_isolation.service import persisted_scope
 
 
 def authorize(user: RuntimeRead):
@@ -171,6 +173,13 @@ async def interactions(
     await _control_owner(request, run_id, tenant)
     response.headers["Cache-Control"] = "private, no-store"
     async with request.app.state.runtime.repository.engine.connect() as conn:
+        if request.headers.get("X-Sandbox-Phase") == "1":
+            scope = persisted_scope(tenant, request.state.business_scope)
+            attempt = await sandbox_attempt(
+                conn, run_id, tenant, scope.business_id, scope.workspace_id
+            )
+            if attempt:
+                response.headers["X-Sandbox-Phase"] = attempt["phase"]
         return await controls_for_runs(conn, [run_id])
 
 

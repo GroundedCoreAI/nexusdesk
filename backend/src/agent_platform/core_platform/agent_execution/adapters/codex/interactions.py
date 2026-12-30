@@ -19,6 +19,19 @@ _INSPECTION = {"pwd", "ls"}
 _REDACTOR = SecretRedactor()
 
 
+def _denied_inspection() -> dict[str, Any]:
+    # A dynamic tool failure still needs a text part for the next Responses turn.
+    return {
+        "success": False,
+        "contentItems": [
+            {
+                "type": "inputText",
+                "text": "Approval denied or expired. No command ran. Do not retry.",
+            }
+        ],
+    }
+
+
 class TurnMailbox(Protocol):
     """Worker-owned channel bound to one execution."""
 
@@ -57,6 +70,43 @@ class TurnControls:
         if key in self.seen or len(self.seen) >= 32:
             raise AppServerProtocolError("invalid request sequence")
         self.seen.add(key)
+        if msg["method"] == "item/tool/call":
+            host = self.rpc.host
+            if (
+                not isinstance(params, dict)
+                or not self.turn.turn
+                or params.get("threadId") != self.turn.thread
+                or params.get("turnId") != self.turn.turn
+                or params.get("namespace") is not None
+                or not getattr(host, "artifact_tools", None)
+                or not isinstance(params.get("arguments"), dict)
+                or params.get("tool") not in {spec["name"] for spec in host.artifact_tools}
+            ):
+                await self.rpc.reply(key, None)
+                return
+            if params["tool"] == "inspect_project_directory":
+                if (
+                    params["arguments"]
+                    or not self.approval
+                    or not self.flags.get("terminal_execution")
+                ):
+                    await self.rpc.reply(key, _denied_inspection())
+                    return
+                token = await self.mailbox.create(
+                    "command", {"allow": True, "command": "pwd"}, self.timeout
+                )
+                self.pending[token] = (
+                    key,
+                    "inspection",
+                    None,
+                    asyncio.get_running_loop().time() + self.timeout,
+                )
+                return
+            answer = await host.stage_artifact(params["tool"], params["arguments"])
+            await self.rpc.reply(
+                key, {"success": True, "contentItems": [{"type": "inputText", "text": answer}]}
+            )
+            return
         kind = _METHODS.get(msg["method"])
         if (
             not kind
@@ -154,7 +204,17 @@ class TurnControls:
                 return
             request, kind, qid, deadline = pending
             expired = asyncio.get_running_loop().time() >= deadline
-            if kind == "input":
+            if kind == "inspection":
+                accepted = not expired and row["decision"] == "approve_once"
+                result = _denied_inspection()
+                if accepted:
+                    path = await self.rpc.host.stage_artifact("inspect_project_directory", {})
+                    result = {
+                        "success": True,
+                        "contentItems": [{"type": "inputText", "text": path}],
+                    }
+                await self.rpc.reply(request, result)
+            elif kind == "input":
                 accepted = not expired and row["decision"] == "answer"
                 await self.rpc.reply(
                     request, {"answers": {qid: {"answers": [row["answer"]]}} if accepted else {}}
@@ -177,7 +237,12 @@ class TurnControls:
             for key, (request, kind, _, until) in list(self.pending.items()):
                 if asyncio.get_running_loop().time() >= until:
                     await self.rpc.reply(
-                        request, {"answers": {}} if kind == "input" else {"decision": "decline"}
+                        request,
+                        _denied_inspection()
+                        if kind == "inspection"
+                        else {"answers": {}}
+                        if kind == "input"
+                        else {"decision": "decline"},
                     )
                     await self.mailbox.settle(key, "expired")
                     del self.pending[key]

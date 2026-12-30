@@ -92,7 +92,7 @@ function onUnauthorized(): void {
   window.dispatchEvent(new Event('nexusdesk:session-expired'));
 }
 
-export async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+export async function request<T>(path: string, init: RequestInit = {}, onHeaders?: (headers: Headers) => void): Promise<T> {
   const headers = new Headers(init.headers);
   headers.set('X-Workspace-ID', workspace);
   const credential = token();
@@ -101,6 +101,7 @@ export async function request<T>(path: string, init: RequestInit = {}): Promise<
 
   const response = await fetch(API_BASE + path, { ...init, headers });
   if (response.status === 401 && credential && token() === credential) onUnauthorized();
+  if (response.ok) onHeaders?.(response.headers);
   if (response.status === 204) return undefined as T;
 
   if (response.ok && response.headers.get('content-type')?.startsWith('application/octet-stream')) return await response.blob() as T;
@@ -235,6 +236,7 @@ export function createConversation(agentId: string): Promise<Conversation> {
 }
 
 export interface RemoteFile {
+  artifact?: {id: string; version: number; sha256: string; mime: string} | null;
   id: string;
   name: string;
   size_bytes: number;

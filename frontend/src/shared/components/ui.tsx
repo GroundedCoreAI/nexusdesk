@@ -31,6 +31,8 @@ export function useResource<T>(path: string | null, interval = 0) {
     const refresh = useCallback(() => setRevision(v => v + 1), []);
     useEffect(() => {
         if (!path) {
+            setError('');
+            setLoading(false);
             setData(null);
             return;
         }

@@ -166,12 +166,13 @@ async def test_worker_failure_retry_and_cleanup(monkeypatch):
     assert "status='failed'" in execute.await_args.args[1]
     database.execute.assert_not_called()
     archive.put.side_effect = None
-    archive.put.return_value = {"key": "abc", "bucket": "files"}
+    archive.get.return_value = data
+    archive.put.return_value = {"key": ingestion.object_key(item), "bucket": "files"}
     assert await ingestion.process(database, settings)
     assert "status='ready'" in execute.await_args.args[1]
     assert execute.await_args.kwargs["archived"]
     assert database.execute.await_args.args[1][0]["content"] == "abc"
-    item.update(status="deleted", object_key="abc", bucket="files")
+    item.update(status="deleted", object_key=ingestion.object_key(item), bucket="files")
     archive.delete.side_effect = OSError()
     await ingestion.process(database, settings)
     assert "retry_after" in execute.await_args.args[1]

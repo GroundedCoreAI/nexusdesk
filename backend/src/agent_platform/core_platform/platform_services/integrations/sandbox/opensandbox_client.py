@@ -1,4 +1,4 @@
-"""The only remote adapter. Never accept a host, command or handle from an API caller."""
+"""Calculation adapter and shared HTTPS transport. Never accept a host, command or handle from an API caller."""
 
 import asyncio
 import hashlib
@@ -22,24 +22,9 @@ from agent_platform.core_platform.platform_services.persistence.store import Dom
 from .contracts import Stage
 
 
-class OpenSandboxClient:
-    cleanup_timeout = 3.0
-
-    def __init__(self, settings):
-        self.image = settings.opensandbox_image
-        self.key = settings.opensandbox_api_key.get_secret_value()
-        self.domain = urlsplit(settings.opensandbox_endpoint).netloc
-        if not (
-            settings.skill_sandbox_backend == "opensandbox"
-            and self.key.strip()
-            and re.fullmatch(r"https://[A-Za-z0-9.-]+(?::[0-9]+)?/?", settings.opensandbox_endpoint)
-            and re.fullmatch(
-                r"[a-z0-9.-]+(?::[0-9]+)?(?:/[a-z0-9._-]+)+@sha256:[a-f0-9]{64}", self.image
-            )
-            and re.fullmatch(r"[a-f0-9]{64}", settings.opensandbox_qualification)
-        ):
-            raise DomainError("sandbox_not_qualified", 503)
-        self.deployment = hashlib.sha256(self.domain.lower().encode()).hexdigest()
+class GatewayConnection:
+    domain: str
+    key: str
 
     def config(self) -> ConnectionConfig:
         # The SDK sends the management key to proxy endpoints returned by the server.
@@ -65,6 +50,26 @@ class OpenSandboxClient:
             event_hooks={"request": [require_gateway]},
             retry_policy=RetryPolicy(max_retries=0, wake_retry_enabled=False),
         )
+
+
+class OpenSandboxClient(GatewayConnection):
+    cleanup_timeout = 3.0
+
+    def __init__(self, settings):
+        self.image = settings.opensandbox_image
+        self.key = settings.opensandbox_api_key.get_secret_value()
+        self.domain = urlsplit(settings.opensandbox_endpoint).netloc
+        if not (
+            settings.skill_sandbox_backend == "opensandbox"
+            and self.key.strip()
+            and re.fullmatch(r"https://[A-Za-z0-9.-]+(?::[0-9]+)?/?", settings.opensandbox_endpoint)
+            and re.fullmatch(
+                r"[a-z0-9.-]+(?::[0-9]+)?(?:/[a-z0-9._-]+)+@sha256:[a-f0-9]{64}", self.image
+            )
+            and re.fullmatch(r"[a-f0-9]{64}", settings.opensandbox_qualification)
+        ):
+            raise DomainError("sandbox_not_qualified", 503)
+        self.deployment = hashlib.sha256(self.domain.lower().encode()).hexdigest()
 
     async def execute(
         self, correlation: UUID, script: bytes, items: list[int], deadline: float, stage: Stage

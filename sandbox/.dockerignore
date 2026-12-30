@@ -1,0 +1,11 @@
+*
+!images/
+!images/codex/
+!images/codex/requirements.txt
+!manifests/
+!manifests/toolchain.json
+!toolchain/
+!toolchain/probe.py
+!toolchain/office.py
+!manifests/ubuntu.lock
+!toolchain/remote.py

@@ -157,7 +157,7 @@ def test_optional_deployment_entries_documented_once_without_activation(path):
     from collections import Counter
 
     groups = {
-        "CODEX": "PATH_ENV CREDENTIAL_REF MODEL MODEL_PROVIDER MODEL_BASE_URL CREDENTIAL_ENV_KEY CLI_EXECUTABLE_PATH",
+        "CODEX": "PATH_ENV CREDENTIAL_REF MODEL MODEL_PROVIDER MODEL_BASE_URL CREDENTIAL_ENV_KEY",
         "EXECUTION": "SANDBOX_PROVIDER SANDBOX_DOCKER_IMAGE SANDBOX_DOCKER_PROXY_ENDPOINT SANDBOX_DOCKER_ALLOWLIST SANDBOX_REQUIRED RESOURCE_ENFORCEMENT_REQUIRED UNTRUSTED_TENANTS_ENABLED",
         "MEMORY_ALERT": "WEBHOOK_URL WEBHOOK_TIMEOUT_SECONDS SCAN_INTERVAL_MINUTES",
     }
@@ -194,6 +194,8 @@ def test_optional_deployment_entries_documented_once_without_activation(path):
         )
     lines = path.read_text(encoding="utf-8").splitlines()
     names = Counter(line.lstrip("# ").partition("=")[0] for line in lines if "=" in line)
+    assert "AGENT_CODEX_CLI_EXECUTABLE_PATH" not in names
+    expected.update({"AGENT_OPENSANDBOX_VALIDATION_SCOPES", "AGENT_OPENSANDBOX_INPUT_KEY"})
     for key in expected:
         assert names[key] == 1, key
         assert any(line.startswith(f"# {key}=") for line in lines), key

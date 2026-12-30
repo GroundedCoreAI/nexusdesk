@@ -4,7 +4,7 @@ import asyncio
 from uuid import UUID, uuid4
 
 import pytest
-from authorization_phase4_fixtures import SCOPE, seed_scope
+from authorization_phase4_fixtures import SCOPE, governance_runtime, seed_scope
 from test_authorization_phase_0 import _engine
 from test_execution_migration import migration_database as _migration_database
 from test_ticket_migrations import migrate
@@ -134,7 +134,7 @@ async def test_directory_source_is_read_only_and_scoped(migration_database: str)
             state=SimpleNamespace(business_scope=SCOPE),
             app=SimpleNamespace(
                 state=SimpleNamespace(
-                    runtime=SimpleNamespace(repository=SimpleNamespace(engine=engine)),
+                    runtime=governance_runtime(engine),
                     settings=SimpleNamespace(knowledge_directory_scope=binding),
                 )
             ),
@@ -205,7 +205,7 @@ async def test_transfer_invalidates_concurrent_local_role_batch(migration_databa
             state=obj(business_scope=SCOPE),
             app=obj(
                 state=obj(
-                    runtime=obj(repository=obj(engine=engine), ui_extensions=obj(list=list)),
+                    runtime=governance_runtime(engine),
                     settings=obj(knowledge_directory_scope=None),
                 )
             ),

@@ -33,6 +33,23 @@ from .config_models import canonical_config_diff
 from .global_resources import publication_config, resolve_resources
 
 
+def catalog_tools(config):
+    """Codex read tools are resolved by the private run-bound MCP listener."""
+    names = config.tool_names
+    if not config.codex:
+        return names
+    if len(names) != len(set(names)):
+        raise DomainError("duplicate_tool_names")
+    private = {
+        "list_attachments",
+        "get_attachment_info",
+        "read_attachment",
+        "search_attachment",
+        "read_attachment_table",
+    }
+    return [name for name in names if name not in private]
+
+
 def _check_app_server(config, app_server_ready: bool) -> None:
     if (
         config.codex
@@ -108,7 +125,7 @@ class PublishingMixin:
             )
             if agent["archived"]:
                 raise DomainError("agent_archived", 409)
-            tool_snapshot = await self.tools.resolve(tenant, config.tool_names, c)
+            tool_snapshot = await self.tools.resolve(tenant, catalog_tools(config), c)
             for kid in config.knowledge_base_ids:
                 if not await one(
                     c,
@@ -221,9 +238,9 @@ class PublishingMixin:
             config = await resolve_resources(
                 c, scope, config, self.tools, resource_query, resource_identity
             )
-            specs = await self.tools.resolve(tenant, config.tool_names, c)
+            specs = await self.tools.resolve(tenant, catalog_tools(config), c)
         else:
-            current = await self.tools.resolve(tenant, row["config"]["tool_names"], c)
+            current = await self.tools.resolve(tenant, catalog_tools(config), c)
             specs = row["tool_snapshot"] if row["tool_snapshot"] is not None else current
         self.validate_execution(config)
         await self.validate_model(tenant, config, c)

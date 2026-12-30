@@ -27,7 +27,8 @@ async function setup(page:Page, bound=false) {
     if(path.endsWith('/messages')) return send({run:{id:run}});
     if(path.endsWith('/events')) return route.fulfill({contentType:'text/event-stream',
       body:'id: 1\nevent: tool.completed\ndata: {"name":"lookup","duration_ms":42,"ok":true,"args":"private-input"}\n\nevent: model.delta\ndata: {"text":"检查"}\n\nid: 2\nevent: run.completed\ndata: {}\n\n'});
-    if(path.endsWith('/history')) return send({items:[{id,role:'assistant',run_id:run,content:'检查完成\n\n|分类|数量|\n|---|---|\n|服务|2|'}]});
+    if(path.endsWith('/history')) return send({items:[{id,role:'assistant',run_id:run,attachments:[{id:run,name:'report.csv',status:'ready',size_bytes:12,chars:12,
+      artifact:{id:run,version:2,sha256:'a'.repeat(64),mime:'text/csv'}}],content:'检查完成\n\n|分类|数量|\n|---|---|\n|服务|2|'}]});
     if(path.endsWith('/decision')) { actions.length=0; return send({}); }
     if(path==='/conversations/'+id) return send({actions});
     return route.abort();
@@ -48,6 +49,7 @@ test('mobile recommendation, evidence, delivery and explicit ticket creation', a
   expect(posts).toHaveLength(0);
   await page.getByRole('button',{name:'发送消息'}).click();
   await expect(page.locator('.rich table')).toContainText('服务');
+  await expect(page.locator('.attachment-card summary').filter({hasText:'report.csv'})).toContainText('版本 2');
   await page.getByRole('button',{name:/执行详情/}).click();
   await expect(page.getByRole('dialog',{name:'执行详情'})).toContainText('lookup');
   await expect(page.getByRole('dialog',{name:'执行详情'})).toContainText('42 ms');
@@ -433,4 +435,67 @@ test('one trace stream discovers five employees and stops on the final snapshot'
   await expect(panel).not.toContainText('实时更新');
   expect(subscriptions).toBe(1);
   expect(polls).toBe(0);
+});
+
+for (const interruption of ['reload','disconnect']) test('pending approval survives '+interruption+' without resubmitting the message',async ({page})=>{
+  const posts=await setup(page,true);
+  const run=randomUUID();
+  let approved=false;
+  const decisions:string[]=[];
+  await page.route('**/messages',route=>{
+    posts.push('message');
+    return route.fulfill({json:{run:{id:run,status:'queued'}}});
+  });
+  await page.route('**/runs/'+run+'/events?*',async route=>{
+    await new Promise(resolve=>setTimeout(resolve,interruption==='reload'?2500:300));
+    await route.abort().catch(()=>{});
+  });
+  await page.route('**/conversations/*/history?*',route=>route.fulfill({json:{
+    items:[{id:'m',role:'user',seq:1,run_id:run,content:'inspect'},
+      ...(approved?[{id:'reply',role:'assistant',seq:2,run_id:run,content:'result workspace'}]:[])],
+    has_more:false,
+  }}));
+  await page.route('**/runs/'+run,route=>route.fulfill({json:{id:run,status:approved?'completed':'running'}}));
+  await page.route('**/runs/'+run+'/interactions',route=>route.fulfill({headers:{'X-Sandbox-Phase':'approval'},json:approved?[]:[
+    {id:'pending',run_id:run,kind:'command',turn:'bound',state:'pending',display:{allow:true,command:'pwd'}},
+  ]}));
+  await page.route('**/runs/'+run+'/interactions/pending/respond',route=>{
+    const body=route.request().postDataJSON();
+    decisions.push(body.turn+'/'+body.decision);
+    approved=true;
+    return route.fulfill({status:202,json:{state:'queued'}});
+  });
+  await page.locator('textarea').fill('inspect');
+  await page.locator('textarea').press('Enter');
+  if(interruption==='reload') {
+    await expect(page.locator('.trace-controls')).toContainText('pwd');
+    await page.reload();
+  } else await page.waitForResponse(response=>response.url().includes('/history?'));
+  await expect(page.getByText('等待用户处理',{exact:true})).toBeVisible();
+  await expect(page.locator('.trace-controls')).toContainText('pwd');
+  await expect(page.getByText('停止生成')).toBeVisible();
+  await page.getByText('仅允许一次').click();
+  await expect(page.locator('.rich')).toContainText('result workspace');
+  expect(decisions).toEqual(['bound/approve_once']);
+  expect(posts.filter(value=>value==='message')).toHaveLength(1);
+});
+
+test('closed file chips track asynchronous parsing before send',async ({page})=>{
+  const posts=await setup(page,true);
+  const file={id:randomUUID(),name:'sales.csv',size_bytes:9};
+  let checks=0;
+  await page.route('**/api/v1/attachments**',route=>{
+    if(route.request().method()==='GET') checks++;
+    return route.fulfill({json:{...file,status:checks>=2?'ready':'parsing',chars:9}});
+  });
+  await page.locator('textarea').fill('检查');
+  await page.locator('input[type=file]').setInputFiles({
+    name:file.name,mimeType:'text/csv',buffer:Buffer.from('A,B\nx,25\n'),
+  });
+  await expect(page.locator('.file-chip-main')).toHaveAttribute('aria-expanded','false');
+  await expect(page.locator('button.send').first()).toBeDisabled();
+  await expect(page.locator('button.send').first()).toBeEnabled();
+  await expect(page.locator('.file-panel')).not.toBeVisible();
+  await page.locator('button.send').first().click();
+  await expect.poll(()=>posts.some(body=>body.includes(file.id))).toBe(true);
 });

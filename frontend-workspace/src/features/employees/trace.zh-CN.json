@@ -1,4 +1,8 @@
 {
+  "sandboxPhase": {
+    "waiting":"等待沙箱资源", "allocating":"正在创建沙箱", "preparing":"正在准备项目与执行环境",
+    "executing":"Codex 执行中", "approval":"等待用户处理", "recovering":"正在确认沙箱回收"
+  },
   "controls": {
     "channel":"执行控制", "steer":"追加指令", "input":"补充信息", "command":"命令审批", "file":"只读模式禁止写入",
     "pending":"等待处理", "open":"进行中", "queued":"已提交", "sending":"发送中", "sent":"已排队",

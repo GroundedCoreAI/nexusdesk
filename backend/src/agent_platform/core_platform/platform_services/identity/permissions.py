@@ -31,6 +31,7 @@ PERMISSIONS = {
     "evaluation.read": "View evaluations",
     "evaluation.run": "Run evaluations",
     "observability.read": "View runtime observability",
+    "sandbox.audit": "Inspect redacted sandbox operations",
     "audit.read": "View operation audit",
     "extension.read": "View installed extensions",
     "extension.manage": "Enable, disable, upgrade, and roll back extensions",
@@ -121,6 +122,7 @@ DELEGABLE_ACTIONS = frozenset(
     }
 )
 WORKSPACE_ACTIONS = DELEGABLE_ACTIONS | {
+    "sandbox.audit",
     "runtime.run",
     "tool.invoke",
     "role.assign",
@@ -233,6 +235,7 @@ _ADMIN = _OPERATOR | {
     "evaluation.run",
     "evaluation.manage",
     "audit.read",
+    "sandbox.audit",
     "extension.read",
     "extension.manage",
     "approval.manage",

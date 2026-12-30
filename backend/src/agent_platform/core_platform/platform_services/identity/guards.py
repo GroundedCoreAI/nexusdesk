@@ -63,3 +63,5 @@ TeamTaskSubmit = Annotated[Principal, Depends(require_permission("team.task.subm
 TeamTaskRead = Annotated[Principal, Depends(require_permission("team.task.read"))]
 ToolManage = Annotated[Principal, Depends(require_permission("tool.manage"))]
 ToolRead = Annotated[Principal, Depends(require_permission("tool.read"))]
+
+SandboxAudit = Annotated[Principal, Depends(require_permission("sandbox.audit"))]

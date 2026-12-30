@@ -36,7 +36,7 @@ from agent_platform.core_platform.platform_services.integrations.sandbox.opensan
 pytestmark = [pytest.mark.postgres, pytest.mark.asyncio]
 __all__ = ["package_storage", "skill_platform", "skill_platform_base"]
 FIXTURE = Path(__file__).resolve().parents[2] / "qa/opensandbox/fixture"
-SCRIPT_HASH = "97b5f6c813f8f8dea5364bc307ff5d7180d7709e3df377f89648a88f08243a71"
+SCRIPT_HASH = "2a2e08c2f307412be51c4ee4f0d1482464584cec46d0344086797b22c6d21dbb"
 STAGES = [
     "accepted",
     "creating",

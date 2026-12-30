@@ -12,6 +12,8 @@ interface Call {
   tool_version?:number; status:string; error_code?:string; duration_ms?:number;
 }
 interface Detail {
+  sandbox_phase?:string;
+  sandbox_timing_ms?:Record<string,number>;
   service_actor?: string;
   id:string; status:string; engine?:string; protocol?:string; agent_version?:number;
   created_at:string; started_at?:string; finished_at?:string; error_code?:string;
@@ -67,7 +69,7 @@ export function RunOverview({id,events,finished}:{id:string;events:EventRow[];fi
   const linked=new Set(history?.items.map(step=>step.event_seq));
   const remaining=d.timeline.filter(event=>!linked.has(event.seq));
   const trace=d.timeline.find(e=>e.trace_id)?.trace_id;
-  const first=page?.items.find(s=>s.kind==='model.completed')?.facts.first_token_ms ?? events.find(e=>e.type==='model.completed')?.data.first_token_ms;
+  const first=d.sandbox_timing_ms?.run_first_text_ms ?? page?.items.find(s=>s.kind==='model.completed')?.facts.first_token_ms ?? events.find(e=>e.type==='model.completed')?.data.first_token_ms;
   const usage={...d.usage};
   const native=events.some(e=>e.type==='codex.turn.completed');
   const records=events.filter(e=>e.type===(native?'codex.turn.completed':'model.completed'))
@@ -86,9 +88,14 @@ export function RunOverview({id,events,finished}:{id:string;events:EventRow[];fi
     ['execution',elapsed(d.started_at,d.finished_at)],['first',typeof first==='number'?first+' ms':'—'],
     ['usage',usage.total_tokens?.toLocaleString() ?? '—'],
   ];
+  for(const key of ['queue_ms','allocation_ms','input_ms','engine_ms','first_delta_ms','first_text_ms']){
+    const value=d.sandbox_timing_ms?.[key];
+    if(typeof value==='number') metrics.push([key,value+' ms']);
+  }
   const calls=[...d.models,...d.tools];
   return <section className="run-overview">
     <div className="run-identity"><Badge value={d.status}/>
+      {d.sandbox_phase && <span role="status">{t('sandboxPhase.'+d.sandbox_phase)}</span>}
       <strong>{d.engine==='codex' && d.protocol==='cli_exec'?'Codex CLI':d.engine || '—'}</strong>
       <Typography.Text copyable>{id}</Typography.Text>
       {trace && <Typography.Text copyable={{text:trace}}>Trace ID · {trace}</Typography.Text>}

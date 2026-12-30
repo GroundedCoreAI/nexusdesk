@@ -19,6 +19,7 @@
 | [AI 员工工作与运营设计](architecture/ai-employee-team-design.md) · [English](architecture/ai-employee-team-design.en.md) | AI 员工生命周期、团队协作与执行边界 |
 | [Agent 执行平台 v2](architecture/agent-execution-platform-v2.md) | Agent 执行平台目标架构设计 |
 | [沙箱总体设计](architecture/sandbox/sandbox-architecture.md) · [English](architecture/sandbox/sandbox-architecture.en.md) | OpenSandbox 接入、Skill 执行隔离、业务试跑及 CubeSandbox 兼容边界 |
+| [Codex 执行总体设计](architecture/sandbox/codex-opensandbox.md) · [English](architecture/sandbox/codex-opensandbox.en.md) | OpenSandbox 独立部署、任务隔离、授权与文件交付 |
 | [Runtime 文档](architecture/runtime.md) | Agent Runtime、工具调用与独立 Worker |
 | [流式响应设计](architecture/streaming-design.md) | 流式执行与响应协议设计 |
 

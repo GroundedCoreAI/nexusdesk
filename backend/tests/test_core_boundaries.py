@@ -182,6 +182,7 @@ def test_platform_services_exposes_explicit_service_groups_and_runtime_ports():
         "knowledge_workspace": object(),
         "retrieval": object(),
         "skill_library": object(),
+        "skill_sandbox": object(),
         "memory": object(),
         "memory_store": object(),
         "conversations": object(),
@@ -205,6 +206,7 @@ def test_platform_services_exposes_explicit_service_groups_and_runtime_ports():
     assert groups.runtime.gateway is values["gateway"]
     assert groups.runtime.ui_extensions is values["ui_extensions"]
     assert groups.tools.policy is values["policy"]
+    assert groups.business.skill_sandbox is values["skill_sandbox"]
     assert groups.business.submission is values["submission"]
     assert groups.business.customer is values["customer"]
     assert groups.business.approval is values["approval"]

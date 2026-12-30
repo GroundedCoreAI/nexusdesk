@@ -37,7 +37,7 @@ jobs:
           tag="${commit:0:12}"
           package="$RUNNER_TEMP/nexusdesk-docker"
           mkdir -p "$package"
-          git archive HEAD -- nexusdesk nexusdesk.ps1 deploy/demo deploy/production deploy/knowledge/embedEtcd.yaml deploy/README.md scripts/init-production.sh scripts/deploy-production.sh | tar -x -C "$package"
+          git archive HEAD -- nexusdesk nexusdesk.ps1 deploy/demo deploy/production deploy/opensandbox deploy/knowledge/embedEtcd.yaml deploy/README.md scripts/init-production.sh scripts/deploy-production.sh | tar -x -C "$package"
           {
             printf 'NEXUSDESK_IMAGE_REGISTRY=%s\nNEXUSDESK_VERSION=%s\n' "$registry" "$tag"
             for image in demo backend web; do

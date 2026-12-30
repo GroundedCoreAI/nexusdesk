@@ -1,0 +1,50 @@
+# Independent project, never part of the application stop/migrate cycle.
+services:
+  server:
+    image: ${ND_OSB_SERVER:?pinned server required}
+    labels:
+      nexusdesk.opensandbox.revision: ${ND_OSB_REVISION:?configuration revision required}
+    restart: unless-stopped
+    environment:
+      OPENSANDBOX_SERVER_API_KEY: ${ND_OSB_KEY:?private API key required}
+    ports:
+      - "127.0.0.1:${ND_OSB_PORT:?loopback port required}:8090"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - state:/root/.opensandbox
+    configs:
+      - source: server-config
+        target: /etc/opensandbox/config.toml
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8090/health', timeout=3).close()"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+configs:
+  server-config:
+    content: |
+      [server]
+      host = "0.0.0.0"
+      port = 8090
+      max_sandbox_timeout_seconds = 1800
+      [runtime]
+      type = "docker"
+      execd_image = "${ND_OSB_EXECD:?pinned execd required}"
+      [egress]
+      image = "${ND_OSB_EGRESS:?pinned egress required}"
+      [proxy]
+      resolve_internal = false
+      [storage]
+      allowed_host_paths = []
+      [store]
+      type = "sqlite"
+      path = "~/.opensandbox/opensandbox.db"
+      [docker]
+      network_mode = "bridge"
+      host_ip = "${ND_OSB_BRIDGE:?restricted bridge required}"
+      publish_host = "${ND_OSB_BRIDGE:?restricted bridge required}"
+      pids_limit = 128
+      [ingress]
+      mode = "direct"
+volumes:
+  state:

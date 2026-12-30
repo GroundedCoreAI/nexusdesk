@@ -216,7 +216,7 @@ class AttachmentTools:
         ids = (
             [body.attachment_id]
             if isinstance(body, File)
-            else [UUID(i) for i in current["config"]["attachment_ids"]]
+            else [UUID(i) for i in current["config"].get("attachment_ids", [])]
         )
         service.check_ids(ids, current["config"])
         files = []

@@ -1,3 +1,4 @@
+import { Alert, Empty, Spin } from 'antd';
 import { useState } from 'react';
 import { BookFilled } from '@ant-design/icons';
 import { t } from '../../i18n';
@@ -5,7 +6,7 @@ import { knowledgeSections, type KnowledgeSection } from '../../app/hashRouter';
 import { KnowledgePreview, knowledgeHeroIcons } from './KnowledgePreview';
 import { CreateKnowledgePage } from './CreateKnowledgePage';
 import { post } from '../../shared/api/client';
-import { useAccess } from '../../shared/components/ui';
+import { useAccess, useResource } from '../../shared/components/ui';
 import './knowledge-center.css';
 
 const tabLabels: Record<KnowledgeSection, string> = {
@@ -14,6 +15,18 @@ const tabLabels: Record<KnowledgeSection, string> = {
   review: '知识审核',
   analytics: '知识分析',
 };
+
+function ReadableLibraries() {
+  const choices = useResource<{ items: { id: string; name: string }[] }>('/knowledge-workspace/search-library-choices');
+  if (choices.error) return <Alert type="error" showIcon title={choices.error} />;
+  if (!choices.data) return <Spin />;
+  return <section className="kd-panel">
+    <h1>{t('知识库')}</h1>
+    {choices.data.items.length
+      ? <ul>{choices.data.items.map(item => <li key={item.id}>{item.name}</li>)}</ul>
+      : <Empty description={t('暂无数据')} />}
+  </section>;
+}
 
 export function KnowledgePage({ routeSection = 'manage', creating, importing, libraryId, onLibrary, onCreate, onNavigate }: {
   routeSection?: KnowledgeSection;
@@ -25,7 +38,11 @@ export function KnowledgePage({ routeSection = 'manage', creating, importing, li
   onNavigate?: (section: KnowledgeSection) => void;
 }) {
   const [importedLibrary, setImportedLibrary] = useState<string>();
-  const { admin } = useAccess();
+  const { admin, permissions } = useAccess();
+  if (!permissions.includes('knowledge.browse')) {
+    return permissions.includes('knowledge.read') ? <ReadableLibraries />
+      : <Alert type="info" showIcon title={t('workspaceAuthorization.menuDenied')} />;
+  }
   const close = () => onNavigate?.('manage');
   return <div className="kc-shell kp-shell">
     <section className="kc-hero kp-hero">

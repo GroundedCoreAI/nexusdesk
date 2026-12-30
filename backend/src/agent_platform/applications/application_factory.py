@@ -48,7 +48,6 @@ from agent_platform.applications.platform_runtime.api.system_settings import (
 from agent_platform.applications.platform_runtime.runtime_composition import runtime_services
 from agent_platform.applications.platform_runtime.worker_heartbeat import serve_heartbeats
 from agent_platform.applications.platform_runtime.worker_probe import (
-    local_codex_defaults,
     serve_runtime_worker,
 )
 from agent_platform.applications.quickstart_assistants import provision_assistants
@@ -216,15 +215,11 @@ def create_app(
 ) -> FastAPI:
     """Create an application using one shared Runtime and registered businesses."""
 
-    discover_local = settings is None
     settings = settings or Settings()
 
     @asynccontextmanager
     async def running_services(app: FastAPI):
         nonlocal settings
-        if discover_local:
-            settings = await local_codex_defaults(settings)
-            app.state.settings = settings
         scope = settings.authorization_governance_scope
         async with runtime_services(
             settings,

@@ -68,13 +68,54 @@ async def repo():
                 text("DELETE FROM runtime_runs WHERE tenant_id=:tenant"), {"tenant": tenant}
             )
             await conn.execute(
+                text(
+                    "DELETE FROM role_memberships WHERE user_id IN (SELECT id FROM enterprise_users WHERE tenant_id=:t)"
+                ),
+                {"t": tenant},
+            )
+            await conn.execute(
+                text("DELETE FROM enterprise_users WHERE tenant_id=:t"), {"t": tenant}
+            )
+            await conn.execute(
                 text("DELETE FROM runtime_conversations WHERE tenant_id=:tenant"),
                 {"tenant": tenant},
             )
         await engine.dispose()
 
 
-async def _claim(repo, tenant, owner, *, conversation="f"):
+async def _session_identity(repository, tenant):
+    # Bind the actor before admission so the first step and terminal event
+    # share one stream, and completion can revalidate a real membership.
+    uid = uuid4()
+    async with repository.engine.begin() as conn:
+        await conn.execute(
+            text("""INSERT INTO tenant_businesses(tenant_id,business_id,name,route_prefix)
+        VALUES(:t,'customer-service','Test','/')"""),
+            {"t": tenant},
+        )
+        await conn.execute(
+            text("""INSERT INTO tenant_workspaces(tenant_id,business_id,workspace_id,name)
+        VALUES(:t,'customer-service','default','Test')"""),
+            {"t": tenant},
+        )
+        await conn.execute(
+            text("INSERT INTO enterprise_users(id,tenant_id,name) VALUES(:id,:t,'Operator')"),
+            {"id": uid, "t": tenant},
+        )
+        await conn.execute(
+            text("SELECT assign_builtin_role(:id,'operator','customer-service','default')"),
+            {"id": uid},
+        )
+    return RunIdentity(
+        principal_id=str(uid),
+        role="operator",
+        tenant_id=tenant,
+        business_id="customer-service",
+        workspace_id="default",
+    )
+
+
+async def _claim(repo, tenant, owner, *, conversation="f", identity=None):
     submitted = await repo.submit(
         tenant,
         RunRequest(conversation_id=conversation, message="fencing"),
@@ -82,6 +123,7 @@ async def _claim(repo, tenant, owner, *, conversation="f"):
         1000,
         100,
         120,
+        identity=identity,
     )
     claimed = await repo.claim(owner, 120, tenant)
     assert claimed is not None and claimed["id"] == submitted["id"]
@@ -92,15 +134,9 @@ async def _claim(repo, tenant, owner, *, conversation="f"):
 async def test_native_session_binding_is_committed_by_current_run_owner(repo, protocol):
     repository, tenant, _ = repo
     owner = uuid4()
-    claimed = await _claim(repository, tenant, owner)
+    identity = await _session_identity(repository, tenant)
+    claimed = await _claim(repository, tenant, owner, identity=identity)
     session_id = uuid4()
-    identity = RunIdentity(
-        principal_id="session-test-owner",
-        role="operator",
-        tenant_id=tenant,
-        business_id=claimed["business_id"],
-        workspace_id=claimed["workspace_id"],
-    )
     engine = {"engine_id": "codex", "protocol_id": protocol, "adapter_version": "v1"}
     pinned = {
         "agent_version": 1,
@@ -111,15 +147,9 @@ async def test_native_session_binding_is_committed_by_current_run_owner(repo, pr
     async with repository.engine.begin() as conn:
         await conn.execute(
             text("""UPDATE runtime_conversations
-                SET session_mode='persistent', session_execution_config=CAST(:pinned AS jsonb),
-                    authorization_owner_id='session-test-owner'
+                SET session_mode='persistent', session_execution_config=CAST(:pinned AS jsonb)
                 WHERE id=:cid"""),
             {"cid": claimed["conversation_id"], "pinned": json.dumps(pinned)},
-        )
-        await conn.execute(
-            text("""UPDATE runtime_runs SET authorization_owner_id='session-test-owner'
-                WHERE id=:id"""),
-            {"id": claimed["id"]},
         )
 
     with pytest.raises(DomainError, match="persistent_session_claim_invalid"):
@@ -207,7 +237,8 @@ async def test_native_session_binding_is_committed_by_current_run_owner(repo, pr
 async def test_failed_run_releases_unbound_persistent_session(repo):
     repository, tenant, _ = repo
     owner = uuid4()
-    claimed = await _claim(repository, tenant, owner)
+    identity = await _session_identity(repository, tenant)
+    claimed = await _claim(repository, tenant, owner, identity=identity)
     engine = {"engine_id": "codex", "protocol_id": "cli_exec", "adapter_version": "v1"}
     pinned = {
         "agent_version": 1,
@@ -218,15 +249,9 @@ async def test_failed_run_releases_unbound_persistent_session(repo):
     async with repository.engine.begin() as conn:
         await conn.execute(
             text("""UPDATE runtime_conversations
-                SET session_mode='persistent', session_execution_config=CAST(:pinned AS jsonb),
-                    authorization_owner_id='session-test-owner'
+                SET session_mode='persistent', session_execution_config=CAST(:pinned AS jsonb)
                 WHERE id=:cid"""),
             {"cid": claimed["conversation_id"], "pinned": json.dumps(pinned)},
-        )
-        await conn.execute(
-            text("""UPDATE runtime_runs SET authorization_owner_id='session-test-owner'
-                WHERE id=:id"""),
-            {"id": claimed["id"]},
         )
     reserved = await repository.prepare_engine_session(claimed["id"], owner, claimed["lease_epoch"])
     await repository.finish(
@@ -246,13 +271,6 @@ async def test_failed_run_releases_unbound_persistent_session(repo):
         ).one()
     assert tuple(state) == ("closed", None)
 
-    identity = RunIdentity(
-        principal_id="session-test-owner",
-        role="operator",
-        tenant_id=tenant,
-        business_id=claimed["business_id"],
-        workspace_id=claimed["workspace_id"],
-    )
     snapshot = {
         "agent": {
             "id": str(uuid4()),

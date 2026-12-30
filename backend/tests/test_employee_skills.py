@@ -60,7 +60,7 @@ async def test_pinned_instructions_preserve_order_and_leave_draft_unchanged(monk
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("protocol", ["native", "app_server", "cli_exec"])
-async def test_package_binding_is_cli_only(monkeypatch, protocol):
+async def test_non_python_package_binding_is_cli_only(monkeypatch, protocol):
     package, plain = uuid4(), uuid4()
     extra = (
         {}
@@ -83,6 +83,7 @@ async def test_package_binding_is_cli_only(monkeypatch, protocol):
                 "version": 2,
                 "package_id": uuid4(),
                 "skill_key": "zip",
+                "entrypoint": "scripts/main.js",
                 "instructions": "hidden",
             },
             {

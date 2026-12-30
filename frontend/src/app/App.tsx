@@ -83,6 +83,18 @@ function Access({ onChange }: {
 function Shell({ reset }: {
     reset: () => void;
 }) {
+    const me = useResource<{
+        role: string;
+        tenant: string;
+        actor: string;
+        name?: string | null;
+        permissions: string[];
+        can_operate?: boolean;
+        auth_source?: string;
+        eligible_workspaces?: ConsoleWorkspace[];
+        menu_access?: MenuAccess;
+    }>('/me');
+    const canReadSettings = me.data?.permissions?.includes('settings.read') ?? false;
     const [preferences, setPreferences] = useState<Snapshot<SystemSettings>>();
     const systemSettings = preferences?.values ?? defaultSettings;
     useEffect(() => {
@@ -92,13 +104,17 @@ function Shell({ reset }: {
     const [settingsError, setSettingsError] = useState(false);
     const [settingsReload, reloadSettings] = useState(0);
     useEffect(() => {
+      if (!canReadSettings) {
+        setPreferences(undefined);
+        return;
+      }
       const controller = new AbortController();
       setSettingsError(false);
       api<Snapshot<SystemSettings>>('/system/settings/preferences', { signal: controller.signal })
         .then(data => { if (!controller.signal.aborted) setPreferences(data); })
         .catch(() => { if (!controller.signal.aborted) setSettingsError(true); });
       return () => controller.abort();
-    }, [settingsReload]);
+    }, [settingsReload, canReadSettings]);
     async function saveSystemSettings(value: SystemSettings) {
       if (!preferences) return false;
       try {
@@ -116,17 +132,6 @@ function Shell({ reset }: {
     const navigation = useHashRouter(destination => !leaveGuard.current || leaveGuard.current(destination));
     const page = (navigation.path === '/extensions/sample-operations' ? 'sample-operations-home'
       : navigation.path.split('?')[0].split('/')[1]) as Page;
-    const me = useResource<{
-        role: string;
-        tenant: string;
-        actor: string;
-        name?: string | null;
-        permissions: string[];
-        can_operate?: boolean;
-        auth_source?: string;
-        eligible_workspaces?: ConsoleWorkspace[];
-        menu_access?: MenuAccess;
-    }>('/me');
     const admin = me.data?.permissions?.includes('role.manage') ?? false;
     const canManageSettings = me.data?.permissions?.includes('settings.manage') ?? false;
     const operator = me.data?.can_operate ?? false;
@@ -142,7 +147,8 @@ function Shell({ reset }: {
         if (openShortcuts) navigation.navigate('/enterprise', true);
     }, [openShortcuts, navigation.navigate]);
     const uiExtensions = useResource<UiExtensionManifest[]>('/extensions/ui');
-    const capabilities = useResource<CapabilityObservability>('/extensions/capabilities', 5000);
+    const capabilities = useResource<CapabilityObservability>(
+        me.data?.permissions?.includes('platform.read') ? '/extensions/capabilities' : null, 5000);
     const screens = Grid.useBreakpoint();
     const mobile = !screens.lg;
     const [collapsed, setCollapsed] = useState(() => window.innerWidth < 992);
@@ -315,7 +321,7 @@ function Shell({ reset }: {
             reset();
           }} />}
         {!workspaceShell && <LanguageSelector />}
-        <NotificationButton onNavigate={path => router.navigate(path)} />
+        {me.data?.permissions?.includes('monitoring.read') && <NotificationButton onNavigate={path => router.navigate(path)} />}
         <AccountMenu access={visible('access') ? () => navigate('access') : undefined}>
           <Button type="text" className="console-frame-account" aria-label={t("账户菜单")}>
             <Avatar size={30} src={illustratedAvatar ? "/assets/skills/header-avatar.png" : undefined}>{role[0].toUpperCase()}</Avatar>

@@ -71,7 +71,9 @@ export function ComposerFiles({files, chat=false, reading=false, onChange, onRem
           {onChange && <button type="button" className="file-chip-remove" aria-label={'× '+file.name}
             disabled={reading} onClick={()=>{onRemove?.(); setOpen(undefined); onChange(files.filter(item=>item!==file));}}>×</button>}
         </div>
-        {active && <div className="file-panel">
+        {/* Attachment owns the parse-status subscription until the file is ready. */}
+        {(active || (file.id !== undefined && file.status==='parsing')) &&
+          <div className="file-panel" hidden={!active}>
           {file.id !== undefined
             ? <Attachment file={file} disabled={reading}
                 update={onChange ? next=>onChange(files.map(item=>item.id===next.id?next:item)) : undefined}/>

@@ -19,13 +19,8 @@ interface ExecutionWorker {
   online: boolean;
 }
 
-// The probe already classified *why* a worker cannot run the CLI; collapsing
-// that to online/offline threw the diagnosis away. Runtime statuses are reported
-// by `worker_probe.probe_runtime`, and each one names a different operator
-// action: install the CLI, pin the version allowlist, upgrade the binary,
-// replace a shell shim, or read the worker log.
 const PROBE_STATUS: Record<string, { label: string; color: string }> = {
-  cli_verified: { label: 'executionWorkers.status.verified', color: 'success' },
+  opensandbox_verified: { label: 'executionWorkers.status.verified', color: 'success' },
   missing: { label: 'executionWorkers.status.missing', color: 'error' },
   configuration_required: {
     label: 'executionWorkers.status.configurationRequired',

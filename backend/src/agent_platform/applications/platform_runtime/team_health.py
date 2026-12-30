@@ -31,8 +31,8 @@ def codex_unavailable_reason(
     ``no_verified_worker`` is the layer that exists only because the console and
     the publish path run in the API process, which owns no Runtime Host (08 R-7
     / AC-12). It does not re-read the deploy switches; it asks the worker probe
-    rows, where a worker writes ``cli_verified`` only after running the CLI,
-    checking the exec surface and matching its own version allowlist.
+    rows. Every active worker must have recently verified the qualified
+    OpenSandbox deployment and its private listeners.
     """
 
     if tenant not in settings.codex_trusted_tenants:

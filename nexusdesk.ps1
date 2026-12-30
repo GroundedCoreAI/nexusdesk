@@ -11,6 +11,18 @@ function Invoke-Compose {
     if ($LASTEXITCODE -ne 0) { throw 'Docker Compose failed. Check the service logs.' }
 }
 
+function Initialize-SandboxService([string]$Project) {
+    if (-not $env:NEXUSDESK_OPENSANDBOX_MODE) { return }
+    try {
+        $python = Get-Command python3 -ErrorAction SilentlyContinue
+        if (-not $python) { $python = Get-Command python -ErrorAction Stop }
+        & $python.Source (Join-Path $PSScriptRoot 'deploy/opensandbox/manage.py') prepare --project $Project
+        if ($LASTEXITCODE -ne 0) { throw 'OpenSandbox preflight failed.' }
+    } catch {
+        Write-Warning 'OpenSandbox unavailable. Execution remains disabled. / 沙箱未就绪，执行保持禁用。'
+    }
+}
+
 function New-Secret {
     $bytes = New-Object byte[] 32
     $generator = [Security.Cryptography.RandomNumberGenerator]::Create()
@@ -85,6 +97,7 @@ if ($Mode -eq 'demo') {
 }
 
 if ($Mode -eq 'quickstart') {
+    Initialize-SandboxService 'nexusdesk-quickstart'
     $script:ComposeArguments = @('-f', (Join-Path $PSScriptRoot 'deploy/quickstart/compose.yaml'))
     Invoke-Compose up -d --build --wait --wait-timeout 300
     $port = if ($env:NEXUSDESK_PORT) { $env:NEXUSDESK_PORT } else { '8080' }
@@ -155,6 +168,7 @@ if ($Mode -eq 'doctor') {
     return
 }
 
+Initialize-SandboxService 'nexusdesk-production'
 if ($packaged -or $Pull) {
     Invoke-Compose pull
 } else {
