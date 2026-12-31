@@ -33,6 +33,7 @@ from agent_platform.core_platform.agent_execution.reliability.retry import (
     RetryInput,
     classify_retry,
 )
+from agent_platform.core_platform.agent_runtime import execution_steps as steps
 from agent_platform.core_platform.agent_runtime.hooks import RuntimePersistenceHooks
 from agent_platform.core_platform.agent_runtime.lineage import RunOrigin, build_lineage
 from agent_platform.core_platform.agent_runtime.notify import QUEUE_CHANNEL, channel
@@ -156,6 +157,7 @@ class RunRepository:
             VALUES (:id,:seq,:type,CAST(:data AS jsonb))"""),
             {"id": run_id, "seq": seq, "type": kind, "data": json.dumps(data)},
         )
+        await steps.event_pointer(conn, run_id, seq, kind, data)
         # Wake the live console. pg_notify fires on commit, so a rolled-back
         # transaction never produces a phantom notification.
         await conn.execute(
@@ -853,6 +855,15 @@ class RunRepository:
                 or not current["lease_valid"]
             ):
                 denied = True
+            elif kind == "execution.step":
+                await steps.write_step(
+                    conn,
+                    steps.Origin.run(current),
+                    data["kind"],
+                    data,
+                    attempt=max(current["lease_epoch"], 1),
+                    index=data["index"],
+                )
             else:
                 await self._event(conn, run_id, kind, data)
         if denied:
@@ -966,7 +977,17 @@ class RunRepository:
                 # The submitter may lose access while the model is running.
                 # Fence the output, history, business hooks and persistent session
                 # in the same transaction as the terminal transition.
-                if status == "completed" and row.get("authorization_binding") is not None:
+                # A revoked gateway grant can also close the relay before
+                # completion. Preserve genuine protocol and cleanup failures.
+                relay_failure = (
+                    status == "failed"
+                    and error in {"protocol_error", "engine_unavailable"}
+                    and cleanup_confirmed
+                    and not row["cancel_requested"]
+                )
+                if (status == "completed" or relay_failure) and row.get(
+                    "authorization_binding"
+                ) is not None:
                     try:
                         binding = restore_binding(row)
                         if not await run_allowed(conn, binding, row):
@@ -1219,6 +1240,9 @@ class RunRepository:
                                 duplicate=True,
                             )
                         else:
+                            await steps.event_pointer(
+                                conn, run_id, seq, event.event_type, event.payload
+                            )
                             await conn.execute(
                                 text(
                                     """SELECT pg_notify(:ch, :payload)""",
@@ -1466,6 +1490,7 @@ class RunRepository:
                 RETURNING r.id"""),
                 {"days": retention_days, "batch": batch},
             )
+            await steps.prune(conn, retention_days, batch)
             return result.rowcount or 0
 
     async def expired_running(self, tenant: str, *, batch: int = 100) -> list[dict]:

@@ -60,10 +60,11 @@ export function Attachment({file,update,reuse,disabled}:{
   }
   return <div className="attachment-card">
     <details onToggle={e=>{if(e.currentTarget.open && !page && file.status==='ready') preview(1);}}>
-      <summary>{file.name} · {Math.ceil(file.size_bytes/1024)} KB · {file.status==='ready'?
+      <summary>{file.name}{file.artifact && <> · {c.artifactVersion.replace('{{version}}',String(file.artifact.version))}</>} · {Math.ceil(file.size_bytes/1024)} KB · {file.status==='ready'?
         c.readyFile+' · '+file.chars?.toLocaleString()+' '+c.characters:
         file.status==='failed'?c.failedFile+' · '+(file.error==='ocr_required'?c.fileOcrError:
           file.error==='invalid_attachment_content'?c.fileFormatError:c.fileProcessingError):c.parsingFile}</summary>
+      {file.artifact && <small style={{overflowWrap:"anywhere"}}>{file.artifact.mime} · SHA-256 {file.artifact.sha256}</small>}
       {page && <><div className="ws-text chat-reference">{page.chunks.map(x=>x.content).join('')}</div>
         {start>1 && <button type="button" disabled={busy} onClick={()=>preview(Math.max(1,start-3))}>{c.previousFile}</button>}
         {page.next_chunk && <button type="button" disabled={busy} onClick={()=>preview(page.next_chunk!)}>{c.nextFile}</button>}</>}

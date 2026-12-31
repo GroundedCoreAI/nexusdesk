@@ -392,6 +392,17 @@ class RuntimeFactory:
             (application or {}).get("skills") or (),
             snapshot["config"].get("knowledge_base_ids") or (),
         )
+        sandbox = getattr(self, "skill_sandbox", None)
+        calculation = None
+        if (
+            sandbox
+            and not application
+            and "query_skill_version" not in row["config"]
+            and not row.get("_knowledge_runtime")
+        ):
+            calculation = sandbox.handler(row)
+            if calculation:
+                allowed = [*allowed, calculation.definition.name]
         tools = PlatformTools(
             http,
             self.bindings,
@@ -400,6 +411,7 @@ class RuntimeFactory:
             knowledge_base_ids,
             emit,
             skill_check=self.skill_check,
+            **({"calculation": calculation} if calculation else {}),
         )
         if self.delegation_services is not None:
             from .delegation import DelegationTools, enabled

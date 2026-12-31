@@ -26,7 +26,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from agent_platform.applications.platform_runtime import team_dispatch
 from agent_platform.applications.platform_runtime.api.authorization import (
     runtime_identity,
-    verify_runtime_owner,
+    verify_observation,
 )
 from agent_platform.applications.platform_runtime.api.deps import (
     application,
@@ -123,6 +123,7 @@ from agent_platform.core_platform.platform_services.identity.guards import (
     KnowledgeManage,
     ObservabilityRead,
     PlatformRead,
+    SandboxAudit,
     TeamManage,
     TeamRead,
     TeamTaskRead,
@@ -770,8 +771,8 @@ async def agent_config_schema(request: Request, user: AgentRead):
         == persisted_scope(user.tenant, request.state.business_scope),
         "codex": {
             "unavailable_reason": reason,
-            "allowed_versions": list(settings.codex_allowed_versions) if reason is None else [],
-            "persistent_sessions": reason is None,
+            "allowed_versions": ["0.177.0"] if reason is None else [],
+            "persistent_sessions": False,
             **(
                 {"app_server": True}
                 if reason is None
@@ -1551,7 +1552,11 @@ async def versions(aid: UUID, request: Request, user: AgentRead):
 @router.post("/agents/{aid}/publish")
 async def publish(aid: UUID, body: RevisionInput, request: Request, user: AgentPublish):
     settings = runtime(request).settings
-    reason = None if user.tenant in settings.codex_trusted_tenants else "tenant_not_allowed"
+    reason = (
+        "persistent_session_disabled"
+        if user.tenant in settings.codex_trusted_tenants
+        else "tenant_not_allowed"
+    )
     return await business(request).agents.publish(
         user.tenant,
         user.actor,
@@ -1942,6 +1947,17 @@ async def memory_alerts(
     return await application(request).observability.memory_alerts(user.tenant, window_hours)
 
 
+@router.get("/observability/sandbox/{rid}")
+async def sandbox_operations(rid: UUID, request: Request, user: SandboxAudit) -> JSONResponse:
+    identity = runtime_identity(request, user)
+    if identity is None:
+        raise DomainError("IDENTITY_REQUIRED", 403)
+    result = await application(request).observability.sandbox_summary(rid, identity)
+    if result is None:
+        raise DomainError("not_found", 404)
+    return JSONResponse(result, headers={"Cache-Control": "private, no-store"})
+
+
 @router.get("/observability/runs/{rid}/detail")
 async def run_detail(rid: UUID, request: Request, user: ObservabilityRead) -> dict:
     run = await request.app.state.runtime.repository.get(
@@ -1949,8 +1965,26 @@ async def run_detail(rid: UUID, request: Request, user: ObservabilityRead) -> di
     )
     if run is None:
         raise DomainError("not_found", 404)
-    await verify_runtime_owner(request, user.tenant, run)
+    await verify_observation(request, user, run)
     return await application(request).observability.run_detail(user.tenant, run)
+
+
+@router.get("/observability/runs/{rid}/steps")
+async def run_steps(
+    rid: UUID,
+    request: Request,
+    user: ObservabilityRead,
+    after: Annotated[int, Query(ge=0, le=9223372036854775807)] = 0,
+    limit: Annotated[int, Query(ge=1, le=200)] = 100,
+    watermark: Annotated[int | None, Query(ge=0, le=9223372036854775807)] = None,
+) -> dict:
+    run = await request.app.state.runtime.repository.get(
+        rid, user.tenant, request.state.business_scope
+    )
+    if run is None:
+        raise DomainError("not_found", 404)
+    await verify_observation(request, user, run)
+    return await application(request).observability.run_steps(run, after, limit, watermark)
 
 
 @router.get("/observability/runs/{rid}/trace")
@@ -1959,8 +1993,17 @@ async def unified_trace(rid: UUID, request: Request, user: ObservabilityRead):
     run = await repository.get(rid, user.tenant, request.state.business_scope)
     if run is None:
         raise DomainError("not_found", 404)
-    if run.get("authorization_owner_id") is not None:
-        await verify_runtime_owner(request, user.tenant, run)
+    await verify_observation(request, user, run)
+    if user.user_id and run["config"].get("service_actor"):
+        # The owner trace includes raw configuration and tool records.
+        detail = await application(request).observability.run_detail(user.tenant, run)
+        return {
+            "id": rid,
+            "status": detail["status"],
+            "service_actor": detail["service_actor"],
+            "model_calls": detail["models"],
+            "tool_calls": detail["tools"],
+        }
     return await application(request).observability.trace(
         user.tenant, rid, scope=request.state.business_scope
     )
@@ -1979,6 +2022,7 @@ async def runs(
         page_size,
         scope=request.state.business_scope,
         run_identity=runtime_identity(request, user),
+        audit_services=user.can("audit.read"),
     )
 
 

@@ -1,0 +1,41 @@
+{
+  "schema": 1,
+  "commands": {
+    "codex": ["codex", "--version"],
+    "python": ["python", "--version"],
+    "git": ["git", "--version"],
+    "node": ["node", "--version"],
+    "npm": ["npm", "--version"],
+    "java": ["java", "-version"],
+    "javac": ["javac", "-version"],
+    "maven": ["mvn", "--version"],
+    "gcc": ["gcc", "--version"],
+    "g++": ["g++", "--version"],
+    "make": ["make", "--version"],
+    "cmake": ["cmake", "--version"],
+    "libreoffice": ["soffice", "--version"],
+    "cjk": ["fc-match", "-f", "%{family}", "Noto Sans CJK SC:lang=zh-cn"],
+    "pdftotext": ["pdftotext", "-v"],
+    "pdftoppm": ["pdftoppm", "-v"],
+    "ocr": ["tesseract", "--version"],
+    "ffmpeg": ["ffmpeg", "-version"],
+    "ffprobe": ["ffprobe", "-version"],
+    "imagemagick": ["convert", "-version"]
+  },
+  "modules": {
+    "openpyxl": "openpyxl", "python-docx": "docx", "python-pptx": "pptx",
+    "pypdf": "pypdf", "pandas": "pandas", "duckdb": "duckdb",
+    "matplotlib": "matplotlib", "pillow": "PIL.Image", "playwright": "playwright.sync_api",
+    "pytest": "pytest"
+  },
+  "skills": {
+    "project-check": ["python", "pytest", "node", "npm", "git", "java", "javac", "maven", "gcc", "g++", "make", "cmake"],
+    "workbook": ["openpyxl", "libreoffice", "cjk", "pdftotext", "pdftoppm"],
+    "document": ["python-docx", "libreoffice", "cjk", "pypdf", "pdftoppm"],
+    "slides": ["python-pptx", "libreoffice", "cjk", "pdftoppm", "pdftotext"],
+    "analysis-chart": ["pandas", "duckdb", "matplotlib", "cjk"],
+    "browser-research": ["playwright", "chromium", "cjk"],
+    "ocr-extract": ["ocr", "ocr-languages", "imagemagick", "pillow"],
+    "media-convert": ["ffmpeg", "ffprobe", "imagemagick"]
+  }
+}

@@ -65,7 +65,7 @@ IMAGES = {"jpg", "jpeg", "png"}
 OFFICE = {"docx", "xlsx", "pdf", "pptx"}
 PUBLIC = "id,name,size_bytes,status,error,chars,parts,outline,expires_at"
 OWNED = """tenant_id=:tenant AND business_id=:business AND workspace_id=:workspace
- AND principal_id=:principal AND status <> 'deleted' AND (expires_at IS NULL OR expires_at>now())"""
+ AND principal_id=:principal AND status <> 'deleted' AND (expires_at IS NULL OR expires_at>clock_timestamp())"""
 
 
 def limits(name):
@@ -94,7 +94,7 @@ def owner(identity):
 async def list_owned(c, identity, query: str, status: str | None, offset: int, limit: int) -> dict:
     rows = await many(
         c,
-        """SELECT id,name,size_bytes,status,error,chars,parts,created_at,expires_at
+        """SELECT id,name,size_bytes,status,error,chars,parts,created_at,expires_at,outline->'artifact' AS artifact
         FROM workspace_attachments WHERE """
         + OWNED
         + """ AND strpos(lower(name),lower(:query)) > 0
@@ -106,6 +106,9 @@ async def list_owned(c, identity, query: str, status: str | None, offset: int, l
         limit=limit + 1,
         offset=offset,
     )
+    for row in rows:
+        if not row["artifact"]:
+            row.pop("artifact")
     return {"items": rows[:limit], "has_more": len(rows) > limit}
 
 
@@ -143,7 +146,11 @@ async def bind(c, identity, rid, ids):
         await execute(
             c, "INSERT INTO workspace_attachment_bindings VALUES (:rid,:aid)", rid=rid, aid=aid
         )
-        await execute(c, "UPDATE workspace_attachments SET expires_at=NULL WHERE id=:aid", aid=aid)
+        await execute(
+            c,
+            "UPDATE workspace_attachments SET expires_at=NULL WHERE id=:aid AND outline->'artifact' IS NULL",
+            aid=aid,
+        )
     await execute(
         c,
         """UPDATE runtime_runs SET config=jsonb_set(config,'{attachment_ids}',CAST(:ids AS jsonb))
@@ -155,11 +162,29 @@ async def bind(c, identity, rid, ids):
 
 async def history_files(c, identity, rows):
     targets = {r["run_id"]: r for r in rows if r.get("run_id") and r["role"] == "user"}
+    replies = {r["run_id"]: r for r in rows if r.get("run_id") and r["role"] == "assistant"}
+    if identity and replies:
+        for item in await many(
+            c,
+            """
+            SELECT a.id,a.name,a.chars,a.size_bytes,a.status,a.outline->'artifact' AS artifact,
+                   r.run_id FROM workspace_attachments a
+            JOIN codex_artifacts v ON v.id=a.id
+            JOIN codex_sandbox_runs r ON r.correlation_id=v.correlation_id
+            WHERE r.run_id=ANY(CAST(:runs AS uuid[])) AND r.status='succeeded'
+              AND a.status='ready' AND a.tenant_id=:tenant AND a.business_id=:business
+              AND a.workspace_id=:workspace AND a.principal_id=:principal
+              AND a.expires_at>clock_timestamp() ORDER BY a.created_at,a.id
+        """,
+            runs=list(replies),
+            **owner(identity),
+        ):
+            replies[item.pop("run_id")].setdefault("attachments", []).append(item)
     if not identity or not targets:
         return
     for item in await many(
         c,
-        """SELECT b.run_id,a.id,a.name,a.chars,a.size_bytes,a.status FROM workspace_attachments a
+        """SELECT b.run_id,a.id,a.name,a.chars,a.size_bytes,a.status,a.outline->'artifact' AS artifact FROM workspace_attachments a
         JOIN workspace_attachment_bindings b ON b.attachment_id=a.id
         WHERE b.run_id=ANY(CAST(:runs AS uuid[])) AND """
         + OWNED

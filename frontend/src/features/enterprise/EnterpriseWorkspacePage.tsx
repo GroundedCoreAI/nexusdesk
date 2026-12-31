@@ -1,3 +1,4 @@
+import { PublishedRehearsal } from '../service-apps/experience/Simulation';
 import { useRef, useState } from 'react';
 import { Button, Input } from 'antd';
 import {
@@ -92,7 +93,8 @@ export function EnterpriseWorkspacePage({ onNavigate, visible, onAskAssistant }:
   onAskAssistant?: (text: string) => void;
 }) {
   const { t } = useTranslation();
-  const canReport = useAccess().permissions.includes('observability.read');
+  const { permissions } = useAccess();
+  const canReport = permissions.includes('observability.read');
   const { data: raw, error, refresh } = useResource<Dashboard>(canReport ? '/enterprise/overview' : null, 60000);
   const [filter, setFilter] = useState<'all' | SeriesKey>('all');
   const [activeDay, setActiveDay] = useState(6);
@@ -107,13 +109,14 @@ export function EnterpriseWorkspacePage({ onNavigate, visible, onAskAssistant }:
       ...SHORTCUTS.map(({target,key}) => ({target,label:t(`enterprise.shortcut.${key}`)})),
     ].filter(item => visible(item.target));
     return <div className="enterprise-page">
+      <PublishedRehearsal permissions={permissions} />
       <section className="ui-card-surface ep-panel ep-shortcuts">
         <h2 className="ep-panel-title">{t('enterprise.shortcuts.title')}</h2>
         <div className="ep-shortcut-grid">
           {links.map(({target,label}) => <button type="button" key={target} className="ep-shortcut"
             onClick={() => onNavigate(target)}>{label}<ArrowRightOutlined /></button>)}
         </div>
-        {!links.length && <p>{t('workspaceAuthorization.menuDenied')}</p>}
+        {!links.length && !permissions.some(code => code.startsWith('application.simulation.')) && <p>{t('workspaceAuthorization.menuDenied')}</p>}
       </section>
     </div>;
   }
@@ -166,6 +169,7 @@ export function EnterpriseWorkspacePage({ onNavigate, visible, onAskAssistant }:
   const trendMax = Math.max(1, ...data.agents.trend);
 
   return <div className="enterprise-page">
+      <PublishedRehearsal permissions={permissions} />
     <section className="ep-hero">
       <div className="ep-hero-copy">
         <span className="ep-hero-badge">{t('enterprise.hero.badge')}</span>

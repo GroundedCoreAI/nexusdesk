@@ -78,3 +78,14 @@ async def seed_decision(engine: AsyncEngine, scope: BusinessScope, when: datetim
             ),
         )
     return correlation
+
+
+def governance_runtime(engine):
+    from types import SimpleNamespace as Obj
+
+    sandbox = Obj(approved_actor=lambda scope, actor: False)
+    return Obj(
+        repository=Obj(engine=engine),
+        ui_extensions=Obj(list=list),
+        groups=Obj(business=Obj(skill_sandbox=sandbox)),
+    )

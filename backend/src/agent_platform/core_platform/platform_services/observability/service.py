@@ -1,5 +1,10 @@
 from agent_platform.core_platform.authorization.bindings import RunIdentity
-from agent_platform.core_platform.platform_services.persistence.store import many, one, required
+from agent_platform.core_platform.platform_services.persistence.store import (
+    audit,
+    many,
+    one,
+    required,
+)
 from agent_platform.core_platform.platform_services.tenant_isolation.service import (
     resolve_scope,
     scope_predicate,
@@ -81,11 +86,101 @@ TTFC_ROWS = (
 )
 
 
+async def sandbox_attempt(conn, rid, tenant, business, workspace):
+    # Join the attempt and the runtime on the complete isolation boundary.
+    row = await one(
+        conn,
+        """
+        SELECT r.status,r.error_code,s.status AS stage,s.cleanup,s.phase_ms,
+            s.revoked_at IS NOT NULL AS revoked,t.outcome,
+            EXISTS(SELECT 1 FROM runtime_controls c WHERE c.run_id=r.id
+                   AND c.state='pending') AS waiting,
+            (SELECT count(*) FROM codex_artifacts a WHERE a.correlation_id=s.correlation_id) AS artifact_count
+        FROM runtime_runs r JOIN codex_sandbox_runs s
+          ON r.id=s.run_id AND r.tenant_id=s.tenant_id AND r.business_id=s.business_id
+          AND r.workspace_id=s.workspace_id
+        LEFT JOIN codex_sandbox_terminals t ON t.correlation_id=s.correlation_id
+        WHERE r.id=:rid AND r.tenant_id=:tenant AND r.business_id=:business
+          AND r.workspace_id=:workspace ORDER BY s.created_at DESC LIMIT 1
+    """,
+        rid=rid,
+        tenant=tenant,
+        business=business,
+        workspace=workspace,
+    )
+    if not row:
+        return None
+    timing = {
+        k: v
+        for k, v in row["phase_ms"].items()
+        if type(v) is int
+        and v >= 0
+        and k
+        in {
+            "input_ms",
+            "engine_ms",
+            "allocation_ms",
+            "queue_ms",
+            "first_delta_ms",
+            "first_text_ms",
+            "run_first_text_ms",
+        }
+    }
+    phase = {
+        "queued": "waiting",
+        "creating": "allocating",
+        "ready": "preparing",
+        "running": "preparing",
+    }.get(row["stage"], "finished")
+    if row["revoked"]:
+        phase = "finished" if row["cleanup"] == "verified" else "recovering"
+    elif row["waiting"]:
+        phase = "approval"
+    elif row["stage"] == "running" and ("engine_ms" in timing or "first_delta_ms" in timing):
+        phase = "executing"
+    return {
+        "status": row["status"],
+        "phase": phase,
+        "cleanup": row["cleanup"],
+        "revoked": row["revoked"],
+        "outcome": row["outcome"],
+        "artifact_count": row["artifact_count"],
+        "timing_ms": timing,
+        "error_code": row["error_code"]
+        if row["error_code"]
+        in {
+            None,
+            "IAM_DENY",
+            "protocol_error",
+            "engine_unavailable",
+            "cancellation_unconfirmed",
+            "timeout",
+            "lease_lost",
+        }
+        else "other",
+    }
+
+
 class ObservabilityService:
     def __init__(self, engine, settings=None):
         # settings is optional: only the Phase 7 maintenance section reads it
         # (rule-scan cadence), defaulting to the settings.py default of 15m.
         self.engine, self.settings = engine, settings
+
+    async def sandbox_summary(self, rid, identity: RunIdentity):
+        async with self.engine.begin() as conn:
+            result = await sandbox_attempt(
+                conn, rid, identity.tenant_id, identity.business_id, identity.workspace_id
+            )
+            await audit(
+                conn,
+                identity.tenant_id,
+                identity.principal_id,
+                "sandbox.summary_read",
+                rid,
+                found=result is not None,
+            )
+            return result
 
     async def summary(self, tenant, scope=None):
         resolved = resolve_scope(tenant, scope)
@@ -153,18 +248,34 @@ class ObservabilityService:
             return result
 
     async def runs(
-        self, tenant, page=1, page_size=10, scope=None, *, run_identity: RunIdentity | None = None
+        self,
+        tenant,
+        page=1,
+        page_size=10,
+        scope=None,
+        *,
+        run_identity: RunIdentity | None = None,
+        audit_services: bool = False,
     ):
         resolved = resolve_scope(tenant, scope)
         scope_sql, scope_params = scope_predicate(resolved, "r")
-        scope_sql += (
-            " AND (r.authorization_owner_id IS NULL OR "
-            "(r.authorization_owner_id=:bound_owner AND r.workspace_id=:bound_workspace))"
-        )
-        scope_params.update(
-            bound_owner=run_identity.principal_id if run_identity else None,
-            bound_workspace=run_identity.workspace_id if run_identity else None,
-        )
+        # Match verify_runtime_owner before counting or paginating. An unowned
+        # service run is never implicitly assigned to the first human reader.
+        if run_identity is None:
+            scope_sql += " AND r.authorization_owner_id IS NULL"
+        else:
+            ownership = "r.authorization_owner_id=:bound_owner"
+            if audit_services:
+                ownership += " OR (r.authorization_owner_id IS NULL AND r.config->>'service_actor' IS NOT NULL)"
+            scope_sql += (
+                " AND (" + ownership + ")"
+                " AND r.business_id=:bound_business AND r.workspace_id=:bound_workspace"
+            )
+            scope_params.update(
+                bound_owner=run_identity.principal_id,
+                bound_business=run_identity.business_id,
+                bound_workspace=run_identity.workspace_id,
+            )
         async with self.engine.connect() as c:
             total = await one(
                 c,
@@ -176,6 +287,7 @@ class ObservabilityService:
             items = await many(
                 c,
                 """SELECT r.id,r.conversation_id,r.status,r.error_code,r.created_at,r.started_at,
+                r.config->>'service_actor' AS service_actor,
                 r.finished_at,"""
                 + TTFC_EXPRESSION
                 + """ AS ttfc_ms
@@ -632,6 +744,12 @@ class ObservabilityService:
                 lim=limit,
             )
 
+    async def run_steps(self, run: dict, after: int, limit: int, watermark: int | None) -> dict:
+        from agent_platform.core_platform.agent_runtime.execution_steps import Origin, page
+
+        async with self.engine.begin() as conn:
+            return await page(conn, Origin.run(run), after, limit, watermark)
+
     async def run_detail(self, tenant: str, run: dict) -> dict:
         from .run_detail import run_metadata, termination_reason
 
@@ -646,6 +764,15 @@ class ObservabilityService:
                 **params,
             )
             result = run_metadata(run, (terminal or {}).get("usage"))
+            if result.get("engine") == "codex":
+                summary = await sandbox_attempt(
+                    c, run["id"], tenant, run["business_id"], run["workspace_id"]
+                )
+                if summary:
+                    result["sandbox_timing_ms"] = summary["timing_ms"]
+                    result["sandbox_phase"] = summary["phase"]
+            if actor := run["config"].get("service_actor"):
+                result["service_actor"] = actor
             if run.get("status") in {"failed", "cancelled"}:
                 process = await one(
                     c,

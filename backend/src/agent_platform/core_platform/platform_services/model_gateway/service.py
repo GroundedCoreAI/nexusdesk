@@ -44,6 +44,21 @@ class DemoModel:
                 content=platform_text.text("demo_tool", locale) + str(messages[-1].content)
             )
         text = str(messages[-1].content)
+        if text.strip() == "/demo-replay":
+            if "ticket_lookup" not in self.available:
+                return AIMessage(
+                    content="[Demo] Enable ticket_lookup on the published employee to run /demo-replay."
+                )
+            return AIMessage(
+                content="",
+                tool_calls=[
+                    {
+                        "id": "demo_replay_lookup",
+                        "name": "ticket_lookup",
+                        "args": {"ticket_id": "00000000-0000-4000-8000-000000000000"},
+                    }
+                ],
+            )
         demo_query = bool(re.search(r"查[询詢]演示|\brun demo query\b", text, re.IGNORECASE))
         for keyword, tool, argument, pattern, fallback in self._SKILL_ROUTES:
             if re.search(keyword, text, re.IGNORECASE) and tool in self.available:

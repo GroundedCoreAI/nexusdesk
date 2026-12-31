@@ -15,6 +15,8 @@ from agent_platform.core_platform.agent_execution.contracts.instructions import 
     react_native_history_item,
     react_native_input_parts,
 )
+from agent_platform.core_platform.agent_execution.events.step_context import current_round, deadline
+from agent_platform.core_platform.agent_runtime import execution_steps as steps
 from agent_platform.core_platform.agent_runtime.schemas import RuntimeFault
 from agent_platform.core_platform.platform_services.platform_settings.managed import effective
 
@@ -90,6 +92,15 @@ class RuntimeEngine:
                 **({"demo": True} if getattr(self.model, "is_demo", False) is True else {}),
             },
         )
+        if round_no > 1:
+            # Only the ordered suffix actually supplied to this model invocation.
+            count = 0
+            for message in reversed(state["messages"]):
+                if not isinstance(message, ToolMessage):
+                    break
+                count += 1
+            for index in range(1, count + 1):
+                await steps.record("feedback.consumed", round_no - 1, index)
         # Time to the first visible character of this round. Recorded so the console
         # can report how long a customer waited for the answer to start, which is
         # what the typewriter effect is really for.
@@ -117,7 +128,11 @@ class RuntimeEngine:
                 else:
                     reply = await self.model.ainvoke(state["messages"])
         except TimeoutError as exc:
+            await steps.record("model.interrupted", round_no)
             raise RuntimeFault("model_timeout") from exc
+        except (Exception, asyncio.CancelledError):
+            await steps.record("model.interrupted", round_no)
+            raise
         if not isinstance(reply, AIMessage) or reply.invalid_tool_calls:
             raise RuntimeFault("invalid_model_response")
         if len({call["id"] for call in reply.tool_calls}) != len(reply.tool_calls):
@@ -152,6 +167,9 @@ class RuntimeEngine:
                 "duration_ms": int((time.monotonic() - started) * 1000),
             },
         )
+        await steps.record("route.tools" if reply.tool_calls else "route.final", round_no)
+        for index in range(1, len(reply.tool_calls) + 1):
+            await steps.record("tool.requested", round_no, index)
         return {
             "messages": [*state["messages"], reply],
             "rounds": state["rounds"] + 1,
@@ -175,7 +193,11 @@ class RuntimeEngine:
                 raise RuntimeFault("repeated_tool_call")
             signatures.append(signature)
 
-        async def invoke(call):
+        async def invoke(index, call):
+            current_round.set(state["rounds"])
+            deadline.set(config["configurable"].get("sandbox_deadline", float("inf")))
+            steps.branch.set(index)  # Each branch runs in its own TaskGroup context.
+            await steps.record("tool.dispatched", state["rounds"], index)
             # Arguments and round go out with the start event: without them the trace can
             # only show "a tool ran for 1.1s", never what the model actually asked for.
             await emit(
@@ -184,11 +206,19 @@ class RuntimeEngine:
                     "name": call["name"],
                     "call_id": call["id"],
                     "round": state["rounds"],
-                    **({"args": _clip(call["args"])} if self.trace_tool_arguments else {}),
+                    **(
+                        {"args": _clip(call["args"])}
+                        if self.trace_tool_arguments and call["name"] != "sandbox_calculate"
+                        else {}
+                    ),
                 },
             )
             tool_started = time.monotonic()
-            result = await self.tools.execute(call["name"], call["args"])
+            try:
+                result = await self.tools.execute(call["name"], call["args"])
+            except (Exception, asyncio.CancelledError):
+                await steps.record("tool.interrupted", state["rounds"], index)
+                raise
             content = json.dumps(result, ensure_ascii=False, default=to_jsonable_python)
             data = result.get("data")
             progress = data.get("progress") if isinstance(data, dict) else None
@@ -238,7 +268,9 @@ class RuntimeEngine:
 
         # The gateway only exposes independent read-only GET tools in this release.
         async with asyncio.TaskGroup() as group:
-            tasks = [group.create_task(invoke(call)) for call in calls]
+            tasks = [group.create_task(invoke(i, call)) for i, call in enumerate(calls, 1)]
+        for index in range(1, len(tasks) + 1):
+            await steps.record("feedback.inserted", state["rounds"], index)
         return {
             "messages": [*state["messages"], *(task.result() for task in tasks)],
             "tool_calls": state["tool_calls"] + len(calls),
@@ -417,7 +449,11 @@ class RuntimeEngine:
                 },
                 config={
                     "recursion_limit": self.settings.max_model_rounds * 2 + 2,
-                    "configurable": {"emit": emit},
+                    "configurable": {
+                        "emit": emit,
+                        "sandbox_deadline": time.monotonic()
+                        + effective(self.settings).run_timeout_seconds,
+                    },
                 },
             )
         metadata = self.history_metadata() if self.history_metadata else {}

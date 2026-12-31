@@ -106,15 +106,30 @@ async def list_attachments(
 
 
 @router.get("/{aid}")
-async def info(aid: UUID, request: Request, user: Writer):
+async def info(aid: UUID, request: Request, response: Response, user: Writer):
+    response.headers["Cache-Control"] = "private, no-store"
     async with business(request).agents.engine.connect() as c:
-        return await service.owned(c, runtime_identity(request, user), aid)
+        item = await service.owned(c, runtime_identity(request, user), aid)
+        if artifact := (item["outline"] or {}).get("artifact"):
+            item["artifact"] = artifact
+        return item
 
 
 @router.get("/{aid}/preview")
-async def preview(aid: UUID, request: Request, user: Writer, start: int = Query(1, ge=1, le=20000)):
+async def preview(
+    aid: UUID,
+    request: Request,
+    response: Response,
+    user: Writer,
+    start: int = Query(1, ge=1, le=20000),
+):
     async with business(request).agents.engine.begin() as c:
-        await service.owned(c, runtime_identity(request, user), aid, lock=" FOR SHARE")
+        response.headers["Cache-Control"] = "private, no-store"
+        item = await service.owned(c, runtime_identity(request, user), aid, "*", lock=" FOR SHARE")
+        if item["status"] != "ready":
+            raise DomainError("attachment_not_ready", 409)
+        if (item["outline"] or {}).get("artifact"):
+            await ingestion.original(item, request.app.state.settings)
         await audit(c, user.tenant, user.actor, "attachment.preview", aid, start=start)
         return await service.read(c, aid, start)
 

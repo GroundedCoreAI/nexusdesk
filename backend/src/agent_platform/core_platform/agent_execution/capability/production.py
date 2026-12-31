@@ -171,10 +171,12 @@ class PlatformDefaultPolicyProvider:
     def __init__(
         self,
         *,
+        codex_scopes: tuple[tuple[str, str, str], ...] = (),
         policy_provider_id: str,
         policy_version: str,
         clock: Callable[[], float],
     ) -> None:
+        self.codex_scopes = codex_scopes
         self.policy_provider_id = policy_provider_id
         self.policy_version = policy_version
         self._clock = clock
@@ -191,11 +193,17 @@ class PlatformDefaultPolicyProvider:
 
     async def resolve(self, context: PolicyContext) -> PolicyDecisionSet:
         disabled = set(context.disabled_capabilities)
+        interactive = (
+            context.engine_id == "codex"
+            and context.protocol_id == "app_server"
+            and (context.tenant_id, context.business_scope, context.workspace_id)
+            in self.codex_scopes
+        )
         decisions = tuple(
             CapabilityPolicy(
                 name=name,
                 layers=(
-                    _platform_layer(name),
+                    _platform_layer(name, interactive),
                     _tenant_layer(),
                     _agent_layer(name, disabled),
                     _execution_layer(),
@@ -273,8 +281,10 @@ class AssembledWorkspaceGeneration:
         return AvailabilityGeneration(generation=self._generation, available=True)
 
 
-def _platform_layer(name: CapabilityName) -> PolicyLayerDecision:
-    allowed = name in PHASE3_PLATFORM_CAPABILITY_ALLOWLIST
+def _platform_layer(name: CapabilityName, interactive: bool = False) -> PolicyLayerDecision:
+    allowed = name in PHASE3_PLATFORM_CAPABILITY_ALLOWLIST or (
+        interactive and name in {"human_approval", "interactive_input", "terminal_execution"}
+    )
     return PolicyLayerDecision(
         layer="platform",
         allowed=allowed,

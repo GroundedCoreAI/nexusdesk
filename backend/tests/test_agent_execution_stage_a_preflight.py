@@ -11,8 +11,6 @@ Two deployment defects made stage A unreachable even with every gate open:
   Codex-enabled deployment must therefore carry a Node-sized ceiling.
 """
 
-from pathlib import Path
-
 import pytest
 
 from agent_platform.applications.platform_runtime import runtime_composition
@@ -20,18 +18,12 @@ from agent_platform.applications.platform_runtime.runtime_composition import (
     RuntimeFactoryInstructionPreparer,
 )
 from agent_platform.core_platform.platform_services.platform_settings.settings import (
-    CODEX_CLI_MIN_MEMORY_BYTES,
     Settings,
 )
-
-# Absolute on every platform, so the path validator is satisfied by the fixture
-# rather than by the host OS's idea of what "/opt" means.
-CODEX_CLI_PATH = str(Path.cwd() / "codex-cli")
 
 CODEX_ON = {
     "codex_allowed_versions": ("0.169.0",),
     "codex_trusted_tenants": ("local",),
-    "codex_cli_executable_path": CODEX_CLI_PATH,
 }
 
 
@@ -53,12 +45,17 @@ def test_the_preparer_binds_a_factory_method_instead_of_the_object():
     preparer = RuntimeFactoryInstructionPreparer(factory)
 
     assert preparer.prepare_instructions({"id": "run"}, history=()) == {"prepared": True}
-    assert factory.calls == [({"id": "run"}, {
-        "history": (),
-        "summary_message": None,
-        "customer_memory": None,
-        "engine_context": None,
-    })]
+    assert factory.calls == [
+        (
+            {"id": "run"},
+            {
+                "history": (),
+                "summary_message": None,
+                "customer_memory": None,
+                "engine_context": None,
+            },
+        )
+    ]
 
 
 def test_the_preparer_still_accepts_a_plain_callable():
@@ -78,30 +75,14 @@ def test_an_unconfigured_preparer_fails_loudly():
         RuntimeFactoryInstructionPreparer(None).prepare_instructions({"id": "run"})
 
 
-def test_codex_requires_a_node_sized_memory_ceiling():
-    with pytest.raises(ValueError, match="execution_resource_memory_bytes"):
-        Settings(_env_file=None, **CODEX_ON)
-
-    settings = Settings(
-        _env_file=None,
-        **CODEX_ON,
-        execution_resource_memory_bytes=CODEX_CLI_MIN_MEMORY_BYTES,
+def test_legacy_path_cannot_raise_host_memory_requirements(monkeypatch):
+    monkeypatch.setenv("AGENT_CODEX_CLI_EXECUTABLE_PATH", "bin/codex")
+    assert "codex_cli_executable_path" not in Settings.model_fields
+    assert (
+        Settings(_env_file=None, **CODEX_ON).execution_resource_memory_bytes
+        == Settings(_env_file=None).execution_resource_memory_bytes
     )
-    assert settings.execution_resource_memory_bytes == CODEX_CLI_MIN_MEMORY_BYTES
 
-
-def test_the_memory_ceiling_gate_is_inert_without_a_pinned_executable():
-    # The default deployment pins no CLI, registers no trusted target and keeps
-    # the generic 512 MiB ceiling: only a deployment that says where the binary
-    # lives has to pay for the Node address space.
-    settings = Settings(_env_file=None)
-    assert settings.codex_cli_executable_path == ""
-    assert settings.execution_resource_memory_bytes < CODEX_CLI_MIN_MEMORY_BYTES
-
-
-# --------------------------------------------------------------------------- #
-# D-4: the adapter must run the published Codex block, not the deployment one  #
-# --------------------------------------------------------------------------- #
 
 CODEX_PUBLISHED = {
     "engine": {"engine_id": "codex", "protocol_id": "cli_exec", "adapter_version": "v1"},
@@ -148,17 +129,13 @@ def _cli_factory():
     return factory
 
 
-def test_the_codex_factory_runs_the_published_block():
+def test_local_credential_and_path_cannot_enable_codex():
     from agent_platform.core_platform.agent_execution.orchestration.execution_context import (
         resolve_with_execution_context,
     )
 
-    adapter = resolve_with_execution_context(_codex_context(CODEX_PUBLISHED), _cli_factory())
-
-    # The published credential reference is what the Broker lane needs; the old
-    # deployment placeholder carried none, so P6 never issued a grant.
-    assert adapter._config.credential_ref == CODEX_PUBLISHED["codex"]["credential_ref"]
-    assert adapter._config.path_env == CODEX_PUBLISHED["codex"]["path_env"]
+    with pytest.raises(RuntimeError, match="OpenSandbox Codex unavailable"):
+        resolve_with_execution_context(_codex_context(CODEX_PUBLISHED), _cli_factory())
 
 
 def test_the_codex_factory_refuses_a_run_without_a_published_block():
@@ -169,5 +146,5 @@ def test_the_codex_factory_refuses_a_run_without_a_published_block():
     react_published = {
         "engine": {"engine_id": "react", "protocol_id": "native", "adapter_version": "v1"}
     }
-    with pytest.raises(RuntimeError, match="published codex block"):
+    with pytest.raises(RuntimeError, match="OpenSandbox Codex unavailable"):
         resolve_with_execution_context(_codex_context(react_published), _cli_factory())

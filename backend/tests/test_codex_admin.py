@@ -15,7 +15,9 @@ from agent_platform.core_platform.platform_services.platform_settings.settings i
 async def test_mixed_workers_block_app_server_promotion(monkeypatch):
     def trial_settings(**kwargs):
         tenant = kwargs["tenant_id"]
-        return Settings(
+        from remote_fixture import qualified
+
+        return qualified(
             **kwargs,
             environment="development",
             codex_allowed_versions=("0.177.0",),
@@ -42,7 +44,7 @@ async def test_mixed_workers_block_app_server_promotion(monkeypatch):
                 await conn.execute(
                     text("""INSERT INTO runtime_worker_probes
                     (worker_id,tenant_id,host,status,version,checked_at,beat_at,app_server_verified)
-                    VALUES (:id,:tenant,'fixture','cli_verified',:version,now(),now(),:verified)"""),
+                    VALUES (:id,:tenant,'fixture','opensandbox_verified',:version,now(),now(),:verified)"""),
                     {"id": uuid4(), "tenant": tenant, "version": version, "verified": verified},
                 )
 

@@ -34,16 +34,6 @@ services:
         # visitors do not have to copy it out of the README.
         VITE_PREFILL_LOGIN: "true"
     restart: unless-stopped
-    # The bundled Codex CLI runs tool calls under its own bwrap sandbox, which
-    # needs unprivileged user namespaces. Docker's default seccomp profile
-    # blocks unshare(CLONE_NEWUSER), so every command_execution fails with
-    # "bwrap: No permissions to create a new namespace" and the agent cannot
-    # run any local command. Quickstart is the single-tenant demo host and
-    # ships Codex enabled, so it opts out of the default profile here.
-    # Production keeps Docker's default seccomp (see deploy/production);
-    # enabling tool execution there is a separate deployment-hardening decision.
-    security_opt:
-      - seccomp:unconfined
     ports:
       - "${NEXUSDESK_BIND:-127.0.0.1}:${NEXUSDESK_PORT:-8080}:8080"
     environment:
@@ -72,9 +62,6 @@ services:
       # reaching the demo over a LAN address gets a name match. Comma-separated,
       # for example NEXUSDESK_TLS_HOSTS=192.168.1.50,nexusdesk.test
       AGENT_TLS_HOSTS: ${NEXUSDESK_TLS_HOSTS:-}
-      # This demo image ships the Codex CLI, so a Codex engine is selectable on
-      # first login. The execution platform itself is unconditional now: there is
-      # no Phase 2/3 rollout switch to opt into.
       # Phase 4 Runtime Host. The Host subsystem assembles ONLY when a stable
       # AGENT_EXECUTION_RUNTIME_HOST_ID is set for the process that owns the
       # execution root (08 R-7), and the id below is that statement -- no switch
@@ -91,54 +78,20 @@ services:
       AGENT_EXECUTION_CREDENTIAL_GRANT_TTL_SECONDS: ${AGENT_EXECUTION_CREDENTIAL_GRANT_TTL_SECONDS:-300}
       AGENT_EXECUTION_CREDENTIAL_KEY_FILE: /data/credentials/execution.key
       AGENT_EXECUTION_EVENT_RETENTION_DAYS: ${AGENT_EXECUTION_EVENT_RETENTION_DAYS:-30}
-      # Phase 5 Codex is ON in quickstart because this image ships the CLI (see
-      # the Dockerfile `codex-cli` stage): the Stage A decision is recorded here
-      # for the demo tenant, and both allowlists name exactly what the image
-      # contains. The gate is unchanged — clearing either list, pinning another
-      # version, or leaving AGENT_CODEX_CLI_EXECUTABLE_PATH empty still fails
-      # closed (05 §4). Stage B (app-server) has no implementation in this phase
-      # and remains hardwired off in the composition, so no switch is offered.
-      # AGENT_CODEX_PATH_ENV IS read by the backend (Q5): the composition root
-      # passes it into the Codex adapter, which uses it as the single effective
-      # child PATH, overriding the per-Agent codex.path_env even for Agents that
-      # were published before this change. Changing it requires a backend restart.
-      # The defaults repeat the image ENV rather than hiding it: a compose
-      # `environment:` entry always wins over the image value, so leaving them
-      # at the old `/usr/local/bin:/usr/bin:/bin` + empty path would make the
-      # bundled CLI invisible to the adapter.
-      # Must equal the CLI version the image was built with. A concentrated
-      # test pins this default against the Dockerfile ARG, because a mismatch
-      # only surfaces at Run time as `incompatible`.
+      # Codex runs exclusively in separately qualified OpenSandbox workloads.
+      AGENT_OPENSANDBOX_CODEX_ENABLED: ${AGENT_OPENSANDBOX_CODEX_ENABLED:-false}
+      AGENT_OPENSANDBOX_CODEX_GATEWAYS_ENABLED: ${AGENT_OPENSANDBOX_CODEX_GATEWAYS_ENABLED:-false}
+      AGENT_OPENSANDBOX_ARTIFACTS_ENABLED: ${AGENT_OPENSANDBOX_ARTIFACTS_ENABLED:-false}
+      AGENT_OPENSANDBOX_API_KEY: ${AGENT_OPENSANDBOX_API_KEY:-}
+      AGENT_OPENSANDBOX_APP_SERVER_ENABLED: ${AGENT_OPENSANDBOX_APP_SERVER_ENABLED:-false}
+      AGENT_OPENSANDBOX_ENDPOINT: ${AGENT_OPENSANDBOX_ENDPOINT:-}
+      AGENT_OPENSANDBOX_CODEX_IMAGE: ${AGENT_OPENSANDBOX_CODEX_IMAGE:-}
+      AGENT_OPENSANDBOX_CODEX_QUALIFICATION: ${AGENT_OPENSANDBOX_CODEX_QUALIFICATION:-}
+      AGENT_OPENSANDBOX_MODEL_IP: ${AGENT_OPENSANDBOX_MODEL_IP:-}
+      AGENT_OPENSANDBOX_MCP_IP: ${AGENT_OPENSANDBOX_MCP_IP:-}
       AGENT_CODEX_ALLOWED_VERSIONS: '${AGENT_CODEX_ALLOWED_VERSIONS:-["0.177.0"]}'
-      # The demo tenant is AGENT_TENANT_ID below (`local`), which is also the
-      # tenant the seeded admin belongs to.
       AGENT_CODEX_TRUSTED_TENANTS: '${AGENT_CODEX_TRUSTED_TENANTS:-["local"]}'
-      AGENT_CODEX_PATH_ENV: ${AGENT_CODEX_PATH_ENV:-/opt/nexusdesk/codex/bin:/usr/local/bin:/usr/bin:/bin}
-      # P4/G4 trusted target: defaults to the CLI bundled in this image. Data
-      # only — it still registers nothing until the Stage A gate above opens.
-      # Set the full Stage A gate before pointing this anywhere else.
-      AGENT_CODEX_CLI_EXECUTABLE_PATH: ${AGENT_CODEX_CLI_EXECUTABLE_PATH:-/opt/nexusdesk/codex/bin/codex}
-      # P5/G6: deployment-owned provider metadata for the key-free config.toml.
-      # Only variable NAMES are configured here; no key value ever enters the
-      # app container environment or this compose file.
-      AGENT_CODEX_MODEL: ${AGENT_CODEX_MODEL:-deepseek-flash}
-      AGENT_CODEX_MODEL_PROVIDER: ${AGENT_CODEX_MODEL_PROVIDER:-deepseek}
-      AGENT_CODEX_MODEL_BASE_URL: ${AGENT_CODEX_MODEL_BASE_URL:-https://api.deepseek.com/v1}
-      AGENT_CODEX_CREDENTIAL_ENV_KEY: ${AGENT_CODEX_CREDENTIAL_ENV_KEY:-OPENAI_API_KEY}
-      # Legacy-lane credential override. This is a UUID *reference* minted by the
-      # admin execution-credentials API, NEVER a secret value; no key belongs in
-      # this file or in any container env var. ModelGateway-bound Agents derive
-      # their reference from the connection instead. Requires a backend restart.
-      AGENT_CODEX_CREDENTIAL_REF: ${AGENT_CODEX_CREDENTIAL_REF:-}
-      # The settings validator refuses a fully staged Codex lane below 1 GiB
-      # RLIMIT_AS, so this default is the floor and not a tuning knob. D-3
-      # measured it against the Node-based CLI (V8 reserves a large code range);
-      # the bundled binary is a native executable, but the floor is still
-      # enforced and 2 GiB stays the recommendation once tools get heavy.
       AGENT_EXECUTION_RESOURCE_MEMORY_BYTES: ${AGENT_EXECUTION_RESOURCE_MEMORY_BYTES:-1073741824}
-      # Runtime Host identity, pinned together with the switch above: without
-      # it the Host subsystem never assembles (08 R-7), the trusted-target
-      # registry stays empty and every Codex Run is refused before spawn.
       AGENT_EXECUTION_RUNTIME_HOST_ID: ${AGENT_EXECUTION_RUNTIME_HOST_ID:-quickstart-runtime}
       AGENT_WORKER_CONCURRENCY: "2"
       AGENT_DATABASE_POOL_SIZE: "5"
@@ -152,15 +105,6 @@ services:
       AGENT_TOOL_ALLOW_PRIVATE_NETWORKS: "true"
     volumes:
       - app_data:/data
-      # P5/G6 narrow, read-only CLI override. The bundled CLI already lives in
-      # the image under /opt/nexusdesk/codex/{bin,vendor}; these two mounts
-      # land on a SEPARATE `override/` directory so an empty default cannot
-      # shadow the bundled `/opt/nexusdesk/codex/bin`. To run a different
-      # build, point the two variables at explicit absolute host directories
-      # and set AGENT_CODEX_CLI_EXECUTABLE_PATH (plus PATH_ENV) at the override
-      # paths. Never mount ~/.codex, auth.json, .env or the whole /home/nexus.
-      - ${NEXUSDESK_CODEX_BIN_DIR:-./codex-empty}:/opt/nexusdesk/codex/override/bin:ro
-      - ${NEXUSDESK_CODEX_NODE_DIR:-./codex-empty}:/opt/nexusdesk/codex/override/node:ro
     depends_on:
       postgres:
         condition: service_healthy

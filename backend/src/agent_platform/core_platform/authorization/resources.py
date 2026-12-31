@@ -26,6 +26,9 @@ class QueryResource:
 
 QUERY_RESOURCES = MappingProxyType(
     {
+        ("skill-library", "sandbox_calculate"): QueryResource(
+            "tool:skill.calculate", "skill.test", enforce_only=True
+        ),
         ("customer-service", "ticket_lookup"): QueryResource(
             "tool:customer.ticket.lookup",
             "ticket.read",

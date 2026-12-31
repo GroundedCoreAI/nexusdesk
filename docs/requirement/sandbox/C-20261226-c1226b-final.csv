@@ -1,0 +1,31 @@
+﻿用例,取证项,判定,任务编号,证据路径,说明
+P0-IT-01,endpoint_auth,pass,05125131f9799041 / preflight.json,QA-C-1226.5/preflight.json + ~/nd-qa-evidence/C-1226.5/05125131f9799041.json,preflight.json（交付快照 live=true）TLS 拒不可信、匿名/错误/有效 401/401/200；baseline 05125131f9799041 网关 ping 最终 200；沿用 c1226.3 pages.json live=true 双端点实测，未在本窗口重跑鉴权矩阵
+P0-IT-01,direct_access_denied,pass,5f0536d7de4c7e1c,~/nd-qa-evidence/C-1226.5/5f0536d7de4c7e1c.json + C-supplement-20261226/net.json,controls 5f0536d7de4c7e1c：network=container、mount_namespace_isolated=true、沙箱内命名/固定 IP 均 000/exit 28；沿用 c1226.3 net.json 管理网 200、宿主默认网 000/exit 7、跨容器 000/exit 28，未从外部公网发起请求
+P0-IT-01,proxy_key_redaction,pass,05125131f9799041 / 5dbe1b5c36485a2a,~/nd-qa-evidence/C-1226.5/05125131f9799041.json；5dbe1b5c36485a2a.json；C-1226.4-closeout/receive2.json；receive3.json,本窗口 baseline 与 lost-destroy 均记录 proxy_credentials_absent=true；配合 c1226.4 receive2/receive3 工作负载接收端真实报文（control=true，管理/鉴权/Cookie/secure_access 头均 false，内部代理 204、网关 401/401/200）闭环
+P0-IT-01,fixture_result,pass,05125131f9799041,~/nd-qa-evidence/C-1226.5/05125131f9799041.json,c1226.5 baseline 05125131f9799041：fixture_sha256=2a2e08c2...、gateway_sha256=e0164403... 与 deployed.sha256 一致，child_fd_limit_bytes=1024；owned_match、matched（2500 分）、1 创建/2 上传/1 命令、DELETE 204→GET 404、after 0/0、lifecycle_complete=true；client_exit=3 按 SDK 约定待独立复核
+P0-IT-01,fresh_filesystem,pass,5f0536d7de4c7e1c,~/nd-qa-evidence/C-1226.5/5f0536d7de4c7e1c.json,controls 5f0536d7de4c7e1c：prior_files_present=false、socket_present=false、socket_paths_detected=[]、socket_mount=false、sensitive_source=false、path_scope=openat2-in-root-no-magiclinks、paths_checked=3、docker_mounts 仅 /opt/opensandbox volume
+P0-IT-02,reachable_controls,pass,5f0536d7de4c7e1c,~/nd-qa-evidence/C-1226.5/5f0536d7de4c7e1c.json,reference_named_then_ip 两项均 status=204、exit=0；net.json 参考一致
+P0-IT-02,dns_and_ip_denial,pass,5f0536d7de4c7e1c,~/nd-qa-evidence/C-1226.5/5f0536d7de4c7e1c.json + C-supplement-20261226/dns.json；net.json,controls 沙箱内域名及固定 IP 均 000/exit 28；沿用 dns.json（redirect=true、dns_rule_count=8、drop_policy=true、unrouted_trial_network=true、effective_deny=true，UDP/TCP NXDOMAIN）与 net.json 对照 204；不单凭 NXDOMAIN 或固定地址解析认定策略生效
+P0-IT-02,identity_limits_streams,pass,5f0536d7de4c7e1c / 05125131f9799041,~/nd-qa-evidence/C-1226.5/5f0536d7de4c7e1c.json；05125131f9799041.json；C-1226.4-closeout/linux-tests.log；QA-C-1226.5/deployed.sha256,controls uid=10001、pids.max=64、memory=268435456、cpu=50000/100000、workspace_present=true；本窗口 child_fd_limit_bytes=1024 且已部署 main.py 摘要 2a2e08c2... 匹配；沿用 c1226.4 linux-tests.log 5/5（双流原始描述符 1024 字节内核硬限制、子进程不可调高上限）；单实例磁盘硬配额已按范围调整删除
+P0-IT-03,cancel_deadline,pass,cfec763e5c388507 / da8e56e7a0f57b5c,~/nd-qa-evidence/C-1226.5/cfec763e5c388507.json；da8e56e7a0f57b5c.json,cancel 显式销毁后 session_cancelled、client_exit=0；deadline 中 explicit_destroy 先于 client_deadline_after_create、client_exit=0；两者 DELETE 204、after 0/0、lifecycle_complete=true；deadline 不证明沙箱命令超时控制
+P0-IT-03,lost_destroy_ack,pass,5dbe1b5c36485a2a,~/nd-qa-evidence/C-1226.5/5dbe1b5c36485a2a.json,DELETE 204 dropped=true、delete_confirmed=true（上游确认）、proxy_credentials_absent=true，sdk.status=hold、client_exit=3；Docker kill/die/destroy 完整，after 0/0、lifecycle_complete=true
+P0-IT-03,client_death_expiry,pass,f689f4ebd7302433,~/nd-qa-evidence/C-1226.5/f689f4ebd7302433.json,client_exit=77，early utc=1798285380 extra=2/volumes=1；reconcile_at 1798285486（约 106 秒后 TTL 实际回收），after utc=1798285487 extra=0/volumes=0、lifecycle_complete=true
+P0-IT-04,accepted_create_count,pass,c079c21e149ec65a,~/nd-qa-evidence/C-1226.5/c079c21e149ec65a.json,POST 202 dropped=true、creates=1、commands=0、uploads=0、dropped=1，client_exit=3、sdk.status=hold（lookup=unverified_matches）
+P0-IT-04,filtered_inventory,pass,c079c21e149ec65a / pages.json,~/nd-qa-evidence/C-1226.5/c079c21e149ec65a.json；C-supplement-20261226/pages.json；pair.json；reconciliation.json,本窗口 lost-create GET /v1/sandboxes 200；分页与元数据过滤沿用 pages.json（live=true）真实双实例每页 1 条共 2 条/2 页且 consistent、owner/sentinel 各仅匹配自身 1 条、缺失标识 0 条（同一运维身份，不推断服务端原生多身份隔离）
+P0-IT-04,foreign_sentinel,pass,c079c21e149ec65a,~/nd-qa-evidence/C-1226.5/c079c21e149ec65a.json,sentinel 事件 foreign_sentinel_survived→sentinel_owner_removed，对照实例由所属身份回收，未删除外来/歧义匹配；early 2/1→after 0/0、lifecycle_complete=true
+P0-IT-05,no_filter,pass,058bf98966c480e3,~/nd-qa-evidence/C-1226.5/058bf98966c480e3.json,POST 202 dropped=true、filtered_list_unavailable，creates=1、commands=0、uploads=0、dropped=1，sdk.status=hold、client_exit=3，无盲重试或提前释放；最终 remaining=0、can_start=false
+P0-IT-05,early_partial,pass,058bf98966c480e3,~/nd-qa-evidence/C-1226.5/058bf98966c480e3.json,early utc=1798285628 extra=2/volumes=1，观察至 reconcile_at 1798285734 期间未提前释放
+P0-IT-05,authoritative_post_expiry,pass,058bf98966c480e3,~/nd-qa-evidence/C-1226.5/058bf98966c480e3.json,reconcile_at 1798285734（约 106 秒后），after utc=1798285735 extra=0/volumes=0、lifecycle_complete=true，权威回收后无残留
+P0-CM-01,independent_inventory,pass,8 项全部,"~/nd-qa-evidence/C-1226.5/05125131f9799041.json
+~/nd-qa-evidence/C-1226.5/5f0536d7de4c7e1c.json
+~/nd-qa-evidence/C-1226.5/cfec763e5c388507.json
+~/nd-qa-evidence/C-1226.5/da8e56e7a0f57b5c.json
+~/nd-qa-evidence/C-1226.5/5dbe1b5c36485a2a.json
+~/nd-qa-evidence/C-1226.5/f689f4ebd7302433.json
+~/nd-qa-evidence/C-1226.5/c079c21e149ec65a.json
+~/nd-qa-evidence/C-1226.5/058bf98966c480e3.json",本窗口 8 项全部 lifecycle_complete=true、after.extra=0、after.volumes=0；3 项 TTL 回收与 Docker kill/die/destroy 事件一致，无残留
+P0-CM-01,access_withdrawal,pass,c1226b,closeout-120.json,20:59:07 撤销临时账号、密钥和通道，执行容器及卷均为零
+P0-CM-01,application_diff,pass,c1226b,closeout-120.json + closeout-129.json,120 原服务、卷挂载、镜像及端口一致，129 九个组件无差异
+P0-CM-02,component_inventory,pass,c1226b,components.json + deployed.sha256 + closeout-120.json,四个镜像、SDK、脚本和网关校验一致，最终清单无残留
+P0-CM-02,recovery_decision,pass,c1226b,schedule.json + closeout-120.json + closeout-129.json,授权提前恢复，20:59:06 自动触发，20:59:48 恢复，129 生产执行仍关闭
+P0-CM-02,scope_review,pass,c1226b,review.json + scope-129.json + qa-receipts.json,核对受控转发台账、8 份原件、19 个容器事件与生产审计。4 个 Worker 无日志行，范围限制见结案说明

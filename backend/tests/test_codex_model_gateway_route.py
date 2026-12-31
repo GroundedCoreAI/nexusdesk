@@ -627,25 +627,32 @@ def test_adapter_classifies_a_resolver_failure_instead_of_execution_error(tmp_pa
     assert host.calls == []
 
 
-def test_composition_threads_the_resolver_and_deployment_settings(monkeypatch):
-    settings = _settings()
+def test_composition_threads_only_remote_resolver(monkeypatch):
+    from remote_fixture import qualified
+
+    from agent_platform.applications.platform_runtime.remote_codex import RemoteCLI
+
+    settings = qualified(codex_allowed_versions=("0.177.0",), codex_trusted_tenants=("local",))
     resolver, _ = _resolver(_snapshot(), settings)
     (_, cli_factory), _ = runtime_composition._codex_adapters(
-        settings, _RecordingHost(), None, resolver
+        settings, _RecordingHost(), None, resolver, control_engine=object()
     )
     context = SimpleNamespace(
-        owner=None, lease_epoch=None, execution_id=uuid4(), history=[], row={}
+        owner=uuid4(),
+        lease_epoch=1,
+        execution_id=uuid4(),
+        history=[],
+        row={"config": {"agent": {"config": {}}}},
     )
-    published = SimpleNamespace(codex=CodexConfig(version="0.169.0"))
+    published = SimpleNamespace(
+        codex=CodexConfig(version="0.177.0", model_profile_id=uuid4(), model_profile_version=1)
+    )
     monkeypatch.setattr(runtime_composition, "capture_execution_context", lambda: context)
-    monkeypatch.setattr(
-        runtime_composition, "execution_config_from_context", lambda _context: published
-    )
+    monkeypatch.setattr(runtime_composition, "execution_config_from_context", lambda _: published)
     adapter = cli_factory()
-    assert adapter._provider_resolver is resolver
-    assert adapter._path_env == settings.codex_path_env
-    assert adapter._credential_ref == settings.codex_credential_ref
-    assert not hasattr(adapter, "_deployment_credential_ref")
+    assert isinstance(adapter, RemoteCLI)
+    assert adapter._host.resolver is resolver
+    assert adapter._path_env is adapter._credential_ref is None
 
 
 def test_console_managed_host_is_accepted_by_the_codex_lane():

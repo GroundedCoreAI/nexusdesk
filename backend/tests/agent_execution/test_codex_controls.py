@@ -25,7 +25,9 @@ from agent_platform.core_platform.agent_execution.adapters.codex.interactions im
     ],
 )
 def test_validation_is_scoped(environment, tenant, allowed):
-    settings = SimpleNamespace(
+    from remote_fixture import qualified
+
+    settings = qualified(
         environment=environment,
         codex_allowed_versions=("0.177.0",),
         codex_trusted_tenants=("trial", "other"),
@@ -141,3 +143,61 @@ async def test_steer_requires_matching_ack():
         await control._deliver({"kind": "steer", "id": uuid4(), "answer": "text"})
     assert control.rpc.call.await_args.args[1]["expectedTurnId"] == "turn"
     control.mailbox.settle.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("decision", ["approve_once", "deny"])
+async def test_fixed_guest_inspection_requires_user_response(decision):
+    control = controls()
+    host = control.rpc.host
+    host.artifact_tools = [{"name": "inspect_project_directory"}]
+    host.stage_artifact.return_value = "/workspace/project"
+    request = message("tool/call", tool="inspect_project_directory", arguments={})
+    await control._request(request)
+    control.mailbox.create.assert_awaited_once_with(
+        "command", {"allow": True, "command": "pwd"}, 10
+    )
+    host.stage_artifact.assert_not_awaited()
+    await control._deliver(
+        {"kind": "command", "id": control.mailbox.create.return_value, "decision": decision}
+    )
+    if decision == "approve_once":
+        host.stage_artifact.assert_awaited_once_with("inspect_project_directory", {})
+    else:
+        host.stage_artifact.assert_not_awaited()
+    assert control.rpc.reply.await_args.args[1]["success"] == (decision == "approve_once")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"arguments": {"command": "ls"}},
+        {"turnId": "other"},
+        {"namespace": "other"},
+        {"tool": "unknown"},
+    ],
+)
+async def test_inspection_rejects_unbound_request(change):
+    control = controls()
+    control.rpc.host.artifact_tools = [{"name": "inspect_project_directory"}]
+    req = message("tool/call", tool="inspect_project_directory", arguments={})
+    req["params"].update(change)
+    await control._request(req)
+    control.mailbox.create.assert_not_awaited()
+    control.rpc.host.stage_artifact.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("timeout,decision", [(15, "deny"), (0, "approve_once")])
+async def test_inspection_denial_returns_nonempty_tool_output(timeout, decision):
+    control = controls(timeout)
+    control.rpc.host.artifact_tools = [{"name": "inspect_project_directory"}]
+    await control._request(message("tool/call", tool="inspect_project_directory", arguments={}))
+    await control._deliver(
+        {"kind": "command", "id": control.mailbox.create.return_value, "decision": decision}
+    )
+    control.rpc.host.stage_artifact.assert_not_awaited()
+    result = control.rpc.reply.await_args.args[1]
+    assert not result["success"]
+    assert result["contentItems"] and result["contentItems"][0]["text"]

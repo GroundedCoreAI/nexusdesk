@@ -47,6 +47,13 @@ VERSION_JOIN = """
 """
 
 
+PACKAGE_JOIN = """
+    LEFT JOIN skill_packages pkg ON pkg.id=v.package_id AND pkg.skill_id=s.id
+      AND pkg.tenant_id=s.tenant_id AND pkg.business_id=s.business_id
+      AND pkg.workspace_id=s.workspace_id
+"""
+
+
 async def resolve_skill_refs(
     conn: "AsyncConnection", tenant: str, aid: UUID, config: "AgentConfig"
 ) -> list[dict]:
@@ -55,10 +62,11 @@ async def resolve_skill_refs(
         return []
     rows = await many(
         conn,
-        """SELECT s.id,v.version,v.package_id,s.skill_key,v.definition->>'instructions' AS instructions
+        """SELECT s.id,v.version,v.package_id,pkg.entrypoint,pkg.digest,s.skill_key,v.definition->>'instructions' AS instructions
         FROM skills s JOIN agents a ON a.tenant_id=s.tenant_id
           AND a.business_id=s.business_id AND a.workspace_id=s.workspace_id """
         + VERSION_JOIN
+        + PACKAGE_JOIN
         + """ WHERE a.id=:aid AND a.tenant_id=:tenant
           AND s.id=ANY(CAST(:ids AS uuid[])) AND v.version=ANY(CAST(:versions AS integer[]))
           AND """
@@ -76,7 +84,15 @@ async def resolve_skill_refs(
         row = lookup.get((ref.id, ref.version))
         if not row:
             raise DomainError("agent_skill_unavailable", 409)
-        if row["package_id"] is not None and not engine.supports_packages:
+        if (
+            row["package_id"] is not None
+            and not engine.supports_packages
+            and (
+                engine != SkillEngine.REACT
+                or row["entrypoint"] != "scripts/main.py"
+                or any(item["package_id"] for item in resolved)
+            )
+        ):
             raise DomainError("agent_skill_engine_incompatible", 409)
         resolved.append(row)
     return resolved

@@ -61,7 +61,7 @@ export function FilePicker({files,onPick,disabled,hideTrigger=false,open,onClose
           return <button className="pick-row" key={file.id} type="button"
             disabled={disabled||selected||files.length>=10||total(files)+file.size_bytes>100*1024**2}
             onClick={()=>{onPick(file);dialog.current?.close();}}>
-            <span>{file.name}</span><small>{selected?c.selectedFile:Math.ceil(file.size_bytes/1024)+' KB'}</small>
+            <span>{file.name}{file.artifact && <> · {c.artifactVersion.replace('{{version}}',String(file.artifact.version))}</>}</span><small>{selected?c.selectedFile:Math.ceil(file.size_bytes/1024)+' KB'}</small>
           </button>;
         })}
       {query && <footer>

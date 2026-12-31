@@ -3,7 +3,7 @@
 from typing import Annotated, Any, Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Query, Request, Response
+from fastapi import APIRouter, Depends, Query, Request, Response
 from pydantic import BaseModel, ConfigDict, Field
 
 from agent_platform.business_capabilities.customer_service.service_apps.models import (
@@ -12,6 +12,7 @@ from agent_platform.business_capabilities.customer_service.service_apps.models i
 from agent_platform.core_platform.platform_services.i18n import request_locale
 from agent_platform.core_platform.platform_services.identity.access import (
     Principal,
+    require_permission,
 )
 from agent_platform.core_platform.platform_services.identity.guards import (
     ApplicationExperienceRead,
@@ -24,6 +25,7 @@ from agent_platform.core_platform.platform_services.persistence.store import Dom
 from agent_platform.core_platform.platform_services.tenant_isolation.service import persisted_scope
 from agent_platform.extension_contracts import BusinessScope
 
+from . import simulation
 from .tab_authorization import PublishedExperienceAuthorization
 
 router = APIRouter(prefix="/service-apps", tags=["service-apps"])
@@ -917,3 +919,62 @@ __all__ = [
     "StatusInput",
     "router",
 ]
+
+
+SimulationRun = Annotated[
+    Principal, Depends(require_permission("application.simulation.run", "application.run"))
+]
+SimulationRead = Annotated[
+    Principal, Depends(require_permission("application.simulation.read", "application.run"))
+]
+SimulationAccess = Annotated[
+    Principal,
+    Depends(
+        require_permission(
+            "application.simulation.read", "application.simulation.run", "application.run"
+        )
+    ),
+]
+
+
+@router.get("/{key}/simulations/snapshot")
+async def simulation_snapshot(
+    key: str,
+    request: Request,
+    user: SimulationAccess,
+    version: int | None = Query(None, ge=1, le=2147483647),
+):
+    await _legacy_experience_editor(request, user, key)
+    _, scope = _experience_auth(request, user)
+    _, _, meta = await simulation.snapshot(_applications(request), scope, key, version, user)
+    return meta
+
+
+@router.post("/{key}/simulations")
+async def run_simulation(
+    key: str, request: Request, user: SimulationRun, body: simulation.SimulationInput
+):
+    await _legacy_experience_editor(request, user, key)
+    _, scope = _experience_auth(request, user)
+    if not user.can("application.run") and body.mode != "scripted":
+        raise DomainError("insufficient_permission", 403)
+    return await simulation.simulate(_applications(request), scope, key, user, body)
+
+
+@router.get("/{key}/simulations/{rid}/steps")
+async def simulation_steps(
+    key: str,
+    rid: UUID,
+    request: Request,
+    response: Response,
+    user: SimulationRead,
+    after: int = Query(0, ge=0, le=2**63 - 1),
+    limit: int = Query(100, ge=1, le=200),
+    watermark: int | None = Query(None, ge=0, le=2**63 - 1),
+):
+    await _legacy_experience_editor(request, user, key)
+    _, scope = _experience_auth(request, user)
+    response.headers["Cache-Control"] = "no-store"
+    return await simulation.replay(
+        _applications(request), scope, key, user, rid, after, limit, watermark
+    )

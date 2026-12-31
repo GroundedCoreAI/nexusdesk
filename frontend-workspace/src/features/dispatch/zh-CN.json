@@ -1,4 +1,5 @@
 {
+  "artifactVersion": "生成文件 · 版本 {{version}}",
   "pickFile": "从我的附件选择",
   "selectedFile": "已引用",
   "fileSearch": "搜索文件名",
@@ -126,7 +127,7 @@
     "ai_team_task_conflict": "任务状态已变更，请刷新后重试",
     "cancellation_unconfirmed": "无法确认执行进程已停止。请联系管理员核查，暂不可重试。",
     "tenant_not_allowed": "此租户未启用 Codex CLI",
-    "codex_adapter_unavailable": "Codex 适配器未就绪",
+    "codex_adapter_unavailable": "OpenSandbox 未就绪，Codex 已禁用",
     "no_verified_worker": "没有已验证的在线 Codex Worker",
     "codex_credential_invalid": "请检查执行凭据及授权范围",
     "codex_version_unavailable": "当前 CLI 版本不在允许列表",

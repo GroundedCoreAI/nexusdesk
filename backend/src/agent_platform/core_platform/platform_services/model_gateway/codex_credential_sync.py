@@ -36,7 +36,9 @@ _CODEX_ENGINES = ("codex",)
 _DEFAULT_WORKSPACES = ("default",)
 
 
-async def _write_audit(conn, tenant: str, actor: str | None, action: str, credential_ref: UUID, credential_id: UUID) -> None:
+async def _write_audit(
+    conn, tenant: str, actor: str | None, action: str, credential_ref: UUID, credential_id: UUID
+) -> None:
     await conn.execute(
         text("""INSERT INTO execution_credential_audit
         (tenant_id,credential_ref,credential_id,action,outcome,actor)
@@ -60,6 +62,7 @@ async def ensure_codex_credential(
     name: str,
     secret: str,
     existing_ref: UUID | None,
+    workspace_scope: tuple[str, ...] | None = None,
 ) -> UUID:
     """Create or rotate a codex-scoped execution credential in ``conn``.
 
@@ -68,6 +71,10 @@ async def ensure_codex_credential(
     keeping the ref stable for already-published Agent snapshots. Otherwise a
     new credential is created.
     """
+    if workspace_scope is not None and (
+        not workspace_scope or any(not item.strip() for item in workspace_scope)
+    ):
+        raise ValueError("empty workspace scope")
     vault = ExecutionCredentialVault(key_file)
     now = datetime.now(UTC)
 
@@ -75,7 +82,7 @@ async def ensure_codex_credential(
         latest = (
             (
                 await conn.execute(
-                    text("""SELECT id,version,status FROM execution_credentials
+                    text("""SELECT id,version,status,allowed_workspaces FROM execution_credentials
                     WHERE credential_ref=:ref AND tenant_id=:t
                     ORDER BY version DESC LIMIT 1 FOR UPDATE"""),
                     {"ref": existing_ref, "t": tenant},
@@ -116,7 +123,11 @@ async def ensure_codex_credential(
                     "key_version": key_version,
                     "version": new_version,
                     "engines": json.dumps(list(_CODEX_ENGINES)),
-                    "workspaces": json.dumps(list(_DEFAULT_WORKSPACES)),
+                    "workspaces": json.dumps(
+                        workspace_scope
+                        if workspace_scope is not None
+                        else latest["allowed_workspaces"]
+                    ),
                     "created_at": now,
                     "updated_at": now,
                 },
@@ -144,7 +155,7 @@ async def ensure_codex_credential(
             "secret": encrypted,
             "key_version": key_version,
             "engines": json.dumps(list(_CODEX_ENGINES)),
-            "workspaces": json.dumps(list(_DEFAULT_WORKSPACES)),
+            "workspaces": json.dumps(workspace_scope or _DEFAULT_WORKSPACES),
             "created_at": now,
             "updated_at": now,
         },

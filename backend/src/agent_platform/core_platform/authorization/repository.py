@@ -126,6 +126,7 @@ class GrantRepository:
         | None = None,
         resolve_menu: Callable[[str], bool] | None = None,
         tool_pilot_scope: BusinessScope | None = None,
+        approved_calculator: Callable[[BusinessScope, str], bool] | None = None,
     ) -> None:
         self.engine = engine
         self.resolve_skill = resolve_skill
@@ -133,6 +134,7 @@ class GrantRepository:
         self.resolve_access = resolve_access
         self.resolve_menu = resolve_menu
         self.tool_pilot_scope = tool_pilot_scope
+        self.approved_calculator = approved_calculator
 
     @staticmethod
     async def _role(connection: AsyncConnection, scope: BusinessScope, user_id: str) -> str | None:
@@ -254,7 +256,14 @@ class GrantRepository:
     ) -> GrantInput:
         if grant.resource_type == "TOOL":
             resource = resolve_query_resource(grant.resource_id, grant.resource_version)
-            if resource.enforce_only and scope != self.tool_pilot_scope:
+            if resource.resource_id == "tool:skill.calculate":
+                if grant.effect == "ALLOW" and (
+                    grant.subject_type != "USER"
+                    or not self.approved_calculator
+                    or not self.approved_calculator(scope, grant.subject_id)
+                ):
+                    raise DomainError("RESOURCE_UNAVAILABLE", 404)
+            elif resource.enforce_only and scope != self.tool_pilot_scope:
                 raise DomainError("RESOURCE_UNAVAILABLE", 404)
         elif grant.resource_type == "CONNECTOR":
             if (

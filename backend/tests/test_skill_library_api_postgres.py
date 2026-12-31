@@ -484,6 +484,36 @@ async def test_test_idempotency_and_release_rollback_chain(skill_platform):
     assert "Customer requested a human" not in serialized
 
 
+async def test_instruction_audit_links_only_its_gateway_call(skill_platform):
+    from test_model_gateway import setup
+
+    client, services, settings = skill_platform
+    _, _, profile = await setup(client, "chat")
+    definition = make_definition(
+        instructions="Return the summary.",
+        dependencies={"model_profile_id": profile["id"], "model_profile_version": 1},
+    )
+    skill = await create_with_definition(client, definition)
+    runs = [await run_skill_test(client, skill, {}) for _ in range(2)]
+    assert all(run["status"] == "passed" for run in runs)
+    assert all("gateway_call_id" not in run["diagnostics"] for run in runs)
+    async with services.repository.engine.connect() as conn:
+        rows = (
+            await conn.execute(
+                text("""
+            SELECT a.resource, g.id FROM audit_records a
+            JOIN gateway_calls g ON g.tenant_id=a.tenant_id AND g.actor=a.actor
+              AND g.id::text=a.details->>'gateway_call_id'
+            WHERE a.tenant_id=:tenant AND a.action='skill.tested'
+              AND a.resource IN (:first, :second) AND g.run_id IS NULL
+        """),
+                {"tenant": settings.tenant_id, "first": runs[0]["id"], "second": runs[1]["id"]},
+            )
+        ).all()
+    assert {row.resource for row in rows} == {run["id"] for run in runs}
+    assert len({row.id for row in rows}) == 2
+
+
 async def test_instruction_failure_invalidates_readiness(skill_platform):
     client, _, _ = skill_platform
     from test_model_gateway import setup
@@ -2702,3 +2732,121 @@ async def test_employee_package_options_by_engine(
     with pytest.raises(OSError, match="skill preparation failed"):
         await loader.bind(scope, snapshot)(tmp_path)
     assert install.call_count == 2
+
+
+async def test_sandbox_package_pinned(skill_platform, package_storage, monkeypatch):
+    from types import SimpleNamespace
+
+    from agent_platform.business_capabilities.skill_library import sandbox
+    from agent_platform.core_platform.agent_runtime.execution_steps import Origin
+    from agent_platform.core_platform.platform_services.integrations.sandbox.jobs import Jobs
+    from agent_platform.core_platform.platform_services.integrations.sandbox.opensandbox_client import (
+        OpenSandboxClient,
+    )
+
+    client, runtime, settings = skill_platform
+    skill = await create_professional(client, "Offline calculation")
+    key = skill["key"]
+    saved = (await upload_package(client, key, EXECUTABLE_PACKAGE)).json()
+    digest = saved["package"]["digest"]
+    rid = uuid4()
+    origin = Origin(
+        settings.tenant_id, "customer-service", "default", "skill_test", rid, str(uuid4()), key
+    )
+    body = sandbox.Submission(
+        request_id=rid,
+        revision=saved["draft_revision"],
+        digest=digest,
+        input={"items": [1250, 1250]},
+    )
+    service = runtime.groups.business.skill_sandbox
+    with pytest.raises(DomainError):
+        OpenSandboxClient(settings)
+    with pytest.raises(DomainError):
+        await service.submit(origin, body, None)
+
+    async def allowed(*args):
+        return True
+
+    monkeypatch.setattr(sandbox, "has_live_action", allowed)
+    monkeypatch.setattr(sandbox, "S3Archive", package_storage)
+
+    async def execute(token, script, items, end, stage):
+        assert script == b"print('lookup')\n"
+        await stage("created", "synthetic")
+        return sum(items)
+
+    async def inspect(*args):
+        return "absent"
+
+    service._jobs = Jobs(
+        service.engine,
+        SimpleNamespace(
+            execute=execute, inspect=inspect, image="test", deployment=settings.tenant_id
+        ),
+    )
+    settings.opensandbox_image = "fixture.invalid/python@sha256:" + "a" * 64
+    settings.opensandbox_endpoint = "https://fixture.invalid"
+    settings.opensandbox_qualification = "b" * 64
+    settings.skill_sandbox_approvals = [
+        {
+            "tenant": origin.tenant_id,
+            "actor": origin.actor,
+            "origin": origin.origin,
+            "workspace": origin.workspace_id,
+            "business": origin.business_id,
+            "revision": body.revision,
+            "skill": key,
+            "digest": digest,
+            "image": settings.opensandbox_image,
+            "endpoint": settings.opensandbox_endpoint,
+            "access_profile": "docker-server-proxy-v1",
+            "qualification": settings.opensandbox_qualification,
+        }
+    ]
+    job = await service.submit(origin, body, None)
+    await service.jobs.tasks[job["id"]]
+    assert (await service.jobs.get(origin, rid))["total_cents"] == 2500
+    with pytest.raises(DomainError):
+        await service.submit(origin, body.model_copy(update={"revision": body.revision + 1}), None)
+
+
+async def test_react_script_binding(skill_platform, package_storage, monkeypatch, tmp_path):
+
+    from test_agent_config_execution_compat import _snapshot, _update_and_publish
+    from test_platform_postgres import create_agent
+
+    client, services, settings = skill_platform
+    agent, body = await create_agent(client, publish=False)
+    config = body["config"]
+    skill = await create_with_definition(
+        client,
+        make_definition(
+            instructions="Preserve source numbers.",
+            dependencies={
+                "model_profile_id": config["model_profile_id"],
+                "model_profile_version": 1,
+            },
+        ),
+    )
+    upload = await upload_package(client, skill["key"], EXECUTABLE_PACKAGE)
+    assert upload.status_code == 200, upload.text
+    skill = upload.json()
+    assert (await run_skill_test(client, skill, {}))["status"] == "passed"
+    result = await client.post(
+        f"/api/v1/skills/{skill['key']}/publish",
+        json={"revision": skill["draft_revision"], "bump": "minor", "release_notes": "Package"},
+    )
+    assert result.status_code == 200, result.text
+    path = "/api/v1/skills/options/agent-bindings"
+    options = (await client.get(path + "?engine=react")).json()
+    assert any(item["id"] == skill["id"] for item in options)
+    config["skill_refs"] = [{"id": skill["id"], "version": 1}]
+    await _update_and_publish(client, agent, config, 1)
+    snap = await _snapshot(services, settings.tenant_id, agent["id"])
+    assert snap["sandbox_pin"] == {
+        "skill": skill["key"],
+        "revision": 1,
+        "digest": skill["package"]["digest"],
+    }
+    assert snap["config"]["system_prompt"] == config["system_prompt"]

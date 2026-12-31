@@ -26,3 +26,16 @@ resources:
     review_status: scoped_pilot
     approved_by: null
     effective_date: null
+  - key: tool:skill.calculate
+    tool_version: "v1"
+    capability: skill-library
+    invocation_name: sandbox_calculate
+    binding: builtin:skill-library.sandbox_calculate
+    required_iam_permission: skill.test
+    scope: reviewed_sandbox_actor
+    action: INVOKE
+    effect: ALLOW
+    roles: []
+    review_status: scoped_pilot
+    approved_by: null
+    effective_date: null

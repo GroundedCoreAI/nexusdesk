@@ -54,6 +54,7 @@ def grant_repository(request: Request) -> GrantRepository:
     return GrantRepository(
         engine,
         resolve_skill=skill.resolve_grant,
+        approved_calculator=request.app.state.runtime.groups.business.skill_sandbox.approved_actor,
         resolve_metric=metric.resolve_grant,
         resolve_access=tab.resolve_grant,
         resolve_menu=lambda key: any(

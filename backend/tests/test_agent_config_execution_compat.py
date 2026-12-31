@@ -231,9 +231,14 @@ async def test_queued_run_keeps_v1_snapshot_after_v2_is_published(platform):
 
 @pytest.mark.asyncio
 @pytest.mark.postgres
-async def test_sparse_raw_version_exposes_direct_snapshot_tool_names_limitation(platform):
+@pytest.mark.parametrize("with_model", [False, True])
+async def test_sparse_snapshot_validates_model_and_defaults_tools(platform, with_model):
     client, runtime, settings = platform
     sparse = json.loads((FIXTURE_ROOT / "minimal-defaults.v1.json").read_text(encoding="utf-8"))
+    if with_model:
+        _, _, profile = await setup(client, "chat")
+        sparse.update(model_profile_id=profile["id"], model_profile_version=1)
+    assert "tool_names" not in sparse
     AgentConfig.model_validate(sparse)
     created = await client.post(
         "/api/v1/agents", json={"name": "sparse raw version", "config": sparse}
@@ -253,9 +258,15 @@ async def test_sparse_raw_version_exposes_direct_snapshot_tool_names_limitation(
             {"id": agent_id, "tenant": settings.tenant_id},
         )
 
-    with pytest.raises(KeyError) as caught:
-        await _snapshot(runtime, settings.tenant_id, str(agent_id), version=1)
-    assert caught.value.args == ("tool_names",)
+    if not with_model:
+        with pytest.raises(DomainError) as caught:
+            await _snapshot(runtime, settings.tenant_id, str(agent_id), version=1)
+        assert (caught.value.code, caught.value.status) == ("agent_model_required", 409)
+        return
+    snapshot = await _snapshot(runtime, settings.tenant_id, str(agent_id), version=1)
+    assert snapshot["config"]["tool_names"] == AgentConfig.model_validate(sparse).tool_names
+    assert snapshot["tools"] == []
+    assert (await _stored_version(runtime, str(agent_id), 1))["config"] == sparse
 
 
 def test_react_descriptor_metadata_matches_between_standalone_and_production_registries():

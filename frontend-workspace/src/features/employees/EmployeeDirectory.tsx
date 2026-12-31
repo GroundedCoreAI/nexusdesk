@@ -11,6 +11,7 @@ import { ComposerFiles } from '../dispatch/ComposerFiles';
 import { FilePicker } from '../dispatch/FilePicker';
 import attachCopy from '../dispatch/zh-CN.json';
 import { Answer, ReviewActions } from './ConversationTools';
+import { PendingControls } from './ExecutionControls';
 import { ExecutionTrace } from './ExecutionTrace';
 import traceCopy from './trace.zh-CN.json';
 import { RunHistory, ExecutionSummary, LiveDuration } from './RunDetails';
@@ -219,17 +220,58 @@ export function EmployeeChat({ canViewPrompt, assistantMode=false, autoSend=fals
   const [loading, setLoading] = useState(Boolean(conversation));
   const [error, setError] = useState('');
   const stream = useRef<AbortController | null>(null);
+  const [reconnect,setReconnect]=useState(0);
 
   useEffect(() => {
     const previous = fresh.current ? null : storedConversation(storageId);
     if (previous?.agentId !== agentId) return;
-    let active = true;
-    void conversationHistory(previous.id).then(
-      history => { if (active) {setSelection(history.attachment_context);setMessages(history.items);setHasMore(history.has_more);} },
-      () => { if (active) setError(copy.historyError); },
-    ).finally(() => { if (active) setLoading(false); });
-    return () => { active = false; };
-  }, [agentId, storageId]);
+    const controller=new AbortController();
+    const {signal}=controller;
+    let timer:number|undefined;
+    const cid=previous.id;
+    async function readHistory() {
+      const history=await conversationHistory(cid);
+      if(signal.aborted) return;
+      setSelection(history.attachment_context);
+      setMessages(history.items);
+      setHasMore(history.has_more);
+      return history.items.at(-1);
+    }
+    // A reload loses the original event stream. Follow the persisted run only.
+    async function followRun(id:string, resumed=false) {
+      try {
+        const row=await request<{id:string;status:string}>('/runs/'+encodeURIComponent(id),{
+          signal,cache:'no-store',
+        });
+        if(signal.aborted) return;
+        if(row.id!==id) throw new Error('run mismatch');
+        if(row.status==='running' || row.status==='queued') {
+          if(!resumed) {
+            setStartedAt(performance.now());
+            setLatestRun(id);
+            setRun(id);
+            setBusy(true);
+            setStage(copy.runStates.running);
+          }
+          timer=window.setTimeout(()=>void followRun(id,true),2000);
+          return;
+        }
+        if(row.status==='completed') await readHistory();
+        else if(!signal.aborted) {
+          setLatestRun(id);
+          setError(row.status==='cancelled'?copy.cancelled:copy.runError);
+        }
+      } catch {
+        if(!signal.aborted) setError(copy.historyError);
+      }
+      if(!signal.aborted) { setBusy(false);setRun('');setStopping(false); }
+    }
+    void readHistory().then(async last=>{
+      if(!signal.aborted && last?.role==='user' && last.run_id) await followRun(last.run_id);
+    }).catch(()=>{if(!signal.aborted) setError(copy.historyError);})
+      .finally(()=>{if(!signal.aborted) setLoading(false);});
+    return ()=>{controller.abort();window.clearTimeout(timer);};
+  }, [agentId, storageId, reconnect]);
 
   useEffect(() => () => stream.current?.abort(), []);
 
@@ -292,7 +334,7 @@ export function EmployeeChat({ canViewPrompt, assistantMode=false, autoSend=fals
     const content = retry ?? draft.trim();
     const ids = retry ? [] : attachmentIds(files);
     if (reading || (!retry && (!draft.trim() || !!limit))) return;
-    if (!content || stream.current || loading) return;
+    if (!content || busy || stream.current || loading) return;
     const controller = new AbortController();
     stream.current = controller;
     follow.current=true;
@@ -307,6 +349,7 @@ export function EmployeeChat({ canViewPrompt, assistantMode=false, autoSend=fals
     let current = conversation;
     let attempted = false;
     let completedRun: string | undefined;
+    let interrupted=false;
     let received = '';
     let shown = '';
     let queue: string[] = [];
@@ -362,7 +405,9 @@ export function EmployeeChat({ canViewPrompt, assistantMode=false, autoSend=fals
         let completed = false;
         let cancelled = false;
         let tooLarge = false;
+        interrupted=true;
         await streamRunEvents(result.run.id, 0, controller.signal, event => {
+          if(['run.completed','run.failed','run.cancelled'].includes(event.type)) interrupted=false;
           const data=event.data;
           const step:Step={
             type:event.type,
@@ -402,6 +447,18 @@ export function EmployeeChat({ canViewPrompt, assistantMode=false, autoSend=fals
         ?copy.contextError:attempted ? copy.sendError : copy.createError);
     } finally {
       if (!controller.signal.aborted) {
+        if(interrupted && current) {
+          window.clearInterval(timer);
+          setLoading(true);
+          setBusy(false);
+          setError('');
+          setAnswer('');
+          setPending('');
+          setRun('');
+          stream.current=null;
+          setReconnect(value=>value+1);
+          return;
+        }
         if (current && attempted) {
           try {
             const history = await conversationHistory(current.id);
@@ -562,10 +619,11 @@ export function EmployeeChat({ canViewPrompt, assistantMode=false, autoSend=fals
           </Answer>
           {conversation && <DocumentCard cid={conversation.id} message={message}/>}</> :
             <><ChatContent content={message.content}/>
+              {conversation && message.role==='user' && <SaveLink cid={conversation.id} message={message}/>}</>}
               {message.attachments?.map(file=><Attachment key={file.id} file={file}
                 disabled={busy||reading||allFiles.length>=10||allFiles.some(f=>f.id===file.id)||total(allFiles)+file.size_bytes>100*1024**2}
                 reuse={()=>setFiles(current=>[...current,file])}/>)}
-              {conversation && message.role==='user' && <SaveLink cid={conversation.id} message={message}/>}</>}</div>
+        </div>
       </div>)}
       {pending && <div className="pending"><ChatContent content={pending}/></div>}
       {answer && <div className="message">
@@ -576,6 +634,7 @@ export function EmployeeChat({ canViewPrompt, assistantMode=false, autoSend=fals
         <div className="actions execution-progress">{executionButton(latestRun)}
           {busy && <small role="status">{stage}</small>}
         </div>}
+      {run && panel!==run && <PendingControls key={run} run={run}/>}
       {busy && !latestRun && <small role="status">{stage}</small>}
       {!busy && conversation && <ReviewActions id={conversation.id}/>}
       {error && <p role="alert">{error}</p>}

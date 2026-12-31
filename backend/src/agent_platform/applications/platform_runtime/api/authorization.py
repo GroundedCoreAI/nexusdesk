@@ -50,4 +50,35 @@ async def verify_runtime_owner(
         raise
 
 
+async def verify_observation(request: Request, user: Principal, row: dict) -> None:
+    """Allow audited machine replay only on the inspector's read routes."""
+    identity = runtime_identity(request, user)
+    if (
+        identity
+        and user.can("audit.read")
+        and row.get("authorization_owner_id") is None
+        and row["config"].get("service_actor")
+        and row["tenant_id"] == identity.tenant_id
+        and row["business_id"] == identity.business_id
+        and row["workspace_id"] == identity.workspace_id
+    ):
+        await request.app.state.runtime.repository.authorization_ledger.record(
+            principal_id=identity.principal_id,
+            tenant_id=identity.tenant_id,
+            business_id=identity.business_id,
+            workspace_id=identity.workspace_id,
+            resource="runtime:run",
+            action="ACCESS",
+            correlation_id=uuid4(),
+            reason_code="MACHINE_RUN_AUDIT",
+            allowed=True,
+            grant_comparison={
+                "run_id": str(row["id"]),
+                "view": request.url.path.rsplit("/", 1)[-1],
+            },
+        )
+        return
+    await verify_runtime_owner(request, user.tenant, row)
+
+
 __all__ = ["runtime_identity", "verify_runtime_owner"]

@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ApiError, request } from '../../shared/api/client';
 import type { TraceControl } from './useExecutionTrace';
 import copy from './trace.zh-CN.json';
@@ -52,4 +52,37 @@ export function ExecutionControls({run,item}:ControlProps) {
     <button type="button" disabled={disabled} onClick={()=>submit(channel?'cancel':'deny')}>{channel?c.cancel:c.deny}</button>
     <small role="status">{status}</small>
   </section>;
+}
+
+
+// Keep decisions reachable even when the execution inspector is closed.
+export function PendingControls({run}:{run:string}) {
+  const [phase,setPhase]=useState("");
+  const [items,setItems]=useState<TraceControl[]>([]);
+  useEffect(()=>{
+    const controller=new AbortController();
+    const {signal}=controller;
+    let timer:number|undefined;
+    async function refresh() {
+      try {
+        const rows=await request<TraceControl[]>('/runs/'+encodeURIComponent(run)+'/interactions',{
+          signal,cache:'no-store',headers:{'X-Sandbox-Phase':'1'},
+        },headers=>{
+          if(!signal.aborted) setPhase(headers.get('X-Sandbox-Phase') ?? '');
+        });
+        if(signal.aborted) return;
+        setItems(rows.filter(item=>item.state==='pending'));
+      } catch(err) {
+        if(signal.aborted) return;
+        setItems([]);
+        setPhase("");
+        if(err instanceof ApiError && [401,403,404].includes(err.status)) return;
+      }
+      timer=window.setTimeout(refresh,2000);
+    }
+    void refresh();
+    return ()=>{controller.abort();window.clearTimeout(timer);};
+  },[run]);
+  const label=Object.entries(copy.sandboxPhase).find(([key])=>key===phase)?.[1];
+  return <>{label && <small role="status">{label}</small>}{items.map(item=><ExecutionControls key={item.id} run={run} item={item}/>)}</>;
 }

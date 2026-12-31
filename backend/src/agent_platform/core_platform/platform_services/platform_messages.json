@@ -1,4 +1,10 @@
 {
+  "sandbox_workbook_total": {
+    "zh-CN": "合计",
+    "zh-TW": "合計",
+    "en": "Total",
+    "hi": "कुल"
+  },
   "demo_tool": {
     "zh-CN": "[演示模式] API 工具结果：",
     "zh-TW": "[演示模式] API 工具結果：",

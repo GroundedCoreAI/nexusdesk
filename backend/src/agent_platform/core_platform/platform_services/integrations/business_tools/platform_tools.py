@@ -45,6 +45,7 @@ class PlatformTools:
         kb_ids,
         emit,
         *,
+        calculation=None,
         skill_check: Callable[[RunBinding, int, str, str | None, UUID, int], Awaitable[None]]
         | None = None,
     ):
@@ -60,6 +61,10 @@ class PlatformTools:
         contributions = bindings.tool_contributions or ()
         contributed_handlers = []
         self._visible_tool_names = set()
+        self._calculation = calculation
+        if calculation:
+            contributed_handlers.append(calculation)
+            self._visible_tool_names.add(calculation.definition.name)
         for contribution in contributions:
             handlers = contribution.handlers(self.row, self.emit)
             contributed_handlers.extend(handlers)
@@ -419,9 +424,18 @@ class PlatformTools:
         self, context: ToolExecutionContext, name: str, *, separate_profile: bool = False
     ) -> PolicyDecision:
         try:
-            return await self.bindings.policy.evaluate_tool(
-                context, name, [name] if separate_profile else self.allowed, "read"
-            )
+            allowed = [name] if separate_profile else self.allowed
+            # Only the injected, snapshot-pinned handler lives outside the tool registry.
+            if (
+                self._calculation is not None
+                and self.handlers.resolve(name) is self._calculation
+                and name == "sandbox_calculate"
+                and self._calculation.definition.capability == "skill-library"
+            ):
+                return await self.bindings.policy.evaluate_tool(
+                    context, name, allowed, "read", registry_exempt=frozenset({name})
+                )
+            return await self.bindings.policy.evaluate_tool(context, name, allowed, "read")
         except Exception:  # noqa: BLE001 - fail closed for policy dependency errors
             raise DomainError("POLICY_DENY", 403) from None
 

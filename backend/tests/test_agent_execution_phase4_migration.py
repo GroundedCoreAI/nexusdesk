@@ -18,6 +18,7 @@ import asyncpg
 import pytest
 from alembic.config import Config
 from alembic.script import ScriptDirectory
+from legacy_run_fixture import legacy_run
 from test_ticket_migrations import migrate, query
 
 from agent_platform.applications.platform_runtime.runtime_hooks import (
@@ -162,6 +163,8 @@ def _clear_phase6_event_data(url):
         connection = await asyncpg.connect(url)
         try:
             for statement in (
+                # 0113 also refuses a downgrade with retained diagnostics.
+                "DELETE FROM execution_step_streams",
                 "DELETE FROM runtime_event_outbox",
                 "DELETE FROM runtime_usage_ledger",
                 "DELETE FROM execution_fencing_denials",
@@ -178,6 +181,8 @@ def _submit_run(url, tenant, conversation_id):
     async def run():
         engine, repo = _repository(url, tenant)
         try:
+            if conversation_id == "legacy":
+                return (await legacy_run(engine, tenant, conversation_id))["id"]
             return (
                 await repo.submit(
                     tenant,

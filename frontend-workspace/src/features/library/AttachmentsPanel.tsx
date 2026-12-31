@@ -316,7 +316,7 @@ export function AttachmentsPanel({ ref, onCount, onUploading }: {
       <div className="lib-main">
         <strong className="lib-name" title={file.name}>{file.name}</strong>
         <p className="lib-meta">
-          {(isPasted(file.name) ? t.sourcePaste : t.sourceUpload)} · {fileSize(file.size_bytes)} · {shortDate(file.created_at)}
+          {(file.artifact ? t.artifactVersion.replace('{{version}}',String(file.artifact.version)) : isPasted(file.name) ? t.sourcePaste : t.sourceUpload)} · {fileSize(file.size_bytes)} · {shortDate(file.created_at)}
         </p>
       </div>
       <span className={'lib-chip ' + statusChip[file.status]}>{statusLabel[file.status]}</span>

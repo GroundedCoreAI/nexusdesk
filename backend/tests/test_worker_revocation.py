@@ -96,7 +96,7 @@ async def test_revoke_while_paused_and_retry(platform, monkeypatch, source: str)
 
 
 @pytest.mark.parametrize("action", get_args(RunIdentity.model_fields["required_action"].annotation))
-@pytest.mark.parametrize("stage", ["resume", "completion"])
+@pytest.mark.parametrize("stage", ["resume", "completion", "protocol_failure"])
 async def test_revoke_each_run_action(platform, monkeypatch, action, stage) -> None:
     from test_authorization_phase_0 import _identity, _submit
 
@@ -130,7 +130,8 @@ async def test_revoke_each_run_action(platform, monkeypatch, action, stage) -> N
         await repo.finish(
             row["id"],
             worker.owner,
-            "completed",
+            "failed" if stage == "protocol_failure" else "completed",
+            error="protocol_error" if stage == "protocol_failure" else None,
             output="must stay private",
             history=[],
             lease_epoch=row["lease_epoch"],

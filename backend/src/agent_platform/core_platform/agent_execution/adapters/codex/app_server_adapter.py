@@ -137,6 +137,8 @@ class CodexAppServerAdapter(CodexCliAdapter):
             "sandbox": "read-only",
             "cwd": str(self._private_home.parent),
         }
+        if self._rpc.interactive and getattr(self._host, "artifact_tools", None):
+            options["dynamicTools"] = self._host.artifact_tools
         if self._prior_session:
             response = await self._rpc.call(
                 "thread/resume", {**options, "threadId": str(self._prior_session[1])}

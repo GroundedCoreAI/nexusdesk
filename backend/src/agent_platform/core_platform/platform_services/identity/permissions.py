@@ -31,6 +31,7 @@ PERMISSIONS = {
     "evaluation.read": "View evaluations",
     "evaluation.run": "Run evaluations",
     "observability.read": "View runtime observability",
+    "sandbox.audit": "Inspect redacted sandbox operations",
     "audit.read": "View operation audit",
     "extension.read": "View installed extensions",
     "extension.manage": "Enable, disable, upgrade, and roll back extensions",
@@ -73,6 +74,8 @@ PERMISSIONS = {
     "application.read": "View service applications",
     "application.manage": "Configure service applications",
     "application.publish": "Publish and roll back service applications",
+    "application.simulation.run": "Run published scripted simulations",
+    "application.simulation.read": "Read own published simulation steps",
     "application.run": "Run service application sessions and previews",
     "open-platform.read": "View open platform integrations",
     "open-platform.manage": "Configure open platform integrations",
@@ -113,10 +116,13 @@ DELEGABLE_ACTIONS = frozenset(
         "team.read",
         "team.task.read",
         "application.experience.read",
+        "application.simulation.run",
+        "application.simulation.read",
         "metric.read",
     }
 )
 WORKSPACE_ACTIONS = DELEGABLE_ACTIONS | {
+    "sandbox.audit",
     "runtime.run",
     "tool.invoke",
     "role.assign",
@@ -202,6 +208,8 @@ _OPERATOR = _VIEWER | {
     "team.task.submit",
     "team.task.control",
     "team.task.review",
+    "application.simulation.run",
+    "application.simulation.read",
     "application.run",
     "runtime.run",
 }
@@ -227,6 +235,7 @@ _ADMIN = _OPERATOR | {
     "evaluation.run",
     "evaluation.manage",
     "audit.read",
+    "sandbox.audit",
     "extension.read",
     "extension.manage",
     "approval.manage",

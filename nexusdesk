@@ -21,6 +21,11 @@ case "${1:-}" in
    exec sh "$ROOT/scripts/deploy-production.sh" --check
    ;;
  quickstart)
+   if [ -n "${NEXUSDESK_OPENSANDBOX_MODE:-}" ]; then
+     if ! python3 "$ROOT/deploy/opensandbox/manage.py" prepare --project nexusdesk-quickstart; then
+       echo "OpenSandbox unavailable. Execution remains disabled. / 沙箱未就绪，执行保持禁用。" >&2
+     fi
+   fi
    docker compose -f "$ROOT/deploy/quickstart/compose.yaml" up -d --build --wait --wait-timeout 300
    echo "NexusDesk demo: https://localhost:${NEXUSDESK_PORT:-8080}"
    echo "Self-signed certificate; import the generated ca.crt as a trusted root to silence the browser warning."

@@ -1,3 +1,5 @@
+import {SandboxTest} from './SandboxTest';
+import {currentWorkspace} from '../../shared/api/consoleScope';
 import { useEffect, useMemo, useState } from 'react';
 import { Alert, Button, Input, InputNumber, Skeleton, Space, Switch, Tag } from 'antd';
 import {
@@ -447,6 +449,9 @@ export function TestWorkbench({
           )}
         </section>
       </div>
+      {canTest && skill.package?.entrypoint==='scripts/main.py' && <SandboxTest
+        key={[currentWorkspace(),skillKey,skill.draft_revision,skill.package.digest].join('/')}
+        skillKey={skillKey} revision={skill.draft_revision} digest={skill.package.digest} disabled={dirty || running}/>}
       <section className="skill-test-history" aria-labelledby="skill-test-history-title">
         <div className="skill-test-pane-heading">
           <div>

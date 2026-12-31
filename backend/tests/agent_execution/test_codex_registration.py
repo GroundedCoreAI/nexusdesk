@@ -20,13 +20,15 @@ _BASE = {
 }
 
 _ENABLED_CODEX = {
-    "codex_allowed_versions": ("0.169.0",),
+    "codex_allowed_versions": ("0.177.0",),
     "codex_trusted_tenants": ("tenant-a",),
 }
 
 
 def _settings(**overrides) -> Settings:
-    return Settings(**{**_BASE, **overrides})
+    from remote_fixture import qualified
+
+    return (qualified if overrides else Settings)(**{**_BASE, **overrides})
 
 
 def _registry(settings: Settings, *, runtime_host=None):

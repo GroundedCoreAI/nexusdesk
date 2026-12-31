@@ -1,4 +1,5 @@
 {
+  "artifactVersion": "生成文件 · 版本 {{version}}",
   "title": "资料空间",
   "subtitle": "统一存放 AI 产出的工作成果和你上传的资料",
   "upload": "上传资料",

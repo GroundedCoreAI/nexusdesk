@@ -13,14 +13,6 @@ from agent_platform.core_platform.platform_services.identity.directory import (
 )
 from agent_platform.extension_contracts import BusinessScope
 
-# P7 defect D-3: the Codex CLI lane runs a Node process, and V8 reserves a large
-# virtual-address range at startup. Measured on the acceptance host: a 512 MiB
-# ``RLIMIT_AS`` kills the CLI with SIGTRAP ("Failed to reserve virtual memory for
-# CodeRange") before the first turn, while 1 GiB completes one. The gate below
-# refuses a Codex-enabled deployment below this ceiling instead of accepting a
-# configuration in which every Run is doomed to ENGINE_UNAVAILABLE.
-CODEX_CLI_MIN_MEMORY_BYTES = 1_073_741_824
-
 # Hosts every deployment may reach out of the box, one per bundled channel in
 # migrations 0017_default_channels and 0018_global_channels. Kept as a constant
 # rather than a literal default so the append-only merge below has a single
@@ -324,10 +316,6 @@ class Settings(BaseSettings):
     # Changing it requires a backend restart. Excluded from the runtime
     # fingerprint with the rest of the codex_* family (prefix-based exclusion).
     codex_credential_ref: UUID | None = None
-    # Stage A trusted target (P4/G4): the absolute in-container CLI path pinned by
-    # the Runner allowlist. Empty by default, so no executable is registered and
-    # every Codex start remains untrusted even if the descriptor is enabled.
-    codex_cli_executable_path: str = ""
     # P5/G6: deployment-owned, non-secret provider metadata used to render the
     # key-free config.toml in each Execution's private CODEX_HOME. The env_key is
     # a variable NAME, never a value; P6 binds it from the Credential Broker.
@@ -640,6 +628,26 @@ class Settings(BaseSettings):
     skill_s3_bucket: str | None = None
     skill_s3_access_key: SecretStr | None = None
     skill_s3_secret_key: SecretStr | None = None
+    skill_sandbox_backend: str = "opensandbox"
+    opensandbox_endpoint: str = ""
+    opensandbox_api_key: SecretStr = SecretStr("")
+    opensandbox_image: str = ""
+    opensandbox_qualification: str = ""
+    opensandbox_codex_enabled: bool = False
+    opensandbox_app_server_enabled: bool = False
+    opensandbox_validation_scopes: tuple[tuple[str, str, str], ...] = ()
+    opensandbox_codex_qualification: str = ""
+    opensandbox_model_ip: str = ""
+    opensandbox_mcp_ip: str = ""
+    opensandbox_model_relay_ip: str = ""
+    opensandbox_mcp_relay_ip: str = ""
+    opensandbox_codex_gateways_enabled: bool = False
+    opensandbox_artifacts_enabled: bool = False
+    opensandbox_input_key: SecretStr = SecretStr("")
+    opensandbox_codex_max_active: int = Field(default=1, ge=1)
+    opensandbox_codex_image: str = ""
+    skill_sandbox_approvals: list[dict] = Field(default_factory=list)
+    simulation_gateway_approvals: list[dict] = Field(default_factory=list)
     skill_package_bytes: int = 50 * 1024 * 1024
     tools_file: Path | None = None
     system_prompt: str = (
@@ -852,41 +860,6 @@ class Settings(BaseSettings):
             )
         if not self.execution_sandbox_docker_image.strip():
             raise ValueError("execution_untrusted_tenants_enabled requires a pinned sandbox image")
-        return self
-
-    @model_validator(mode="after")
-    def validate_codex_cli_executable_path(self):
-        # The Runner descriptor rejects relative paths before spawn; surface the
-        # same rule at configuration time so a bad deployment cannot look healthy
-        # while quietly registering no trusted target. Empty remains fail-closed.
-        if (
-            self.codex_cli_executable_path
-            and not Path(self.codex_cli_executable_path).is_absolute()
-        ):
-            raise ValueError("codex_cli_executable_path must be absolute when set")
-        return self
-
-    @model_validator(mode="after")
-    def validate_codex_cli_memory_ceiling(self):
-        # P7 defect D-3: the lane's target is a Node process, and V8 reserves a
-        # large virtual-address range at startup. The generic 512 MiB
-        # ``RLIMIT_AS`` ceiling kills it with SIGTRAP before the first turn
-        # ("Failed to reserve virtual memory for CodeRange"), which the Host can
-        # only report as ENGINE_UNAVAILABLE. Measured: 512 MiB fails, 1 GiB
-        # completes a turn. Refuse the configuration instead of accepting a
-        # deployment whose every Codex Run is doomed.
-        #
-        # The check follows the one fact that says this deployment intends to
-        # launch the CLI at all: a pinned executable path. Without one the lane
-        # registers no trusted target and denies every execution, so the generic
-        # ceiling stays untouched.
-        if not self.codex_cli_executable_path:
-            return self
-        if self.execution_resource_memory_bytes < CODEX_CLI_MIN_MEMORY_BYTES:
-            raise ValueError(
-                "codex_cli_executable_path requires execution_resource_memory_bytes >= "
-                f"{CODEX_CLI_MIN_MEMORY_BYTES}"
-            )
         return self
 
     @property

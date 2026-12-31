@@ -10,7 +10,9 @@ from __future__ import annotations
 import json
 
 from agent_platform.business_capabilities.skill_library.agent_bindings import (
-    employee_prompt,
+    SkillEngine,
+    instruction_prompt,
+    resolve_skill_refs,
     validate_skill_bindings,
 )
 from agent_platform.core_platform.platform_services.persistence.store import (
@@ -29,6 +31,23 @@ from agent_platform.extension_contracts import BusinessScope
 
 from .config_models import canonical_config_diff
 from .global_resources import publication_config, resolve_resources
+
+
+def catalog_tools(config):
+    """Codex read tools are resolved by the private run-bound MCP listener."""
+    names = config.tool_names
+    if not config.codex:
+        return names
+    if len(names) != len(set(names)):
+        raise DomainError("duplicate_tool_names")
+    private = {
+        "list_attachments",
+        "get_attachment_info",
+        "read_attachment",
+        "search_attachment",
+        "read_attachment_table",
+    }
+    return [name for name in names if name not in private]
 
 
 def _check_app_server(config, app_server_ready: bool) -> None:
@@ -106,7 +125,7 @@ class PublishingMixin:
             )
             if agent["archived"]:
                 raise DomainError("agent_archived", 409)
-            tool_snapshot = await self.tools.resolve(tenant, config.tool_names, c)
+            tool_snapshot = await self.tools.resolve(tenant, catalog_tools(config), c)
             for kid in config.knowledge_base_ids:
                 if not await one(
                     c,
@@ -219,18 +238,28 @@ class PublishingMixin:
             config = await resolve_resources(
                 c, scope, config, self.tools, resource_query, resource_identity
             )
-            specs = await self.tools.resolve(tenant, config.tool_names, c)
+            specs = await self.tools.resolve(tenant, catalog_tools(config), c)
         else:
-            current = await self.tools.resolve(tenant, row["config"]["tool_names"], c)
+            current = await self.tools.resolve(tenant, catalog_tools(config), c)
             specs = row["tool_snapshot"] if row["tool_snapshot"] is not None else current
         self.validate_execution(config)
         await self.validate_model(tenant, config, c)
+        refs = await resolve_skill_refs(c, tenant, aid, config)
+        package = next((item for item in refs if item["package_id"]), None)
+        pins = {}
+        if package and SkillEngine.for_employee(config) == SkillEngine.REACT:
+            pins["sandbox_pin"] = {
+                "skill": package["skill_key"],
+                "revision": package["version"],
+                "digest": package["digest"],
+            }
         return {
+            **pins,
             "id": str(aid),
             "version": row["published_version"],
             "config": {
                 **config.model_dump(mode="json"),
-                "system_prompt": await employee_prompt(c, tenant, aid, config),
+                "system_prompt": instruction_prompt(config.system_prompt, refs),
             },
             "tools": specs,
             # Rides along with the run config so the runtime can keep example

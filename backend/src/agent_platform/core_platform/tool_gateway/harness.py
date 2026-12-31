@@ -1,7 +1,9 @@
 """Policy-aware execution harness for Tool Gateway handlers."""
 
 import asyncio
+import time
 
+from agent_platform.core_platform.agent_execution.events.step_context import deadline
 from agent_platform.extension_contracts import (
     PolicyDecision,
     ToolExecutionRequest,
@@ -40,7 +42,13 @@ class ToolExecutionHarness:
             return ToolExecutionResult(status="requires_confirmation")
         try:
             async with asyncio.timeout(decision.constraint.timeout_seconds):
-                result = await handler.execute(request)
+                token = deadline.set(
+                    min(deadline.get(), time.monotonic() + decision.constraint.timeout_seconds)
+                )
+                try:
+                    result = await handler.execute(request)
+                finally:
+                    deadline.reset(token)
         except TimeoutError:
             return ToolExecutionResult(
                 status="failed",

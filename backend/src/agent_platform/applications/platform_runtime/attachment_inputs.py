@@ -14,6 +14,14 @@ from agent_platform.core_platform.platform_services.persistence.store import Dom
 from .attachment_tools import AttachmentTools, Empty
 
 
+def budget(items: list[tuple[str, int]], available: int) -> None:
+    if len(items) > 10 or sum(size for _, size in items) > min(100 * 1024**2, available):
+        raise DomainError("attachments_too_large", 413)
+    for name, size in items:
+        if not 0 < size <= service.limits(name)[1]:
+            raise DomainError("attachment_too_large", 413)
+
+
 def _write(directory: int, name: str, raw: bytes) -> None:
     fd = os.open(
         name, os.O_CREAT | os.O_EXCL | os.O_WRONLY | os.O_NOFOLLOW, 0o400, dir_fd=directory
@@ -37,6 +45,8 @@ async def stage_inputs(engine, settings, row: dict, workdir: Path) -> AsyncItera
             files = await tools.invoke(c, "list_attachments", Empty())
             if [item["id"] for item in files] != row["config"]["attachment_ids"]:
                 raise DomainError("attachment_denied", 403)
+            items = [await service.owned(c, binding, UUID(file["id"])) for file in files]
+            budget([(item["name"], item["size_bytes"]) for item in items], 100 * 1024**2)
             for i, file in enumerate(files, 1):
                 item = await service.owned(c, binding, UUID(file["id"]), "*", lock=" FOR SHARE")
                 ext, _ = service.limits(item["name"])

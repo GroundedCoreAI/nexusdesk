@@ -11,6 +11,7 @@ import asyncpg
 import pytest
 from alembic.config import Config
 from alembic.script import ScriptDirectory
+from legacy_run_fixture import legacy_run
 from sqlalchemy import text
 from test_ticket_migrations import migrate, query
 
@@ -18,7 +19,6 @@ from agent_platform.applications.platform_runtime.runtime_hooks import (
     BusinessRuntimePersistenceHooks,
 )
 from agent_platform.core_platform.agent_runtime.repository import RunRepository
-from agent_platform.core_platform.agent_runtime.schemas import RunRequest
 from agent_platform.core_platform.platform_services.persistence.database import create_engine
 from agent_platform.core_platform.platform_services.platform_settings.settings import Settings
 
@@ -94,14 +94,7 @@ def _repository(url):
 
 
 async def _submit(repo, conversation_id):
-    return await repo.submit(
-        "phase3-migration",
-        RunRequest(conversation_id=conversation_id, message="migration compatibility"),
-        {"fingerprint": "phase2"},
-        100,
-        100,
-        120,
-    )
+    return await legacy_run(repo.engine, "phase3-migration", conversation_id)
 
 
 def test_0058_revision_chain_and_atomic_sql_contract(monkeypatch):

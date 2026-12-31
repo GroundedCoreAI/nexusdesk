@@ -6,7 +6,7 @@ from types import SimpleNamespace
 from uuid import UUID, uuid4
 
 import pytest
-from authorization_phase4_fixtures import OTHER, SCOPE, seed_scope
+from authorization_phase4_fixtures import OTHER, SCOPE, governance_runtime, seed_scope
 from test_authorization_phase_0 import _engine
 from test_execution_migration import migration_database as _migration_database
 from test_ticket_migrations import migrate
@@ -57,7 +57,7 @@ async def test_workspace_action_and_atomic_batch(migration_database: str) -> Non
             state=obj(business_scope=SCOPE),
             app=obj(
                 state=obj(
-                    runtime=obj(repository=obj(engine=engine), ui_extensions=obj(list=list)),
+                    runtime=governance_runtime(engine),
                     settings=obj(knowledge_directory_scope=None),
                 )
             ),
@@ -288,7 +288,7 @@ async def test_reuse_and_revocation_are_scoped(migration_database: str) -> None:
             state=obj(business_scope=SCOPE),
             app=obj(
                 state=obj(
-                    runtime=obj(repository=obj(engine=engine), ui_extensions=obj(list=list)),
+                    runtime=governance_runtime(engine),
                     settings=obj(knowledge_directory_scope=None),
                 )
             ),
@@ -363,7 +363,7 @@ async def test_conflicting_batch_and_atomic_retirement(
             state=obj(business_scope=SCOPE),
             app=obj(
                 state=obj(
-                    runtime=obj(repository=obj(engine=engine), ui_extensions=obj(list=list)),
+                    runtime=governance_runtime(engine),
                     settings=obj(knowledge_directory_scope=None),
                 )
             ),
