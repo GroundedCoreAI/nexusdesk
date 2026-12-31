@@ -1,4 +1,9 @@
 {
+  "checking": "正在验证登录状态…",
+  "retry": "重试",
+  "console": "返回管理端",
+  "denied": "当前账号无权访问此工作空间。",
+  "unavailable": "登录服务暂不可用，请稍后重试。",
   "logout": "退出登录",
   "loggingOut": "正在退出…",
   "logoutError": "退出登录失败，请重试。"

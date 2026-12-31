@@ -64,7 +64,7 @@ const SpacePlaceholderPage = lazy(() => import('../features/enterprise/Enterpris
 function Access({ onChange }: {
     onChange: () => void;
 }) {
-    const [value, setValue] = useState(token());
+    const [value, setValue] = useState(token().startsWith('web_') ? '' : token());
     const me = useResource<{
         role: string;
         tenant: string;
@@ -314,7 +314,7 @@ function Shell({ reset }: {
           }} />}
         {!workspaceShell && <LanguageSelector />}
         <NotificationButton onNavigate={path => router.navigate(path)} />
-        <AccountMenu access={visible('access') ? () => navigate('access') : undefined}>
+        <AccountMenu workspaceAccess={!!me.data?.permissions?.some(p => ['runtime.run','team.task.submit','conversation.write'].includes(p))} access={visible('access') ? () => navigate('access') : undefined}>
           <Button type="text" className="console-frame-account" aria-label={t("账户菜单")}>
             <Avatar size={30} src={illustratedAvatar ? "/assets/skills/header-avatar.png" : undefined}>{role[0].toUpperCase()}</Avatar>
             <span>{accountLabel}</span>

@@ -4,6 +4,7 @@ import { createRoot } from 'react-dom/client';
 import brandGlyph from '../../frontend/public/images/nexusdesk-mark.png';
 import '../../frontend/src/styles/typography-tokens.css';
 import './style.css';
+import { consoleUrl } from '../../frontend/src/shared/api/webSession';
 import { AuthGate } from './features/auth/AuthGate';
 import authCopy from './features/auth/zh-CN.json';
 import labels from './features/employees/zh-CN.json';
@@ -159,7 +160,8 @@ function App({user, signOut}: {user: Me; signOut: () => Promise<void>}) {
         open('employee-chat/'+chat.agent_id);
       }}/>}
       <Recent key={'tasks-'+revision} onUpdate={setLatest}/>
-      <div className="sidebar-foot"><a href={import.meta.env.VITE_CONSOLE_URL || (import.meta.env.DEV ? 'http://127.0.0.1:5173/' : '/')}><SettingOutlined aria-hidden="true"/> {c.console}</a>
+      <div className="sidebar-foot">{(user.permissions.includes('platform.admin') || user.menu_access?.items.some(item => item.allowed)) &&
+        <a href={consoleUrl.href}><SettingOutlined aria-hidden="true"/> {c.console}</a>}
         <div className="sidebar-account">
           <span className="avatar" aria-hidden="true"><UserOutlined aria-hidden="true"/></span>
           <span className="sidebar-account-name" title={currentUserName}>{currentUserName}</span>

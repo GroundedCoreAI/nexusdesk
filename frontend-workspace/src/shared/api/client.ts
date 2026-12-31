@@ -1,17 +1,3 @@
-/**
- * Workspace API client.
- *
- * The workspace talks to the same backend as the console, but it is a separate
- * origin in development, so every request goes through the Vite `/api` proxy and
- * carries the same trusted headers the console sends:
- *   - `Authorization: Bearer local_...` (local session, 1 hour, no refresh)
- *   - `X-Workspace-ID: configured scope`
- *
- * The workspace scope must be identical on every call: the backend compares the
- * caller's identity scope with the persisted row scope and answers 403
- * IDENTITY_MISMATCH when a single request forgets the header.
- */
-
 const configuredScope = import.meta.env.VITE_WORKSPACE_ID?.trim() || 'default';
 let workspace = configuredScope;
 let conversationKey = '';
@@ -21,8 +7,7 @@ export function bindProfile(profile: Me) {
   conversationKey = JSON.stringify(['workspace-chat', profile.tenant, profile.business_id, workspace, profile.user_id || profile.actor]);
 }
 const API_BASE = '/api/v1';
-const TOKEN_KEY = 'nexusdesk-workspace-token';
-const USERNAME_KEY = 'nexusdesk-workspace-username';
+sessionStorage.removeItem('nexusdesk-workspace-token');
 
 
 export class ApiError extends Error {
@@ -37,24 +22,11 @@ export class ApiError extends Error {
   }
 }
 
-/** The token lives in sessionStorage: it expires in one hour and must not outlive the tab. */
-export function token(): string {
-  return sessionStorage.getItem(TOKEN_KEY) ?? '';
-}
-
-export function setToken(value: string): void {
-  if (value) sessionStorage.setItem(TOKEN_KEY, value);
-  else { sessionStorage.removeItem(TOKEN_KEY); workspace = configuredScope; }
-}
-
-/** "Remember me" keeps the username only — never the credential. */
-export function rememberedUsername(): string {
-  return localStorage.getItem(USERNAME_KEY) ?? '';
-}
-
-export function rememberUsername(value: string): void {
-  if (value) localStorage.setItem(USERNAME_KEY, value);
-  else localStorage.removeItem(USERNAME_KEY);
+let sessionProof = '';
+export function token() { return sessionProof; }
+export function setToken(value: string) {
+  if (value !== sessionProof) workspace = configuredScope;
+  sessionProof = value;
 }
 
 /** Keep one active thread per employee, scoped by the verified user and workspace. */
@@ -133,23 +105,9 @@ export async function requestBlob(url: string): Promise<Blob> {
   return response.blob();
 }
 
-export interface LoginResult {
-  access_token: string;
-  token_type: string;
-  expires_in: number;
-  must_change_password: boolean;
-  user: { id: string; name: string; role: string };
-}
-
-export function login(username: string, password: string): Promise<LoginResult> {
-  return request<LoginResult>('/auth/local/login', {
-    method: 'POST',
-    body: JSON.stringify({ username, password }),
-  });
-}
-
 export function logout(): Promise<void> {
-  return request<void>('/auth/local/logout', { method: 'POST' });
+  const path = token().startsWith('web_sso_') ? '/sso/logout' : '/auth/local/logout';
+  return request<void>(path, { method: 'POST' });
 }
 
 export interface Me {
@@ -161,6 +119,7 @@ export interface Me {
   auth_source: string;
   business_id: string | null;
   workspace_id: string | null;
+  menu_access?: {items: {allowed: boolean}[]};
   permissions: string[];
 }
 

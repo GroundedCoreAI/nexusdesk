@@ -22,6 +22,7 @@ import {
 } from '@ant-design/icons';
 import {t} from '../../i18n';
 import {LanguageSelector} from '../../i18n/LanguageSelector';
+import {browserLogin, announceSession, desktopRequest, forWorkspace} from '../../shared/api/webSession';
 import {setToken} from '../../shared/api/client';
 import {BrandMark} from '../../shared/components/BrandMark';
 import {PASSWORD_INPUT_LIMIT, readPasswordPolicy, type PasswordPolicyInfo} from './passwordPolicy';
@@ -60,6 +61,7 @@ const features = [
 
 export function LoginPage({complete, expired=false}:{complete:()=>void;expired?:boolean}) {
   useTranslation();
+  const humanOnly = forWorkspace() || !!desktopRequest();
   const [tab,setTab]=useState('local');
   const [busy,setBusy]=useState('');
   const [error,setError]=useState('');
@@ -116,11 +118,7 @@ export function LoginPage({complete, expired=false}:{complete:()=>void;expired?:
     setBusy('local');
     setError('');
     try {
-      const response=await fetch('/api/v1/auth/local/login',{
-        method:'POST',
-        headers:{'Content-Type':'application/json'},
-        body:JSON.stringify(values),
-      });
+      const response=await browserLogin(values);
       const data=await response.json();
       if(!response.ok){
         setError(loginError(data.detail));
@@ -129,7 +127,9 @@ export function LoginPage({complete, expired=false}:{complete:()=>void;expired?:
       }
       if(remember) localStorage.setItem(REMEMBERED_USER_KEY,values.username);
       else localStorage.removeItem(REMEMBERED_USER_KEY);
-      setToken(data.access_token);
+      if (!data.proof) throw Error();
+      setToken(data.proof);
+      announceSession('login');
       form.resetFields();
       complete();
     } catch {
@@ -143,8 +143,9 @@ export function LoginPage({complete, expired=false}:{complete:()=>void;expired?:
     setBusy(provider.id);
     setError('');
     try {
-      const session=await ssoLogin(provider);
-      setToken(session.access_token);
+      const proof=await ssoLogin(provider, undefined, undefined, true);
+      setToken(proof);
+      announceSession('login');
       complete();
     } catch(e) {
       setError((e as Error).message);
@@ -235,7 +236,7 @@ export function LoginPage({complete, expired=false}:{complete:()=>void;expired?:
               items={[
                 {key:'local',label:t('账号登录')},
                 {key:'enterprise',label:t('企业 SSO')},
-                {key:'token',label:t('访问令牌')},
+                ...(!humanOnly ? [{key:'token',label:t('访问令牌')}] : []),
               ]}
             />
 
@@ -279,6 +280,7 @@ export function LoginPage({complete, expired=false}:{complete:()=>void;expired?:
                     className="login-submit"
                     type="primary"
                     block
+                    aria-label={t('登录')}
                     htmlType="submit"
                     loading={busy==='local'}
                   >
@@ -314,6 +316,7 @@ export function LoginPage({complete, expired=false}:{complete:()=>void;expired?:
                 {providers.map(provider=>(
                   <Button
                     key={provider.id}
+                    aria-label={provider.name}
                     block
                     icon={/github/i.test(`${provider.id} ${provider.name}`)?<GithubOutlined/>:<SafetyOutlined/>}
                     loading={busy===provider.id}
@@ -352,7 +355,7 @@ export function LoginPage({complete, expired=false}:{complete:()=>void;expired?:
               </div>
             )}
 
-            {status?.development_access&&(
+            {!humanOnly&&status?.development_access&&(
               <Button className="login-development" type="link" onClick={()=>{setToken('');complete();}}>
                 {t('进入本地体验')}
               </Button>

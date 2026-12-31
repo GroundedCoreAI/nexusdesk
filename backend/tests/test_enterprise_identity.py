@@ -48,6 +48,7 @@ async def mock_flow(
     parent="https://oa.example",
     subject="subject-1",
     cookie=True,
+    web=False,
 ):
     async def authorize(*args):
         return "https://identity.example/auth?state=" + args[1]
@@ -61,7 +62,14 @@ async def mock_flow(
     params = {"channel": "a" * 40}
     if app_id:
         params.update(app_id=app_id, parent_origin=parent)
-    r = await client.get("/api/v1/sso/start/" + p["id"], params=params, follow_redirects=False)
+    if web:
+        params["web"] = "true"
+    r = await client.get(
+        "/api/v1/sso/start/" + p["id"],
+        params=params,
+        headers={"Sec-Fetch-Site": "same-origin"},
+        follow_redirects=False,
+    )
     assert r.status_code == 302, r.text
     state = parse_qs(urlsplit(r.headers["location"]).query)["state"][0]
     if not cookie:
@@ -101,6 +109,15 @@ async def test_workbench_pending_role_state_and_revocation(platform, monkeypatch
     assert me.json()["role"] == "viewer"
     assert (await client.get(IDENTITY + "/users", headers=h)).status_code == 403
     assert (await client.get(PUBLIC + "/agents", headers=h)).status_code == 401
+    client.base_url = "https://test"
+    browser, _ = await mock_flow(client, services, p, monkeypatch, web=True)
+    payload = result(browser)
+    assert "session" not in payload and "access_token" not in browser.text
+    web_headers = {"Authorization": "Bearer " + payload["proof"]}
+    assert (await client.get("/api/v1/me", headers=web_headers)).json()["role"] == "viewer"
+    assert (await client.get(IDENTITY + "/users", headers=web_headers)).status_code == 403
+    assert (await client.post("/api/v1/sso/logout", headers=web_headers)).status_code == 200
+    assert (await client.get("/api/v1/me", headers=web_headers)).status_code == 401
     r, _ = await mock_flow(client, services, p, monkeypatch, cookie=False)
     assert r.status_code == 401
     # A provider revision change invalidates all prior sessions immediately.
