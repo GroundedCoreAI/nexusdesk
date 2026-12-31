@@ -9,6 +9,14 @@ async function select(page: Page, field: Locator, label: string) {
     .getByText(label, { exact: true }).click();
 }
 
+async function webProof(page: Page): Promise<string> {
+  const response = await page.request.get('/api/v1/auth/web/session', {headers:{'X-NexusDesk-Web':'1'}});
+  expect(response.ok()).toBeTruthy();
+  const {proof} = await response.json();
+  expect(proof).toBeTruthy();
+  return proof;
+}
+
 async function signIn(page: Page, path: string, username: string, password: string) {
   await page.addInitScript(() => localStorage.setItem('agent-platform-language', 'zh-CN'));
   await page.route(/^https:\/\/fonts\./, route => route.abort());
@@ -110,13 +118,13 @@ test('Quickstart configures and withdraws business-role access through the brows
   const processing = page.getByText('已完成', { exact: true }).first();
   await expect(processing).toBeVisible({ timeout: 30000 });
 
-  const restrictedId = await page.evaluate(async id => {
+  const restrictedId = await page.evaluate(async ({id, proof}) => {
     const response = await fetch('/api/v1/knowledge-workspace/libraries/' + id, {
-      headers: { Authorization: 'Bearer ' + sessionStorage.getItem('agent-platform-token') },
+      headers: { Authorization: 'Bearer ' + proof },
     });
     const library = await response.json() as { documents: { title: string; document_id: string }[] };
     return library.documents.find(doc => doc.title.startsWith('denied'))?.document_id;
-  }, libraryId);
+  }, {id: libraryId, proof: await webProof(page)});
   expect(restrictedId).toBeTruthy();
   await page.getByRole('tab', { name: '权限管理' }).click();
   const enrolled = page.waitForResponse(response => response.url().includes('/libraries/' + libraryId + '/enrollment')
@@ -182,7 +190,7 @@ test('Quickstart configures and withdraws business-role access through the brows
 
     await changeRole(page, role, nameA, false);
     // Removal invalidates the old session. Verify the old token and the new sign-in separately.
-    const token = await memberA.evaluate(() => sessionStorage.getItem('agent-platform-token'));
+    const token = await webProof(memberA);
     const stale = await memberA.request.get('/api/v1/me', { headers: { Authorization: 'Bearer ' + token } });
     expect(stale.status()).toBe(401);
     const fresh = await contextA.newPage();
@@ -218,7 +226,7 @@ test('menu grant denies a member deep links and revoke restores inherited access
   await page.getByRole('tab', { name: '菜单页面' }).click();
   const tree = page.locator('.authorization-menu-tree');
   await tree.getByText('知识库', { exact: true }).click();
-  const adminToken = await page.evaluate(() => sessionStorage.getItem('agent-platform-token'));
+  const adminToken = await webProof(page);
   const invited = await page.request.post('/api/v1/members/invite', {
     headers: { Authorization: 'Bearer ' + adminToken }, data: { username, name: username, role: 'viewer' },
   });
@@ -265,7 +273,7 @@ test('published Skill and exact Tool grants control a real browser run', async (
   const memberName = '运行成员 ' + suffix;
   const login = 'qa-skill-' + suffix;
   await signIn(page, 'workspace-authorization?section=roles', process.env.E2E_QA_ADMIN_USER ?? 'admin', process.env.E2E_QA_ADMIN_PASSWORD ?? 'nexusdesk');
-  const adminToken = await page.evaluate(() => sessionStorage.getItem('agent-platform-token'));
+  const adminToken = await webProof(page);
   const headers = { 'X-Workspace-ID': 'default', Authorization: 'Bearer ' + adminToken };
   async function fixture<T>(path: string, data: unknown, expected: number): Promise<T> {
     const result = await page.request.post('/api/v1' + path, { headers, data });
@@ -342,7 +350,7 @@ test('published Skill and exact Tool grants control a real browser run', async (
       const response = await submitted;
       expect(response.status()).toBe(202);
       const { id } = await response.json() as { id: string };
-      const token = await member.evaluate(() => sessionStorage.getItem('agent-platform-token'));
+      const token = await webProof(member);
       let run: { status: string; error_code: string | null; output: string | null } | undefined;
       await expect.poll(async () => {
         const status = await member.request.get('/api/v1/runs/' + id, {

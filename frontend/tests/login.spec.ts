@@ -1,16 +1,17 @@
 import {test,expect} from '@playwright/test';
 
 async function mock(page:any, options:{initialized?:boolean;providers?:boolean}={}) {
-  const writes:any[]=[];let expired=false;
+  const writes:any[]=[];let expired=false;let proof='';
   await page.route('**/api/v1/**',async(route:any)=>{
     const req=route.request(),url=new URL(req.url()),path=url.pathname.replace('/api/v1','');
     const credential=req.headers().authorization;
     if(req.method()==='POST')writes.push({path,body:req.postDataJSON()});
+    if(path==='/auth/web/session')return route.fulfill({json:{proof}});
     if(path==='/auth/local/status')return route.fulfill({json:{initialized:options.initialized!==false,development_access:options.initialized===false}});
     if(path==='/sso/providers')return route.fulfill({json:options.providers?[{id:'provider-1',name:'企业微信',kind:'wecom',platform_origin:url.origin}]:[]});
     if(path==='/me')return credential&&!expired?route.fulfill({json:{role:'admin',tenant:'local',actor:'enterprise:test'}}):route.fulfill({status:401,json:{detail:'invalid_local_session'}});
-    if(path==='/auth/local/login')return req.postDataJSON().password==='correct-password'?route.fulfill({json:{access_token:'local_test',expires_in:3600,user:{name:'管理员',role:'admin'}}}):route.fulfill({status:401,json:{detail:'invalid_local_credentials'}});
-    if(path==='/auth/local/logout'||path==='/auth/local/password')return route.fulfill({status:204});
+    if(path==='/auth/web/login')return req.postDataJSON().password==='correct-password'?route.fulfill({json:{proof:proof='web_local_test',expires_in:3600,user:{name:'管理员',role:'admin'}}}):route.fulfill({status:401,json:{detail:'invalid_local_credentials'}});
+    if(path==='/auth/local/logout'||path==='/auth/local/password'){proof='';return route.fulfill({status:204});}
     if(path==='/deployment')return route.fulfill({json:{quickstart:false}});
     if(path==='/policy')return route.fulfill({json:{tool_allowed_hosts:[]}});
     if(path==='/observability/summary')return route.fulfill({json:{}});
@@ -22,7 +23,7 @@ async function mock(page:any, options:{initialized?:boolean;providers?:boolean}=
 async function signIn(page:any) {
   await page.getByLabel('账号',{exact:true}).fill('rescue.admin');
   await page.getByLabel('密码',{exact:true}).fill('correct-password');
-  await page.getByRole('button',{name:'登录',exact:true}).click();
+  await page.getByRole('button',{name:/^登\s*录$/}).click();
 }
 
 test('local login returns to requested route and logout revokes session',async({page})=>{
@@ -39,7 +40,7 @@ test('local login returns to requested route and logout revokes session',async({
 test('incorrect password remains on login, permits retry, and clears password',async({page})=>{
   await mock(page);await page.goto('/#/login');
   await page.getByLabel('账号',{exact:true}).fill('rescue.admin');await page.getByLabel('密码',{exact:true}).fill('wrong-password');
-  await page.getByRole('button',{name:'登录',exact:true}).click();
+  await page.getByRole('button',{name:/^登\s*录$/}).click();
   await expect(page.getByText('账号或密码不正确',{exact:true})).toBeVisible();
   await expect(page.getByLabel('密码',{exact:true})).toHaveValue('');
   expect(await page.evaluate(()=>sessionStorage.getItem('agent-platform-token'))).toBeNull();
@@ -67,11 +68,13 @@ test('expired session redirects and remembers route',async({page})=>{
 
 test('enterprise tab authenticates through trusted popup',async({page})=>{
   await mock(page,{providers:true});
-  await page.context().route('**/api/v1/sso/start/**',route=>{const url=new URL(route.request().url());return route.fulfill({contentType:'text/html',body:`<script>window.opener.postMessage({type:'nexusdesk.sso',channel:${JSON.stringify(url.searchParams.get('channel'))},session:{access_token:'ssow_test',expires_in:3600}},location.origin);window.close();</script>`});});
-  await page.goto('/#/login');await page.getByRole('tab',{name:'企业登录',exact:true}).click();
-  await page.getByRole('button',{name:'企业微信',exact:true}).click();
+  let issued=false;
+  await page.route('**/api/v1/auth/web/session',route=>route.fulfill({json:{proof:issued?'web_sso_test':''}}));
+  await page.context().route('**/api/v1/sso/start/**',route=>{issued=true;const url=new URL(route.request().url());return route.fulfill({contentType:'text/html',body:`<script>window.opener.postMessage({type:'nexusdesk.sso',channel:${JSON.stringify(url.searchParams.get('channel'))},proof:'web_sso_test'},location.origin);window.close();</script>`});});
+  await page.goto('/#/login');await page.getByRole('tab',{name:'企业 SSO',exact:true}).click();
+  await page.getByRole('button',{name:/企业微信/}).click();
   await expect(page.getByRole('button',{name:'账户菜单'})).toBeVisible();
-  expect(await page.evaluate(()=>sessionStorage.getItem('agent-platform-token'))).toBe('ssow_test');
+  expect(await page.evaluate(()=>sessionStorage.getItem('agent-platform-token'))).toBeNull();
 });
 
 test('login layout fits desktop and mobile with initialization guidance',async({page},testInfo)=>{
@@ -81,9 +84,9 @@ test('login layout fits desktop and mobile with initialization guidance',async({
   await page.screenshot({path:testInfo.outputPath('login-desktop.png'),fullPage:true});
   await page.setViewportSize({width:390,height:844});
   expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBe(390);
-  await expect(page.getByRole('button',{name:'登录',exact:true})).toBeVisible();
+  await expect(page.getByRole('button',{name:/^登\s*录$/})).toBeVisible();
   await page.screenshot({path:testInfo.outputPath('login-mobile.png'),fullPage:true});
-  await page.getByRole('tab',{name:'企业登录',exact:true}).click();await expect(page.getByText('暂未配置企业登录，请使用账号登录')).toBeVisible();
+  await page.getByRole('tab',{name:'企业 SSO',exact:true}).click();await expect(page.getByText('暂未配置企业登录，请使用账号登录')).toBeVisible();
 });
 
 test('login layout keeps the primary action on screen across viewport sizes',async({page})=>{
@@ -113,7 +116,7 @@ test('login layout keeps the primary action on screen across viewport sizes',asy
   for(const {width,height,label,scrolls} of sizes){
     await page.setViewportSize({width,height});
     await page.goto('/#/login');
-    await expect(page.locator('.login-form-inner')).toBeVisible();
+    await expect(page.locator('.login-card')).toBeVisible();
     const m=await page.evaluate(()=>{
       const submit=document.querySelector('.login-submit')?.getBoundingClientRect();
       return {hOverflow:document.documentElement.scrollWidth-window.innerWidth,
@@ -127,22 +130,23 @@ test('login layout keeps the primary action on screen across viewport sizes',asy
 });
 
 test('deployment administrator must change password before workspace access',async({page})=>{
-  let mustChange=true;
+  let mustChange=true;let proof='';
   await page.route('**/api/v1/**',async route=>{
     const req=route.request(),path=new URL(req.url()).pathname.replace('/api/v1','');
+    if(path==='/auth/web/session')return route.fulfill({json:{proof}});
     if(path==='/auth/local/status')return route.fulfill({json:{initialized:true,development_access:false}});
     if(path==='/sso/providers')return route.fulfill({json:[]});
-    if(path==='/auth/local/login')return route.fulfill({json:{access_token:'local_default',must_change_password:mustChange}});
+    if(path==='/auth/web/login')return route.fulfill({json:{proof:proof='web_local_default',must_change_password:mustChange}});
     if(path==='/me')return route.fulfill(mustChange?{status:403,json:{detail:'default_password_change_required'}}:{json:{role:'admin',tenant:'local'}});
     if(path==='/auth/local/password'){
-      expect(req.postDataJSON()).toEqual({old_password:'nexusdesk',new_password:'new-personal-password'});mustChange=false;return route.fulfill({status:204});
+      expect(req.postDataJSON()).toEqual({old_password:'nexusdesk',new_password:'new-personal-password'});mustChange=false;proof='';return route.fulfill({status:204});
     }
     if(path==='/observability/summary'||path==='/deployment')return route.fulfill({json:{}});
     return route.fulfill({json:[]});
   });
   await page.goto('/#/login');
   await page.getByLabel('账号',{exact:true}).fill('admin');await page.getByLabel('密码',{exact:true}).fill('nexusdesk');
-  await page.getByRole('button',{name:'登录',exact:true}).click();
+  await page.getByRole('button',{name:/^登\s*录$/}).click();
   await expect(page.getByText('首次登录，请修改初始密码',{exact:true})).toBeVisible();
   await page.evaluate(()=>location.hash='/tools');
   await expect(page.getByText('首次登录，请修改初始密码',{exact:true})).toBeVisible();
@@ -150,7 +154,7 @@ test('deployment administrator must change password before workspace access',asy
   await page.getByLabel('原密码',{exact:true}).fill('nexusdesk');await page.getByLabel('新密码',{exact:true}).fill('new-personal-password');
   await page.getByLabel('确认新密码',{exact:true}).fill('new-personal-password');await page.getByRole('button',{name:'修改密码并重新登录'}).click();
   await expect(page.getByRole('heading',{name:'欢迎回来'})).toBeVisible();
-  await page.getByLabel('账号',{exact:true}).fill('admin');await page.getByLabel('密码',{exact:true}).fill('new-personal-password');await page.getByRole('button',{name:'登录',exact:true}).click();
+  await page.getByLabel('账号',{exact:true}).fill('admin');await page.getByLabel('密码',{exact:true}).fill('new-personal-password');await page.getByRole('button',{name:/^登\s*录$/}).click();
   await expect(page.getByRole('button',{name:'账户菜单'})).toBeVisible();
 });
 

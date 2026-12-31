@@ -72,6 +72,11 @@ from agent_platform.core_platform.platform_services.access_control.routes import
 from agent_platform.core_platform.platform_services.identity.local_routes import (
     router as local_auth_router,
 )
+from agent_platform.core_platform.platform_services.identity.local_routes import (
+    web_router,
+)
+from agent_platform.core_platform.platform_services.identity.oidc import router as oidc_router
+from agent_platform.core_platform.platform_services.identity.oidc_protocol import create_provider
 from agent_platform.core_platform.platform_services.model_gateway.management_routes import (
     router as gateway_management_router,
 )
@@ -106,6 +111,8 @@ def _private_identity_path(path: str) -> bool:
         or path.startswith(
             (
                 "/api/v1/auth/local/",
+                "/api/v1/auth/web/",
+                "/api/v1/oidc/",
                 "/api/v1/sso/",
                 "/api/v1/open-platform/identity/",
                 "/api/v1/members/",
@@ -437,6 +444,10 @@ def create_app(
     # platform surface exactly once. Business-owned routes are mounted by
     # BusinessRegistry below, which lets the group entrypoint add a second
     # business without copying Runtime lifecycle code.
+    app.state.oidc = create_provider(settings)
+    if app.state.oidc:
+        app.include_router(oidc_router, prefix="/api/v1")
+    app.include_router(web_router, prefix="/api/v1")
     app.include_router(local_auth_router, prefix="/api/v1")
     app.include_router(tool_workspace_router, prefix="/api/v1")
     app.include_router(access_control_router, prefix="/api/v1")

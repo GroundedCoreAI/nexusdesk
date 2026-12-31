@@ -70,11 +70,21 @@ class Principal:
 
 
 async def principal(request: Request, authorization: Annotated[str | None, Header()] = None):
+    from .web_session import resolve_browser
+
+    authorization = resolve_browser(request, authorization)
     settings = request.app.state.settings
     scope = getattr(request.state, "business_scope", None)
     business_id = scope.business_id if scope else None
     workspace_id = scope.workspace_id if scope else None
-    if (authorization or "").startswith("Bearer local_"):
+    desktop = ""
+    if (authorization or "").startswith("Bearer ndat_"):
+        from .oidc_store import access_source
+
+        desktop = await access_source(request, authorization[7:])
+        if not desktop:
+            raise HTTPException(401, "invalid_desktop_session")
+    if desktop == "local" or (authorization or "").startswith("Bearer local_"):
         from agent_platform.core_platform.platform_services.persistence.store import DomainError
 
         from .local_admin import LocalAdmin
@@ -122,7 +132,7 @@ async def principal(request: Request, authorization: Annotated[str | None, Heade
             return principal_value
         except DomainError as exc:
             raise HTTPException(exc.status, exc.code) from None
-    if (authorization or "").startswith("Bearer ssow_"):
+    if desktop == "sso" or (authorization or "").startswith("Bearer ssow_"):
         from agent_platform.core_platform.platform_services.persistence.store import DomainError
 
         enterprise = identity_bindings(request).enterprise

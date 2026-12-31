@@ -9,9 +9,9 @@ async function setup(page:Page, bound=false) {
   const posts:string[]=[];
   const actions=[{id:randomUUID(),kind:'create_ticket',status:'pending',
     expires_at:new Date(Date.now()+900000).toISOString(),payload:{title:'测试工单',description:'待处理'}}];
-  await page.addInitScript(()=>sessionStorage.setItem('nexusdesk-workspace-token','test-session'));
   const handleFile=mockFiles();
   await page.route('**/api/v1/**',route=>{
+    if (route.request().url().endsWith('/auth/web/session')) return route.fulfill({json:{proof:'web_local_test'}});
     if(new URL(route.request().url()).pathname.startsWith('/api/v1/attachments')) return handleFile(route);
     const req =route.request();
     const path=new URL(req.url()).pathname.slice(7);

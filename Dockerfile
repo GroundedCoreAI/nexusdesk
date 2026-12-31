@@ -23,6 +23,7 @@ COPY frontend-workspace/src ./src
 # The workspace intentionally reuses a few console-owned styles, assets and
 # types. Copy only those files: the build must not depend on the whole console
 # tree being present in the context.
+COPY frontend/src/shared/api/webSession.ts /frontend/src/shared/api/webSession.ts
 COPY frontend/src/styles/typography-tokens.css /frontend/src/styles/typography-tokens.css
 COPY frontend/public/images/nexusdesk-mark.png /frontend/public/images/nexusdesk-mark.png
 COPY frontend/src/features/agents/employeeTeamTypes.ts /frontend/src/features/agents/employeeTeamTypes.ts

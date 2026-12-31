@@ -1,102 +1,79 @@
-import { useCallback, useEffect, useState, type ReactNode } from 'react';
-import { ApiError, bindProfile, logout, me, setToken, storeConversation, token, type Me } from '../../shared/api/client';
-import { LoginPage } from '../login/LoginPage';
+import {useEffect, useState, type ReactNode} from 'react';
+import {ApiError, bindProfile, logout, me, setToken, storeConversation, token, type Me} from '../../shared/api/client';
+import {announceSession, browserProof, consoleUrl, watchSession} from '../../../../frontend/src/shared/api/webSession';
+import copy from './zh-CN.json';
 
-type State = 'checking' | 'login' | 'ready' | 'error';
+const destinationKey = 'nexusdesk-workspace-return';
 
-/**
- * Authentication gate.
- *
- * The local session is a one-hour bearer token with no refresh path, so the gate
- * re-validates it against `/api/v1/me` on every mount and whenever the API layer
- * reports a 401. A 403 `default_password_change_required` cannot be resolved from
- * the workspace (password change is intentionally out of scope here), so it is
- * surfaced as a blocking notice instead of a dead end.
- */
-export function AuthGate({ children }: { children: (current: Me, signOut: () => Promise<void>) => ReactNode }) {
-  const [state, setState] = useState<State>(() => (token() ? 'checking' : 'login'));
+function login() {
+  if (location.hash && location.hash !== '#/login') sessionStorage.setItem(destinationKey, location.hash);
+  const target = new URL('/login?app=workspace', consoleUrl);
+  location.replace(target);
+}
+
+export function AuthGate({children}: {children: (current: Me, signOut: () => Promise<void>) => ReactNode}) {
   const [current, setCurrent] = useState<Me | null>(null);
-  const [expired, setExpired] = useState(false);
-  const [blocked, setBlocked] = useState('');
-  const [revision, setRevision] = useState(0);
-
-  const check = useCallback(async (signal: AbortSignal) => {
-    if (!token()) {
-      setState('login');
-      return;
-    }
-    setState('checking');
-    try {
-      const profile = await me();
-      if (signal.aborted) return;
-      bindProfile(profile);
-      setCurrent(profile);
-      setBlocked('');
-      setExpired(false);
-      setState('ready');
-      if (window.location.hash === '#/login') {
-        window.history.replaceState(null, '', '#/');
-      }
-    } catch (cause) {
-      if (signal.aborted) return;
-      if (cause instanceof ApiError && cause.status === 401) {
-        setExpired(true);
-        setState('login');
-        return;
-      }
-      if (cause instanceof ApiError && cause.code === 'default_password_change_required') {
-        setBlocked('当前账号需要先修改初始密码，请前往管理端完成修改后再登录工作空间。');
-        setState('error');
-        return;
-      }
-      setBlocked('登录服务暂时不可用，请稍后重试。');
-      setState('error');
-    }
-  }, []);
+  const [error, setError] = useState('');
+  const [revision, retry] = useState(0);
 
   useEffect(() => {
-    const controller = new AbortController();
-    void check(controller.signal);
-    return () => controller.abort();
-  }, [check, revision]);
-
-  useEffect(() => {
-    const onExpired = () => {
-      setCurrent(null);
-      setExpired(true);
-      setState('login');
+    let stopped = false;
+    let checking = false;
+    async function check() {
+      if (stopped || checking) return;
+      checking = true;
+      try {
+        const proof = await browserProof();
+        if (stopped) return;
+        if (!proof) { login(); return; }
+        if (token() && token() !== proof) { location.reload(); return; }
+        setToken(proof);
+        const profile = await me();
+        if (stopped || proof !== token()) return;
+        bindProfile(profile);
+        const target = sessionStorage.getItem(destinationKey);
+        sessionStorage.removeItem(destinationKey);
+        if (!location.hash || location.hash === '#/login') {
+          history.replaceState(null, '', target?.startsWith('#/') ? target : '#/');
+        }
+        setError('');
+        setCurrent(profile);
+      } catch (cause) {
+        if (stopped) return;
+        if (cause instanceof ApiError && (cause.status === 401 || cause.code === 'default_password_change_required')) {
+          login();
+          return;
+        }
+        setError(cause instanceof ApiError && cause.status === 403 ? copy.denied : copy.unavailable);
+      } finally { checking = false; }
+    }
+    void check();
+    const stop = watchSession(check);
+    window.addEventListener('nexusdesk:session-expired', login);
+    return () => {
+      stopped = true;
+      stop();
+      window.removeEventListener('nexusdesk:session-expired', login);
     };
-    window.addEventListener('nexusdesk:session-expired', onExpired);
-    return () => window.removeEventListener('nexusdesk:session-expired', onExpired);
-  }, []);
+  }, [revision]);
 
-  if (state === 'login') {
-    return <LoginPage expired={expired} onSuccess={() => setRevision(value => value + 1)} />;
-  }
-  if (state === 'error') {
-    return (
-      <main className="gate">
-        <p role="alert">{blocked}</p>
-        <button type="button" onClick={() => setRevision(value => value + 1)}>重试</button>
-      </main>
-    );
-  }
-  if (state === 'checking' || !current) {
-    return <main className="gate"><p>正在验证登录状态…</p></main>;
-  }
   async function signOut() {
-    try {
-      await logout();
-    } catch (cause) {
-      if (!(cause instanceof ApiError) || cause.status !== 401) throw cause;
-    }
-    setToken('');
+    try { await logout(); }
+    catch (cause) { if (!(cause instanceof ApiError) || cause.status !== 401) throw cause; }
     storeConversation(null);
+    setToken('');
     setCurrent(null);
-    setExpired(false);
-    window.history.replaceState(null, '', '#/login');
-    setState('login');
+    announceSession();
+    history.replaceState(null, '', '#/');
+    login();
   }
 
+  if (error) return <main className="gate">
+    <p role="alert">{error}</p>
+    <button type="button" onClick={() => retry(v => v+1)}>{copy.retry}</button>
+    <a href={consoleUrl.href}>{copy.console}</a>
+    <button type="button" onClick={() => void signOut().catch(() => setError(copy.logoutError))}>{copy.logout}</button>
+  </main>;
+  if (!current) return <main className="gate"><p>{copy.checking}</p></main>;
   return <>{children(current, signOut)}</>;
 }

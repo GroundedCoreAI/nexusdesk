@@ -74,6 +74,30 @@ class Settings(BaseSettings):
     # empty database; it is safe to leave off for a clean production install.
     seed_execution_governance_demo: bool = False
     environment: str = "development"
+    oidc_issuer: str = ""
+    oidc_signing_key: SecretStr | None = None
+
+    @model_validator(mode="after")
+    def validate_oidc(self) -> "Settings":
+        from urllib.parse import urlsplit
+
+        if not self.oidc_issuer and not self.oidc_signing_key:
+            return self
+        url = urlsplit(self.oidc_issuer)
+        local = self.environment == "development" and url.hostname in {"127.0.0.1", "localhost"}
+        if (
+            not self.oidc_signing_key
+            or not url.hostname
+            or url.username is not None
+            or url.path != "/api/v1/oidc"
+            or self.oidc_issuer != f"{url.scheme}://{url.netloc}{url.path}"
+            or not (url.scheme == "https" or (local and url.scheme == "http"))
+        ):
+            raise ValueError(
+                "Configure an HTTPS OIDC issuer ending in /api/v1/oidc and signing key"
+            )
+        return self
+
     # Authorization is enforced, never staged: a decision is always evaluated,
     # recorded, and applied.
     authorization_governance_scope: BusinessScope | None = None

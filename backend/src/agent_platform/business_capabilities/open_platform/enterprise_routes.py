@@ -4,7 +4,7 @@ import secrets
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Header, Path, Query, Request
+from fastapi import APIRouter, Header, Path, Query, Request, Response
 from fastapi.encoders import jsonable_encoder
 from fastapi.responses import HTMLResponse, RedirectResponse
 from pydantic import BaseModel, ConfigDict, Field
@@ -16,6 +16,12 @@ from agent_platform.core_platform.platform_services.identity.guards import (
     MemberManage,
     MemberRead,
     OpenPlatformManage,
+)
+from agent_platform.core_platform.platform_services.identity.web_session import (
+    clear_browser_session,
+    proof,
+    resolve_browser,
+    set_browser_session,
 )
 from agent_platform.core_platform.platform_services.persistence.audit_context import client_ip
 from agent_platform.core_platform.platform_services.persistence.store import (
@@ -167,8 +173,11 @@ async def start(
     channel: str = Query(min_length=32, max_length=100, pattern=r"^[a-zA-Z0-9_-]+$"),
     app_id: UUID | None = None,
     parent_origin: str = Query(default="", max_length=2000),
+    web: bool = False,
 ):
     e = ent(request)
+    if web and (app_id or request.headers.get("sec-fetch-site") != "same-origin"):
+        raise DomainError("invalid_web_origin", 403)
     async with e.engine.begin() as c:
         p = await e.provider(c, pid)
         if not p["enabled"] or not app_id and not p["workbench"]:
@@ -195,6 +204,7 @@ async def start(
         )
         payload = {
             "channel": channel,
+            "web": web,
             "app_id": str(app_id) if app_id else None,
             "parent_origin": parent_origin,
             "nonce": nonce,
@@ -336,11 +346,25 @@ async def callback(
         result["error"] = exc.code
     except (KeyError, ValueError, TypeError):
         result["error"] = "invalid_identity_provider_response"
-    return callback_html(result, p["config"]["platform_origin"], locale=request_locale(request))
+    if "error" in result:
+        result.pop("session", None)
+    token = None
+    if payload.get("web") and not payload["app_id"] and "session" in result:
+        token = result.pop("session")["access_token"]
+        result["proof"] = proof(token)
+    response = callback_html(result, p["config"]["platform_origin"], locale=request_locale(request))
+    if token:
+        set_browser_session(request, response, token)
+    return response
 
 
 @public.post("/logout")
-async def logout(request: Request, authorization: Annotated[str | None, Header()] = None):
+async def logout(
+    request: Request, response: Response, authorization: Annotated[str | None, Header()] = None
+):
+    if (authorization or "").startswith("Bearer web_sso_"):
+        authorization = resolve_browser(request, authorization)
+        clear_browser_session(request, response)
     if authorization and authorization.startswith(("Bearer chat_", "Bearer ssow_")):
         async with ent(request).engine.begin() as c:
             await execute(

@@ -17,10 +17,10 @@ async function setup(page: Page, role = 'operator', disabled = false, actions?: 
   const current = disabled ? {...team,...blocked} : team;
   const state = {status:'running',fail:false,output:'',requests:0,mode:'single',delivery:'pending',
     attachment_ids:[] as string[], reviews:[] as Record<string,unknown>[],materials:[] as {name:string;text:string}[]};
-  await page.addInitScript(() => sessionStorage.setItem('nexusdesk-workspace-token','test-session'));
   page.on('dialog', dialog => dialog.accept());
   const handleFile=mockFiles();
   await page.route('**/api/v1/**', async route => {
+    if (route.request().url().endsWith('/auth/web/session')) return route.fulfill({json:{proof:'web_local_test'}});
     if(new URL(route.request().url()).pathname.startsWith('/api/v1/attachments')) return handleFile(route);
     const req = route.request();
     const path = new URL(req.url()).pathname.slice('/api/v1'.length);
