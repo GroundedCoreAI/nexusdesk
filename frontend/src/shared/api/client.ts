@@ -1014,12 +1014,23 @@ export function cancelApproval(approvalId: string, revision: number) {
   return post<ApprovalRequest>(`/approvals/${approvalId}/cancel`, { revision });
 }
 
-export function token() { return sessionStorage.getItem('agent-platform-token') || ''; }
-export function setToken(value: string) { selectWorkspace(); if (value) sessionStorage.setItem('agent-platform-token', value); else sessionStorage.removeItem('agent-platform-token'); }
+let webProof = '';
+export function token() { return webProof || sessionStorage.getItem('agent-platform-token') || ''; }
+export function restoreWebSession(value: string) {
+  if (webProof && value !== webProof) selectWorkspace();
+  webProof = value;
+  if (value) sessionStorage.removeItem('agent-platform-token');
+}
+export function setToken(value: string) {
+  selectWorkspace();
+  restoreWebSession(value.startsWith('web_') ? value : '');
+  if (value && !webProof) sessionStorage.setItem('agent-platform-token', value);
+  else sessionStorage.removeItem('agent-platform-token');
+}
 async function fail(response: Response, credential: string): Promise<never> {
   let detail: unknown;
   try { detail = (await response.json() as { detail: unknown }).detail; } catch { detail = response.statusText; }
-  if (response.status === 401 && credential === token() && ['invalid_api_token','invalid_local_session','invalid_enterprise_session','identity_provider_session_revoked'].includes(String(detail))) {
+  if (response.status === 401 && credential === token() && ['invalid_web_session','invalid_api_token','invalid_local_session','invalid_enterprise_session','identity_provider_session_revoked'].includes(String(detail))) {
     window.dispatchEvent(new CustomEvent('nexusdesk:session-expired'));
   }
   throw new Error(`${response.status} · ${typeof detail === 'string' ? detail : JSON.stringify(detail)}`);

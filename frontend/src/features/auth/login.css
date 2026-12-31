@@ -367,6 +367,13 @@
   .login-story h1{font-size:28px}
   .login-feature-title{font-size:10px}
 }
+@media(max-width:760px) and (max-height:740px){
+  .login-story{display:none}
+  .login-layout{gap:16px;padding-block:12px}
+  .login-card{padding-block:18px 12px}
+  .login-card-footer{margin-top:12px}
+  .login-page-footer{display:none}
+}
 @media(prefers-reduced-motion:reduce){
   .login-submit.ant-btn{transition:none}
   .login-submit.ant-btn:hover{transform:none}

@@ -2,11 +2,11 @@ import {test, expect} from '@playwright/test';
 
 for (const width of [390,1440]) test('private library '+width, async ({page})=>{
   await page.setViewportSize({width,height:850});
-  await page.addInitScript(()=>sessionStorage.setItem('nexusdesk-workspace-token','test-session'));
   let removed=false;
   const file={id:'1',name:'预算.txt',size_bytes:240,status:'failed',error:'parse',chars:80,
     created_at:'2026-12-20T00:00:00Z',expires_at:'2027-01-19T00:00:00Z'};
   await page.route('**/api/v1/**',async route=>{
+    if (route.request().url().endsWith('/auth/web/session')) return route.fulfill({json:{proof:'web_local_test'}});
     const req=route.request();
     const url=new URL(req.url());
     const path=url.pathname.slice('/api/v1'.length);
@@ -70,8 +70,8 @@ for (const width of [390,1440]) test('private library '+width, async ({page})=>{
 
 test('library header and tabs align with directory page',async ({page})=>{
   await page.setViewportSize({width:1440,height:900});
-  await page.addInitScript(()=>sessionStorage.setItem('nexusdesk-workspace-token','test-session'));
   await page.route('**/api/v1/**',route=>{
+    if (route.request().url().endsWith('/auth/web/session')) return route.fulfill({json:{proof:'web_local_test'}});
     const path=new URL(route.request().url()).pathname.slice('/api/v1'.length);
     if(path==='/me') return route.fulfill({json:{tenant:'demo',actor:'owner',workspace_id:'ws',
       permissions:['runtime.run','conversation.write']}});
@@ -108,8 +108,8 @@ test('library header and tabs align with directory page',async ({page})=>{
 test('library navigation and load recovery',async ({page})=>{
   let allowed=true;
   let attempts=0;
-  await page.addInitScript(()=>sessionStorage.setItem('nexusdesk-workspace-token','test-session'));
   await page.route('**/api/v1/**',route=>{
+    if (route.request().url().endsWith('/auth/web/session')) return route.fulfill({json:{proof:'web_local_test'}});
     const path=new URL(route.request().url()).pathname;
     if(path.endsWith('/me')) return route.fulfill({json:{actor:'owner',tenant:'demo',workspace_id:'ws',
       permissions:allowed?['team.task.submit']:[]}});
@@ -131,9 +131,9 @@ test('library navigation and load recovery',async ({page})=>{
 });
 
 test('upload a file from the library header',async ({page})=>{
-  await page.addInitScript(()=>sessionStorage.setItem('nexusdesk-workspace-token','test-session'));
   let items:Record<string,unknown>[]=[];
   await page.route('**/api/v1/**',async route=>{
+    if (route.request().url().endsWith('/auth/web/session')) return route.fulfill({json:{proof:'web_local_test'}});
     const req=route.request();
     const url=new URL(req.url());
     const path=url.pathname.slice('/api/v1'.length);
